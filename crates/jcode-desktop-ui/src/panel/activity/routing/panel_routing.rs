@@ -49,8 +49,10 @@ impl Panel {
             && jcode_session_types::account_icon::provider_of(&chip.account)
                 .eq_ignore_ascii_case(provider)
         {
-            self.account_label = crate::routing::account_label_for_provider(&chip.account, provider)
-                .map(str::to_owned);
+            self.account_label = chip
+                .account
+                .split_once(':')
+                .and_then(|(_, label)| (!label.is_empty()).then(|| label.to_owned()));
         }
         self.set_picker_serving_account(Some(chip.account.clone()), cx);
         if self.routing_chip.as_ref() != Some(&chip) {

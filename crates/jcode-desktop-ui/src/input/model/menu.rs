@@ -724,6 +724,15 @@ mod tests {
     }
 
     #[test]
+    fn api_key_group_does_not_show_another_providers_key() {
+        let route = route("gpt-5.6-sol", "openai-api", 1);
+        assert_eq!(
+            group_label(&route_spec(&route), &from_routes(&[route]), Some("opencode-go:xenking")),
+            "OpenAI · API key"
+        );
+    }
+
+    #[test]
     fn three_saved_logins_of_one_provider_read_as_three_named_groups() {
         let login = |label: &str, detail: &str| {
             let mut route = route("claude-opus-5-5", &format!("claude-oauth@{label}"), 1);
@@ -1100,7 +1109,8 @@ fn group_label(
                 .or(serving_account)
                 .and_then(|account| {
                     let provider = jcode_provider_core::route_pool_key(&detail.api_method)?;
-                    crate::routing::account_label_for_provider(account, &provider)
+                    let (id, label) = account.split_once(':')?;
+                    (id.eq_ignore_ascii_case(&provider) && !label.is_empty()).then_some(label)
                 });
             match label {
                 Some(label) => format!("{} · {label} · API key", parts.provider),

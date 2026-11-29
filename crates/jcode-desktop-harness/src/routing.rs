@@ -30,11 +30,6 @@ pub fn account_name(account: &str) -> &str {
     account.split_once(':').map_or(account, |(_, name)| name)
 }
 
-pub fn account_label_for_provider<'a>(account: &'a str, provider: &str) -> Option<&'a str> {
-    let (id, label) = account.split_once(':')?;
-    (id.eq_ignore_ascii_case(provider) && !label.is_empty()).then_some(label)
-}
-
 /// `text` with every `provider:name` id in it said as `name`.
 fn named(text: &str) -> String {
     text.split(' ')
