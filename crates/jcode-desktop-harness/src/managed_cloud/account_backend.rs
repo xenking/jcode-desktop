@@ -251,6 +251,15 @@ pub fn screenshot_fixture() -> Snapshot {
     }
 }
 
+/// Test fixture: the state of a launch with no account backend configured.
+pub fn not_configured_fixture() -> Snapshot {
+    Snapshot {
+        origin: None,
+        health: BackendHealth::NotConfigured,
+        account: AccountAccess::Unavailable,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

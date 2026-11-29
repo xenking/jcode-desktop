@@ -24,6 +24,12 @@ impl State {
     pub(super) fn is_open(&self) -> bool {
         self.open
     }
+
+    #[cfg(test)]
+    pub(super) fn show_for_tests(&mut self, snapshot: Snapshot) {
+        self.open = true;
+        self.snapshot = Some(snapshot);
+    }
 }
 
 impl Workspace {

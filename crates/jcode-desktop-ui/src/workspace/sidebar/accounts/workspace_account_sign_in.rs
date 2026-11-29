@@ -98,10 +98,24 @@ fn rehearsal() -> bool {
 /// Whether this launch has an account backend to talk to. With none configured
 /// the account features are off and nothing is requested.
 pub(super) fn backend_configured() -> bool {
+    #[cfg(test)]
+    if let Some(forced) = BACKEND_FORCED.with(std::cell::Cell::get) {
+        return forced;
+    }
     cfg!(test)
         || harness::screenshot_mode()
         || jcode_base::subscription_catalog::configured_api_base()
             .is_some_and(|base| !base.trim().is_empty())
+}
+
+#[cfg(test)]
+thread_local! {
+    static BACKEND_FORCED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) fn force_backend_configured_for_tests(value: Option<bool>) {
+    BACKEND_FORCED.with(|cell| cell.set(value));
 }
 
 /// Email sign-in for the Jcode account. Addresses detected in other coding
