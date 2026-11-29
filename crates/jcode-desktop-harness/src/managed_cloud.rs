@@ -65,7 +65,6 @@ struct HostList {
 }
 /// Persistent project directory created by the managed host bootstrap.
 pub const DEFAULT_WORKSPACE: &str = "/home/ec2-user/workspaces";
-const DEFAULT_API_BASE: &str = "https://api.jcode.sh/v1";
 /// First boot installs Jcode. Allow generous time before giving up.
 const PROVISION_DEADLINE: Duration = Duration::from_secs(8 * 60);
 const POLL_INTERVAL: Duration = Duration::from_secs(4);
@@ -122,7 +121,10 @@ pub fn account() -> Result<Account, String> {
         })?;
     let api_base = jcode_base::subscription_catalog::configured_api_base()
         .filter(|base| base.starts_with("https://"))
-        .unwrap_or_else(|| DEFAULT_API_BASE.into());
+        .ok_or_else(|| {
+            "Jcode Cloud is not configured. Set JCODE_API_BASE to your Jcode backend."
+                .to_string()
+        })?;
     Ok(Account {
         api_key: api_key.trim().to_owned(),
         api_base: api_base.trim_end_matches('/').to_owned(),

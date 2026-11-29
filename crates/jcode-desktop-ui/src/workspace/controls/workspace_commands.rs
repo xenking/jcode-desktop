@@ -79,8 +79,8 @@ impl Workspace {
                     || (args.len() == 1
                         && matches!(args[0].to_ascii_lowercase().as_str(), "cloud" | "setup"))
                 {
-                    cx.open_url("https://jcode.sh/account");
-                    source.update(cx, |panel, cx| panel.workspace_command_notice("Opened Jcode Cloud account management in your browser. Existing sessions were preserved. `/ssh` opens native machine selection; `/remote status` shows this session server's gateway state.", cx));
+                    window.dispatch_action(Box::new(crate::ui_actions::OpenSettings), cx);
+                    source.update(cx, |panel, cx| panel.workspace_command_notice("Opened Settings to manage your Jcode account. Existing sessions were preserved. `/ssh` opens native machine selection; `/remote status` shows this session server's gateway state.", cx));
                 } else if source.read(cx).is_pending_session() {
                     source.update(cx, |panel, cx| panel.workspace_command_notice("Gateway controls require a connected session so they run on the correct server. Start or resume a session first.", cx));
                 } else {

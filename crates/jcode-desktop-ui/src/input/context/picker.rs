@@ -594,7 +594,11 @@ impl PromptInput {
             else {
                 return;
             };
-            let base = jcode_base::subscription_api::configured_api_base();
+            let Some(base) = jcode_base::subscription_catalog::configured_api_base()
+                .filter(|base| !base.trim().is_empty())
+            else {
+                return;
+            };
             let reserved = cx
                 .background_executor()
                 .spawn(async { crate::prompt_completion::reserve_daily_request() })

@@ -312,10 +312,15 @@ impl Workspace {
                 )
             }
             DictationBackend::Subscription => {
-                let base = jcode_base::subscription_api::configured_api_base();
-                format!(
-                    "Jcode account voice via {base} (JCODE_API_BASE). Desktop streaming support is pending."
-                )
+                match jcode_base::subscription_catalog::configured_api_base()
+                    .filter(|base| !base.trim().is_empty())
+                {
+                    Some(base) => format!(
+                        "Jcode account voice via {base} (JCODE_API_BASE). Desktop streaming support is pending."
+                    ),
+                    None => "Jcode account voice is not configured. Set JCODE_API_BASE to a Jcode backend."
+                        .to_string(),
+                }
             }
             DictationBackend::Command => {
                 if dictation.command.trim().is_empty() {

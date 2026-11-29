@@ -24,6 +24,12 @@ impl State {
     pub(super) fn is_open(&self) -> bool {
         self.open
     }
+
+    #[cfg(test)]
+    pub(super) fn show_for_tests(&mut self, snapshot: Snapshot) {
+        self.open = true;
+        self.snapshot = Some(snapshot);
+    }
 }
 
 impl Workspace {
@@ -89,6 +95,7 @@ impl Workspace {
             BackendHealth::Unreachable => ("Backend", "Unreachable", theme.ERROR),
             BackendHealth::Unavailable => ("Backend", "Health check unavailable", theme.TEXT_DIM),
             BackendHealth::InvalidBase => ("Backend", "Invalid backend URL", theme.ERROR),
+            BackendHealth::NotConfigured => ("Account", "Not configured", theme.TEXT_DIM),
         };
         body = body.child(
             div()
@@ -121,16 +128,17 @@ impl Workspace {
                 })),
         );
 
-        let (account, features) = match snapshot.account() {
+        let (account, features, manage_url) = match snapshot.account() {
             AccountAccess::Verified(account) => (
                 account
                     .email(jcode_account::show_email())
                     .unwrap_or("Signed in"),
                 account.features(),
+                account.manage_url(),
             ),
-            AccountAccess::NoKey => ("Not signed in", &[][..]),
-            AccountAccess::Rejected => ("Account key rejected", &[][..]),
-            AccountAccess::Unavailable => ("Account not verified", &[][..]),
+            AccountAccess::NoKey => ("Not signed in", &[][..], None),
+            AccountAccess::Rejected => ("Account key rejected", &[][..], None),
+            AccountAccess::Unavailable => ("Account not verified", &[][..], None),
         };
         body.child(
             div()
@@ -138,6 +146,33 @@ impl Workspace {
                 .truncate()
                 .child(account.to_owned()),
         )
+        .when(matches!(snapshot.health(), BackendHealth::NotConfigured), |body| {
+            body.child(
+                div()
+                    .debug_selector(|| "account-backend-not-configured".into())
+                    .text_color(theme.TEXT_DIM)
+                    .child("Set JCODE_API_BASE to a Jcode backend to use account features."),
+            )
+        })
+        .children(manage_url.map(|url| {
+            let url = url.to_owned();
+            div()
+                .id("account-manage")
+                .debug_selector(|| "account-manage".into())
+                .self_start()
+                .px_2()
+                .py(px(2.0))
+                .rounded_full()
+                .bg(theme.INLINE_CODE_BG)
+                .text_color(theme.ACCENT)
+                .cursor_pointer()
+                .hover(|el| el.bg(theme.PANEL_BORDER))
+                .child("Manage account")
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    cx.open_url(&url);
+                })
+        }))
         .when(!features.is_empty(), |body| {
             body.child(
                 div()

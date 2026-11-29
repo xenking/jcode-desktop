@@ -1324,7 +1324,7 @@ mod agent_tests {
 
     /// Exact document a real `jcode run` mounted when the memory plan limit
     /// was hit (captured from ~/.jcode/agent_applets on 2026-09-26).
-    const PLAN_LIMIT_CARD: &str = r#"{"instances": [{"id": "jcode-plan-limit", "applet": "jcode.agent", "placement": {"kind": "inline", "session_id": "session_rooster_1790468182730_c30c6ec88cad7445", "anchor": {"kind": "end"}}, "scope": {"kind": "session", "session_id": "session_rooster_1790468182730_c30c6ec88cad7445"}, "lifetime": "session", "document": {"revision": 1, "title": "Jcode plan limit", "view": {"children": [{"align": "start", "children": [{"selectable": true, "style": "heading", "text": "Daily memory recall limit reached on your Plus plan", "tone": "default", "type": "text"}, {"selectable": true, "style": "body", "text": "Upgrade to Pro for a higher daily limit, or wait for it to reset within 24 hours.", "tone": "dim", "type": "text"}, {"align": "start", "children": [{"disabled": false, "label": "Upgrade to Pro", "on_press": {"action": "host.open_url", "args": {"url": "https://jcode.sh/pricing"}}, "type": "button", "variant": "primary"}, {"disabled": false, "label": "Dismiss", "on_press": {"action": "host.close"}, "type": "button", "variant": "secondary"}], "direction": "horizontal", "gap": "sm", "padding": "none", "type": "stack"}], "direction": "vertical", "gap": "sm", "padding": "none", "type": "stack"}], "title": "Jcode subscription", "type": "card"}, "state": {}}}]}"#;
+    const PLAN_LIMIT_CARD: &str = r#"{"instances": [{"id": "jcode-plan-limit", "applet": "jcode.agent", "placement": {"kind": "inline", "session_id": "session_rooster_1790468182730_c30c6ec88cad7445", "anchor": {"kind": "end"}}, "scope": {"kind": "session", "session_id": "session_rooster_1790468182730_c30c6ec88cad7445"}, "lifetime": "session", "document": {"revision": 1, "title": "Jcode plan limit", "view": {"children": [{"align": "start", "children": [{"selectable": true, "style": "heading", "text": "Daily memory recall limit reached on your Plus plan", "tone": "default", "type": "text"}, {"selectable": true, "style": "body", "text": "Upgrade to Pro for a higher daily limit, or wait for it to reset within 24 hours.", "tone": "dim", "type": "text"}, {"align": "start", "children": [{"disabled": false, "label": "Upgrade to Pro", "on_press": {"action": "host.open_url", "args": {"url": "https://plans.example.com/pricing"}}, "type": "button", "variant": "primary"}, {"disabled": false, "label": "Dismiss", "on_press": {"action": "host.close"}, "type": "button", "variant": "secondary"}], "direction": "horizontal", "gap": "sm", "padding": "none", "type": "stack"}], "direction": "vertical", "gap": "sm", "padding": "none", "type": "stack"}], "title": "Jcode subscription", "type": "card"}, "state": {}}}]}"#;
 
     #[test]
     fn plan_limit_card_renders_inline_and_upgrade_opens_pricing_without_consent() {
@@ -1349,11 +1349,11 @@ mod agent_tests {
         }
         let upgrade = jcode_applet_types::view::Action {
             action: "host.open_url".into(),
-            args: json!({"url": "https://jcode.sh/pricing"}),
+            args: json!({"url": "https://plans.example.com/pricing"}),
         };
         assert_eq!(
             runtime.dispatch(&id, &upgrade, None),
-            Some(Effect::OpenUrl("https://jcode.sh/pricing".into())),
+            Some(Effect::OpenUrl("https://plans.example.com/pricing".into())),
             "built-in agent applets open links without a consent prompt"
         );
         assert_eq!(

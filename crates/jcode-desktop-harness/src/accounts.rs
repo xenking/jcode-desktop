@@ -412,8 +412,9 @@ impl Account {
         self.id == "openai" && self.status != "not_configured"
     }
 
-    /// Jcode plan upgrade suggested by `jcode usage` when a daily included
-    /// allowance is running out: (label, url). Only jcode.sh links are offered.
+    /// Plan upgrade suggested by the backend's own usage report when a daily
+    /// included allowance is running out: (label, url). The backend names the
+    /// page; Desktop opens it only when it is https.
     pub fn upgrade_offer(&self) -> Option<(String, String)> {
         if self.id != "jcode" {
             return None;
@@ -422,7 +423,7 @@ impl Account {
             let (_, value) = report.extra_info.iter().find(|(key, _)| key == "Upgrade")?;
             let (label, url) = value.rsplit_once(": ")?;
             let url = url.trim();
-            (url.starts_with("https://jcode.sh/") || url.starts_with("https://www.jcode.sh/"))
+            url.starts_with("https://")
                 .then(|| (label.trim().to_owned(), url.to_owned()))
         })
     }
@@ -1469,7 +1470,7 @@ mod tests {
             r#"{"providers":[{"provider_name":"Jcode subscription","limits":[
                 {"name":"Memory recall (daily)","usage_percent":100.0,"reset_in":"20h 21m"},
                 {"name":"Browser automation (daily)","usage_percent":0.05,"reset_in":"20h 21m"}
-              ],"extra_info":[["Plan","Plus"],["Upgrade","Pro raises daily limits: https://jcode.sh/pricing"]]}]}"#,
+              ],"extra_info":[["Plan","Plus"],["Upgrade","Pro raises daily limits: https://plans.example.com/pricing"]]}]}"#,
         );
         let jcode = &accounts[0];
         assert_eq!(jcode.limits.len(), 2);
@@ -1479,12 +1480,12 @@ mod tests {
             report
                 .extra_info
                 .iter()
-                .any(|(key, value)| key == "Upgrade" && value.contains("https://jcode.sh/pricing"))
+                .any(|(key, value)| key == "Upgrade" && value.contains("https://plans.example.com/pricing"))
         );
     }
 
     #[test]
-    fn upgrade_offer_only_for_jcode_with_jcode_sh_links() {
+    fn upgrade_offer_only_for_jcode_with_server_https_links() {
         let mut accounts = parse(
             r#"{"providers":[{"id":"jcode","display_name":"Jcode","status":"available","auth_kind":"API key"},
                              {"id":"openrouter","display_name":"OpenRouter","status":"available","auth_kind":"API key"}]}"#,
@@ -1502,7 +1503,7 @@ mod tests {
                 limits: Vec::new(),
                 extra_info: vec![(
                     "Upgrade".into(),
-                    "Pro raises daily limits: https://jcode.sh/pricing".into(),
+                    "Pro raises daily limits: https://plans.example.com/pricing".into(),
                 )],
             });
         }
@@ -1510,11 +1511,11 @@ mod tests {
             accounts[jcode].upgrade_offer(),
             Some((
                 "Pro raises daily limits".into(),
-                "https://jcode.sh/pricing".into()
+                "https://plans.example.com/pricing".into()
             ))
         );
         assert_eq!(accounts[other].upgrade_offer(), None);
-        accounts[jcode].usage_reports[0].extra_info[0].1 = "Pro: https://evil.example/pay".into();
+        accounts[jcode].usage_reports[0].extra_info[0].1 = "Pro: http://plans.example.com/pricing".into();
         assert_eq!(accounts[jcode].upgrade_offer(), None);
         accounts[jcode].usage_reports[0].extra_info[0].1 = "no link here".into();
         assert_eq!(accounts[jcode].upgrade_offer(), None);

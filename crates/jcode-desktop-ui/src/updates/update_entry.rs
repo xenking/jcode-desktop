@@ -13,34 +13,6 @@ pub fn release_version() -> Option<semver::Version> {
     jcode_desktop_updater::parse_version(RELEASE_VERSION).ok()
 }
 
-/// Report a finished update attempt. Content-free: versions, install shape,
-/// and a short stage token, never paths or error text.
-pub(crate) fn report(
-    running: &str,
-    result: &Result<jcode_desktop_updater::Outcome, jcode_desktop_updater::Failure>,
-) {
-    use jcode_desktop_updater::Outcome;
-    let (to, kind, outcome, stage) = match result {
-        Ok(Outcome::UpToDate { version }) => (version.to_string(), None, "up_to_date", None),
-        Ok(Outcome::Installed {
-            version,
-            kind,
-            fresh: true,
-            ..
-        }) => (version.to_string(), Some(*kind), "success", None),
-        // Already reported by the attempt that installed it.
-        Ok(Outcome::Installed { fresh: false, .. }) => return,
-        Err(failure) => (String::new(), failure.kind, "failure", Some(failure.stage)),
-    };
-    jcode_base::telemetry::record_desktop_update(
-        running,
-        &to,
-        kind.map_or("unknown", |kind| kind.as_str()),
-        outcome,
-        stage,
-    );
-}
-
 /// `jcode-desktop --update`: update this installation, print the result, and
 /// exit. Returns the process exit code, or `None` for every other launch.
 pub fn run_update_command_if_requested() -> Option<i32> {
@@ -57,8 +29,6 @@ pub fn run_update_command_if_requested() -> Option<i32> {
             println!("Downloading Jcode Desktop {version}");
         }
     });
-    report(RELEASE_VERSION, &result);
-    jcode_base::telemetry::flush_pending(std::time::Duration::from_secs(5));
     Some(match result {
         Ok(jcode_desktop_updater::Outcome::UpToDate { version }) => {
             println!("Jcode Desktop {version} is up to date");
