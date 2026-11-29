@@ -1078,20 +1078,32 @@ impl Workspace {
         }
         let rows: Vec<_> = entries.iter().map(|(_, row, _)| *row).collect();
         let viewport_w = canvas_width.max(1.0);
-        let camera_x = self.camera_target[self.active_row];
-        let mut panel_left = 0.0;
-        let mut on_screen = std::collections::HashSet::new();
+        // Neighbour tabs reflect the focused panel's settled viewport, not a
+        // drag or an animation frame. Moving the camera must not move hit targets.
+        let row = self.active_row;
+        let mut panel_left = STRUT;
+        let mut panels = Vec::new();
         for index in self
-            .row_indices(self.active_row)
+            .row_indices(row)
             .filter(|&index| !self.slots[index].closing)
         {
             let width = self.slot_width(index, viewport_w);
-            let start = panel_left - camera_x;
-            if (start + width).min(viewport_w) - start.max(0.0) >= 24.0 {
-                on_screen.insert(index);
-            }
+            panels.push((index, panel_left, width));
             panel_left += width + GAP;
         }
+        let focus_camera = panels
+            .iter()
+            .find(|(index, _, _)| *index == self.active)
+            .map_or(0.0, |(_, left, width)| {
+                (*left + *width - viewport_w).max(0.0)
+            });
+        let on_screen: std::collections::HashSet<_> = panels
+            .into_iter()
+            .filter_map(|(index, left, width)| {
+                let start = left - focus_camera;
+                ((start + width).min(viewport_w) - start.max(0.0) >= 24.0).then_some(index)
+            })
+            .collect();
         let visible: Vec<_> = entries
             .iter()
             .map(|(index, _, _)| index.is_some_and(|index| on_screen.contains(&index)))
