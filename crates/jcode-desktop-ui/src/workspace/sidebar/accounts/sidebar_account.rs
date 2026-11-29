@@ -1,9 +1,8 @@
 //! The Jcode account pill pinned to the bottom of the sidebar.
 //!
-//! It names the signed-in Jcode account (not an AI provider login) with its
-//! plan. Clicking it opens the in-app account menu, or sign-in when signed out.
-use super::jcode_account::{JcodeAccount, set_show_email, show_email};
+//! Clicking it opens the backend status card, or sign-in when signed out.
 use super::account_sign_in::account_button;
+use super::jcode_account::{JcodeAccount, set_show_email, show_email};
 use super::*;
 
 impl Workspace {
@@ -20,7 +19,7 @@ impl Workspace {
         } else {
             theme.TEXT_DIM
         };
-        let menu_open = signed_in && self.account_menu.open;
+        let menu_open = signed_in && self.account_menu.is_open();
         // The block spells out whom it belongs to only on hover now.
         let account_tooltip = format!("{} · {}", account.title(show_email), account.detail());
 
@@ -35,7 +34,7 @@ impl Workspace {
             .gap_1()
             .when(menu_open, |el| {
                 el.on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_account_menu(cx)))
-                    .child(self.render_account_menu(cx))
+                    .child(self.render_account_menu())
             })
             .child(
                 div()
@@ -148,7 +147,7 @@ impl Workspace {
                             }),
                     )
                     // The avatar plus one icon and figure per provider. The
-                    // account and its plan live in the hover, so the block is
+                    // account identity lives in the hover, so the block is
                     // usage at a glance instead of repeated identity.
                     // The figures share what the avatar leaves and clip there:
                     // a long label or a narrow sidebar never stretches the pill.
@@ -351,7 +350,7 @@ impl Workspace {
                 account_button(
                     "settings-account-sign-in",
                     if connected {
-                        "Manage account"
+                        "Show backend status"
                     } else {
                         "Sign in with email"
                     },
@@ -360,7 +359,7 @@ impl Workspace {
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if connected {
-                        if !this.account_menu.open {
+                        if !this.account_menu.is_open() {
                             this.toggle_account_menu(cx);
                         }
                     } else {
@@ -377,7 +376,7 @@ mod tests {
 
     /// The user's layout: one block at the bottom of the sidebar with the
     /// avatar on the left and the provider figures to its right. The account
-    /// name and plan are hover text now, so the block never repeats identity
+    /// name is hover text, so the block never repeats identity
     /// over the usage it exists to show.
     #[gpui::test]
     fn the_quota_icons_sit_inside_the_account_block(cx: &mut gpui::TestAppContext) {
@@ -475,7 +474,8 @@ mod tests {
         assert!(vcx.debug_bounds("sidebar-quota-claude-icon").is_none());
         vcx.update(|window, cx| window.simulate_mouse_move(chip.center(), cx));
         vcx.run_until_parked();
-        vcx.executor().advance_clock(std::time::Duration::from_secs(1));
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("panel-limits-tooltip").is_some());
         assert!(vcx.debug_bounds("panel-limits-tooltip-icon").is_none());
@@ -608,10 +608,14 @@ mod tests {
             .expect("the login's icon on the chip");
         assert!(icon.left() >= chip.left() && icon.right() <= chip.right());
         let figure_start = chip.left() + (chip.size.width - icon.size.width) / 2.0;
-        assert!(icon.left() < figure_start, "the icon comes first: {icon:?} in {chip:?}");
+        assert!(
+            icon.left() < figure_start,
+            "the icon comes first: {icon:?} in {chip:?}"
+        );
         vcx.update(|window, cx| window.simulate_mouse_move(chip.center(), cx));
         vcx.run_until_parked();
-        vcx.executor().advance_clock(std::time::Duration::from_secs(1));
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
         vcx.run_until_parked();
         assert!(
             vcx.debug_bounds("panel-limits-tooltip-icon").is_some(),
@@ -620,14 +624,13 @@ mod tests {
     }
 
     #[test]
-    fn signed_in_account_names_email_and_plan() {
+    fn signed_in_account_names_email_and_sign_in_status() {
         let account = JcodeAccount {
             signed_in: true,
             email: Some("ada@example.com".into()),
-            plan: Some("Pro"),
         };
         assert_eq!(account.title(true), "ada@example.com");
-        assert_eq!(account.detail(), "Pro plan");
+        assert_eq!(account.detail(), "Signed in");
         assert_eq!(account.initial(true), "A");
     }
 
@@ -636,7 +639,6 @@ mod tests {
         let account = JcodeAccount {
             signed_in: true,
             email: Some("ada@example.com".into()),
-            plan: Some("Pro"),
         };
         assert_eq!(account.title(false), "Jcode account");
         assert_eq!(account.initial(false), "J");
@@ -652,7 +654,6 @@ mod tests {
         let account = JcodeAccount {
             signed_in: false,
             email: Some("stale@example.com".into()),
-            plan: None,
         };
         assert_eq!(account.title(true), "Sign in to Jcode");
         assert_eq!(account.detail(), "Not signed in");

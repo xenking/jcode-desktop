@@ -344,12 +344,16 @@ System/`.deb` installs must use their original installer. In a source checkout,
 Git files. See [Linux updates](linux-updates.md) for supported layouts,
 security boundaries, error recovery, and verification.
 
-The Desktop build version appears in Settings → About and in the account popup,
-never in the composer footer. While an update is available the sidebar account
-avatar wears a small badge; pressing the badge runs the update (or restarts into
-a staged one), and the account popup names both the installed and the offered
-version beside the same Update/Restart button. A current build shows the plain
-avatar and no extra text.
+Settings → About shows the installed Desktop version and any offered update.
+While an update is available the sidebar account avatar wears a badge. Press it
+to update or restart into a staged build.
+
+## Jcode account
+
+Open the **Jcode account** card from the sidebar to check the backend configured
+by `JCODE_API_BASE`. The card shows whether the backend responds, whether it
+accepts your account key, and which features it advertises. Account email is
+hidden unless you enable **Show account email in sidebar**.
 
 ## FPS counter
 

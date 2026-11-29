@@ -166,11 +166,7 @@ mod tests {
 
     #[test]
     fn display_version_reads_like_a_release_channel() {
-        assert_eq!(
-            display_version(),
-            format!("v{}", version_label(VERSION)),
-            "About and the account popup name the same build"
-        );
+        assert_eq!(display_version(), format!("v{}", version_label(VERSION)));
         assert!(display_version().starts_with('v'));
         assert!(!display_version().contains("built "), "age stays out of it");
     }

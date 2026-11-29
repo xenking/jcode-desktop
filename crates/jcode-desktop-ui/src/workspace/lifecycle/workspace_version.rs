@@ -1,21 +1,13 @@
-//! Where the Desktop build version is shown, and the app's single update
-//! control.
-//!
-//! The version lives in exactly two places: Settings → About and the account
-//! popup. The panel footer never carries build text. Update indication is the
-//! sidebar account avatar: while an update is worth acting on it wears a badge,
-//! and the account popup names the installed and the offered version with the
-//! one button that applies it. Nothing else in the chrome mentions versions.
+//! Desktop version in Settings → About and update indication in the sidebar.
 use super::*;
-use crate::components::Pill;
 use crate::updates::{ReleaseStatus, UpdateState};
 
 /// What the sidebar offers about an update, when it offers anything.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct UpdateOffer {
-    /// The popup button: "Update", "Retry" or "Restart".
+    /// The offered action: "Update", "Retry" or "Restart".
     pub action: &'static str,
-    /// The line the badge tooltip and the popup show.
+    /// The line the badge tooltip shows.
     pub label: String,
 }
 
@@ -74,7 +66,7 @@ pub(super) fn offered_update() -> Option<UpdateOffer> {
     )
 }
 
-/// The two version lines the account popup shows.
+/// The installed version and update offer shown in About.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct VersionBlock {
     /// The build running now, e.g. `v0.7.0 · Dev 16`.
@@ -94,56 +86,9 @@ pub(super) fn version_block(
     }
 }
 
-/// The popup's version block: the installed build, then the release on offer
-/// and the button that applies it. Rendered from [`VersionBlock`] so the text
-/// and the button are testable without a signed-in account.
-pub(super) fn render_version_block(
-    block: &VersionBlock,
-    on_action: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> gpui::AnyElement {
-    let theme = Theme::global();
-    let mut section = div()
-        .debug_selector(|| "account-menu-version-block".into())
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .debug_selector(|| "account-menu-version".into())
-                        .font_family(theme.FONT_MONO)
-                        .text_color(theme.TEXT_DIM)
-                        .child(block.installed.clone()),
-                )
-                .children(block.offer.as_ref().map(|offer| {
-                    div()
-                        .debug_selector(|| "account-menu-update".into())
-                        .min_w_0()
-                        .truncate()
-                        .text_color(theme.ACCENT)
-                        .child(offer.label.clone())
-                })),
-        );
-    if let Some(offer) = &block.offer {
-        section = section.child(
-            Pill::primary("account-update-button", offer.action)
-                .debug_selector("account-update-button")
-                .h(px(26.0))
-                .px_3()
-                .text_size(px(11.0))
-                .on_click(on_action),
-        );
-    }
-    section.into_any_element()
-}
-
 impl Workspace {
-    /// The one place a user-requested update runs: the sidebar badge, the
-    /// account popup button, Settings → About and the native app menu all
-    /// call it. Ask the platform updater to check, download, or install
+    /// The sidebar badge, Settings → About and the native app menu all
+    /// call this. Ask the platform updater to check, download, or install
     /// whatever is next.
     pub(crate) fn check_and_apply_update(cx: &mut gpui::App) {
         if updates::request_paired(cx) {
@@ -384,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn the_popup_block_names_the_installed_and_the_offered_version() {
+    fn the_about_block_names_the_installed_and_the_offered_version() {
         let newest = version_block(
             &ReleaseStatus::Current {
                 latest: "1.0.0".into(),
@@ -407,80 +352,6 @@ mod tests {
         let offer = offered.offer.expect("a newer release is offered");
         assert_eq!(offer.action, "Update");
         assert_eq!(offer.label, "v0.2.0-beta.1 available");
-    }
-
-    /// The version block is the account popup's content: both lines paint, the
-    /// button only while an offer exists, and clicking it runs the update.
-    #[gpui::test]
-    fn the_popup_block_paints_versions_and_only_offers_a_button_when_an_update_exists(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        struct Probe {
-            block: VersionBlock,
-            clicks: std::rc::Rc<std::cell::Cell<usize>>,
-        }
-
-        impl gpui::Render for Probe {
-            fn render(
-                &mut self,
-                _: &mut gpui::Window,
-                _: &mut gpui::Context<Self>,
-            ) -> impl gpui::IntoElement {
-                let clicks = self.clicks.clone();
-                render_version_block(&self.block, move |_, _, _| {
-                    clicks.set(clicks.get() + 1);
-                })
-            }
-        }
-
-        let clicks = std::rc::Rc::new(std::cell::Cell::new(0));
-        let quiet = version_block(
-            &ReleaseStatus::Current {
-                latest: "1.0.0".into(),
-            },
-            &UpdateState::Idle,
-            false,
-        );
-        let (_probe, vcx) = cx.add_window_view(|_, _| Probe {
-            block: quiet,
-            clicks: clicks.clone(),
-        });
-        vcx.run_until_parked();
-        assert!(vcx.debug_bounds("account-menu-version").is_some());
-        assert!(
-            vcx.debug_bounds("account-menu-update").is_none(),
-            "no offered version, so no update line"
-        );
-        assert!(
-            vcx.debug_bounds("account-update-button").is_none(),
-            "no update means no button"
-        );
-
-        let offered = version_block(
-            &ReleaseStatus::Newer {
-                version: "0.2.0-beta.1".into(),
-            },
-            &UpdateState::Idle,
-            false,
-        );
-        let (_probe, vcx) = cx.add_window_view(|_, _| Probe {
-            block: offered,
-            clicks: clicks.clone(),
-        });
-        vcx.run_until_parked();
-        assert!(vcx.debug_bounds("account-menu-version").is_some());
-        assert!(vcx.debug_bounds("account-menu-update").is_some());
-        let button = vcx
-            .debug_bounds("account-update-button")
-            .expect("a newer release offers Update");
-        let version = vcx.debug_bounds("account-menu-version").unwrap();
-        assert!(
-            button.top() >= version.bottom(),
-            "the button follows the versions"
-        );
-        vcx.simulate_click(button.center(), gpui::Modifiers::default());
-        vcx.run_until_parked();
-        assert_eq!(clicks.get(), 1, "the button runs the update");
     }
 
     /// The whole workspace chrome: no version in the footer, and Settings →
@@ -712,7 +583,7 @@ mod tests {
             "pressing the badge runs the update"
         );
         assert!(
-            !workspace.read_with(vcx, |w, _| w.account_menu.open),
+            !workspace.read_with(vcx, |w, _| w.account_menu.is_open()),
             "the badge press must not open the account popup"
         );
 
