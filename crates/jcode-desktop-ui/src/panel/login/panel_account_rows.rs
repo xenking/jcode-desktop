@@ -56,6 +56,7 @@ impl Panel {
             live_error: self
                 .login
                 .as_ref()
+                .filter(|_| !row.has_labelled_keys)
                 .and_then(|state| state.live_errors.get(row.provider.id))
                 .map(String::as_str),
         }
@@ -543,7 +544,15 @@ impl AccountRowView<'_> {
             )
             .child(text);
         if connected || status != ConnectionStatus::NotConnected {
-            let tip = status.detail();
+            let tip = if !row.has_labelled_keys {
+                status.detail()
+            } else {
+                match status {
+                    ConnectionStatus::Connected => "The latest usage check accepted this key.",
+                    ConnectionStatus::Failed => "The latest usage check rejected this key.",
+                    _ => "This key is configured, but its connection has not been verified.",
+                }
+            };
             element = element.child(
                 status_chip(status.label(), color)
                     .id(SharedString::from(format!("login-status-chip-{key}")))
@@ -559,7 +568,8 @@ impl AccountRowView<'_> {
                     .child("Connect"),
             );
         }
-        if connected {
+        // The smoke test targets a provider, not an individual API key.
+        if connected && !row.has_labelled_keys {
             let test_id = format!("login-test-{key}");
             let selector = test_id.clone();
             let provider_id = provider.id.to_owned();

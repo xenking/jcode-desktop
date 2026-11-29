@@ -1,7 +1,7 @@
 //! The locally saved Jcode account and the sidebar's privacy switch for it.
 //!
-//! The lowest layer of the account surfaces: the account menu, the sign-in
-//! flow and the sidebar pill all read it, and it reads none of them.
+//! The sidebar pill and sign-in flow read the locally saved account. The
+//! popover checks the configured backend directly.
 use super::*;
 use jcode_base::provider_catalog::load_env_value_from_env_or_config;
 use jcode_base::subscription_catalog as subscription;
@@ -35,7 +35,6 @@ pub(super) fn fixture_enabled() -> bool {
 pub(super) struct JcodeAccount {
     pub signed_in: bool,
     pub email: Option<String>,
-    pub plan: Option<&'static str>,
 }
 
 /// Re-read the account file at most every few seconds, so sign-in and
@@ -54,7 +53,6 @@ impl JcodeAccount {
             return Self {
                 signed_in: true,
                 email: Some("ada@example.com".into()),
-                plan: Some("Pro"),
             };
         }
         let value = |key| {
@@ -65,7 +63,6 @@ impl JcodeAccount {
         Self {
             signed_in: subscription::has_credentials(),
             email: value(subscription::JCODE_ACCOUNT_EMAIL_ENV),
-            plan: subscription::cached_tier().map(subscription::JcodeTier::display_name),
         }
     }
 
@@ -82,14 +79,7 @@ impl JcodeAccount {
         account.unwrap_or(Self {
             signed_in: false,
             email: None,
-            plan: None,
         })
-    }
-
-    /// Read the account again now, e.g. after signing out from the account
-    /// menu. Runs in an event handler, never in render.
-    pub(super) fn invalidate() {
-        Self::prime();
     }
 
     pub(super) fn title(&self, show_email: bool) -> String {
@@ -100,11 +90,11 @@ impl JcodeAccount {
         }
     }
 
-    pub(super) fn detail(&self) -> String {
-        match (self.signed_in, self.plan) {
-            (true, Some(plan)) => format!("{plan} plan"),
-            (true, None) => "Signed in".into(),
-            (false, _) => "Not signed in".into(),
+    pub(super) fn detail(&self) -> &'static str {
+        if self.signed_in {
+            "Signed in"
+        } else {
+            "Not signed in"
         }
     }
 

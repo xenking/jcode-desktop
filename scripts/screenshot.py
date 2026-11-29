@@ -36,7 +36,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--binary", type=Path, default=repo / "target/debug/jcode-desktop")
-    parser.add_argument("--composer-picker", choices=("model", "effort", "context", "accounts", "routing-popover", "routing-warning", "routing-calm", "routing-single"),
+    parser.add_argument("--composer-picker", choices=("model", "api-keys", "effort", "context", "accounts", "routing-popover", "routing-warning", "routing-calm", "routing-single"),
                         help="capture the offline composer picker on either supported platform")
     parser.add_argument("--cache-warning", action="store_true",
                         help="show a 1-hour Claude cache with 12 minutes left and a 98%% hit rate")
@@ -57,9 +57,8 @@ def main():
                         help="show optional first-launch account sign-in without network access")
     parser.add_argument("--account-sign-in-no-emails", action="store_true",
                         help="with --account-sign-in, detect no emails so the typed field shows")
-    parser.add_argument("--account-menu", nargs="?", const="subscribed", choices=("subscribed", "none"),
-                        help="open the in-app Jcode account menu with an offline signed-in fixture "
-                             "(none: no plan yet, shows the upgrade choices)")
+    parser.add_argument("--account-menu", action="store_true",
+                        help="open the Jcode backend status card with an offline signed-in fixture")
     parser.add_argument("--account-sign-in-interact", action="store_true",
                         help="verify account welcome, waiting, skip and Settings re-entry offline")
     parser.add_argument("--beta-notice", action="store_true",
@@ -472,7 +471,7 @@ def main():
         parser.error("native focus verification needs at least 320px per panel beside the sidebar")
     if args.markdown_file and not args.markdown_file.is_file():
         parser.error("--markdown-file must be a readable file")
-    native_capture = (sys.platform == "darwin" and (args.markdown_file or args.machines or args.accounts or args.composer_picker or args.sidebar_accounts or args.cache_warning or args.paired_update
+    native_capture = (sys.platform == "darwin" and (args.markdown_file or args.machines or args.accounts or args.composer_picker or args.sidebar_accounts or args.cache_warning or args.paired_update or args.account_menu
                         or args.rig_hud or args.transcript in (
                         "openrig", "openrig-inspector", "image-ordinals", "image-ordinals-resolved",
                         "tool-cards", "tool-cards-details", "file-mentions", "external-dm", "external-dm-clean",
@@ -583,8 +582,6 @@ def main():
             env["JCODE_DESKTOP_SCREENSHOT_ACCOUNT_NO_EMAILS"] = "1"
         if args.account_menu:
             env["JCODE_DESKTOP_SCREENSHOT_ACCOUNT_MENU"] = "1"
-            if args.account_menu == "none":
-                env["JCODE_DESKTOP_SCREENSHOT_ACCOUNT_MENU_PLAN"] = "none"
         if args.preview_state is not None:
             env["JCODE_DESKTOP_SCREENSHOT_PREVIEW_STATE"] = args.preview_state
         if args.preview_interact:

@@ -64,6 +64,32 @@ pub fn composer_picker_fixture_runtime(
     }
 }
 
+pub fn api_key_picker_fixture_runtime(session_id: &str, label: Option<&str>) -> ApiEvent {
+    let model = "deepseek-v4-flash";
+    ApiEvent::RuntimeInfo {
+        session_id: session_id.into(),
+        provider: Some("OpenCode Go".into()),
+        model: Some(model.into()),
+        auth_method: None,
+        account_label: label.map(str::to_owned),
+        reasoning_effort: None,
+        routes: vec![jcode_sdk::ModelRouteInfo {
+            model: model.into(),
+            provider: "OpenCode Go".into(),
+            api_method: "openai-compatible:opencode-go".into(),
+            available: true,
+            detail: String::new(),
+            reasoning_efforts: None,
+            usage: None,
+            account: None,
+            icon: None,
+            speed_options: Vec::new(),
+        }],
+        speed_mode: jcode_sdk::api::SpeedMode::Standard,
+        speed_options: Vec::new(),
+    }
+}
+
 /// Four accounts (three Claude logins, one ChatGPT) serving overlapping
 /// models, with the session on `claude:claude-fox`, for the routing screenshots;
 /// with `several` false only that one login exists, so no route carries an icon.

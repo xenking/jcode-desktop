@@ -696,6 +696,7 @@ impl Panel {
                     self.invalidate_context_meter();
                     self.refresh_context_usage(cx);
                     self.invalidate_speed_route(cx);
+                    self.sync_picker_serving_account(cx);
                     let update = |input: &mut PromptInput, cx: &mut Context<PromptInput>| {
                         input.set_serving_model(
                             self.model.as_deref(),
@@ -738,6 +739,7 @@ impl Panel {
                     .as_deref()
                     .map(human_auth_method)
                     .or_else(|| auth_method_for_model(self.model.as_deref(), routes));
+                self.sync_picker_serving_account(cx);
                 // A runtime that answers with no routes (a catalog too big for a
                 // live push arrives without them) says nothing about its models:
                 // keep the list this panel already has.

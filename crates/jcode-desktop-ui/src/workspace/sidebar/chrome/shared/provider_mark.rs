@@ -59,7 +59,15 @@ pub(crate) fn human_auth_method(method: &str) -> String {
     let method = method.to_lowercase();
     if method.contains("oauth") {
         "oauth".to_string()
-    } else if method.contains("api-key") || method.contains("api_key") || method.ends_with("-api") {
+    } else if method.contains("api-key")
+        || method.contains("api_key")
+        || method.ends_with("-api")
+        || matches!(
+            jcode_provider_core::ModelRouteApiMethod::parse(&method),
+            jcode_provider_core::ModelRouteApiMethod::OpenAiCompatible { .. }
+                | jcode_provider_core::ModelRouteApiMethod::OpenRouter
+        )
+    {
         "api key".to_string()
     } else {
         method

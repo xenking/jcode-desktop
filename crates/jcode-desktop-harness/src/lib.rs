@@ -5,6 +5,8 @@
 
 use std::sync::OnceLock;
 
+#[path = "managed_cloud/account_backend.rs"]
+pub mod account_backend;
 pub mod accounts;
 pub mod connect_failure;
 pub mod harness;

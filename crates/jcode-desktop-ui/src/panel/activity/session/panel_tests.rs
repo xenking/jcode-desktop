@@ -1319,6 +1319,62 @@ fn compact_directory_marks_home_but_not_its_children() {
     );
 }
 
+#[gpui::test]
+fn labelled_api_key_follows_routing_in_the_open_picker_and_composer(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace = crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        workspace.push_test_panel("session-a", cx);
+        workspace
+    });
+    let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0).unwrap());
+    panel.update(vcx, |panel, cx| {
+        let runtime = |label| crate::harness::api_key_picker_fixture_runtime("session-a", label);
+        panel.apply(&runtime(Some("xenking")), cx);
+        panel.open_picker_search(PickerKind::Model, cx);
+        let picker = panel.picker_search.as_ref().unwrap().1.clone();
+        let check = |panel: &Panel, cx: &App, header: &str, label: Option<&str>| {
+            assert_eq!(picker.read(cx).model_group_headers_for_test(), [header]);
+            let suffix = label.map_or_else(String::new, |label| format!(" · {label}"));
+            assert_eq!(panel.composer_identity().0, format!("Deepseek v4 Flash{suffix}"));
+        };
+        check(panel, cx, "OpenCode Go · xenking · API key", Some("xenking"));
+
+        panel.apply(
+            &ApiEvent::RoutingDecision {
+                session_id: "session-a".into(),
+                account: "opencode-go:oliviadilan".into(),
+                reason: "moved".into(),
+                warnings: Vec::new(),
+                pending: Some("opencode-go:xenking".into()),
+            },
+            cx,
+        );
+        check(
+            panel,
+            cx,
+            "OpenCode Go · oliviadilan · API key",
+            Some("oliviadilan"),
+        );
+
+        panel.apply(
+            &ApiEvent::ModelInfo {
+                session_id: "session-a".into(),
+                provider: Some("OpenCode Go".into()),
+                model: Some("deepseek-v4-flash".into()),
+                reasoning_effort: None,
+                auth_method: Some("api_key".into()),
+                account_label: Some("xenking".into()),
+            },
+            cx,
+        );
+        check(panel, cx, "OpenCode Go · xenking · API key", Some("xenking"));
+
+        panel.apply(&runtime(None), cx);
+        check(panel, cx, "OpenCode Go · API key", None);
+    });
+}
+
 #[test]
 fn serving_account_labels_identify_the_actual_login() {
     assert_eq!(

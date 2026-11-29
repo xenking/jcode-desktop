@@ -724,6 +724,15 @@ mod tests {
     }
 
     #[test]
+    fn api_key_group_does_not_show_another_providers_key() {
+        let route = route("gpt-5.6-sol", "openai-api", 1);
+        assert_eq!(
+            group_label(&route_spec(&route), &from_routes(&[route]), Some("opencode-go:xenking")),
+            "OpenAI · API key"
+        );
+    }
+
+    #[test]
     fn three_saved_logins_of_one_provider_read_as_three_named_groups() {
         let login = |label: &str, detail: &str| {
             let mut route = route("claude-opus-5-5", &format!("claude-oauth@{label}"), 1);
@@ -744,7 +753,7 @@ mod tests {
         assert_eq!(details.len(), 3);
         let mut labels: Vec<String> = details
             .keys()
-            .map(|spec| group_label(spec, &details))
+            .map(|spec| group_label(spec, &details, None))
             .collect();
         labels.sort();
         assert_eq!(
@@ -782,6 +791,7 @@ mod tests {
             &details.keys().cloned().collect::<Vec<_>>(),
             &details,
             None,
+            None,
             &Default::default(),
             "",
         );
@@ -802,7 +812,7 @@ mod tests {
         let details = from_routes(&routes);
         let mut models: Vec<_> = details.keys().cloned().collect();
         models.push("openai-oauth:atlas-6".into());
-        let closed = grouped_rows(&models, &details, Some("atlas-1"), &Default::default(), "");
+        let closed = grouped_rows(&models, &details, Some("atlas-1"), None, &Default::default(), "");
         assert_eq!(
             closed.iter().map(|r| r.value.as_str()).collect::<Vec<_>>(),
             [
@@ -815,18 +825,18 @@ mod tests {
         assert!(closed[0].header.is_some());
         let key = closed[3].toggle.clone().unwrap();
         let expanded = [key].into_iter().collect();
-        let open = grouped_rows(&models, &details, Some("atlas-1"), &expanded, "");
+        let open = grouped_rows(&models, &details, Some("atlas-1"), None, &expanded, "");
         assert_eq!(open.len(), 7);
         assert_eq!(open[6].value, "Show fewer models");
-        let search = grouped_rows(&models, &details, None, &Default::default(), "ATLAS-2");
+        let search = grouped_rows(&models, &details, None, None, &Default::default(), "ATLAS-2");
         assert_eq!(search.len(), 1);
         assert_eq!(search[0].value, "/model openai-oauth:atlas-2");
         assert!(search[0].toggle.is_none());
         assert_eq!(
-            grouped_rows(&models, &details, None, &Default::default(), "oauth").len(),
+            grouped_rows(&models, &details, None, None, &Default::default(), "oauth").len(),
             6
         );
-        assert!(grouped_rows(&models, &details, None, &expanded, "missing").is_empty());
+        assert!(grouped_rows(&models, &details, None, None, &expanded, "missing").is_empty());
     }
 
     #[test]
@@ -1082,19 +1092,33 @@ pub(super) fn group_key(model: &str, details: &HashMap<String, ModelDetails>) ->
         .unwrap_or_else(|| "Other models".into())
 }
 
-fn group_label(model: &str, details: &HashMap<String, ModelDetails>) -> String {
+fn group_label(
+    model: &str,
+    details: &HashMap<String, ModelDetails>,
+    serving_account: Option<&str>,
+) -> String {
     let parts = header_parts(model, details);
-    if details.get(model).is_none() {
+    let Some(detail) = details.get(model) else {
         return parts.provider;
-    }
-    // The header shows the credential's quota, not a word for how it signs
-    // in. Only a key route says so, to tell it apart from the same
-    // provider's account route. A saved login says which one it is, so three
-    // Anthropic accounts never read as three identical groups.
+    };
     match parts.auth {
-        AuthKind::ApiKey => format!("{} · API key", parts.provider),
+        AuthKind::ApiKey => {
+            let label = detail
+                .account
+                .as_deref()
+                .or(serving_account)
+                .and_then(|account| {
+                    let provider = jcode_provider_core::route_pool_key(&detail.api_method)?;
+                    let (id, label) = account.split_once(':')?;
+                    (id.eq_ignore_ascii_case(&provider) && !label.is_empty()).then_some(label)
+                });
+            match label {
+                Some(label) => format!("{} · {label} · API key", parts.provider),
+                None => format!("{} · API key", parts.provider),
+            }
+        }
         AuthKind::CloudCredentials => format!("{} · Cloud", parts.provider),
-        _ => match details.get(model).and_then(|d| d.account_name.as_deref()) {
+        _ => match detail.account_name.as_deref() {
             Some(name) => format!("{} · {name}", parts.provider),
             None => parts.provider,
         },
@@ -1147,6 +1171,7 @@ pub(super) fn grouped_rows(
     models: &[String],
     details: &HashMap<String, ModelDetails>,
     current: Option<&str>,
+    serving_account: Option<&str>,
     expanded: &std::collections::HashSet<String>,
     query: &str,
 ) -> Vec<GroupRow> {
@@ -1181,7 +1206,7 @@ pub(super) fn grouped_rows(
             |model| {
                 format!(
                     "{} {}",
-                    group_label(model, details),
+                    group_label(model, details, serving_account),
                     group_key(model, details)
                 )
             },
@@ -1209,7 +1234,7 @@ pub(super) fn grouped_rows(
         for (_, members) in matched {
             for (index, model) in members.into_iter().enumerate() {
                 rows.push(GroupRow {
-                    header: (index == 0).then(|| group_label(&model, details)),
+                    header: (index == 0).then(|| group_label(&model, details, serving_account)),
                     value: format!("/model {model}"),
                     toggle: None,
                 });
@@ -1228,7 +1253,7 @@ pub(super) fn grouped_rows(
         };
         for (index, model) in visible.into_iter().enumerate() {
             rows.push(GroupRow {
-                header: (index == 0).then(|| group_label(&model, details)),
+                header: (index == 0).then(|| group_label(&model, details, serving_account)),
                 value: format!("/model {model}"),
                 toggle: None,
             });
@@ -1295,7 +1320,7 @@ mod grouping_performance_tests {
                 for query in [""] {
                     for current in [None, Some("provider:model-0199"), Some("model-0005")] {
                         assert_eq!(
-                            grouped_rows(&models, &details, current, expansion, query),
+                            grouped_rows(&models, &details, current, None, expansion, query),
                             legacy_grouped_rows(&models, &details, current, expansion, query),
                             "groups={group_count}, query={query}, current={current:?}",
                         );
@@ -1332,13 +1357,15 @@ mod grouping_performance_tests {
                     let current = Some(models[count - 1].as_str());
                     if query.is_empty() {
                         assert_eq!(
-                            grouped_rows(&models, &details, current, expansion, query),
+                            grouped_rows(&models, &details, current, None, expansion, query),
                             legacy_grouped_rows(&models, &details, current, expansion, query)
                         );
                     }
                     for (implementation, group) in [
                         ("legacy", legacy_grouped_rows as Grouping),
-                        ("indexed", grouped_rows as Grouping),
+                        ("indexed", (|models, details, current, expanded, query| {
+                            grouped_rows(models, details, current, None, expanded, query)
+                        }) as Grouping),
                     ] {
                         for _ in 0..20 {
                             black_box(group(&models, &details, current, expansion, query));
@@ -1406,7 +1433,7 @@ mod grouping_performance_tests {
                         || details.get(model).is_some_and(|detail| {
                             detail.model.to_ascii_lowercase().contains(&query)
                         })
-                        || group_label(model, details)
+                        || group_label(model, details, None)
                             .to_ascii_lowercase()
                             .contains(&query)
                         || key.to_ascii_lowercase().contains(&query)
@@ -1420,7 +1447,7 @@ mod grouping_performance_tests {
                 .enumerate()
             {
                 rows.push(GroupRow {
-                    header: (index == 0).then(|| group_label(&model, details)),
+                    header: (index == 0).then(|| group_label(&model, details, None)),
                     value: format!("/model {model}"),
                     toggle: None,
                 });

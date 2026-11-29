@@ -55,7 +55,14 @@ impl Panel {
                 !effort.is_empty() && (model.is_some() || self.draft_config.effort.is_some())
             })
             .map(str::to_string);
-        (pretty_model_label(model), effort)
+        let mut title = pretty_model_label(model);
+        if let Some(label) = &self.account_label
+            && self.serving_api_key_provider().is_some()
+        {
+            title.push_str(" · ");
+            title.push_str(label);
+        }
+        (title, effort)
     }
 
     /// The one-line notice for a remote session whose connection dropped.
