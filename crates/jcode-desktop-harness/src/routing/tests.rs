@@ -14,6 +14,22 @@ fn icon(account: &str) -> String {
     jcode_session_types::account_icon::account_icon(account, None)
 }
 
+#[test]
+fn routing_account_label_is_only_for_its_own_provider() {
+    assert_eq!(
+        account_label_for_provider("opencode-go:xenking", "opencode-go"),
+        Some("xenking")
+    );
+    assert_eq!(
+        account_label_for_provider("opencode-go", "opencode-go"),
+        None
+    );
+    assert_eq!(
+        account_label_for_provider("openrouter:xenking", "opencode-go"),
+        None
+    );
+}
+
 /// The icons the daemon resolves when `claude` has several accounts.
 fn with_default_icons(chip: RoutingChip) -> RoutingChip {
     chip.with_icons(|account| Some(icon(account)))

@@ -43,7 +43,7 @@ pub use local_runtime::controlled_runtime_socket;
 pub use protocol::*;
 pub use remote::{is_remote_session, remote_host, remote_session_id, session_address};
 pub use screenshot::{
-    GALLERY_FIXTURE_IMAGES, composer_picker_fixture_runtime,
+    GALLERY_FIXTURE_IMAGES, api_key_picker_fixture_runtime, composer_picker_fixture_runtime,
     gallery_fixture_image_id, routing_fixture_decision, routing_fixture_runtime,
 };
 pub use session::events::collection_reminder;

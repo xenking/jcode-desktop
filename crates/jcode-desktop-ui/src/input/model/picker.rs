@@ -329,6 +329,7 @@ impl PromptInput {
             &models,
             &self.model_details,
             serving.as_deref(),
+            self.current_account.as_deref(),
             &self.expanded_model_groups,
             query,
         )
@@ -378,6 +379,14 @@ impl PromptInput {
             });
         }
         rows
+    }
+
+    #[cfg(test)]
+    pub(crate) fn model_group_headers_for_test(&self) -> Vec<String> {
+        self.model_rows("")
+            .into_iter()
+            .filter_map(|row| row.header)
+            .collect()
     }
 
     /// Levels offered on a model row. `swarm` is a Jcode sentinel, not
@@ -543,6 +552,7 @@ impl PromptInput {
             &self.command_models,
             &self.model_details,
             serving.as_deref(),
+            self.current_account.as_deref(),
             &open,
             query,
         )

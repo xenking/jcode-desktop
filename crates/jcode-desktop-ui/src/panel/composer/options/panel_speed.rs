@@ -34,6 +34,17 @@ impl Panel {
         }
         let kind = match std::env::var("JCODE_DESKTOP_SCREENSHOT_COMPOSER_PICKER").as_deref() {
             Ok("model") => PickerKind::Model,
+            Ok("api-keys") => {
+                self.apply(
+                    &crate::harness::api_key_picker_fixture_runtime(
+                        &self.session_id,
+                        Some("xenking"),
+                    ),
+                    cx,
+                );
+                self.open_picker_search(PickerKind::Model, cx);
+                return;
+            }
             Ok("effort") => PickerKind::Effort,
             Ok("context") => {
                 if self.working_dir.is_none() {

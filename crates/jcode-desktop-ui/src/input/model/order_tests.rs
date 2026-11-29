@@ -87,7 +87,7 @@ fn expanded(details: &HashMap<String, ModelDetails>) -> Vec<(String, Vec<String>
         .map(|model| model_menu::group_key(model, details))
         .collect();
     let mut groups: Vec<(String, Vec<String>)> = Vec::new();
-    for row in grouped_rows(&models, details, None, &all_open, "") {
+    for row in grouped_rows(&models, details, None, None, &all_open, "") {
         let Some(spec) = row.value.strip_prefix("/model ") else {
             continue;
         };
@@ -200,7 +200,7 @@ fn collapsed_groups_lead_with_base_models_not_variants_or_aliases() {
     }
     let details = from_routes(&routes);
     let models: Vec<String> = details.keys().cloned().collect();
-    let rows = grouped_rows(&models, &details, None, &HashSet::new(), "");
+    let rows = grouped_rows(&models, &details, None, None, &HashSet::new(), "");
     let router: Vec<_> = rows
         .iter()
         .skip_while(|row| row.header.as_deref() != Some("OpenRouter · API key"))

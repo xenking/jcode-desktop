@@ -45,12 +45,48 @@ impl Panel {
                 chip.reason_text()
             )));
         }
-        let account = chip.account.clone();
-        self.input
-            .update(cx, |input, cx| input.set_current_account(Some(account), cx));
+        if let Some(provider) = self.serving_api_key_provider()
+            && jcode_session_types::account_icon::provider_of(&chip.account)
+                .eq_ignore_ascii_case(provider)
+        {
+            self.account_label = crate::routing::account_label_for_provider(&chip.account, provider)
+                .map(str::to_owned);
+        }
+        self.set_picker_serving_account(Some(chip.account.clone()), cx);
         if self.routing_chip.as_ref() != Some(&chip) {
             self.routing_chip = Some(chip);
             cx.notify();
+        }
+    }
+
+    pub(super) fn serving_api_key_provider(&self) -> Option<&str> {
+        let provider = self.provider.as_deref()?;
+        let profile =
+            jcode_base::provider_catalog::openai_compatible_profile_id_for_display_name(provider);
+        match self.auth_method.as_deref() {
+            Some("api key") => Some(profile.unwrap_or(provider)),
+            None => profile,
+            _ => None,
+        }
+    }
+
+    pub(super) fn sync_picker_serving_account(&self, cx: &mut Context<Self>) {
+        let account = self.account_label.as_deref().and_then(|label| {
+            let provider = self.provider.as_deref()?;
+            let id = self.serving_api_key_provider().map_or_else(
+                || crate::accounts::credential_id(provider, self.auth_method.as_deref()),
+                str::to_owned,
+            );
+            Some(format!("{id}:{label}"))
+        });
+        self.set_picker_serving_account(account, cx);
+    }
+
+    fn set_picker_serving_account(&self, account: Option<String>, cx: &mut Context<Self>) {
+        self.input
+            .update(cx, |input, cx| input.set_current_account(account.clone(), cx));
+        if let Some((PickerKind::Model, search)) = &self.picker_search {
+            search.update(cx, |input, cx| input.set_current_account(account, cx));
         }
     }
 
