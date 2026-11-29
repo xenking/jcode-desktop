@@ -1,5 +1,5 @@
 //! Read-only Jcode gateway status, independent of the managed machine transport.
-use jcode_base::{subscription_api, subscription_catalog};
+use jcode_base::subscription_catalog;
 use reqwest::{Client, StatusCode, Url};
 use serde::Deserialize;
 use std::time::Duration;
@@ -12,6 +12,8 @@ pub enum BackendHealth {
     Unreachable,
     Unavailable,
     InvalidBase,
+    /// No account backend is configured on this computer, so nothing was tried.
+    NotConfigured,
 }
 
 pub enum AccountAccess {
@@ -24,6 +26,7 @@ pub enum AccountAccess {
 pub struct VerifiedAccount {
     email: String,
     features: Vec<Feature>,
+    manage_url: Option<String>,
 }
 
 impl VerifiedAccount {
@@ -33,6 +36,11 @@ impl VerifiedAccount {
 
     pub fn features(&self) -> &[Feature] {
         &self.features
+    }
+
+    /// Where this backend lets the account manage its plan, when it says.
+    pub fn manage_url(&self) -> Option<&str> {
+        self.manage_url.as_deref()
     }
 }
 
@@ -83,6 +91,8 @@ struct HealthReply {
 struct MeReply {
     email: String,
     #[serde(default)]
+    manage_url: Option<String>,
+    #[serde(default)]
     capabilities: Capabilities,
 }
 
@@ -122,6 +132,9 @@ fn map_account(reply: MeReply) -> AccountAccess {
     AccountAccess::Verified(VerifiedAccount {
         email: email.to_owned(),
         features,
+        manage_url: reply
+            .manage_url
+            .filter(|url| url.starts_with("https://")),
     })
 }
 
@@ -203,11 +216,17 @@ async fn probe(base: &str, key: Option<&str>) -> Snapshot {
 }
 
 pub async fn load() -> Snapshot {
-    crate::network::run(async {
-        let base = subscription_api::configured_api_base();
-        let key = subscription_catalog::configured_api_key();
-        probe(&base, key.as_deref()).await
-    })
+    let Some(base) = subscription_catalog::configured_api_base()
+        .filter(|base| !base.trim().is_empty())
+    else {
+        return Snapshot {
+            origin: None,
+            health: BackendHealth::NotConfigured,
+            account: AccountAccess::Unavailable,
+        };
+    };
+    let key = subscription_catalog::configured_api_key();
+    crate::network::run(async move { probe(&base, key.as_deref()).await })
     .await
     .unwrap_or(Snapshot {
         origin: None,
@@ -222,6 +241,7 @@ pub fn screenshot_fixture() -> Snapshot {
         health: BackendHealth::Reachable("jcode-cloud".into()),
         account: AccountAccess::Verified(VerifiedAccount {
             email: "ada@example.com".into(),
+            manage_url: Some("https://cloud.example.com/account".into()),
             features: vec![
                 Feature::VoiceTranscription,
                 Feature::MemoryJev,

@@ -332,7 +332,7 @@ impl Workspace {
                                 .bg(Theme::global().wash(Ink::Warn, 0.16))
                                 .text_color(Theme::global().WARN)
                                 .hover(|el| el.bg(Theme::global().wash(Ink::Warn, 0.26)))
-                                .tooltip(crate::components::Tooltip::text("Opens Jcode pricing in your browser. Nothing is purchased here.").builder())
+                                .tooltip(crate::components::Tooltip::text("Opens the plan page your backend names. Nothing is purchased here.").builder())
                                 .on_click(move |_, _, cx| {
                                     cx.stop_propagation();
                                     cx.open_url(&url);

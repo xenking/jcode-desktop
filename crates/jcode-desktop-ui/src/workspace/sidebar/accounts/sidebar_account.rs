@@ -19,7 +19,8 @@ impl Workspace {
         } else {
             theme.TEXT_DIM
         };
-        let menu_open = signed_in && self.account_menu.is_open();
+        let account_off = !super::account_sign_in::backend_configured();
+        let menu_open = self.account_menu.is_open();
         // The block spells out whom it belongs to only on hover now.
         let account_tooltip = format!("{} · {}", account.title(show_email), account.detail());
 
@@ -57,7 +58,7 @@ impl Workspace {
                     .on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(move |this, _, window, cx| {
-                            if signed_in {
+                            if signed_in || account_off {
                                 this.toggle_account_menu(cx);
                                 return;
                             }
@@ -329,6 +330,20 @@ impl Workspace {
     pub(super) fn render_account_settings(&self, cx: &mut Context<Self>) -> gpui::Div {
         let connected = self.account_sign_in.is_connected();
         if !self.account_sign_in.offers_email() && !connected {
+            if !super::account_sign_in::backend_configured() {
+                return div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .py_3()
+                    .child(div().text_size(px(12.0)).child("Jcode account"))
+                    .child(
+                        div()
+                            .debug_selector(|| "settings-account-not-configured".into())
+                            .text_color(Theme::global().TEXT_DIM)
+                            .child("Not configured. Set JCODE_API_BASE to a Jcode backend to use account features."),
+                    );
+            }
             return div();
         }
         div()

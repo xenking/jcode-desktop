@@ -93,7 +93,6 @@ fn run(requested: bool) {
             error: anyhow::anyhow!("the updater unexpectedly stopped"),
         })
     });
-    crate::update_entry::report(crate::update_entry::RELEASE_VERSION, &result);
     set(match result {
         Ok(jcode_desktop_updater::Outcome::UpToDate { version }) => {
             if requested {

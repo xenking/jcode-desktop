@@ -72,7 +72,21 @@ fn percent_encode(value: &str) -> String {
     result
 }
 
-fn support_draft(provider: &str, model: &str) -> (String, String) {
+/// Where `/support` drafts its email. This fork ships no hosted support
+/// address, so an unset `JCODE_SUPPORT_EMAIL` leaves only the local draft.
+fn support_address() -> Option<String> {
+    std::env::var("JCODE_SUPPORT_EMAIL")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| {
+            value.contains('@')
+                && !value.chars().any(char::is_whitespace)
+                && !value.contains('?')
+                && !value.contains('&')
+        })
+}
+
+fn support_draft(provider: &str, model: &str, address: Option<&str>) -> (String, Option<String>) {
     // Deliberately excludes transcripts, credentials, account identity and file paths.
     let body = format!(
         "Describe your issue:\n\n\n--- Desktop diagnostics ---\nVersion: {}\nBuild: {}\nOS/Arch: {}/{}\nProvider: {}\nModel: {}\n\nPlease review this draft before sending. No conversation text or credentials were included.\n",
@@ -83,10 +97,12 @@ fn support_draft(provider: &str, model: &str) -> (String, String) {
         provider,
         model
     );
-    let url = format!(
-        "mailto:support@jcode.sh?subject=jcode%20Desktop%20support&body={}",
-        percent_encode(&body)
-    );
+    let url = address.map(|address| {
+        format!(
+            "mailto:{address}?subject=jcode%20Desktop%20support&body={}",
+            percent_encode(&body)
+        )
+    });
     (body, url)
 }
 
@@ -152,12 +168,18 @@ impl Panel {
             }),
             SpecialCommand::Usage(usage) => self.items.push(Item::Error(usage.into())),
             SpecialCommand::Support => {
+                let address = support_address();
                 let (body, url) = support_draft(
                     self.provider.as_deref().unwrap_or("unknown"),
                     self.model.as_deref().unwrap_or("unknown"),
+                    address.as_deref(),
                 );
-                cx.open_url(&url);
-                self.items.push(Item::Assistant(format!("Opened a support email draft for `support@jcode.sh`. Nothing was sent. If your mail app did not open, copy this draft:\n\n{body}")));
+                if let Some(url) = url {
+                    cx.open_url(&url);
+                    self.items.push(Item::Assistant(format!("Opened a support email draft for `{}`. Nothing was sent. If your mail app did not open, copy this draft:\n\n{body}", address.unwrap_or_default())));
+                } else {
+                    self.items.push(Item::Assistant(format!("No support address is configured on this computer. Set JCODE_SUPPORT_EMAIL to use `/support`; the diagnostic draft is below:\n\n{body}")));
+                }
             }
             SpecialCommand::Subscribe => {
                 // Composer dispatches OpenAccounts before pending-session handling.
@@ -426,11 +448,18 @@ mod tests {
     }
     #[test]
     fn mailto_encoding_does_not_allow_header_injection() {
-        let (body, url) = support_draft("provider&bcc=bad", "model\r\nBcc: bad");
+        let (body, url) = support_draft(
+            "provider&bcc=bad",
+            "model\r\nBcc: bad",
+            Some("support@example.com"),
+        );
+        let url = url.expect("a configured address yields a draft");
         assert!(body.contains("Version:"));
         assert!(!url.contains("&bcc="));
         assert!(!url.contains('\n'));
         assert!(url.contains("%26bcc%3Dbad"));
+        assert!(url.starts_with("mailto:support@example.com?"));
+        assert_eq!(support_draft("p", "m", None).1, None);
         assert_eq!(percent_encode("a b?#%"), "a%20b%3F%23%25");
     }
 }

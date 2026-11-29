@@ -458,9 +458,12 @@ impl Workspace {
                                     .debug_selector(|| "pending-cloud-account".into())
                                     .px_3().py_1().rounded_full().bg(theme.ACCENT_DIM)
                                     .cursor_pointer().child("Jcode account")
-                                    .on_click(|_, _, cx| {
+                                    .on_click(|_, window, cx| {
                                         cx.stop_propagation();
-                                        cx.open_url("https://jcode.sh/account");
+                                        window.dispatch_action(
+                                            Box::new(crate::ui_actions::OpenSettings),
+                                            cx,
+                                        );
                                     }))
                             })
                             .when(remote, |el| el.child(recover("pending-session-local", "Use this computer", true))),

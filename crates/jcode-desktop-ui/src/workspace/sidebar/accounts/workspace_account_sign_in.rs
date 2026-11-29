@@ -95,6 +95,15 @@ fn rehearsal() -> bool {
     std::env::var_os("JCODE_ONBOARDING_REHEARSAL").is_some()
 }
 
+/// Whether this launch has an account backend to talk to. With none configured
+/// the account features are off and nothing is requested.
+pub(super) fn backend_configured() -> bool {
+    cfg!(test)
+        || harness::screenshot_mode()
+        || jcode_base::subscription_catalog::configured_api_base()
+            .is_some_and(|base| !base.trim().is_empty())
+}
+
 /// Email sign-in for the Jcode account. Addresses detected in other coding
 /// agents' logins are offered first so most people only confirm one.
 const EMAIL_SIGN_IN: bool = true;
@@ -170,7 +179,9 @@ pub(super) fn offered_at_startup() -> bool {
     let connected = !fixture && auth::has_credentials();
     let preview = fixture
         && std::env::var("JCODE_DESKTOP_SCREENSHOT_ACCOUNT_SIGN_IN").as_deref() == Ok("1");
-    preview || should_offer(crate::config::account_sign_in_handled(), connected, fixture)
+    preview
+        || (backend_configured()
+            && should_offer(crate::config::account_sign_in_handled(), connected, fixture))
 }
 
 impl State {
@@ -179,7 +190,7 @@ impl State {
         let connected = !fixture && auth::has_credentials();
         Self {
             connected,
-            email: EMAIL_SIGN_IN,
+            email: EMAIL_SIGN_IN && backend_configured(),
             ..Self::default()
         }
     }
@@ -802,6 +813,17 @@ impl Workspace {
             return;
         }
         self.account_sign_in.error = None;
+        if !backend_configured() {
+            self.account_sign_in.error = Some(
+                "Jcode account is not configured on this computer. Set JCODE_API_BASE to a Jcode backend."
+                    .into(),
+            );
+            if let Some(input) = self.account_sign_in.input.clone() {
+                input.update(cx, |input, cx| input.set_content(email, cx));
+            }
+            cx.notify();
+            return;
+        }
         #[cfg(test)]
         let offline = self.account_sign_in.test_api_base.is_none();
         #[cfg(not(test))]

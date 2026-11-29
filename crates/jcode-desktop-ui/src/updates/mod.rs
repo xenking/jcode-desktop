@@ -272,7 +272,6 @@ pub fn ensure_release_check() {
         if std::env::var_os("JCODE_DESKTOP_LIVE_UPDATE_TEST").is_some() && packaged::supported() {
             *state = ReleaseStatus::Checking;
             drop(state);
-            report_active();
             packaged::schedule();
             return;
         }
@@ -296,7 +295,6 @@ pub fn ensure_release_check() {
     *state = ReleaseStatus::Checking;
     drop(state);
     note_change();
-    report_active();
     // Packaged builds without Sparkle download updates on their own, the same
     // way Sparkle does on macOS.
     if CHECK_NOW.load(Ordering::Acquire).is_null() && packaged::supported() {
@@ -390,17 +388,6 @@ pub fn request_paired(cx: &mut gpui::App) -> bool {
         return true;
     }
     false
-}
-
-/// Anonymous fleet version telemetry for a packaged build: at most once per day
-/// per version, honoring the user's telemetry opt-out. This is how we measure
-/// whether a release actually reaches users.
-fn report_active() {
-    let _ = std::thread::Builder::new()
-        .name("desktop-active".into())
-        .spawn(|| {
-            jcode_base::telemetry::record_desktop_active(crate::update_entry::RELEASE_VERSION)
-        });
 }
 
 /// Forget the cached release result so the next render checks again.

@@ -1208,7 +1208,7 @@ fn jcode_account_row_shows_daily_limits_and_upgrade_pill(cx: &mut gpui::TestAppC
     let usage = r#"{"providers":[{"provider_name":"Jcode subscription","limits":[
         {"name":"Memory recall (daily)","usage_percent":100.0,"reset_in":"19h 34m"},
         {"name":"Browser automation (daily)","usage_percent":0.1,"reset_in":"19h 34m"}
-      ],"extra_info":[["Plan","Plus"],["Upgrade","Pro raises daily limits: https://jcode.sh/pricing"]]}]}"#;
+      ],"extra_info":[["Plan","Plus"],["Upgrade","Pro raises daily limits: https://plans.example.com/pricing"]]}]}"#;
     workspace.update(vcx, |w, cx| {
         w.sidebar_view = SidebarView::Accounts;
         w.accounts = accounts::parse(
@@ -1233,7 +1233,7 @@ fn jcode_account_row_shows_daily_limits_and_upgrade_pill(cx: &mut gpui::TestAppC
         workspace.read_with(vcx, |w, _| w.accounts[0].upgrade_offer()),
         Some((
             "Pro raises daily limits".into(),
-            "https://jcode.sh/pricing".into()
+            "https://plans.example.com/pricing".into()
         ))
     );
     // Below the hint threshold `jcode usage` omits Upgrade and no pill renders.

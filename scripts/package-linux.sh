@@ -57,7 +57,7 @@ cat > "$DEBROOT/DEBIAN/control" <<EOF
 Package: jcode-desktop
 Version: ${VERSION//-/.}
 Architecture: $DEB_ARCH
-Maintainer: Jcode <support@jcode.sh>
+Maintainer: ${MAINTAINER:-Jcode}
 Depends: libxkbcommon0, libfontconfig1, libasound2t64 | libasound2, poppler-utils
 Description: Native desktop client for Jcode
  Includes the Jcode CLI and harness bridge.
