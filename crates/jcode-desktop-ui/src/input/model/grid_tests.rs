@@ -1,13 +1,17 @@
 //! The skill and mode picker draws each row as one fixed line, the name and
 //! then its description, at any window width.
-use super::*;
 use super::model_picker::row_paint;
+use super::*;
 
 struct Fixture(Entity<PromptInput>);
 
 impl Render for Fixture {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().pt(px(500.)).px(px(20.)).child(self.0.clone())
+        div()
+            .size_full()
+            .pt(px(500.))
+            .px(px(20.))
+            .child(self.0.clone())
     }
 }
 
@@ -21,7 +25,10 @@ fn skills() -> Vec<(String, String)> {
         ("selfdev", "Develop the fork"),
         ("swarm", "Coordinate\nseveral workers"),
         ("go-review", LONG),
-        ("clickhouse-architecture-advisor", "Design ClickHouse schemas"),
+        (
+            "clickhouse-architecture-advisor",
+            "Design ClickHouse schemas",
+        ),
         ("quiet", "Brief"),
     ]
     .into_iter()
@@ -68,10 +75,20 @@ fn each_row_is_one_line_with_its_description_right_after_the_name(cx: &mut gpui:
                     vcx.debug_bounds(Box::leak(format!("{selector}-{index}").into_boxed_str()))
                         .unwrap_or_else(|| panic!("{selector} {index} painted at {width}"))
                 };
-                let (row, name, help) =
-                    (bounds("slash-command-row"), bounds("picker-name"), bounds("picker-help"));
-                assert_eq!(row.size.height, px(32.), "row {index} at {width} is not one line");
-                assert!(help.right() <= row.right(), "clipped at {width}: {help:?} in {row:?}");
+                let (row, name, help) = (
+                    bounds("slash-command-row"),
+                    bounds("picker-name"),
+                    bounds("picker-help"),
+                );
+                assert_eq!(
+                    row.size.height,
+                    px(32.),
+                    "row {index} at {width} is not one line"
+                );
+                assert!(
+                    help.right() <= row.right(),
+                    "clipped at {width}: {help:?} in {row:?}"
+                );
                 assert!(
                     help.left() >= name.right() && help.left() - name.right() < px(40.),
                     "description {index} is not beside its name at {width}: {name:?} {help:?}"
@@ -86,9 +103,15 @@ fn selecting_a_name_and_description_row_lightens_it_and_keeps_its_ink() {
     let theme = crate::theme::Theme::global();
     let (idle_fill, idle_ink) = row_paint(true, false, true, theme);
     let (fill, ink) = row_paint(true, true, true, theme);
-    assert_eq!(ink, idle_ink, "the name keeps its colour under the selection");
+    assert_eq!(
+        ink, idle_ink,
+        "the name keeps its colour under the selection"
+    );
     assert_ne!(ink, theme.BG, "no dark text on a bright bar");
-    assert!(fill.a > idle_fill.a && fill.a < 0.2, "a faint wash, not a solid bar: {fill:?}");
+    assert!(
+        fill.a > idle_fill.a && fill.a < 0.2,
+        "a faint wash, not a solid bar: {fill:?}"
+    );
     // Rows that still invert (models, efforts) are untouched.
     assert_eq!(row_paint(false, true, false, theme), (theme.TEXT, theme.BG));
 }
@@ -111,7 +134,11 @@ fn moving_the_selection_never_resizes_or_moves_the_list(cx: &mut gpui::TestAppCo
     };
     let first = layout(cx, 0);
     for selected in 1..5 {
-        assert_eq!(first, layout(cx, selected), "selection {selected} re-laid the list out");
+        assert_eq!(
+            first,
+            layout(cx, selected),
+            "selection {selected} re-laid the list out"
+        );
     }
 }
 

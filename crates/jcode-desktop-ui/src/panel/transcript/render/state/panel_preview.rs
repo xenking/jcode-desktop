@@ -177,13 +177,13 @@ impl Panel {
                     .available_models
                     .iter()
                     .any(|available| available == model)
-                {
-                    self.model = Some(model.to_string());
-                    self.items.push(Item::Assistant(format!(
+            {
+                self.model = Some(model.to_string());
+                self.items.push(Item::Assistant(format!(
                         "Offline preview: selected `{model}` locally. No account or session was changed."
                     )));
-                    self.close_model_picker(cx);
-                }
+                self.close_model_picker(cx);
+            }
         }
         cx.notify();
         true

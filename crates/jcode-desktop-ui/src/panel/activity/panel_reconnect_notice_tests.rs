@@ -122,10 +122,21 @@ fn reload_recovery_shows_activity_until_output_or_completion(cx: &mut gpui::Test
 fn attach_timeout_reconnect_keeps_transcript_free_of_error_cards(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = cx.add_window_view(|_, cx| active_panel(cx));
     panel.update(vcx, |panel, cx| {
-        panel.connection_lost("timeout: no reply to attach_session within 30s; reconnecting", cx);
+        panel.connection_lost(
+            "timeout: no reply to attach_session within 30s; reconnecting",
+            cx,
+        );
         assert!(panel.status.starts_with("lost:"));
-        assert!(notices(panel).is_empty(), "temporary reconnect must not stop the turn");
-        assert!(!panel.items.iter().any(|item| matches!(item, Item::Error(_) | Item::RuntimeError { .. })));
+        assert!(
+            notices(panel).is_empty(),
+            "temporary reconnect must not stop the turn"
+        );
+        assert!(
+            !panel
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Error(_) | Item::RuntimeError { .. }))
+        );
         replay_processing_and_usage(panel, cx);
         assert!(notices(panel).is_empty());
     });

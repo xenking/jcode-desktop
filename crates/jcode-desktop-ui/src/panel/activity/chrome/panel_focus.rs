@@ -2,7 +2,6 @@
 use super::*;
 
 impl Panel {
-
     pub(super) fn resume_typing(
         &self,
         event: &gpui::KeyDownEvent,

@@ -12,32 +12,60 @@ pub(super) struct Files;
 
 impl Files {
     pub(super) fn wire(files: &[crate::input::SubmittedFile]) -> Vec<jcode_sdk::api::Attachment> {
-        files.iter().map(|file| jcode_sdk::api::Attachment::File {
-            name: file.name.clone(),
-            mime: file.mime.clone(),
-            size: file.size,
-            data: Some(file.data.clone()),
-            path: None,
-        }).collect()
+        files
+            .iter()
+            .map(|file| jcode_sdk::api::Attachment::File {
+                name: file.name.clone(),
+                mime: file.mime.clone(),
+                size: file.size,
+                data: Some(file.data.clone()),
+                path: None,
+            })
+            .collect()
     }
 
-    pub(super) fn restorable(attachments: &[jcode_sdk::api::Attachment]) -> Option<Vec<crate::input::SubmittedFile>> {
-        attachments.iter().map(|attachment| match attachment {
-            jcode_sdk::api::Attachment::File { name, mime, size, data: Some(data), path: None } => Some(crate::input::SubmittedFile {
-                name: name.clone(), mime: mime.clone(), size: *size, data: data.clone(),
-            }),
-            _ => None,
-        }).collect()
+    pub(super) fn restorable(
+        attachments: &[jcode_sdk::api::Attachment],
+    ) -> Option<Vec<crate::input::SubmittedFile>> {
+        attachments
+            .iter()
+            .map(|attachment| match attachment {
+                jcode_sdk::api::Attachment::File {
+                    name,
+                    mime,
+                    size,
+                    data: Some(data),
+                    path: None,
+                } => Some(crate::input::SubmittedFile {
+                    name: name.clone(),
+                    mime: mime.clone(),
+                    size: *size,
+                    data: data.clone(),
+                }),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Files a local queue entry can hold: every attachment with inline bytes.
-    pub(super) fn captured(attachments: &[jcode_sdk::api::Attachment]) -> Vec<crate::input::SubmittedFile> {
+    pub(super) fn captured(
+        attachments: &[jcode_sdk::api::Attachment],
+    ) -> Vec<crate::input::SubmittedFile> {
         attachments
             .iter()
             .filter_map(|attachment| match attachment {
-                jcode_sdk::api::Attachment::File { name, mime, size, data: Some(data), .. } => {
-                    Some(crate::input::SubmittedFile { name: name.clone(), mime: mime.clone(), size: *size, data: data.clone() })
-                }
+                jcode_sdk::api::Attachment::File {
+                    name,
+                    mime,
+                    size,
+                    data: Some(data),
+                    ..
+                } => Some(crate::input::SubmittedFile {
+                    name: name.clone(),
+                    mime: mime.clone(),
+                    size: *size,
+                    data: data.clone(),
+                }),
                 _ => None,
             })
             .collect()
@@ -124,8 +152,6 @@ struct QueuedPrompt {
     send_now: bool,
 }
 
-
-
 fn default_follow_up() -> bool {
     true
 }
@@ -143,15 +169,27 @@ impl Delivery {
         }
     }
 
-    fn combine(prompts: Vec<QueuedPrompt>) -> (String, Vec<(String, String)>, Vec<crate::input::SubmittedFile>) {
+    fn combine(
+        prompts: Vec<QueuedPrompt>,
+    ) -> (
+        String,
+        Vec<(String, String)>,
+        Vec<crate::input::SubmittedFile>,
+    ) {
         let mut content = Vec::new();
         let mut images = Vec::new();
         let mut files = Vec::new();
         for prompt in prompts {
             let mut text = prompt.content;
             for n in (1..=prompt.images.len()).rev() {
-                text = text.replace(&format!("[#image {n}]"), &format!("[#image {}]", n + images.len()));
-                text = text.replace(&format!("[image {n}]"), &format!("[image {}]", n + images.len()));
+                text = text.replace(
+                    &format!("[#image {n}]"),
+                    &format!("[#image {}]", n + images.len()),
+                );
+                text = text.replace(
+                    &format!("[image {n}]"),
+                    &format!("[image {}]", n + images.len()),
+                );
             }
             content.push(text);
             images.extend(prompt.images);
@@ -220,7 +258,11 @@ impl Panel {
 
     /// Up in an empty composer opens the newest queued message for editing in
     /// its own row. The composer keeps focus-free and its draft untouched.
-    pub(super) fn queue_recall_prev(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn queue_recall_prev(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.prompt_queue.queued_edit.is_some()
             || !self.input.read(cx).is_focused(window)
             || !self.input.read(cx).is_blank()
@@ -229,7 +271,8 @@ impl Panel {
         }
         if !self.prompt_queue.prompts.is_empty() {
             self.edit_local_queued_prompt(self.prompt_queue.prompts.len() - 1, window, cx);
-        } else if self.prompt_queue.remote_editing_supported && !self.prompt_queue.remote.is_empty() {
+        } else if self.prompt_queue.remote_editing_supported && !self.prompt_queue.remote.is_empty()
+        {
             self.begin_queued_prompt_edit(self.prompt_queue.remote.len() - 1, window, cx);
         } else {
             return false;
@@ -239,13 +282,24 @@ impl Panel {
 
     /// Open a daemon-queued message for editing in its row. The daemon holds
     /// it so it cannot be delivered mid-edit; it keeps its slot and mode.
-    pub(super) fn begin_queued_prompt_edit(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(prompt) = self.prompt_queue.remote.get(index).cloned() else { return };
+    pub(super) fn begin_queued_prompt_edit(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(prompt) = self.prompt_queue.remote.get(index).cloned() else {
+            return;
+        };
         let after_yield = prompt.mode == jcode_sdk::api::QueuedPromptMode::AfterYield;
         self.open_queue_editor(
             QueueEditTarget::Remote(prompt.client_id),
             (prompt.content, prompt.images, prompt.attachments),
-            (prompt.active_skill, after_yield, prompt.mode == jcode_sdk::api::QueuedPromptMode::Queue),
+            (
+                prompt.active_skill,
+                after_yield,
+                prompt.mode == jcode_sdk::api::QueuedPromptMode::Queue,
+            ),
             Some(window),
             cx,
         );
@@ -253,8 +307,15 @@ impl Panel {
 
     /// Open a locally held message for editing in its row. It stays in the
     /// queue at the same index; the local queue waits until the edit ends.
-    pub(super) fn edit_local_queued_prompt(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(prompt) = self.prompt_queue.prompts.get(index).cloned() else { return };
+    pub(super) fn edit_local_queued_prompt(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(prompt) = self.prompt_queue.prompts.get(index).cloned() else {
+            return;
+        };
         self.open_queue_editor(
             QueueEditTarget::Local(index),
             (prompt.content, prompt.images, Files::wire(&prompt.files)),
@@ -268,7 +329,11 @@ impl Panel {
     fn open_queue_editor(
         &mut self,
         target: QueueEditTarget,
-        (content, images, attachments): (String, Vec<(String, String)>, Vec<jcode_sdk::api::Attachment>),
+        (content, images, attachments): (
+            String,
+            Vec<(String, String)>,
+            Vec<jcode_sdk::api::Attachment>,
+        ),
         (active_skill, after_yield, fifo_queue): (Option<String>, bool, bool),
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
@@ -364,7 +429,11 @@ impl Panel {
     }
 
     /// Esc or Cancel: leave the row exactly as it was and release the hold.
-    pub(super) fn cancel_queued_prompt_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn cancel_queued_prompt_edit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(edit) = self
             .prompt_queue
             .queued_edit
@@ -390,13 +459,22 @@ impl Panel {
         if !self.queue_connection_ready() || !self.prompt_queue.remote_supported {
             return;
         }
-        let Some(edit) = self.prompt_queue.queued_edit.take() else { return };
+        let Some(edit) = self.prompt_queue.queued_edit.take() else {
+            return;
+        };
         let (content, images, attachments) = edit.input.read(cx).queued_edit_payload();
         if content.trim().is_empty() && images.is_empty() && attachments.is_empty() {
             self.prompt_queue.queued_edit = Some(edit);
             return;
         }
-        self.send_remote_prompt_with_attachments(content, images, attachments, Delivery::mode(edit.after_yield, edit.fifo_queue), edit.active_skill, cx);
+        self.send_remote_prompt_with_attachments(
+            content,
+            images,
+            attachments,
+            Delivery::mode(edit.after_yield, edit.fifo_queue),
+            edit.active_skill,
+            cx,
+        );
         self.focus_input(window, cx);
     }
 
@@ -436,8 +514,10 @@ impl Panel {
     /// Keep a local edit pointing at the same message after another local
     /// message left the queue.
     fn local_queue_removed(&mut self, removed: usize) {
-        if let Some(QueuedPromptEditState { target: QueueEditTarget::Local(index), .. }) =
-            self.prompt_queue.queued_edit.as_mut()
+        if let Some(QueuedPromptEditState {
+            target: QueueEditTarget::Local(index),
+            ..
+        }) = self.prompt_queue.queued_edit.as_mut()
             && removed < *index
         {
             *index -= 1;
@@ -445,8 +525,10 @@ impl Panel {
     }
 
     fn local_queue_swapped(&mut self, a: usize, b: usize) {
-        if let Some(QueuedPromptEditState { target: QueueEditTarget::Local(index), .. }) =
-            self.prompt_queue.queued_edit.as_mut()
+        if let Some(QueuedPromptEditState {
+            target: QueueEditTarget::Local(index),
+            ..
+        }) = self.prompt_queue.queued_edit.as_mut()
         {
             if *index == a {
                 *index = b;
@@ -498,15 +580,23 @@ impl Panel {
     /// hold the daemon dropped with a lost connection, and keep the text with
     /// a note if the message left the queue before the edit was saved.
     fn sync_queued_edit_snapshot(&mut self, cx: &mut Context<Self>) {
-        let Some(QueuedPromptEditState { target: QueueEditTarget::Remote(id), phase, .. }) =
-            self.prompt_queue.queued_edit.as_mut()
+        let Some(QueuedPromptEditState {
+            target: QueueEditTarget::Remote(id),
+            phase,
+            ..
+        }) = self.prompt_queue.queued_edit.as_mut()
         else {
             return;
         };
         if *phase != QueueEditPhase::Editing {
             return;
         }
-        match self.prompt_queue.remote.iter().find(|prompt| &prompt.client_id == id) {
+        match self
+            .prompt_queue
+            .remote
+            .iter()
+            .find(|prompt| &prompt.client_id == id)
+        {
             Some(prompt) if !prompt.editing => {
                 let id = id.clone();
                 self.set_queue_edit_hold(&id, true);
@@ -657,7 +747,117 @@ impl Panel {
         cx.notify();
     }
 
-    pub(super) fn has_queued_prompts(&self) -> bool {
+    /// Replace a missing/evicted runtime session in place with a pending draft
+    /// while preserving focus, composer text, attachments, and unaccepted sends.
+    pub(crate) fn heal_missing_session(
+        &mut self,
+        request_id: String,
+        working_dir: Option<String>,
+        unaccepted_files: &mut Vec<(String, Vec<jcode_sdk::api::Attachment>)>,
+        cx: &mut Context<Self>,
+    ) -> String {
+        let mut pending_indices: Vec<usize> = self.pending_users.drain(..).collect();
+        pending_indices.sort_unstable();
+        pending_indices.dedup();
+        let pending_set: HashSet<usize> = pending_indices.iter().copied().collect();
+
+        let mut remove = HashSet::new();
+        let mut rescued = Vec::new();
+        for user_index in pending_indices {
+            let Some(Item::User(content)) = self.items.get(user_index) else {
+                continue;
+            };
+            remove.insert(user_index);
+            let mut images = Vec::new();
+            let mut next = user_index + 1;
+            while !pending_set.contains(&next) {
+                match self.items.get(next) {
+                    Some(Item::Image(image))
+                        if image.source == jcode_sdk::RenderedImageSource::UserInput =>
+                    {
+                        images.push((image.media_type.clone(), image.data.clone()));
+                        remove.insert(next);
+                        next += 1;
+                    }
+                    _ => break,
+                }
+            }
+            let files = unaccepted_files
+                .iter()
+                .position(|(sent, _)| sent == content)
+                .map(|offset| Files::captured(&unaccepted_files.remove(offset).1))
+                .unwrap_or_default();
+            rescued.push(QueuedPrompt {
+                content: content.clone(),
+                images,
+                files,
+                active_skill: self.active_skill.clone(),
+                after_yield: true,
+                fifo_queue: false,
+                send_now: false,
+            });
+        }
+        for (index, item) in self.items.iter().enumerate() {
+            if matches!(item, Item::Stopped(notice) if notice.provisional) {
+                remove.insert(index);
+            }
+        }
+        if !remove.is_empty() {
+            let old_items = std::mem::take(&mut *self.items);
+            let mut new_items = Vec::with_capacity(old_items.len().saturating_sub(remove.len()));
+            let mut remap = HashMap::new();
+            for (old_index, item) in old_items.into_iter().enumerate() {
+                if !remove.contains(&old_index) {
+                    let new_index = new_items.len();
+                    remap.insert(old_index, new_index);
+                    new_items.push(item);
+                }
+            }
+            *self.items = new_items;
+            self.accepted_users = std::mem::take(&mut self.accepted_users)
+                .into_iter()
+                .filter_map(|(old_index, at)| remap.get(&old_index).map(|&idx| (idx, at)))
+                .collect();
+            self.user_times = std::mem::take(&mut self.user_times)
+                .into_iter()
+                .filter_map(|(old, at)| remap.get(&old).map(|&new| (new, at)))
+                .collect();
+            self.transcript_measurements.invalidate();
+        }
+        rescued.append(&mut self.prompt_queue.steered);
+        self.prompt_queue.remote.clear();
+        self.prompt_queue.replay_pending_on_connect = !self.prompt_queue.pending_remote.is_empty();
+        if !rescued.is_empty() {
+            rescued.append(&mut self.prompt_queue.prompts);
+            self.prompt_queue.prompts = rescued;
+        }
+        if !self.prompt_queue.prompts.is_empty() {
+            self.prompt_queue.waiting_for_connection = true;
+            self.prompt_queue.paused = false;
+            self.prompt_queue.resume_after_retry = false;
+        }
+        let previous = std::mem::replace(&mut self.session_id, request_id);
+        if let Some(dir) = working_dir {
+            self.working_dir = Some(dir);
+        }
+        self.finish_response();
+        self.status = "Starting fresh session…".into();
+        self.history_loaded = false;
+        self.reconnect_response = None;
+        self.restored_transcript = false;
+        self.provisional_items = 0;
+        self.provisional_task = None;
+        self.awaiting_persisted = false;
+        if self.items.is_empty() && custom_session_title(&previous, self.title.as_ref()).is_none() {
+            self.title = "New session".into();
+        }
+        self.input
+            .update(cx, |input, cx| input.set_pending_session(true, cx));
+        cx.notify();
+        previous
+    }
+
+    pub(crate) fn has_queued_prompts(&self) -> bool {
         !self.prompt_queue.prompts.is_empty()
             || !self.prompt_queue.remote.is_empty()
             || !self.prompt_queue.pending_remote.is_empty()
@@ -784,7 +984,9 @@ impl Panel {
     /// file sent inline, as a user would see it while editing.
     pub(crate) fn seed_screenshot_queue_edit(&mut self, cx: &mut Context<Self>) {
         const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAKElEQVR42mN4tioADbnlnUBDxKhhGMYGkacNU81wNmg0HY2mIyoYBADRwYUfM0edPAAAAABJRU5ErkJggg==";
-        let Some(prompt) = self.prompt_queue.remote.first_mut() else { return };
+        let Some(prompt) = self.prompt_queue.remote.first_mut() else {
+            return;
+        };
         prompt.content = "Compare the layout in [#image 1] with the spec, then:\n- fix the spacing in the header\n- keep the footer as it is\n- check the log for the crash".into();
         prompt.images = vec![("image/png".into(), PNG.into())];
         prompt.attachments = vec![
@@ -808,7 +1010,11 @@ impl Panel {
         self.open_queue_editor(
             QueueEditTarget::Remote(prompt.client_id),
             (prompt.content, prompt.images, prompt.attachments),
-            (prompt.active_skill, after_yield, prompt.mode == jcode_sdk::api::QueuedPromptMode::Queue),
+            (
+                prompt.active_skill,
+                after_yield,
+                prompt.mode == jcode_sdk::api::QueuedPromptMode::Queue,
+            ),
             None,
             cx,
         );
@@ -987,7 +1193,12 @@ impl Panel {
         if !self.prompt_queue.remote_supported
             && mode == jcode_sdk::api::QueuedPromptMode::Queue
             && self.local_edit_index().is_none()
-            && self.prompt_queue.prompts.iter().filter(|p| p.fifo_queue).all(|p| p.active_skill.is_none())
+            && self
+                .prompt_queue
+                .prompts
+                .iter()
+                .filter(|p| p.fifo_queue)
+                .all(|p| p.active_skill.is_none())
         {
             let mut prompts = Vec::new();
             let mut index = 0;
@@ -1024,7 +1235,9 @@ impl Panel {
         }
         let mut index = 0;
         while let Some(prompt) = self.prompt_queue.prompts.get(index) {
-            if Delivery::mode(prompt.after_yield, prompt.fifo_queue) != mode || self.local_edit_index() == Some(index) {
+            if Delivery::mode(prompt.after_yield, prompt.fifo_queue) != mode
+                || self.local_edit_index() == Some(index)
+            {
                 index += 1;
                 continue;
             }
@@ -1105,7 +1318,14 @@ impl Panel {
             && !self.prompt_queue.waiting_for_connection
             && !self.queue_transport_lost();
         if reachable && self.prompt_queue.remote_supported {
-            let id = self.send_remote_prompt_with_files(content, images, files, jcode_sdk::api::QueuedPromptMode::AfterYield, self.active_skill.clone(), cx);
+            let id = self.send_remote_prompt_with_files(
+                content,
+                images,
+                files,
+                jcode_sdk::api::QueuedPromptMode::AfterYield,
+                self.active_skill.clone(),
+                cx,
+            );
             self.interrupt_queued_prompts(vec![id], cx);
         } else if reachable && self.history_loaded && self.active_skill.is_none() {
             // A legacy runtime has no daemon queue to name a prompt in. A
@@ -1143,7 +1363,9 @@ impl Panel {
             self.prompt_queue.send_now_generation.wrapping_add(1);
         let generation = self.prompt_queue.send_now_generation;
         for id in &ids {
-            self.prompt_queue.send_now_pending.insert(id.clone(), generation);
+            self.prompt_queue
+                .send_now_pending
+                .insert(id.clone(), generation);
         }
         let pending_ids = ids.clone();
         self.bridge.send(Command::InterruptQueuedPrompts {
@@ -1185,7 +1407,14 @@ impl Panel {
         active_skill: Option<String>,
         cx: &mut Context<Self>,
     ) -> String {
-        self.send_remote_prompt_with_attachments(content, images, Files::wire(&files), mode, active_skill, cx)
+        self.send_remote_prompt_with_attachments(
+            content,
+            images,
+            Files::wire(&files),
+            mode,
+            active_skill,
+            cx,
+        )
     }
 
     /// Hand a prompt to the daemon queue and return its client id.
@@ -1320,11 +1549,16 @@ impl Panel {
         let index = self.items.len();
         self.items.push(Item::User(content));
         self.stamp_user(index);
-        self.items.extend(images.into_iter().enumerate().map(|(offset, (media_type, data))| {
-            let mut image = TranscriptImage::new(media_type, data, None);
-            image.provisional_image_ordinal = Some(image_base.saturating_add(offset + 1));
-            Item::Image(image)
-        }));
+        self.items.extend(
+            images
+                .into_iter()
+                .enumerate()
+                .map(|(offset, (media_type, data))| {
+                    let mut image = TranscriptImage::new(media_type, data, None);
+                    image.provisional_image_ordinal = Some(image_base.saturating_add(offset + 1));
+                    Item::Image(image)
+                }),
+        );
         self.pending_users.push_back(index);
         crate::sounds::play(crate::sounds::Cue::Sent, cx);
         self.stick_to_bottom = true;
@@ -1654,7 +1888,13 @@ impl Panel {
             self.prompt_queue.waiting_for_connection = false;
             self.prompt_queue.paused = false;
             self.prompt_queue.auto_poke.start(self.items.len());
-            self.send_prompt_with_skill_files(prompt.content, prompt.images, prompt.files, prompt.active_skill, cx);
+            self.send_prompt_with_skill_files(
+                prompt.content,
+                prompt.images,
+                prompt.files,
+                prompt.active_skill,
+                cx,
+            );
             cx.notify();
             return Vec::new();
         }
@@ -1669,7 +1909,11 @@ impl Panel {
         let prompts = if self.prompt_queue.remote_supported || batch {
             std::mem::take(&mut self.prompt_queue.prompts)
         } else {
-            let count = self.prompt_queue.prompts.iter().position(|prompt| prompt.fifo_queue)
+            let count = self
+                .prompt_queue
+                .prompts
+                .iter()
+                .position(|prompt| prompt.fifo_queue)
                 .map_or(self.prompt_queue.prompts.len(), |index| index.max(1));
             self.prompt_queue.prompts.drain(..count).collect()
         };
@@ -1711,9 +1955,8 @@ impl Panel {
     /// goes out directly once the session is reachable, steering a running
     /// turn. The rest of the local queue keeps waiting for the turn to end.
     fn send_legacy_prompts_now(&mut self, cx: &mut Context<Self>) {
-        let reachable = self.status == "idle"
-            || self.status == "connected"
-            || self.activity_active();
+        let reachable =
+            self.status == "idle" || self.status == "connected" || self.activity_active();
         if !reachable {
             return;
         }
@@ -1727,7 +1970,13 @@ impl Panel {
             let prompt = self.prompt_queue.prompts.remove(index);
             self.prompt_queue.waiting_for_connection = false;
             self.prompt_queue.auto_poke.start(self.items.len());
-            self.send_prompt_with_skill_files(prompt.content, prompt.images, prompt.files, None, cx);
+            self.send_prompt_with_skill_files(
+                prompt.content,
+                prompt.images,
+                prompt.files,
+                None,
+                cx,
+            );
             cx.notify();
         }
     }
@@ -1757,7 +2006,13 @@ impl Panel {
         }
         let prompt = self.prompt_queue.prompts.remove(index);
         self.local_queue_removed(index);
-        self.send_prompt_with_skill_files(prompt.content, prompt.images, prompt.files, prompt.active_skill, cx);
+        self.send_prompt_with_skill_files(
+            prompt.content,
+            prompt.images,
+            prompt.files,
+            prompt.active_skill,
+            cx,
+        );
         cx.notify();
     }
 
@@ -1853,28 +2108,28 @@ impl Panel {
         let text = gpui::StyledText::new(display).with_highlights(highlights);
         let layout = text.layout().clone();
         let panel = cx.entity().downgrade();
-        let text = gpui::InteractiveText::new("queue-expanded-images", text)
-            .on_click(ranges, move |index, window, cx| {
+        let text = gpui::InteractiveText::new("queue-expanded-images", text).on_click(
+            ranges,
+            move |index, window, cx| {
                 if let Some(image) = images.get(index) {
                     let _ = panel.update(cx, |panel, cx| {
                         panel.open_image_preview(image.clone(), window, cx);
                     });
                     cx.stop_propagation();
                 }
-            });
-        body.child(
-            div().relative().text_size(px(13.)).child(text).child(
-                crate::image_chip::PositionedChips::with_selectors(
-                    layout,
-                    chips,
-                    (
-                        "queue-expanded-image-chip",
-                        "queue-expanded-image-thumbnail",
-                        "queue-expanded-image-label",
-                    ),
+            },
+        );
+        body.child(div().relative().text_size(px(13.)).child(text).child(
+            crate::image_chip::PositionedChips::with_selectors(
+                layout,
+                chips,
+                (
+                    "queue-expanded-image-chip",
+                    "queue-expanded-image-thumbnail",
+                    "queue-expanded-image-label",
                 ),
             ),
-        )
+        ))
         .into_any_element()
     }
 }

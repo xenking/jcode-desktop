@@ -71,7 +71,6 @@ impl Workspace {
             cx.reduce_motion() || crate::config::get().appearance.reduce_motion,
         )
     }
-
 }
 
 #[cfg(test)]

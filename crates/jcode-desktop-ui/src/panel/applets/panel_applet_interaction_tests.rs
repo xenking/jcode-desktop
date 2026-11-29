@@ -123,11 +123,13 @@ fn session_tasks_follow_todo_events_without_applet_revision(cx: &mut gpui::TestA
     assert!(vcx.debug_bounds("task-count-0/0").is_some());
     vcx.update(|_, cx| {
         cx.set_global(crate::applet_view::CatalogTasks {
-            rows: Rc::new([(
-                "session-a".into(),
-                vec![("Saved task".into(), "completed".into())],
-            )]
-            .into()),
+            rows: Rc::new(
+                [(
+                    "session-a".into(),
+                    vec![("Saved task".into(), "completed".into())],
+                )]
+                .into(),
+            ),
             progress: Rc::new([("session-a".into(), (1, 1))].into()),
         })
     });
@@ -188,12 +190,13 @@ fn session_tasks_follow_todo_events_without_applet_revision(cx: &mut gpui::TestA
 }
 
 #[gpui::test]
-fn workspace_catalog_todos_only_refresh_the_panel_whose_rows_changed(cx: &mut gpui::TestAppContext) {
+fn workspace_catalog_todos_only_refresh_the_panel_whose_rows_changed(
+    cx: &mut gpui::TestAppContext,
+) {
     use crate::harness::{CatalogTodos, Update};
     use crate::workspace::Workspace;
-    let (other_window, _) = cx.add_window_view(|_, cx| {
-        Workspace::for_test(crate::learning::Coach::new(), cx)
-    });
+    let (other_window, _) =
+        cx.add_window_view(|_, cx| Workspace::for_test(crate::learning::Coach::new(), cx));
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace = Workspace::for_test(crate::learning::Coach::new(), cx);
         workspace.push_test_panel("tasks-session", cx);
@@ -221,7 +224,11 @@ fn workspace_catalog_todos_only_refresh_the_panel_whose_rows_changed(cx: &mut gp
     });
     vcx.run_until_parked();
     let catalog = |name: &str| CatalogTodos {
-        rows: [("tasks-session".into(), vec![(name.into(), "completed".into())])].into(),
+        rows: [(
+            "tasks-session".into(),
+            vec![(name.into(), "completed".into())],
+        )]
+        .into(),
         progress: [("tasks-session".into(), (1, 1))].into(),
         unfinished: Vec::new(),
     };
@@ -233,7 +240,10 @@ fn workspace_catalog_todos_only_refresh_the_panel_whose_rows_changed(cx: &mut gp
         cx.notify();
     });
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("applet-table-row-First|completed").is_some());
+    assert!(
+        vcx.debug_bounds("applet-table-row-First|completed")
+            .is_some()
+    );
     let count = |panel: &Entity<Panel>| crate::render_stats::test_renders::count(panel.entity_id());
     let before = (count(&related), count(&unrelated));
     assert!(before.0 > 0 && before.1 > 0, "both panels must render");
@@ -241,13 +251,19 @@ fn workspace_catalog_todos_only_refresh_the_panel_whose_rows_changed(cx: &mut gp
         assert!(!workspace.apply(Update::CatalogTodos(catalog("Second")), cx));
     });
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("applet-table-row-First|completed").is_some());
+    assert!(
+        vcx.debug_bounds("applet-table-row-First|completed")
+            .is_some()
+    );
     for name in ["Second", "Second"] {
         workspace.update(vcx, |workspace, cx| {
             assert!(!workspace.apply(Update::CatalogTodos(catalog(name)), cx));
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("applet-table-row-Second|completed").is_some());
+        assert!(
+            vcx.debug_bounds("applet-table-row-Second|completed")
+                .is_some()
+        );
         assert_eq!(count(&unrelated), before.1);
     }
     assert_eq!(count(&related), before.0 + 1);

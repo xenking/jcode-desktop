@@ -5,7 +5,6 @@
 use super::sidebar_atoms::{BRANCH_ICON, icon};
 use super::*;
 
-
 #[derive(Default)]
 pub(super) struct State {
     pub(super) creating: bool,
@@ -44,8 +43,9 @@ impl Workspace {
             first.working_dir = Some(main.clone());
         }
         for slot in &self.slots {
-            slot.panel
-                .update_chat(cx, |panel, cx| panel.set_working_dir(Some(main.clone()), cx));
+            slot.panel.update_chat(cx, |panel, cx| {
+                panel.set_working_dir(Some(main.clone()), cx)
+            });
         }
         let mut session = self.sessions[0].clone();
         session.session_id = "worktree-fixture-search".into();

@@ -1,6 +1,5 @@
-use super::*;
 use super::classify::{EXTERNAL_DM, is_external};
-
+use super::*;
 
 fn split_dm(message: &str) -> Option<(&str, &str)> {
     let (sender, body) = if let Some(envelope) = message.strip_prefix(EXTERNAL_DM) {

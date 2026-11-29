@@ -6,9 +6,9 @@
 //! Max is a solid disc with a halo, the swarm modes are a connected cluster.
 //! Painting goes through a canvas, so no font decides how a rung looks.
 
+use gpui::prelude::FluentBuilder;
 use gpui::{AnyElement, Bounds, PathBuilder, Pixels, Point, Rgba, Window, canvas, div, point};
 use gpui::{InteractiveElement, IntoElement, ParentElement, Styled, px};
-use gpui::prelude::FluentBuilder;
 
 use crate::theme::{Palette, Theme};
 
@@ -76,7 +76,9 @@ fn draw(effort: &str, size: f32, palette: Option<(Rgba, Rgba)>) -> Option<AnyEle
             .child(
                 canvas(
                     |_, _, _| (),
-                    move |bounds, _, window, _| paint(shape, bounds, ink, palette.is_some(), window),
+                    move |bounds, _, window, _| {
+                        paint(shape, bounds, ink, palette.is_some(), window)
+                    },
                 )
                 .size_full(),
             )
@@ -86,7 +88,11 @@ fn draw(effort: &str, size: f32, palette: Option<(Rgba, Rgba)>) -> Option<AnyEle
 
 fn luminance(color: Rgba) -> f32 {
     let linear = |c: f32| {
-        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
     };
     0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
 }
@@ -96,18 +102,38 @@ fn contrast(a: f32, b: f32) -> f32 {
 }
 
 fn picker_palette(effort: &str, theme: &Palette) -> (Rgba, Rgba) {
-    let bg = Rgba { a: 1., ..theme.HEADER_BG };
-    let color = Rgba { a: 1., ..ink(effort, theme) };
+    let bg = Rgba {
+        a: 1.,
+        ..theme.HEADER_BG
+    };
+    let color = Rgba {
+        a: 1.,
+        ..ink(effort, theme)
+    };
     let paper = luminance(bg);
-    let edge = if contrast(paper, 0.) >= contrast(paper, 1.) { 0. } else { 1. };
+    let edge = if contrast(paper, 0.) >= contrast(paper, 1.) {
+        0.
+    } else {
+        1.
+    };
     let fg = (0_u8..8)
         .map(|step| {
             let toward_edge = f32::from(step) / 8.;
             let mix = |c| c + (edge - c) * toward_edge;
-            Rgba { r: mix(color.r), g: mix(color.g), b: mix(color.b), a: 1. }
+            Rgba {
+                r: mix(color.r),
+                g: mix(color.g),
+                b: mix(color.b),
+                a: 1.,
+            }
         })
         .find(|fg| contrast(luminance(*fg), paper) >= 3.5)
-        .unwrap_or(Rgba { r: edge, g: edge, b: edge, a: 1. });
+        .unwrap_or(Rgba {
+            r: edge,
+            g: edge,
+            b: edge,
+            a: 1.,
+        });
     (fg, bg)
 }
 
@@ -234,9 +260,22 @@ mod tests {
         let mut minimum = 21.0_f32;
         for preset in crate::theme::ThemePreset::ALL {
             let theme = Theme::preview(preset);
-            for level in ["none", "minimal", "low", "medium", "high", "xhigh", "max", "swarm", "swarm-deep"] {
+            for level in [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "swarm",
+                "swarm-deep",
+            ] {
                 let (fg, bg) = picker_palette(level, theme);
-                assert_eq!(bg.a, 1., "backplate must isolate the mark from either row color");
+                assert_eq!(
+                    bg.a, 1.,
+                    "backplate must isolate the mark from either row color"
+                );
                 assert_eq!(faded(fg, 0.4, true).a, 1.);
                 let ratio = contrast(luminance(fg), luminance(bg));
                 assert!(ratio >= 3., "{preset:?} {level}: {ratio:.2}:1");

@@ -244,7 +244,10 @@ impl Workspace {
                 .child(
                     div().debug_selector(move || id.into()).child(
                         gpui::svg()
-                            .data(include_bytes!("../../../../../../assets/icons/sections.svg").as_slice())
+                            .data(
+                                include_bytes!("../../../../../../assets/icons/sections.svg")
+                                    .as_slice(),
+                            )
                             .size(px(16.0))
                             .text_color(Theme::global().TEXT_DIM),
                     ),

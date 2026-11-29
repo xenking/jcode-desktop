@@ -753,7 +753,11 @@ impl Lifecycle {
     }
 
     #[allow(dead_code)]
-    pub(in crate::workspace) fn connect(&self, bridge: harness::Bridge, request_id: Option<String>) {
+    pub(in crate::workspace) fn connect(
+        &self,
+        bridge: harness::Bridge,
+        request_id: Option<String>,
+    ) {
         let lifecycle = self.clone();
         let update_request_id = request_id.clone();
         self.updates.lock().unwrap().push((

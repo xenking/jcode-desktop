@@ -2,7 +2,6 @@
 use super::*;
 
 impl Workspace {
-
     pub(super) fn toggle_hints(&mut self, _: &ToggleHints, _: &mut Window, cx: &mut Context<Self>) {
         self.tutorial_cue("/", "Show all shortcuts", "help", cx);
         self.hints_overlay = !self.hints_overlay;
@@ -11,7 +10,12 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn toggle_showcase(&mut self, _: &ToggleShowcase, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_showcase(
+        &mut self,
+        _: &ToggleShowcase,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.showcase_mode = !self.showcase_mode;
         self.showcase_cue = self.showcase_mode.then(|| ShowcaseCue {
             started_at: Some(Instant::now()),
@@ -43,7 +47,12 @@ impl Workspace {
         self.select_theme(Theme::active_preset().next(), cx);
     }
 
-    pub(super) fn new_help_session(&mut self, _: &NewHelpSession, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn new_help_session(
+        &mut self,
+        _: &NewHelpSession,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.hints_overlay = false;
         self.hints_progress.set(0.0, Instant::now());
         self.open_local_draft_kind(self.default_working_dir(), true, cx);
@@ -66,6 +75,7 @@ impl Workspace {
             }
         } else {
             self.compact_sidebar_open = false;
+            self.sidebar_hover_open = false;
             self.show_sidebar = !self.show_sidebar;
         }
         cx.notify();

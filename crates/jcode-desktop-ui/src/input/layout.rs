@@ -1,9 +1,7 @@
 //! Preserve every explicit line returned by GPUI shaping, including empty lines.
 //! Byte offsets include newline separators, while visual rows include soft wraps.
 use crate::theme::{Theme, to_hsla};
-use gpui::{
-    App, Bounds, PaintQuad, Pixels, Point, Window, WrappedLine, fill, point, px, size,
-};
+use gpui::{App, Bounds, PaintQuad, Pixels, Point, Window, WrappedLine, fill, point, px, size};
 use std::ops::Range;
 
 pub(super) struct PromptLayout {

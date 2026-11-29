@@ -10,7 +10,10 @@ use super::*;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SharedIdentity {
     /// A conversation on `host` (`None`: this machine), by the machine's own id.
-    Session { host: Option<String>, session: String },
+    Session {
+        host: Option<String>,
+        session: String,
+    },
     /// A new session's composer, by its draft id.
     Compose(String),
 }
@@ -42,7 +45,10 @@ impl Panel {
             .then_some(SharedIdentity::Session { host, session })
     }
 
-    pub(crate) fn shared_draft(&self, cx: &App) -> (String, usize, Vec<crate::input::AttachmentSnapshot>) {
+    pub(crate) fn shared_draft(
+        &self,
+        cx: &App,
+    ) -> (String, usize, Vec<crate::input::AttachmentSnapshot>) {
         self.input.read(cx).shared_draft()
     }
 
@@ -52,7 +58,8 @@ impl Panel {
     }
 
     pub(crate) fn keep_in_history(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.input.update(cx, |input, _| input.keep_in_history(text));
+        self.input
+            .update(cx, |input, _| input.keep_in_history(text));
     }
 
     pub(crate) fn apply_shared_draft(

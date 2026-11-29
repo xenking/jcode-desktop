@@ -144,24 +144,50 @@ fn release_heading(version: String, date: String) -> gpui::Div {
         })
 }
 
-fn running_build() -> gpui::Div {
+fn running_build(headline: Option<String>) -> gpui::Div {
+    let theme = Theme::global();
     div()
         .debug_selector(|| "update-running-build".into())
         .flex()
-        .flex_wrap()
-        .gap_1()
-        .text_size(px(12.))
-        .text_color(Theme::global().TEXT_DIM)
+        .flex_col()
+        .gap_2()
         .child(
             div()
-                .debug_selector(|| "update-version".into())
-                .child(crate::build_info::version()),
+                .flex()
+                .flex_wrap()
+                .items_baseline()
+                .gap_x_3()
+                .gap_y_1()
+                .child(
+                    div()
+                        .debug_selector(|| "update-version".into())
+                        .text_size(px(30.))
+                        .line_height(px(36.))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(theme.TEXT)
+                        .child(crate::build_info::version()),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme.TEXT_DIM)
+                        .child(format!(
+                            "{} · {}",
+                            crate::build_info::revision(),
+                            crate::build_info::age(),
+                        )),
+                ),
         )
-        .child(format!(
-            "· {} · {}",
-            crate::build_info::revision(),
-            crate::build_info::age(),
-        ))
+        .when_some(headline, |el, headline| {
+            el.child(
+                div()
+                    .debug_selector(|| "update-headline".into())
+                    .text_size(px(16.))
+                    .line_height(px(24.))
+                    .text_color(theme.TEXT_DIM)
+                    .child(headline),
+            )
+        })
 }
 
 fn pill(id: &'static str) -> gpui::Stateful<gpui::Div> {
@@ -235,7 +261,6 @@ impl ChangelogPanel {
             }))
             .child(label)
     }
-
 }
 
 impl Focusable for ChangelogPanel {
@@ -264,6 +289,7 @@ impl ChangelogPanel {
             .w_full()
             .max_w(px(MEASURE))
             .mx_auto()
+            .flex_shrink_0()
             .flex()
             .flex_col()
             .gap_8();
@@ -280,21 +306,8 @@ impl ChangelogPanel {
                             .flex()
                             .flex_col()
                             .gap_8()
-                            // The version appears once, in the dim line under the headline.
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_size(px(24.))
-                                            .line_height(px(32.))
-                                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                                            .child(overview.headline.unwrap_or(overview.title)),
-                                    )
-                                    .child(running_build()),
-                            )
+                            // The version leads as the main title, followed by the editorial headline.
+                            .child(running_build(overview.headline))
                             .children(overview.sections.into_iter().map(|section| {
                                 if section.label == "Themes" {
                                     let version = notes_version.clone();
@@ -319,7 +332,7 @@ impl ChangelogPanel {
                             })),
                     );
                 } else {
-                    content = content.child(running_build());
+                    content = content.child(running_build(None));
                 }
                 content = content.child(
                     div()
@@ -402,71 +415,75 @@ impl ChangelogPanel {
             .on_action(cx.listener(|_, _: &crate::menu::Cancel, window, cx| {
                 window.dispatch_action(Box::new(crate::ui_actions::ClosePanel), cx);
             }))
-            .on_key_down(
-                cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
-                    if event.keystroke.modifiers == gpui::Modifiers::default() {
-                        let views = [View::Latest, View::History];
-                        let current = views
-                            .iter()
-                            .position(|view| *view == panel.view)
-                            .unwrap_or(0);
-                        let next = match event.keystroke.key.as_str() {
-                            "right" => Some((current + 1) % views.len()),
-                            "left" => Some((current + views.len() - 1) % views.len()),
-                            _ => None,
-                        };
-                        if let Some(next) = next {
-                            panel.view = views[next];
-                            cx.notify();
-                            cx.stop_propagation();
-                        }
+            .on_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
+                if event.keystroke.modifiers == gpui::Modifiers::default() {
+                    let views = [View::Latest, View::History];
+                    let current = views
+                        .iter()
+                        .position(|view| *view == panel.view)
+                        .unwrap_or(0);
+                    let next = match event.keystroke.key.as_str() {
+                        "right" => Some((current + 1) % views.len()),
+                        "left" => Some((current + views.len() - 1) % views.len()),
+                        _ => None,
+                    };
+                    if let Some(next) = next {
+                        panel.view = views[next];
+                        cx.notify();
+                        cx.stop_propagation();
                     }
-                }),
-            )
+                }
+            }))
             // One quiet row: title, view switch, close. Keyboard hints live in
             // the shortcut overlay rather than a permanent footer.
             .child(
-                div().px_5().py_3().flex_shrink_0().child(
-                    div()
-                        .w_full()
-                        .max_w(px(MEASURE))
-                        .mx_auto()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .mr_2()
-                                .text_size(px(14.))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child("Changelog"),
-                        )
-                        .child(self.update_view_button(
-                            View::Latest,
-                            "Highlights",
-                            "updates-latest",
-                            cx,
-                        ))
-                        .child(self.update_view_button(
-                            View::History,
-                            "All changes",
-                            "updates-history",
-                            cx,
-                        ))
-                        .child(div().flex_1())
-                        .child(
-                            pill("close-changelog")
-                                .text_color(theme.TEXT_DIM)
-                                .hover(|el| el.bg(theme.HEADER_BG).text_color(theme.TEXT))
-                                .on_click(|_, window, cx| {
-                                    window.dispatch_action(
-                                        Box::new(crate::ui_actions::ClosePanel),
-                                        cx,
-                                    )
-                                })
-                                .child("Close"),
-                        ),
-                ),
+                div()
+                    .px_5()
+                    .py_3()
+                    .flex_shrink_0()
+                    .border_b_1()
+                    .border_color(theme.PANEL_BORDER.opacity(0.35))
+                    .child(
+                        div()
+                            .w_full()
+                            .max_w(px(MEASURE))
+                            .mx_auto()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .mr_2()
+                                    .text_size(px(14.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child("Changelog"),
+                            )
+                            .child(self.update_view_button(
+                                View::Latest,
+                                "Highlights",
+                                "updates-latest",
+                                cx,
+                            ))
+                            .child(self.update_view_button(
+                                View::History,
+                                "All changes",
+                                "updates-history",
+                                cx,
+                            ))
+                            .child(div().flex_1())
+                            .child(
+                                pill("close-changelog")
+                                    .text_color(theme.TEXT_DIM)
+                                    .hover(|el| el.bg(theme.HEADER_BG).text_color(theme.TEXT))
+                                    .on_click(|_, window, cx| {
+                                        window.dispatch_action(
+                                            Box::new(crate::ui_actions::ClosePanel),
+                                            cx,
+                                        )
+                                    })
+                                    .child("Close"),
+                            ),
+                    ),
             )
             .child(
                 div()
@@ -478,9 +495,11 @@ impl ChangelogPanel {
                     })
                     .flex_1()
                     .min_h_0()
+                    .flex()
+                    .flex_col()
                     .overflow_y_scroll()
                     .px_5()
-                    .pt_4()
+                    .pt_5()
                     .pb_10()
                     .child(crate::text_selection::TextSelection::focus_scope(
                         content,
@@ -506,12 +525,28 @@ mod tests {
         });
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("update-summary").is_some());
-        assert!(vcx.debug_bounds("update-version").is_some());
+        let version_bounds = vcx
+            .debug_bounds("update-version")
+            .expect("version title renders");
         assert!(vcx.debug_bounds("update-running-build").is_some());
+        let overview = update_notes::release_overview();
         assert_eq!(
             vcx.debug_bounds("update-release-overview").is_some(),
-            update_notes::release_overview().is_some(),
+            overview.is_some(),
         );
+        if overview
+            .as_ref()
+            .and_then(|overview| overview.headline.as_ref())
+            .is_some()
+        {
+            let headline_bounds = vcx
+                .debug_bounds("update-headline")
+                .expect("headline renders below version");
+            assert!(
+                version_bounds.origin.y < headline_bounds.origin.y,
+                "version title must appear above the release headline"
+            );
+        }
         assert!(vcx.debug_bounds("update-history").is_none());
         assert!(vcx.debug_bounds("update-build").is_none());
         assert!(vcx.debug_bounds("updates-build").is_none());
@@ -540,22 +575,16 @@ mod tests {
         vcx.simulate_keystrokes("right");
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("update-history").is_some());
-        panel.read_with(vcx, |panel, _| {
-            assert_eq!(panel.view, View::History)
-        });
+        panel.read_with(vcx, |panel, _| assert_eq!(panel.view, View::History));
         vcx.simulate_keystrokes("right");
         vcx.run_until_parked();
         // Both development and packaged builds cycle through only two views.
         assert!(vcx.debug_bounds("update-summary").is_some());
-        panel.read_with(vcx, |panel, _| {
-            assert_eq!(panel.view, View::Latest)
-        });
+        panel.read_with(vcx, |panel, _| assert_eq!(panel.view, View::Latest));
         vcx.simulate_keystrokes("left");
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("update-history").is_some());
-        panel.read_with(vcx, |panel, _| {
-            assert_eq!(panel.view, View::History)
-        });
+        panel.read_with(vcx, |panel, _| assert_eq!(panel.view, View::History));
         assert!(vcx.debug_bounds("updates-build").is_none());
         assert!(vcx.debug_bounds("update-build").is_none());
     }

@@ -396,7 +396,11 @@ mod tests {
     #[test]
     fn plain_http_is_refused_unless_loopback_http_is_explicitly_allowed() {
         // The release rule: nothing allows it, so only HTTPS is accepted.
-        for http in ["http://127.0.0.1:7643", "http://[::1]:7643", "http://work.example"] {
+        for http in [
+            "http://127.0.0.1:7643",
+            "http://[::1]:7643",
+            "http://work.example",
+        ] {
             assert!(!scheme_allowed(&url(http), false), "{http}");
         }
         assert!(scheme_allowed(&url("https://work.example"), false));
@@ -447,7 +451,10 @@ mod tests {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                assert_eq!(std::fs::metadata(file).unwrap().permissions().mode() & 0o777, 0o600);
+                assert_eq!(
+                    std::fs::metadata(file).unwrap().permissions().mode() & 0o777,
+                    0o600
+                );
             }
         });
     }

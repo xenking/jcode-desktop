@@ -1155,9 +1155,11 @@ fn git_paths(text: &str) -> Option<(String, String)> {
         let middle = text.len().saturating_sub(1) / 2;
         if let (Some(a), Some(b)) = (text.get(..middle), text.get(middle..))
             && let (Some(a), Some(b)) = (a.strip_prefix("a/"), b.strip_prefix(" b/"))
-                && !a.is_empty() && a == b {
-                    return Some((a.to_owned(), b.to_owned()));
-                }
+            && !a.is_empty()
+            && a == b
+        {
+            return Some((a.to_owned(), b.to_owned()));
+        }
     }
     let (a, rest) = if text.starts_with('"') {
         let (a, end) = quoted_token(text)?;

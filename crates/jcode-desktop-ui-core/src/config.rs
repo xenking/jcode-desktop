@@ -84,7 +84,7 @@ pub struct SoundsConfig {
 /// Id of the theme used when none is configured. Config sits below the theme
 /// layer, so it names the default instead of asking the theme for it; the
 /// theme module's tests pin the two together.
-pub const DEFAULT_THEME: &str = "pure-black";
+pub const DEFAULT_THEME: &str = "neutral-dark";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
@@ -165,7 +165,7 @@ impl Default for WorkspaceConfig {
             pinned_working_dir: None,
             default_remote_host: None,
             remote_hosts: Vec::new(),
-            sidebar: true,
+            sidebar: false,
             showcase_keys: true,
             coaching_hints: true,
             // Listing sessions can touch a very large on-disk index. Live
@@ -1461,8 +1461,8 @@ mod tests {
     }
 
     #[test]
-    fn theme_defaults_to_pure_black_and_preserves_explicit_preferences() {
-        assert_eq!(DesktopConfig::default().appearance.theme, "pure-black");
+    fn theme_defaults_to_neutral_dark_and_preserves_explicit_preferences() {
+        assert_eq!(DesktopConfig::default().appearance.theme, "neutral-dark");
         for standalone in [false, true] {
             let section = if standalone {
                 "appearance"
@@ -1472,7 +1472,7 @@ mod tests {
             for text in [String::new(), format!("[{section}]\ntext_scale = 1.25\n")] {
                 assert_eq!(
                     parse(&text, standalone).unwrap().appearance.theme,
-                    "pure-black"
+                    "neutral-dark"
                 );
             }
             for preset in crate::theme::ThemePreset::ALL {

@@ -136,12 +136,6 @@ impl Key {
     }
 }
 
-
-
-
-
-
-
 /// The open disclosure regions of a surface: a set of region keys.
 pub(crate) struct Regions;
 

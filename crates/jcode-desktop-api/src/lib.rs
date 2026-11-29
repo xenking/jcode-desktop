@@ -15,7 +15,7 @@ pub use window_launch::{FORWARDED_ENV, WindowLaunch, WindowLaunches};
 pub const ABI_VERSION: u32 = 4;
 pub const STATE_SCHEMA_VERSION: u32 = 1;
 pub const ENTRY_POINT: &[u8] = b"jcode_desktop_ui_plugin\0";
-pub const GPUI_REVISION: [u8; 40] = *b"be875c56343dcbd45127a9805781a9e128057dd7";
+pub const GPUI_REVISION: [u8; 40] = *b"2257af1a5628de64ff3ce385139aeb23e330bf74";
 
 pub const ACTIVATE_OK: i32 = 0;
 pub const ACTIVATE_FAILED: i32 = 1;
@@ -142,11 +142,7 @@ impl HostHandle {
 pub struct Terminals(HostApi);
 
 impl Terminals {
-    pub fn create(
-        self,
-        requested_id: Option<u64>,
-        working_dir: Option<&str>,
-    ) -> Option<u64> {
+    pub fn create(self, requested_id: Option<u64>, working_dir: Option<&str>) -> Option<u64> {
         let working_dir = working_dir.unwrap_or_default().as_bytes();
         let id = unsafe {
             (self.0.terminal_create)(

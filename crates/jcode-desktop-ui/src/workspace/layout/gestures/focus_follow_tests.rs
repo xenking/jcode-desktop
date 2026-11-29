@@ -13,13 +13,7 @@ fn clicking_transcript_background_unfocuses_until_typing(cx: &mut gpui::TestAppC
     );
     vcx.run_until_parked();
     vcx.update(|window, cx| {
-        assert!(
-            !first
-                .read(cx)
-                .input
-                .read(cx)
-                .is_focused(window)
-        );
+        assert!(!first.read(cx).input.read(cx).is_focused(window));
     });
     let reading_focus = vcx.update(|window, cx| window.focused(cx).unwrap());
     vcx.simulate_keystrokes("ctrl-c");
@@ -31,13 +25,7 @@ fn clicking_transcript_background_unfocuses_until_typing(cx: &mut gpui::TestAppC
         assert_eq!(panel.input.read(cx).content.as_ref(), "hello");
     });
     vcx.update(|window, cx| {
-        assert!(
-            first
-                .read(cx)
-                .input
-                .read(cx)
-                .is_focused(window)
-        );
+        assert!(first.read(cx).input.read(cx).is_focused(window));
     });
 }
 
@@ -92,7 +80,10 @@ fn typing_in_rename_field_does_not_focus_composer(cx: &mut gpui::TestAppContext)
     vcx.run_until_parked();
     vcx.update(|window, _| assert!(rename_focus.is_focused(window)));
     workspace.read_with(vcx, |w, cx| {
-        assert!(w.active_modal::<crate::workspace::rename::Rename>(cx).is_some());
+        assert!(
+            w.active_modal::<crate::workspace::rename::Rename>(cx)
+                .is_some()
+        );
         assert!(
             w.test_panel(0)
                 .unwrap()
@@ -261,13 +252,7 @@ fn clicking_another_docked_composer_highlights_its_panel(cx: &mut gpui::TestAppC
         vcx.simulate_click(point, gpui::Modifiers::default());
         vcx.run_until_parked();
         let panel = workspace.read_with(vcx, |w, _| w.test_panel(target).unwrap());
-        let typing = vcx.update(|window, cx| {
-            panel
-                .read(cx)
-                .input
-                .read(cx)
-                .is_focused(window)
-        });
+        let typing = vcx.update(|window, cx| panel.read(cx).input.read(cx).is_focused(window));
         assert!(typing, "the click must put the caret in composer {target}");
         workspace.read_with(vcx, |w, _| {
             assert_eq!(w.active, target, "the clicked session must be highlighted");

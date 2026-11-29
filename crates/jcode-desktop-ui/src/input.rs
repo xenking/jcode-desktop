@@ -33,14 +33,14 @@ mod live_dictation;
 mod motion;
 use layout::{PromptLayout, selection_quads};
 
-#[path = "input/context/file_drop.rs"]
-pub(crate) mod file_drop;
 #[path = "input/context/picker.rs"]
 mod context_picker;
-#[path = "input/context/mcp.rs"]
-pub(crate) mod mcp_servers;
+#[path = "input/context/file_drop.rs"]
+pub(crate) mod file_drop;
 #[path = "input/context/image_paths.rs"]
 mod image_paths;
+#[path = "input/context/mcp.rs"]
+pub(crate) mod mcp_servers;
 #[path = "input/model/menu.rs"]
 pub(crate) mod model_menu;
 #[path = "input/model/picker.rs"]
@@ -73,8 +73,6 @@ use crate::theme::{Theme, to_hsla};
 
 const PENDING_COMMAND_NOTICE: &str =
     "Commands are available once connected. Your command is still in the editor.";
-
-
 
 pub struct PromptInput {
     session_image_base: usize,
@@ -210,9 +208,6 @@ pub struct PromptInput {
     ghost: Option<GhostState>,
 }
 
-
-
-
 pub(crate) struct PickerSettings {
     models: Vec<String>,
     details: HashMap<String, model_menu::ModelDetails>,
@@ -235,14 +230,6 @@ pub(crate) struct ModelSpeedChoice<'a> {
 type OnModelSpeed = Box<dyn Fn(ModelSpeedChoice<'_>, &mut App)>;
 
 impl PromptInput {
-
-
-
-
-
-
-
-
     fn remove_attachment(&mut self, index: usize, cx: &mut Context<Self>) {
         if index >= self.attachments.len() {
             return;
@@ -274,11 +261,6 @@ impl PromptInput {
         }
     }
 
-
-
-
-
-
     fn expanded_chip_range(&self, mut edit: Range<usize>) -> Range<usize> {
         for (_, chip) in self.chip_ranges() {
             if (edit.start < chip.end && edit.end > chip.start)
@@ -290,72 +272,6 @@ impl PromptInput {
         }
         edit
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     fn submit_command(
         &mut self,
@@ -386,7 +302,6 @@ impl PromptInput {
         }
         self.dispatch_submission(SubmissionKind::Command, command, queued, window, cx);
     }
-
 
     /// Clear the composer and hand `content` to the host.
     fn dispatch_submission(
@@ -449,13 +364,19 @@ impl PromptInput {
                 AttachmentPayload::Context(context) => {
                     if let Some(range) = range {
                         let history = match &context {
-                            DraftContext::File { path, .. } => file_drop::path_text(std::slice::from_ref(path)),
+                            DraftContext::File { path, .. } => {
+                                file_drop::path_text(std::slice::from_ref(path))
+                            }
                             DraftContext::Skill(name) => {
                                 kind = SubmissionKind::Skill(name.clone());
                                 String::new()
                             }
                         };
-                        replacements.push((range, Some(context.prompt_text().unwrap_or_default()), history));
+                        replacements.push((
+                            range,
+                            Some(context.prompt_text().unwrap_or_default()),
+                            history,
+                        ));
                     }
                 }
                 AttachmentPayload::File { path, image, file } => {
@@ -534,14 +455,6 @@ impl PromptInput {
         }
     }
 
-
-
-
-
-
-
-
-
     pub(crate) fn attach_image(
         &mut self,
         image: crate::clipboard_image::ClipboardImage,
@@ -592,29 +505,6 @@ impl PromptInput {
         }
         cx.notify();
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     fn restore_history_draft(&mut self, draft: HistoryDraft, cx: &mut Context<Self>) {
         self.attachments = draft.attachments;
@@ -668,27 +558,6 @@ impl PromptInput {
         }
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     pub(crate) fn set_content(&mut self, content: String, cx: &mut Context<Self>) {
         self.live_dictation = None;
         self.dismiss_ghost();
@@ -703,15 +572,6 @@ impl PromptInput {
         self.sel.reversed = false;
         cx.notify();
     }
-
-
-
-
-
-
-
-
-
 
     fn on_mouse_down(
         &mut self,
@@ -773,14 +633,16 @@ impl PromptInput {
                 window.focus(&self.preview_close_focus, cx);
             }
             AttachmentPayload::Context(DraftContext::File { path, .. }) => {
-                let action = crate::ui_actions::OpenDocumentFile { path: path.clone(), fragment: None };
+                let action = crate::ui_actions::OpenDocumentFile {
+                    path: path.clone(),
+                    fragment: None,
+                };
                 window.dispatch_action(Box::new(action), cx);
             }
             _ => return,
         }
         cx.notify();
     }
-
 
     fn on_mouse_move(
         &mut self,
@@ -792,11 +654,6 @@ impl PromptInput {
             self.select_to(self.index_for_mouse_position(event.position, window), cx);
         }
     }
-
-
-
-
-
 
     fn index_for_mouse_position(&self, position: Point<Pixels>, window: &Window) -> usize {
         let line_height = self.painted_line_height(window);
@@ -818,9 +675,6 @@ impl PromptInput {
             // The layout includes ghost text past the draft.
             .min(self.content.len())
     }
-
-
-
 }
 
 impl PromptInput {
@@ -1550,119 +1404,119 @@ impl Render for PromptInput {
         // The standalone context picker keeps its search field at the top of
         // the menu panel, not in a box of its own under it.
         let search_hosted = self.standalone_context();
-        let mut editor_row = Some(div()
-            .w_full()
-            .flex()
-            .items_start()
-            .px_4()
-            .py_2()
-            .when(self.compact_padding, |el| el.py(px(3.)))
-            .text_size(px(14.0))
-            .when(spacious, |el| {
-                // One line of 16px text plus padding.
-                el.min_h(px(SPACIOUS_MIN_HEIGHT))
-                    .px_4()
-                    .py_4()
-                    .text_size(px(16.0))
-            })
-            .when(self.trailing_inset > 0., |el| {
-                el.pr(px(self.trailing_inset))
-            })
-            .child(
-                div()
-                    .id("prompt-editor")
-                    .debug_selector(|| "prompt-editor".into())
-                    .flex_1()
-                    .min_w_0()
-                    .max_h(editor_height)
-                    .overflow_y_scroll()
-                    .track_scroll(&self.editor_scroll)
-                    .on_scroll_wheel(cx.listener(
-                        |this, event: &gpui::ScrollWheelEvent, window, cx| {
-                            if this.compact_padding {
-                                let delta = event.delta.pixel_delta(window.line_height()).y;
-                                let before = this.editor_scroll.offset().y - delta;
-                                let max = this.editor_scroll.max_offset().y;
-                                if (delta < px(0.) && before > -max)
-                                    || (delta > px(0.) && before < px(0.))
-                                {
+        let mut editor_row = Some(
+            div()
+                .w_full()
+                .flex()
+                .items_start()
+                .px_4()
+                .py_2()
+                .when(self.compact_padding, |el| el.py(px(3.)))
+                .text_size(px(14.0))
+                .when(spacious, |el| {
+                    // One line of 16px text plus padding.
+                    el.min_h(px(SPACIOUS_MIN_HEIGHT))
+                        .px_4()
+                        .py_4()
+                        .text_size(px(16.0))
+                })
+                .when(self.trailing_inset > 0., |el| {
+                    el.pr(px(self.trailing_inset))
+                })
+                .child(
+                    div()
+                        .id("prompt-editor")
+                        .debug_selector(|| "prompt-editor".into())
+                        .flex_1()
+                        .min_w_0()
+                        .max_h(editor_height)
+                        .overflow_y_scroll()
+                        .track_scroll(&self.editor_scroll)
+                        .on_scroll_wheel(cx.listener(
+                            |this, event: &gpui::ScrollWheelEvent, window, cx| {
+                                if this.compact_padding {
+                                    let delta = event.delta.pixel_delta(window.line_height()).y;
+                                    let before = this.editor_scroll.offset().y - delta;
+                                    let max = this.editor_scroll.max_offset().y;
+                                    if (delta < px(0.) && before > -max)
+                                        || (delta > px(0.) && before < px(0.))
+                                    {
+                                        cx.stop_propagation();
+                                    }
+                                } else {
                                     cx.stop_propagation();
                                 }
-                            } else {
-                                cx.stop_propagation();
-                            }
-                        },
-                    ))
-                    .text_color(Theme::global().TEXT)
-                    .child(
-                        div()
-                            .relative()
-                            .child(TextElement { input: cx.entity() })
-                            .children(self.chip_positions.iter().filter_map(
-                                |(index, bounds)| {
-                                    let attachment = self.attachments.get(*index)?;
-                                    let index = *index;
-                                    let chip = crate::image_chip::chip_with_label(
-                                        match &attachment.payload {
-                                            AttachmentPayload::Image {
-                                                preview, ..
-                                            } => Some(preview.clone()),
-                                            AttachmentPayload::Text(_) | AttachmentPayload::Context(_) => None,
-                                            AttachmentPayload::File { image, .. }
-                                            | AttachmentPayload::Queued {
-                                                preview: image,
-                                                ..
-                                            } => image
-                                                .as_ref()
-                                                .map(|image| image.preview.clone()),
-                                        },
-                                        image_chip_numbers[index].map_or_else(
-                                            || crate::image_chip::label(&attachment.label),
-                                            crate::image_chip::numbered_label,
-                                        ),
-                                        "composer-image-chip",
-                                        "composer-image-thumbnail",
-                                        "composer-image-label",
-                                    )
-                                    .absolute()
-                                    .left(bounds.origin.x)
-                                    .top(bounds.origin.y)
-                                    .w(bounds.size.width)
-                                    .h(bounds.size.height);
-                                    let chip = if matches!(
-                                        attachment.payload,
-                                        AttachmentPayload::Image { .. }
-                                            | AttachmentPayload::File {
-                                                image: Some(_),
-                                                ..
-                                            }
-                                            | AttachmentPayload::Text(_)
-                                            | AttachmentPayload::Context(DraftContext::File { .. })
-                                    ) {
-                                        crate::keyboard::button(
-                                            chip.id(("composer-attachment", index)),
-                                        )
-                                        .on_click(cx.listener(
-                                            move |this, event, window, cx| {
-                                                if matches!(
-                                                    event,
-                                                    gpui::ClickEvent::Keyboard(_)
-                                                ) {
-                                                    this.activate_attachment(
-                                                        index, window, cx,
-                                                    );
+                            },
+                        ))
+                        .text_color(Theme::global().TEXT)
+                        .child(
+                            div()
+                                .relative()
+                                .child(TextElement { input: cx.entity() })
+                                .children(self.chip_positions.iter().filter_map(
+                                    |(index, bounds)| {
+                                        let attachment = self.attachments.get(*index)?;
+                                        let index = *index;
+                                        let chip = crate::image_chip::chip_with_label(
+                                            match &attachment.payload {
+                                                AttachmentPayload::Image { preview, .. } => {
+                                                    Some(preview.clone())
                                                 }
+                                                AttachmentPayload::Text(_)
+                                                | AttachmentPayload::Context(_) => None,
+                                                AttachmentPayload::File { image, .. }
+                                                | AttachmentPayload::Queued {
+                                                    preview: image,
+                                                    ..
+                                                } => image
+                                                    .as_ref()
+                                                    .map(|image| image.preview.clone()),
                                             },
-                                        ))
-                                        .into_any_element()
-                                    } else {
-                                        chip.into_any_element()
-                                    };
-                                    Some(chip)
-                                },
-                            )),
-                    ),
-            ),);
+                                            image_chip_numbers[index].map_or_else(
+                                                || crate::image_chip::label(&attachment.label),
+                                                crate::image_chip::numbered_label,
+                                            ),
+                                            "composer-image-chip",
+                                            "composer-image-thumbnail",
+                                            "composer-image-label",
+                                        )
+                                        .absolute()
+                                        .left(bounds.origin.x)
+                                        .top(bounds.origin.y)
+                                        .w(bounds.size.width)
+                                        .h(bounds.size.height);
+                                        let chip = if matches!(
+                                            attachment.payload,
+                                            AttachmentPayload::Image { .. }
+                                                | AttachmentPayload::File { image: Some(_), .. }
+                                                | AttachmentPayload::Text(_)
+                                                | AttachmentPayload::Context(
+                                                    DraftContext::File { .. }
+                                                )
+                                        ) {
+                                            crate::keyboard::button(
+                                                chip.id(("composer-attachment", index)),
+                                            )
+                                            .on_click(cx.listener(
+                                                move |this, event, window, cx| {
+                                                    if matches!(
+                                                        event,
+                                                        gpui::ClickEvent::Keyboard(_)
+                                                    ) {
+                                                        this.activate_attachment(index, window, cx);
+                                                    }
+                                                },
+                                            ))
+                                            .into_any_element()
+                                        } else {
+                                            chip.into_any_element()
+                                        };
+                                        Some(chip)
+                                    },
+                                )),
+                        ),
+                ),
+        );
         let attachment_overlay = self.render_paste_preview(window, cx);
         div()
             .debug_selector(|| "prompt-input".into())
@@ -1710,7 +1564,11 @@ impl Render for PromptInput {
                                 .debug_selector(|| "slash-command-overlay".into())
                                 .w_full()
                                 .max_h_full()
-                                .opacity(if context_menu { 1.0 } else { 0.65 + 0.35 * menu_progress })
+                                .opacity(if context_menu {
+                                    1.0
+                                } else {
+                                    0.65 + 0.35 * menu_progress
+                                })
                                 .flex()
                                 .flex_col()
                                 .rounded_lg()
@@ -1719,18 +1577,29 @@ impl Render for PromptInput {
                                 .bg(Theme::global().HEADER_BG)
                                 .shadow_lg()
                                 .occlude()
-                                .children(search_hosted.then(|| editor_row.take()).flatten().map(|row| {
-                                    div()
-                                        .debug_selector(|| "picker-search-field".into())
-                                        .flex_none()
-                                        .w_full()
-                                        .cursor(CursorStyle::IBeam)
-                                        .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
-                                        .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
-                                        .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-                                        .on_mouse_move(cx.listener(Self::on_mouse_move))
-                                        .child(row)
-                                }))
+                                .children(search_hosted.then(|| editor_row.take()).flatten().map(
+                                    |row| {
+                                        div()
+                                            .debug_selector(|| "picker-search-field".into())
+                                            .flex_none()
+                                            .w_full()
+                                            .cursor(CursorStyle::IBeam)
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(Self::on_mouse_down),
+                                            )
+                                            .on_mouse_up(
+                                                MouseButton::Left,
+                                                cx.listener(Self::on_mouse_up),
+                                            )
+                                            .on_mouse_up_out(
+                                                MouseButton::Left,
+                                                cx.listener(Self::on_mouse_up),
+                                            )
+                                            .on_mouse_move(cx.listener(Self::on_mouse_move))
+                                            .child(row)
+                                    },
+                                ))
                                 .child(
                                     div()
                                         .relative()
@@ -1747,7 +1616,8 @@ impl Render for PromptInput {
                                                 .flex_col()
                                                 .max_h(popup::scroll_height(
                                                     window.viewport_size().height,
-                                                    context_menu || self.picker_prefix == Some("/model")
+                                                    context_menu
+                                                        || self.picker_prefix == Some("/model")
                                                         || self
                                                             .content
                                                             .trim_start()
@@ -1769,7 +1639,9 @@ impl Render for PromptInput {
                                                                     .composer_secondary(),
                                                             )
                                                             .child(match self.picker_prefix {
-                                                                _ if context_menu => self.context_empty_label(),
+                                                                _ if context_menu => {
+                                                                    self.context_empty_label()
+                                                                }
                                                                 Some("/effort") => {
                                                                     "No effort levels match"
                                                                 }
@@ -1887,7 +1759,9 @@ impl Render for PromptInput {
             .w_full()
             .min_w_0()
             .flex_none()
-            .when(self.chrome && !search_hosted, |el| el.bg(Theme::global().INPUT_BG))
+            .when(self.chrome && !search_hosted, |el| {
+                el.bg(Theme::global().INPUT_BG)
+            })
             .border_1()
             .border_color(if !self.chrome || search_hosted {
                 gpui::transparent_black().into()

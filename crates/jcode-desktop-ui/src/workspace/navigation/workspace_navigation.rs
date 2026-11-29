@@ -233,7 +233,12 @@ impl Workspace {
         self.missed(click_skill(steps, to, indices.len()), cx);
     }
 
-    pub(super) fn focus_left(&mut self, _: &FocusLeft, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_left(
+        &mut self,
+        _: &FocusLeft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.stop_propagation();
         self.showcase_motion("H", false, "Focus left", cx);
         let indices: Vec<_> = self.row_indices(self.active_row).collect();
@@ -253,7 +258,12 @@ impl Workspace {
         }
     }
 
-    pub(super) fn focus_right(&mut self, _: &FocusRight, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_right(
+        &mut self,
+        _: &FocusRight,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.stop_propagation();
         self.showcase_motion("L", false, "Focus right", cx);
         let indices: Vec<_> = self.row_indices(self.active_row).collect();
@@ -271,7 +281,12 @@ impl Workspace {
     }
 
     /// niri `focus-column-first`.
-    pub(super) fn focus_first(&mut self, _: &FocusFirst, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_first(
+        &mut self,
+        _: &FocusFirst,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.stop_propagation();
         self.showcase_motion("Home", false, "Focus first panel", cx);
         let first = self.row_indices(self.active_row).next();
@@ -284,7 +299,12 @@ impl Workspace {
     }
 
     /// niri `focus-column-last`.
-    pub(super) fn focus_last(&mut self, _: &FocusLast, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_last(
+        &mut self,
+        _: &FocusLast,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.stop_propagation();
         self.showcase_motion("End", false, "Focus last panel", cx);
         let last = self.row_indices(self.active_row).last();
@@ -298,7 +318,12 @@ impl Workspace {
 
     /// niri `focus-window-previous` (the user's Alt+Tab). Returns to the last
     /// focused panel wherever it now lives, including on another strip.
-    pub(super) fn focus_previous(&mut self, _: &FocusPrevious, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_previous(
+        &mut self,
+        _: &FocusPrevious,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.stop_propagation();
         self.showcase_motion("Tab", false, "Return to previous panel", cx);
         let Some(previous) = self.previous else {
@@ -334,7 +359,12 @@ impl Workspace {
         }
     }
 
-    pub(super) fn focus_down(&mut self, _: &FocusDown, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_down(
+        &mut self,
+        _: &FocusDown,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.stop_propagation();
         self.showcase_motion("J", false, "Focus strip below", cx);
         if self.active_row + 1 < self.row_count() {
@@ -353,7 +383,12 @@ impl Workspace {
     /// practice, though: the tutorial asked for the chord and the user
     /// produced it, so the lesson must clear rather than linger forever on a
     /// workspace whose other strips happen to be empty.
-    pub(super) fn change_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn change_row(
+        &mut self,
+        row: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let meaningful = self.switch_row_animated(row, window, cx);
         if meaningful {
             self.learned("focus_up_down", cx);
@@ -400,7 +435,12 @@ impl Workspace {
         landed_somewhere && was_active != is_active
     }
 
-    pub(super) fn move_panel_left(&mut self, _: &MovePanelLeft, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn move_panel_left(
+        &mut self,
+        _: &MovePanelLeft,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.showcase_motion("H", true, "Move panel left", cx);
         let indices: Vec<_> = self.row_indices(self.active_row).collect();
         if let Some(position) = indices.iter().position(|&index| index == self.active)
@@ -419,7 +459,12 @@ impl Workspace {
         }
     }
 
-    pub(super) fn move_panel_right(&mut self, _: &MovePanelRight, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn move_panel_right(
+        &mut self,
+        _: &MovePanelRight,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.showcase_motion("L", true, "Move panel right", cx);
         let indices: Vec<_> = self.row_indices(self.active_row).collect();
         if let Some(position) = indices.iter().position(|&index| index == self.active)
@@ -438,14 +483,24 @@ impl Workspace {
         }
     }
 
-    pub(super) fn start_order_animation(&mut self, index: usize, offset: f32, distance_fraction: f32) {
+    pub(super) fn start_order_animation(
+        &mut self,
+        index: usize,
+        offset: f32,
+        distance_fraction: f32,
+    ) {
         let duration = transition::policy(Transition::PanelOrder).duration;
         self.slots[index].order_offset = AnimatedValue::new(offset, duration);
         self.slots[index].order_offset.set(0.0, Instant::now());
         self.slots[index].order_distance_fraction = distance_fraction;
     }
 
-    pub(super) fn move_panel_up(&mut self, _: &MovePanelUp, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn move_panel_up(
+        &mut self,
+        _: &MovePanelUp,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.showcase_motion("K", true, "Move panel up", cx);
         self.move_panel_to_row(-1, window, cx);
     }
@@ -475,7 +530,12 @@ impl Workspace {
     }
 
     /// niri `move-column-to-last`.
-    pub(super) fn move_panel_to_last(&mut self, _: &MovePanelToLast, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn move_panel_to_last(
+        &mut self,
+        _: &MovePanelToLast,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.showcase_motion("End", true, "Move panel to end", cx);
         let last = self.row_indices(self.active_row).last();
         let on_strip = self
@@ -493,12 +553,22 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn move_panel_down(&mut self, _: &MovePanelDown, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn move_panel_down(
+        &mut self,
+        _: &MovePanelDown,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.showcase_motion("J", true, "Move panel down", cx);
         self.move_panel_to_row(1, window, cx);
     }
 
-    pub(super) fn move_panel_to_row(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn move_panel_to_row(
+        &mut self,
+        delta: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let target = self.active_row as isize + delta;
         if !(0..self.row_count() as isize).contains(&target) {
             return;
@@ -591,9 +661,7 @@ impl Workspace {
                 .timer(SHOWCASE_DURATION - SHOWCASE_FADE)
                 .await;
             let _ = this.update(cx, |_, cx| cx.notify());
-            cx.background_executor()
-                .timer(SHOWCASE_FADE)
-                .await;
+            cx.background_executor().timer(SHOWCASE_FADE).await;
             let _ = this.update(cx, |workspace, cx| {
                 workspace.showcase_cue = None;
                 workspace.showcase_task = None;
@@ -646,7 +714,12 @@ impl Workspace {
 
     /// niri `maximize-column` (Alt+F): fill the viewport, or restore the
     /// previous width when already maximized.
-    pub(super) fn maximize_width(&mut self, _: &MaximizeWidth, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn maximize_width(
+        &mut self,
+        _: &MaximizeWidth,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.tutorial_cue("F", "Maximize or restore panel", "resize", cx);
         let Some(slot) = self
             .slots
@@ -685,15 +758,18 @@ impl Workspace {
             .slots
             .get(self.active)
             .map(|slot| slot.panel.entity_id());
-        let owner = self
-            .slots
-            .iter()
-            .position(|slot| {
-                if slot.closing { return false; }
-                let panel = self.panel_metadata(slot, cx);
-                panel.keyboard_focus.iter().flatten().any(|handle| handle.is_focused(window))
-                    || panel.panel_focus.contains_focused(window, cx)
-            });
+        let owner = self.slots.iter().position(|slot| {
+            if slot.closing {
+                return false;
+            }
+            let panel = self.panel_metadata(slot, cx);
+            panel
+                .keyboard_focus
+                .iter()
+                .flatten()
+                .any(|handle| handle.is_focused(window))
+                || panel.panel_focus.contains_focused(window, cx)
+        });
         if let Some(index) = owner
             && index != self.active
         {

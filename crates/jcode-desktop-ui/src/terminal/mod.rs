@@ -226,15 +226,16 @@ impl TerminalPanel {
         sync_terminal_colors(&mut self.terminal, Theme::global(), self.surface_focused);
         self.terminal.process(output);
         if let Some(responses) = self.terminal.drain_responses()
-            && reply {
-                if self.engine_replies {
-                    self.send(&responses);
-                } else {
-                    // ABI-compatible live upgrade from the old host, which still
-                    // answers a small set of Fish probes. Keep DSR and image ACKs.
-                    self.send(&keys::without_legacy_host_replies(&responses));
-                }
+            && reply
+        {
+            if self.engine_replies {
+                self.send(&responses);
+            } else {
+                // ABI-compatible live upgrade from the old host, which still
+                // answers a small set of Fish probes. Keep DSR and image ACKs.
+                self.send(&keys::without_legacy_host_replies(&responses));
             }
+        }
         // These are notifications, not another history buffer. Images are already
         // decoded by the engine. Do not retain raw APC uploads or honor remote
         // clipboard writes without an explicit user gesture.
@@ -261,17 +262,21 @@ impl TerminalPanel {
     }
 
     fn send(&self, bytes: &[u8]) {
-        if !bytes.is_empty() && !self.exited
-            && let Some(id) = self.resource_id {
-                let _ = self.host.terminals().write(id, bytes);
-            }
+        if !bytes.is_empty()
+            && !self.exited
+            && let Some(id) = self.resource_id
+        {
+            let _ = self.host.terminals().write(id, bytes);
+        }
     }
 
     fn send_text(&mut self, text: &str) {
         if let Some((sent, at)) = self.ime_key_text.take()
-            && sent == text && at.elapsed() < Duration::from_millis(100) {
-                return;
-            }
+            && sent == text
+            && at.elapsed() < Duration::from_millis(100)
+        {
+            return;
+        }
         self.terminal.grid.scroll_offset = 0;
         self.terminal.grid.selection = None;
         self.send(text.replace("\r\n", "\r").replace('\n', "\r").as_bytes());
@@ -369,11 +374,10 @@ impl TerminalPanel {
             });
             cx.notify();
         }
-        // The workspace must also select this pane, not just move keyboard
-        // focus into its terminal. Keep local selection/reporting above intact.
-        if event.button != MouseButton::Left {
-            cx.stop_propagation();
-        }
+        // Stop propagation so the workspace's surface mouse-down handler does
+        // not overwrite keyboard focus with the workspace handle. Pane
+        // activation already happens during the workspace's capture phase.
+        cx.stop_propagation();
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {

@@ -30,12 +30,26 @@ impl Workspace {
                 },
             ]
         };
-        self.remotes.hosts = if only_paired { Vec::new() } else { vec!["build-server".into()] };
+        self.remotes.hosts = if only_paired {
+            Vec::new()
+        } else {
+            vec!["build-server".into()]
+        };
         self.remotes.paired = vec![
-            paired("aa", "WORK", "work-mac.tailnet.example", "/Users/me/project"),
+            paired(
+                "aa",
+                "WORK",
+                "work-mac.tailnet.example",
+                "/Users/me/project",
+            ),
             paired("bb", "frame", "frame.tailnet.example", "/home/me/frame"),
             paired("cc", "lab", "lab.tailnet.example", "/srv/lab"),
-            paired("dd", "personal", "personal.tailnet.example", "/Users/me/notes"),
+            paired(
+                "dd",
+                "personal",
+                "personal.tailnet.example",
+                "/Users/me/notes",
+            ),
         ];
         self.remotes.default_host = Some("cloud:ai-core".into());
         paired::publish_labels(&self.remotes.paired);
@@ -54,14 +68,19 @@ impl Workspace {
             let host = format!("paired:{}", id.repeat(16));
             let update = Update::RemoteStatus {
                 host,
-                message: outcome.map_or_else(|| "Connected to paired machine".into(), |kind| format!("Remote session failed: {}", kind.code())),
+                message: outcome.map_or_else(
+                    || "Connected to paired machine".into(),
+                    |kind| format!("Remote session failed: {}", kind.code()),
+                ),
                 request_id: None,
                 failed: outcome.is_some(),
                 failure: outcome.map(failure),
             };
             self.apply(update, cx);
         }
-        self.remotes.details_open.insert(format!("paired:{}", "cc".repeat(16)));
+        self.remotes
+            .details_open
+            .insert(format!("paired:{}", "cc".repeat(16)));
         self.show_machines(cx);
     }
 }

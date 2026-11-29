@@ -38,7 +38,8 @@ pub(crate) fn open_terminal_window(
     Ok(())
 }
 
-type RestoreOrigin = fn(Option<&str>, Option<Entity<Panel>>, bool, bool, &mut Window, &mut App) -> bool;
+type RestoreOrigin =
+    fn(Option<&str>, Option<Entity<Panel>>, bool, bool, &mut Window, &mut App) -> bool;
 pub(super) struct OriginRoutes {
     pub(super) restore: RestoreOrigin,
     pub(super) fleet: fn(&crate::ui_actions::OpenFleetSession, &mut Window, &mut App),
@@ -92,7 +93,8 @@ pub(crate) fn open_file_window(
         true,
         cx,
     )?
-    .profile().file()
+    .profile()
+    .file()
     .cloned()
     .ok_or_else(|| anyhow::anyhow!("the window for this file hosts another kind"))
 }
@@ -219,7 +221,8 @@ impl PanelWindow {
     }
 
     pub(super) fn is_chat(&self, session: &str, cx: &App) -> bool {
-        self.chat().is_some_and(|chat| chat.read(cx).session_id == session)
+        self.chat()
+            .is_some_and(|chat| chat.read(cx).session_id == session)
     }
 
     fn is_terminal(&self) -> bool {
@@ -258,7 +261,14 @@ impl PanelWindow {
             let _ = origin.update(cx, |_, window, cx| {
                 let fallback = source.and_then(|source| source.upgrade());
                 if let Some(restore) = cx.try_global::<OriginRoutes>().map(|routes| routes.restore)
-                    && restore(source_session.as_deref(), fallback.clone(), accounts, choose_model, window, cx)
+                    && restore(
+                        source_session.as_deref(),
+                        fallback.clone(),
+                        accounts,
+                        choose_model,
+                        window,
+                        cx,
+                    )
                 {
                     return;
                 }
@@ -306,7 +316,9 @@ impl Render for PanelWindow {
                     let action = action.clone();
                     cx.defer(move |cx| {
                         let _ = origin.update(cx, |_, window, cx| {
-                            if let Some(fleet) = cx.try_global::<OriginRoutes>().map(|routes| routes.fleet) {
+                            if let Some(fleet) =
+                                cx.try_global::<OriginRoutes>().map(|routes| routes.fleet)
+                            {
                                 fleet(&action, window, cx);
                             }
                         });

@@ -2,6 +2,9 @@
 use super::*;
 use crate::components::Tooltip;
 
+pub(super) const SIDEBAR_HOVER_TRIGGER_WIDTH: f32 = 18.0;
+pub(super) const SIDEBAR_HOVER_EXIT_GRACE: f32 = 16.0;
+
 /// Compact windows reserve no sidebar column at all. Sessions get the full
 /// width, and the sidebar opens as an overlay from the tab row's menu button.
 #[allow(dead_code)]
@@ -140,6 +143,31 @@ impl Workspace {
         })
         .child("☰")
         .into_any_element()
+    }
+
+    pub(super) fn handle_sidebar_hover_mouse_move(
+        &mut self,
+        event: &gpui::MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.show_sidebar
+            || self.single_panel
+            || is_compact(f32::from(window.viewport_size().width))
+        {
+            return;
+        }
+        let x = f32::from(event.position.x);
+        if !self.sidebar_hover_open {
+            if !event.dragging() && x <= SIDEBAR_HOVER_TRIGGER_WIDTH {
+                self.sidebar_hover_open = true;
+                cx.notify();
+            }
+        } else if !self.sidebar_resizing && x > self.sidebar_custom_width + SIDEBAR_HOVER_EXIT_GRACE
+        {
+            self.sidebar_hover_open = false;
+            cx.notify();
+        }
     }
 
     pub(super) fn render_compact_sidebar_overlay(
@@ -697,5 +725,58 @@ mod tests {
             assert!(vcx.debug_bounds("compact-sidebar-overlay").is_none());
             assert!(vcx.debug_bounds("compact-sidebar-toggle").is_some());
         }
+    }
+
+    #[gpui::test]
+    fn hover_edge_reveals_and_hides_unpinned_sidebar_pushing_canvas(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut w = Workspace::for_test(learning::Coach::new(), cx);
+            w.show_sidebar = false;
+            w.push_test_panel("Draft", cx);
+            w
+        });
+        vcx.update(|_, cx| cx.set_reduce_motion(true));
+        let handle = vcx.update(|window, _| window.window_handle());
+        vcx.simulate_window_resize(handle, gpui::size(px(1400.), px(800.)));
+        vcx.run_until_parked();
+        let canvas_before = vcx.debug_bounds("workspace-canvas").unwrap();
+        assert!(vcx.debug_bounds("hover-sidebar-column").is_none());
+
+        // Moving into the left hover trigger zone reveals the sidebar column and pushes the canvas.
+        vcx.simulate_mouse_move(
+            gpui::point(px(6.0), px(300.0)),
+            None,
+            gpui::Modifiers::default(),
+        );
+        vcx.run_until_parked();
+        workspace.read_with(vcx, |w, _| {
+            assert!(w.sidebar_hover_open);
+            assert!(!w.show_sidebar);
+        });
+        let sidebar_bounds = vcx.debug_bounds("hover-sidebar-column").unwrap();
+        let canvas_open = vcx.debug_bounds("workspace-canvas").unwrap();
+        assert_eq!(sidebar_bounds.size.width, px(SIDEBAR_WIDTH));
+        assert!(canvas_open.origin.x >= sidebar_bounds.right());
+        assert!(canvas_open.size.width < canvas_before.size.width);
+
+        // Moving within the revealed sidebar keeps it open.
+        vcx.simulate_mouse_move(
+            gpui::point(px(120.0), px(300.0)),
+            None,
+            gpui::Modifiers::default(),
+        );
+        vcx.run_until_parked();
+        workspace.read_with(vcx, |w, _| assert!(w.sidebar_hover_open));
+
+        // Moving past the sidebar edge hides it again and restores full canvas width.
+        vcx.simulate_mouse_move(
+            gpui::point(px(SIDEBAR_WIDTH + 40.0), px(300.0)),
+            None,
+            gpui::Modifiers::default(),
+        );
+        vcx.run_until_parked();
+        workspace.read_with(vcx, |w, _| assert!(!w.sidebar_hover_open));
+        assert!(vcx.debug_bounds("hover-sidebar-column").is_none());
+        assert_eq!(vcx.debug_bounds("workspace-canvas").unwrap(), canvas_before);
     }
 }

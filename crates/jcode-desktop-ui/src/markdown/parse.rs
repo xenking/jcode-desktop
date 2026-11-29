@@ -59,63 +59,112 @@ pub(super) fn parse_with_line_breaks(source: &str, preserve_line_breaks: bool) -
 }
 
 pub(super) const PARSED_SOURCE_LIMIT: usize = 256;
-pub(super) const PARSED_SOURCE_BYTES: usize = 4 * 1024 * 1024;
+const PARSED_SOURCE_BYTES: usize = 4 * 1024 * 1024;
+const PARSED_ENTRY_BYTES: usize = 256 * 1024;
 
 pub(super) struct ParsedSource {
-    // Indexed by whether this render preserves soft breaks.
-    pub(super) documents: [Option<Rc<ParsedMarkdown>>; 2],
-    pub(super) last_used: u64,
+    documents: [Option<Rc<ParsedMarkdown>>; 2],
+    last_used: u64,
+    bytes: usize,
 }
 
 #[derive(Default)]
 pub(super) struct ParsedSources {
     pub(super) sources: HashMap<Rc<str>, ParsedSource>,
-    pub(super) source_bytes: usize,
-    pub(super) clock: u64,
+    bytes: usize,
+    clock: u64,
 }
 
 impl ParsedSources {
     pub(super) fn get(&mut self, source: &str, preserve_line_breaks: bool) -> Rc<ParsedMarkdown> {
         let parse = || Rc::new(ParsedMarkdown::parse(source, preserve_line_breaks));
-        if source.len() > PARSED_SOURCE_BYTES {
+        if source.len() > PARSED_ENTRY_BYTES {
             return parse();
         }
         self.clock += 1;
         let mode = usize::from(preserve_line_breaks);
-        if let Some(entry) = self.sources.get_mut(source) {
+        let previous_bytes = if let Some(entry) = self.sources.get_mut(source) {
             entry.last_used = self.clock;
-            return entry.documents[mode].get_or_insert_with(parse).clone();
+            if let Some(document) = &entry.documents[mode] {
+                return document.clone();
+            }
+            Some(entry.bytes)
+        } else {
+            None
+        };
+        let document = parse();
+        let bytes = document.retained_bytes()
+            + previous_bytes.map_or(source.len() + std::mem::size_of::<ParsedSource>(), |_| 0);
+        if previous_bytes.unwrap_or(0) + bytes > PARSED_ENTRY_BYTES {
+            return document;
         }
-        while self.sources.len() == PARSED_SOURCE_LIMIT
-            || self.source_bytes + source.len() > PARSED_SOURCE_BYTES
+        while (previous_bytes.is_none() && self.sources.len() >= PARSED_SOURCE_LIMIT)
+            || self.bytes + bytes > PARSED_SOURCE_BYTES
         {
-            let oldest = self
+            let Some(oldest) = self
                 .sources
                 .iter()
+                .filter(|(key, _)| key.as_ref() != source)
                 .min_by_key(|(_, entry)| entry.last_used)
-                .expect("cache is over budget")
-                .0
-                .clone();
-            self.sources.remove(oldest.as_ref());
-            self.source_bytes -= oldest.len();
+                .map(|(key, _)| key.clone())
+            else {
+                return document;
+            };
+            self.bytes -= self
+                .sources
+                .remove(oldest.as_ref())
+                .expect("cached source")
+                .bytes;
         }
-        let document = parse();
-        let mut documents = [None, None];
-        documents[mode] = Some(document.clone());
-        self.source_bytes += source.len();
-        self.sources.insert(
-            source.into(),
-            ParsedSource {
-                documents,
-                last_used: self.clock,
-            },
-        );
+        self.bytes += bytes;
+        if let Some(entry) = self.sources.get_mut(source) {
+            entry.documents[mode] = Some(document.clone());
+            entry.bytes += bytes;
+        } else {
+            let mut documents = [None, None];
+            documents[mode] = Some(document.clone());
+            self.sources.insert(
+                source.into(),
+                ParsedSource {
+                    documents,
+                    last_used: self.clock,
+                    bytes,
+                },
+            );
+        }
         document
     }
 }
 
+impl Block {
+    fn heap_bytes(&self) -> usize {
+        fn strings_bytes(strings: &Vec<String>) -> usize {
+            strings.capacity() * std::mem::size_of::<String>()
+                + strings.iter().map(String::capacity).sum::<usize>()
+        }
+        match self {
+            Self::Heading(_, text)
+            | Self::Paragraph(text)
+            | Self::Reasoning(text)
+            | Self::Bullet { text, .. }
+            | Self::Mermaid(text)
+            | Self::HtmlPreview(text)
+            | Self::Math(text) => text.capacity(),
+            Self::Numbered { number, text, .. } => number.capacity() + text.capacity(),
+            Self::Quote(lines) => strings_bytes(lines),
+            Self::Code { lang, body } => lang.capacity() + body.capacity(),
+            Self::Table { header, rows } => {
+                strings_bytes(header)
+                    + rows.capacity() * std::mem::size_of::<Vec<String>>()
+                    + rows.iter().map(strings_bytes).sum::<usize>()
+            }
+            Self::Rule => 0,
+        }
+    }
+}
+
 thread_local! {
-    // Bound count and source bytes: each reveal prefix is a different source.
+    // Bound immutable syntax and source bytes; each reveal prefix is a different source.
     static PARSED_SOURCES: RefCell<ParsedSources> = RefCell::default();
 }
 
@@ -129,6 +178,14 @@ pub(super) struct ParsedMarkdown {
 }
 
 impl ParsedMarkdown {
+    fn retained_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + 2 * std::mem::size_of::<usize>()
+            + self.blocks.capacity() * std::mem::size_of::<Block>()
+            + self.blocks.iter().map(Block::heap_bytes).sum::<usize>()
+            + self.public.as_ref().map_or(0, String::capacity)
+    }
+
     pub(super) fn parse(source: &str, preserve_line_breaks: bool) -> Self {
         let offset = |line: &str| line.as_ptr() as usize - source.as_ptr() as usize;
         let mut public = String::new();

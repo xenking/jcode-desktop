@@ -631,7 +631,10 @@ impl Workspace {
 }
 
 /// Who a hit came from: "You", or the model that wrote the answer.
-pub(super) fn hit_badge(hit: &global_search::SearchHit, theme: &crate::theme::Palette) -> gpui::AnyElement {
+pub(super) fn hit_badge(
+    hit: &global_search::SearchHit,
+    theme: &crate::theme::Palette,
+) -> gpui::AnyElement {
     let color = match hit.role {
         global_search::Role::Assistant => theme.ACCENT,
         _ => theme.TEXT,

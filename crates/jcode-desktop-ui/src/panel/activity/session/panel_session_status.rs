@@ -3,7 +3,6 @@ use super::turn::TurnOutcome;
 use super::*;
 use crate::swarm_glyph::{Icon, Mark, Motion};
 
-
 struct FooterStatus {
     selector: &'static str,
     label: String,
@@ -55,8 +54,12 @@ impl Panel {
             .items
             .iter()
             .rev()
-            .take_while(|item| !matches!(item, Item::User(_))
-                && !item.assistant_text().is_some_and(|text| !text.trim().is_empty()))
+            .take_while(|item| {
+                !matches!(item, Item::User(_))
+                    && !item
+                        .assistant_text()
+                        .is_some_and(|text| !text.trim().is_empty())
+            })
             .any(|item| {
                 matches!(item, Item::Tool { error: Some(error), .. }
                 if error == "cancelled by the user")

@@ -18,20 +18,34 @@ mod tests {
 
     #[test]
     fn refresh_after_mutations_not_streaming_or_reads() {
-        for name in ["edit", "write", "multiedit", "patch", "apply_patch", "batch", "functions.edit"] {
+        for name in [
+            "edit",
+            "write",
+            "multiedit",
+            "patch",
+            "apply_patch",
+            "batch",
+            "functions.edit",
+        ] {
             let event = jcode_sdk::ApiEvent::ToolDone {
-                session_id: "session".into(), call_id: "call".into(), name: name.into(),
-                output: String::new(), error: Some("Partial patch failure".into()),
+                session_id: "session".into(),
+                call_id: "call".into(),
+                name: name.into(),
+                output: String::new(),
+                error: Some("Partial patch failure".into()),
                 codemode: None,
                 ask: None,
             };
             assert!(super::refresh_after(&event));
         }
         assert!(super::refresh_after(&jcode_sdk::ApiEvent::TurnDone {
-            session_id: "session".into(), pending_soft_interrupts: None,
+            session_id: "session".into(),
+            pending_soft_interrupts: None,
         }));
         assert!(!super::refresh_after(&jcode_sdk::ApiEvent::TextDelta {
-            message_id: None, session_id: "session".into(), text: "writing".into(),
+            message_id: None,
+            session_id: "session".into(),
+            text: "writing".into(),
         }));
     }
 

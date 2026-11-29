@@ -714,9 +714,10 @@ impl Coach {
                 self.hint_paused_at = Some(now);
             }
         } else if let Some(paused_at) = self.hint_paused_at.take()
-            && let Some(hint) = &mut self.active {
-                hint.shown_at += now.saturating_sub(paused_at);
-            }
+            && let Some(hint) = &mut self.active
+        {
+            hint.shown_at += now.saturating_sub(paused_at);
+        }
     }
 
     /// The skill currently being taught, without touching expiry. For

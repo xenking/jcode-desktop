@@ -180,7 +180,11 @@ fn answered_decision_question_and_answer_are_selectable(cx: &mut gpui::TestAppCo
             output: "User answers:\n1. Which database? -> Postgres (comment: reliable)".into(),
             done: true,
             error: None,
-            ask: ask::resolve_record("ask", None, "User answers:\n1. Which database? -> Postgres (comment: reliable)"),
+            ask: ask::resolve_record(
+                "ask",
+                None,
+                "User answers:\n1. Which database? -> Postgres (comment: reliable)",
+            ),
         }];
         panel
     });
@@ -402,9 +406,8 @@ fn code_file_selection_copies_multiple_lines_without_gutter(cx: &mut gpui::TestA
     std::fs::write(&path, "first βeta\n\nlast line").unwrap();
     cx.update(crate::input::bind_keys);
     cx.update(crate::code_editor::bind_keys);
-    let (_, vcx) = cx.add_window_view(|_, cx| {
-        crate::panel_item::file_panel::FilePanel::new(path.clone(), cx)
-    });
+    let (_, vcx) =
+        cx.add_window_view(|_, cx| crate::panel_item::file_panel::FilePanel::new(path.clone(), cx));
     vcx.run_until_parked();
     let editor = vcx.debug_bounds("code-editor-text").unwrap();
     vcx.simulate_click(editor.center(), gpui::Modifiers::default());

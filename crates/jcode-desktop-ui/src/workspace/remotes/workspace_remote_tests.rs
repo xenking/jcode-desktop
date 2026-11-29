@@ -419,9 +419,7 @@ fn explicit_folder_and_help_stay_local_with_a_remote_default(cx: &mut gpui::Test
         w.push_test_panel("existing", cx);
         w
     });
-    vcx.update(|window, cx| {
-        workspace.update(cx, |w, cx| w.open_folder(&OpenFolder, window, cx))
-    });
+    vcx.update(|window, cx| workspace.update(cx, |w, cx| w.open_folder(&OpenFolder, window, cx)));
     workspace.update(vcx, |w, cx| {
         w.with_picker(cx, |picker| picker.dir = PathBuf::from("/local/project"))
     });
@@ -537,7 +535,9 @@ fn remote_startup_is_independent_of_local_runtime_and_promotes_draft(
     vcx.simulate_keystrokes("enter");
     assert!(commands.try_recv().is_err(), "send waits for history");
     workspace.update(vcx, |w, cx| {
-        w.slots[0].panel.update(cx, |panel, cx| panel.load_history(vec![], vec![], cx));
+        w.slots[0]
+            .panel
+            .update(cx, |panel, cx| panel.load_history(vec![], vec![], cx));
     });
     assert!(
         matches!(commands.try_recv(), Ok(Command::Send {session_id, content, ..}) if session_id == "ssh://desktop/remote-1" && content == "keep my remote draft")
@@ -602,7 +602,10 @@ fn remote_identity_survives_snapshot_and_local_files_are_not_shown(cx: &mut gpui
         matches!(commands.try_recv(), Ok(Command::Watch {session_id}) if session_id == "ssh://user%40desktop/remote-1")
     );
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("composer-machine").is_some(), "the machine chip names the remote");
+    assert!(
+        vcx.debug_bounds("composer-machine").is_some(),
+        "the machine chip names the remote"
+    );
     assert!(vcx.debug_bounds("panel-remote-lost").is_none());
     workspace.read_with(vcx, |w, cx| {
         assert!(

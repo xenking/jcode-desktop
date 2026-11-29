@@ -797,11 +797,18 @@ mod tests {
         vcx.update(|window, app| {
             install_at_path(&workspace, window, app, path.clone(), Claim::Fresh);
         });
-        workspace.update(vcx, |workspace, cx| workspace.push_test_panel("new-session", cx));
+        workspace.update(vcx, |workspace, cx| {
+            workspace.push_test_panel("new-session", cx)
+        });
         vcx.update(|window, app| clean_window(window, app));
         let record = read(&path).unwrap();
         let restored = restore(&record, false).unwrap();
-        assert!(restored.slots.iter().any(|slot| slot.panel.session_id == "new-session"));
+        assert!(
+            restored
+                .slots
+                .iter()
+                .any(|slot| slot.panel.session_id == "new-session")
+        );
     }
 
     #[gpui::test]

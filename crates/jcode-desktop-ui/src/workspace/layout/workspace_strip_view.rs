@@ -71,9 +71,10 @@ impl Workspace {
                         .child("Press Super+Enter to start a new session here"),
                 )
                 .child(
-                    div()
-                        .text_size(px(12.0))
-                        .child(self.machine_notice(row).unwrap_or_else(|| self.status.clone())),
+                    div().text_size(px(12.0)).child(
+                        self.machine_notice(row)
+                            .unwrap_or_else(|| self.status.clone()),
+                    ),
                 )
                 .into_any_element()
         }
@@ -302,13 +303,16 @@ impl Workspace {
             if slot.close_progress.is_animating() {
                 window.request_animation_frame();
             }
-            let width = super::strip_geometry::width_for_fraction(fraction, viewport_w) * close_progress;
+            let width =
+                super::strip_geometry::width_for_fraction(fraction, viewport_w) * close_progress;
             strip_width += width;
             let progress = slot.order_offset.sample(now);
             if slot.order_offset.is_animating() {
                 window.request_animation_frame();
             }
-            let distance = super::strip_geometry::width_for_fraction(slot.order_distance_fraction, viewport_w) + GAP;
+            let distance =
+                super::strip_geometry::width_for_fraction(slot.order_distance_fraction, viewport_w)
+                    + GAP;
             panels.push((index, width, progress * distance, close_progress));
         }
         let camera_x = self.camera_x[row];
@@ -640,11 +644,7 @@ impl Workspace {
         // Downward workspace navigation is keyboard-only for now. Keep normal
         // transcript scrolling and horizontal panning, but do not accumulate a
         // downward pull over empty panels or during a horizontally locked pan.
-        if dy < 0.0
-            && (empty_panel
-                || horizontally_locked
-                || self.gesture.is_vertical_pull())
-        {
+        if dy < 0.0 && (empty_panel || horizontally_locked || self.gesture.is_vertical_pull()) {
             self.gesture.clear_pull();
             dy = 0.0;
         }

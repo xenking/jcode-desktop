@@ -139,7 +139,11 @@ impl Panel {
         .detach();
     }
 
-    pub(super) fn render_todoist(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn render_todoist(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let state = self.todoist.as_mut().expect("Todoist state");
         let layout = (
             state.tasks.len(),

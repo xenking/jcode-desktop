@@ -150,7 +150,9 @@ impl Surface<'_> {
                 file.update(cx, |file, cx| file.set_surface_focused(focused, cx));
             }
             PanelItem::Changelog(changelog) => {
-                changelog.update(cx, |changelog, cx| changelog.set_surface_focused(focused, cx));
+                changelog.update(cx, |changelog, cx| {
+                    changelog.set_surface_focused(focused, cx)
+                });
             }
         }
     }

@@ -225,17 +225,26 @@ mod tests {
             }
             cache.resolve(base, mention)
         };
-        assert_eq!(resolve(&mut cache, base, "daily #1%.md:12"), Some(report.clone()));
+        assert_eq!(
+            resolve(&mut cache, base, "daily #1%.md:12"),
+            Some(report.clone())
+        );
         assert_eq!(
             resolve(&mut cache, &directory, report.to_str().unwrap()),
             Some(report)
         );
-        assert_eq!(resolve(&mut cache, base, "docs.md/report"), Some(extensionless));
+        assert_eq!(
+            resolve(&mut cache, base, "docs.md/report"),
+            Some(extensionless)
+        );
         assert_eq!(resolve(&mut cache, &directory, "daily #1%.md"), None);
         assert_eq!(resolve(&mut cache, base, "missing.md"), None);
         assert_eq!(resolve(&mut cache, base, "docs.md"), None);
         assert_eq!(resolve(&mut cache, &directory, "report"), None);
-        assert_eq!(resolve(&mut cache, base, "https://example.com/report.md"), None);
+        assert_eq!(
+            resolve(&mut cache, base, "https://example.com/report.md"),
+            None
+        );
         assert_eq!(
             reference_path(&directory, "~/daily #1%.md:12", || Some(base.into())),
             Some(base.join("daily #1%.md")),

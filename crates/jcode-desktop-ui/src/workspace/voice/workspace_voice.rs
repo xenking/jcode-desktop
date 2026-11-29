@@ -166,7 +166,9 @@ impl Workspace {
         }
         let starting = !panel.read(cx).voice_active();
         let ask_focused = starting
-            && panel.update(cx, |panel, cx| panel.capture_focused_ask_voice_target(window, cx));
+            && panel.update(cx, |panel, cx| {
+                panel.capture_focused_ask_voice_target(window, cx)
+            });
         if !ask_focused {
             self.focus_active(window, cx);
         }
@@ -340,7 +342,9 @@ impl Workspace {
             self.overview = false;
             self.overview_progress.set(0.0, Instant::now());
         }
-        let ask_focused = panel.update(cx, |panel, cx| panel.capture_focused_ask_voice_target(window, cx));
+        let ask_focused = panel.update(cx, |panel, cx| {
+            panel.capture_focused_ask_voice_target(window, cx)
+        });
         if !ask_focused {
             self.focus_active(window, cx);
         }

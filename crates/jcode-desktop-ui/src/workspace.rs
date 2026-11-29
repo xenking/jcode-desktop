@@ -33,56 +33,56 @@ mod applet_surfaces;
 #[path = "workspace/layout/panels/workspace_side_panel.rs"]
 mod side_panel;
 
-#[path = "workspace/surfaces/workspace_screens.rs"]
-pub(crate) mod screens;
 #[path = "workspace/resume/workspace_resume.rs"]
 pub(crate) mod resume;
 #[path = "workspace/resume/workspace_resume_view.rs"]
 mod resume_view;
+#[path = "workspace/surfaces/workspace_screens.rs"]
+pub(crate) mod screens;
 
-#[path = "workspace/controls/workspace_menu.rs"]
-mod menu;
-#[path = "workspace/layout/panels/workspace_single_panel.rs"]
-mod single_panel;
-#[path = "workspace/lifecycle/workspace_window_launch.rs"]
-mod window_launch;
-#[path = "workspace/remotes/workspace_remotes_fixtures.rs"]
-mod remotes_fixtures;
 #[path = "workspace/lifecycle/workspace_boot.rs"]
 mod boot;
-#[path = "workspace/recovery/workspace_snapshot.rs"]
-mod snapshot;
-#[path = "workspace/lifecycle/workspace_updates.rs"]
-mod runtime_updates;
-#[path = "workspace/sessions/workspace_sessions.rs"]
-mod sessions;
+#[path = "workspace/layout/panels/workspace_chrome_view.rs"]
+mod chrome_view;
+#[path = "workspace/controls/workspace_menu.rs"]
+mod menu;
 #[path = "workspace/navigation/workspace_navigation.rs"]
 mod navigation;
 #[path = "workspace/layout/panels/workspace_panels.rs"]
 mod panels;
-#[path = "workspace/controls/workspace_toggles.rs"]
-mod toggles;
-#[path = "workspace/layout/workspace_strip_view.rs"]
-mod strip_view;
-#[path = "workspace/sidebar/chrome/sidebar_view.rs"]
-mod sidebar_view;
+#[path = "workspace/remotes/workspace_remotes_fixtures.rs"]
+mod remotes_fixtures;
+#[path = "workspace/lifecycle/workspace_updates.rs"]
+mod runtime_updates;
+#[path = "workspace/sessions/workspace_sessions.rs"]
+mod sessions;
 #[path = "workspace/controls/workspace_settings_view.rs"]
 mod settings_view;
-#[path = "workspace/layout/panels/workspace_chrome_view.rs"]
-mod chrome_view;
-#[path = "workspace/layout/workspace_strip_gesture.rs"]
-mod strip_gesture;
-#[path = "workspace/layout/workspace_strip_geometry.rs"]
-mod strip_geometry;
 #[path = "workspace/sidebar/catalog/workspace_sidebar_sessions.rs"]
 mod sidebar_sessions;
+#[path = "workspace/sidebar/chrome/sidebar_view.rs"]
+mod sidebar_view;
+#[path = "workspace/layout/panels/workspace_single_panel.rs"]
+mod single_panel;
+#[path = "workspace/recovery/workspace_snapshot.rs"]
+mod snapshot;
+#[path = "workspace/layout/workspace_strip_geometry.rs"]
+mod strip_geometry;
+#[path = "workspace/layout/workspace_strip_gesture.rs"]
+mod strip_gesture;
+#[path = "workspace/layout/workspace_strip_view.rs"]
+mod strip_view;
+#[path = "workspace/controls/workspace_toggles.rs"]
+mod toggles;
+#[path = "workspace/lifecycle/workspace_window_launch.rs"]
+mod window_launch;
 #[path = "workspace/directories/workspace_working_dirs.rs"]
 mod working_dirs;
-use snapshot::*;
-pub use snapshot::WorkspaceSnapshot;
-use strip_gesture::*;
-use strip_geometry::*;
 use sidebar_sessions::*;
+pub use snapshot::WorkspaceSnapshot;
+use snapshot::*;
+use strip_geometry::*;
+use strip_gesture::*;
 use working_dirs::*;
 
 #[path = "workspace/voice/workspace_global_voice.rs"]
@@ -103,10 +103,13 @@ mod publish_panel;
 #[path = "workspace/directories/workspace_switch_directory.rs"]
 mod switch_directory;
 
-#[path = "workspace/layout/panels/workspace_responsive.rs"]
-mod responsive;
+#[path = "workspace_session_heal.rs"]
+mod session_heal;
+
 #[path = "workspace/surfaces/workspace_files.rs"]
 pub(crate) mod files;
+#[path = "workspace/layout/panels/workspace_responsive.rs"]
+mod responsive;
 
 #[path = "workspace/lifecycle/workspace_notifications.rs"]
 mod notifications;
@@ -120,8 +123,8 @@ mod account_menu;
 mod jcode_account;
 #[path = "workspace/sidebar/accounts/sidebar_account.rs"]
 mod sidebar_account;
-#[path = "workspace/sidebar/accounts/sidebar_routing.rs"]
-mod sidebar_routing;
+#[path = "workspace/sidebar/chrome/sidebar_atoms.rs"]
+mod sidebar_atoms;
 #[path = "workspace/sidebar/catalog/sidebar_collections.rs"]
 mod sidebar_collections;
 #[path = "workspace/sidebar/catalog/sidebar_edits.rs"]
@@ -137,6 +140,10 @@ mod sidebar_header_tests;
 mod sidebar_metadata;
 #[path = "workspace/sidebar/catalog/sidebar_projects.rs"]
 mod sidebar_projects;
+#[path = "workspace/sidebar/chrome/sidebar_quick_actions.rs"]
+mod sidebar_quick_actions;
+#[path = "workspace/sidebar/accounts/sidebar_routing.rs"]
+mod sidebar_routing;
 #[path = "workspace/sidebar/chrome/sidebar_selection.rs"]
 mod sidebar_selection;
 #[path = "workspace/sidebar/catalog/sidebar_session_catalog.rs"]
@@ -145,10 +152,6 @@ mod sidebar_session_catalog;
 mod sidebar_swarm;
 #[path = "workspace/sidebar/catalog/sidebar_worktrees.rs"]
 mod sidebar_worktrees;
-#[path = "workspace/sidebar/chrome/sidebar_atoms.rs"]
-mod sidebar_atoms;
-#[path = "workspace/sidebar/chrome/sidebar_quick_actions.rs"]
-mod sidebar_quick_actions;
 #[path = "workspace/surfaces/workspace_stream_fixture.rs"]
 mod workspace_stream_fixture;
 use sidebar_metadata::SidebarPanelMetadata;
@@ -182,22 +185,26 @@ use crate::theme::{Ink, Palette, Theme, ThemePreset};
 use crate::transition::{self, AnimatedValue, Transition};
 use crate::updates;
 
+#[path = "workspace/lifecycle/workspace_housekeeping.rs"]
+mod housekeeping;
 #[path = "workspace/recovery/workspace_recovery.rs"]
 pub(crate) mod recovery;
 #[path = "workspace/lifecycle/workspace_restart.rs"]
 pub(crate) mod restart;
-#[path = "workspace/lifecycle/workspace_housekeeping.rs"]
-mod housekeeping;
 
 #[cfg(test)]
 #[path = "workspace/navigation/closing_navigation_tests.rs"]
 mod closing_navigation_tests;
+#[path = "workspace/remotes/workspace_fleet_session.rs"]
+mod fleet_session;
 #[cfg(test)]
 #[path = "workspace/layout/panels/fps_header_tests.rs"]
 mod fps_header_tests;
 #[cfg(test)]
 #[path = "workspace/layout/panels/hidden_animation_tests.rs"]
 mod hidden_animation_tests;
+#[path = "workspace/remotes/workspace_machines.rs"]
+pub(crate) mod machines;
 #[path = "workspace/navigation/workspace_map_gesture.rs"]
 mod map_gesture;
 #[path = "workspace/navigation/workspace_map_motion.rs"]
@@ -212,16 +219,12 @@ mod navigation_map_tests;
 mod navigation_state;
 #[path = "workspace/remotes/workspace_openrig.rs"]
 mod openrig;
-#[path = "workspace/remotes/workspace_fleet_session.rs"]
-mod fleet_session;
 #[cfg(test)]
 #[path = "workspace/remotes/panel_cache_tests.rs"]
 pub(crate) mod panel_cache_tests;
 #[cfg(test)]
 #[path = "workspace/remotes/workspace_remote_tests.rs"]
 mod remote_tests;
-#[path = "workspace/remotes/workspace_machines.rs"]
-pub(crate) mod machines;
 #[path = "workspace/remotes/workspace_remotes.rs"]
 mod remotes;
 #[path = "workspace/layout/gestures/workspace_scroll_snap.rs"]
@@ -344,8 +347,9 @@ const SINGLE_PANEL_BREAKPOINT: f32 = 1100.0;
 const GAP: f32 = 0.0;
 /// niri `layout { struts { ... 0.58 } }`, the outer gap around the strip.
 const STRUT: f32 = 0.58;
-/// Folder surfaces sit flush against the window's bottom edge.
-const STRIP_PADDING_Y: f32 = 0.0;
+/// Leave a consistent bottom margin so rounded panel corners and status bars
+/// have breathing room above the window's bottom edge.
+const STRIP_PADDING_Y: f32 = 6.0;
 /// A tighter header keeps floating tabs close to the top without crowding the footer.
 const STRIP_PADDING_TOP: f32 = 6.0;
 /// Reserve a dedicated top row for the live-session folder tabs.
@@ -379,8 +383,6 @@ mod hover_scroll_tests;
 #[cfg(test)]
 #[path = "workspace/layout/gestures/focus_follow_tests.rs"]
 mod focus_follow_tests;
-#[path = "workspace/remotes/workspace_pull.rs"]
-mod workspace_pull;
 #[path = "workspace/remotes/spaces/workspace_machine_sync.rs"]
 mod workspace_machine_sync;
 #[path = "workspace/remotes/spaces/workspace_machine_sync_store.rs"]
@@ -388,13 +390,15 @@ mod workspace_machine_sync_store;
 #[cfg(test)]
 #[path = "workspace/remotes/spaces/workspace_machine_sync_tests.rs"]
 mod workspace_machine_sync_tests;
+#[path = "workspace/remotes/workspace_pull.rs"]
+mod workspace_pull;
+#[cfg(test)]
+#[path = "workspace/layout/gestures/workspace_scroll_tests.rs"]
+mod workspace_scroll_tests;
 #[path = "workspace/remotes/spaces/workspace_spaces.rs"]
 mod workspace_spaces;
 #[path = "workspace/remotes/spaces/workspace_spaces_view.rs"]
 mod workspace_spaces_view;
-#[cfg(test)]
-#[path = "workspace/layout/gestures/workspace_scroll_tests.rs"]
-mod workspace_scroll_tests;
 
 #[cfg(test)]
 #[path = "workspace/remotes/workspace_orchestration_tests.rs"]
@@ -652,6 +656,8 @@ pub struct Workspace {
     account_menu: account_menu::State,
     compact_sidebar_open: bool,
     compact_sidebar_motion: responsive::VisibilityMotion,
+    sidebar_hover_open: bool,
+    sidebar_hover_motion: responsive::VisibilityMotion,
     last_canvas_width: Option<f32>,
     // Temporarily hidden. Keep the renderer available for re-enabling later.
     show_minimap: bool,
@@ -850,7 +856,6 @@ impl Workspace {
     // --- Learning -------------------------------------------------------
 
     // --- Rendering ------------------------------------------------------
-
 }
 
 /// A stable retained boundary for the sidebar. Camera ticks notify Workspace
@@ -974,6 +979,9 @@ impl Render for Workspace {
         if !compact || !self.show_sidebar {
             self.compact_sidebar_open = false;
         }
+        if compact || self.show_sidebar {
+            self.sidebar_hover_open = false;
+        }
         let drawer_duration = if cx.reduce_motion() || !compact || !self.show_sidebar {
             std::time::Duration::ZERO
         } else {
@@ -987,27 +995,46 @@ impl Render for Workspace {
         if self.compact_sidebar_motion.is_animating() {
             window.request_animation_frame();
         }
+        let hover_sidebar_duration = if cx.reduce_motion() || compact || self.show_sidebar {
+            std::time::Duration::ZERO
+        } else {
+            transition::policy(Transition::Overlay).duration
+        };
+        let hover_sidebar_progress = self.sidebar_hover_motion.update(
+            self.sidebar_hover_open,
+            render_started,
+            hover_sidebar_duration,
+        );
+        if self.sidebar_hover_motion.is_animating() {
+            window.request_animation_frame();
+        }
         let sidebar_chrome = self
             .sidebar_chrome
             .get_or_insert_with(|| {
                 let workspace = cx.entity().downgrade();
                 cx.new(|_| SidebarChrome {
                     render_sidebar: Box::new(move |fullscreen, app| {
-                        workspace.update(app, |workspace, cx| workspace.render_sidebar(fullscreen, cx))
+                        workspace
+                            .update(app, |workspace, cx| {
+                                workspace.render_sidebar(fullscreen, cx)
+                            })
                             .unwrap_or_else(|_| div().into_any_element())
                     }),
                 })
             })
             .clone();
+        let sidebar_shown = (self.show_sidebar || self.sidebar_hover_open) && !compact;
         let sidebar_width = if self.show_sidebar && !compact {
             self.sidebar_custom_width
+        } else if self.sidebar_hover_open && !compact {
+            self.sidebar_custom_width * hover_sidebar_progress
         } else {
             0.0
         };
         let folders = self.layout_mode == crate::config::LayoutMode::FolderTabs;
         // Compact windows spend every pixel on the session: no sidebar column,
         // no connector gutter, and no decorative right margin.
-        let connector_width = if self.show_sidebar && folders && !compact {
+        let connector_width = if sidebar_shown && folders {
             FOLDER_CONNECTOR_WIDTH
         } else {
             0.0
@@ -1019,9 +1046,11 @@ impl Render for Workspace {
         };
         let files_width = self.files_width(f32::from(viewport.width));
         let canvas_w = (f32::from(viewport.width)
-            - sidebar_width - connector_width - right_margin
+            - sidebar_width
+            - connector_width
+            - right_margin
             - if compact { 0.0 } else { files_width })
-            .max(0.0);
+        .max(0.0);
         let viewport_w = canvas_w.max(1.0);
         if self.last_canvas_width != Some(viewport_w) {
             self.last_canvas_width = Some(viewport_w);
@@ -1031,7 +1060,11 @@ impl Render for Workspace {
         let fullscreen = workspace_fullscreen(window);
         let paired_draining = matches!(updates::current(), updates::UpdateState::PairDrain { .. });
         let viewport_h = (f32::from(viewport.height)
-            - if paired_draining { PAIRED_UPDATE_ROW_HEIGHT } else { 0.0 })
+            - if paired_draining {
+                PAIRED_UPDATE_ROW_HEIGHT
+            } else {
+                0.0
+            })
         .max(1.0);
 
         let now = Instant::now();
@@ -1203,7 +1236,8 @@ impl Render for Workspace {
         };
         if window_tab_bar.is_some() {
             // Navigation diagnostics expose canvas-relative coordinates.
-            self.live_tabs.shift_header(-(sidebar_width + connector_width));
+            self.live_tabs
+                .shift_header(-(sidebar_width + connector_width));
         }
         let root = crate::keyboard::tab_navigation(div())
             .size_full()
@@ -1334,6 +1368,7 @@ impl Render for Workspace {
                     .min_h_0()
                     .flex()
                     .flex_row()
+                    .on_mouse_move(cx.listener(Self::handle_sidebar_hover_mouse_move))
                     .when(self.show_sidebar && !compact, |root| {
                         root.child(if cfg!(target_os = "macos") {
                             div()
@@ -1342,12 +1377,39 @@ impl Render for Workspace {
                                 .flex()
                                 .flex_col()
                                 .pt(px(STRIP_PADDING_TOP + FOLDER_CONTENT_INSET))
-                                .child(sidebar_chrome)
+                                .child(sidebar_chrome.clone())
                                 .into_any_element()
                         } else {
-                            sidebar_chrome.into_any_element()
+                            sidebar_chrome.clone().into_any_element()
                         })
                     })
+                    .when(
+                        !self.show_sidebar && !compact && self.sidebar_hover_open,
+                        |root| {
+                            let full_w = self.sidebar_custom_width;
+                            let visible_w = sidebar_width;
+                            root.child(
+                                div()
+                                    .id("hover-sidebar-column")
+                                    .debug_selector(|| "hover-sidebar-column".into())
+                                    .relative()
+                                    .flex_shrink_0()
+                                    .w(px(visible_w))
+                                    .h_full()
+                                    .overflow_hidden()
+                                    .opacity(hover_sidebar_progress)
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .top_0()
+                                            .bottom_0()
+                                            .left(px(visible_w - full_w))
+                                            .w(px(full_w))
+                                            .child(sidebar_chrome.clone()),
+                                    ),
+                            )
+                        },
+                    )
                     .child(
                         div()
                             .relative()
@@ -1395,9 +1457,17 @@ impl Render for Workspace {
                             ),
                     )
                     .when_some(files_column, |body, files| {
-                        body.child(div().h_full().flex_none().pt(px(if cfg!(target_os = "macos") {
-                            STRIP_PADDING_TOP + FOLDER_CONTENT_INSET
-                        } else { 0.0 })).child(files))
+                        body.child(
+                            div()
+                                .h_full()
+                                .flex_none()
+                                .pt(px(if cfg!(target_os = "macos") {
+                                    STRIP_PADDING_TOP + FOLDER_CONTENT_INSET
+                                } else {
+                                    0.0
+                                }))
+                                .child(files),
+                        )
                     })
                     // Last, so it paints and hit-tests above the canvas, its
                     // panels and the floating chrome, none of which may cover the edge.
@@ -1407,8 +1477,14 @@ impl Render for Workspace {
             )
             .children(window_tab_bar)
             .when_some(files_drawer, |root, files| {
-                root.child(div().absolute().top(px(STRIP_PADDING_TOP + FOLDER_CONTENT_INSET))
-                    .bottom_0().right_0().child(files))
+                root.child(
+                    div()
+                        .absolute()
+                        .top(px(STRIP_PADDING_TOP + FOLDER_CONTENT_INSET))
+                        .bottom_0()
+                        .right_0()
+                        .child(files),
+                )
             })
             .when(
                 compact && self.show_sidebar && self.compact_sidebar_open,
@@ -1507,7 +1583,6 @@ mod voice_settings;
 #[cfg(test)]
 #[path = "workspace/sidebar/accounts/workspace_login_tests.rs"]
 mod login_tests;
-
 
 fn swarm_now_ms() -> u64 {
     std::time::SystemTime::now()

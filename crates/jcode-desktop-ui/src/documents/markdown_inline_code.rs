@@ -1,10 +1,7 @@
 //! Rounded inline-code fills, painted behind the original selectable text.
 use std::ops::Range;
 
-use gpui::{
-    Bounds, InteractiveElement, Pixels, SharedString, TextAlign, TextLayout, canvas, div, point,
-    prelude::*, px, size,
-};
+use gpui::{Bounds, Pixels, TextAlign, TextLayout, Window, point, px, size};
 
 use crate::theme::Theme;
 
@@ -12,57 +9,38 @@ use crate::theme::Theme;
 // selectable/copyable code or changing the paragraph's native wrap positions.
 const HORIZONTAL_PADDING: f32 = 3.0;
 
-pub(super) fn wrap(
-    child: gpui::AnyElement,
-    layout: TextLayout,
-    ranges: Vec<Range<usize>>,
-    hover_links: Vec<Range<usize>>,
-    key: SharedString,
-) -> gpui::AnyElement {
-    if ranges.is_empty() && hover_links.is_empty() {
-        return child;
-    }
-    let has_hover = !hover_links.is_empty();
-    let wrapper = div()
-        .relative()
-        .min_w_0()
-        .child(
-            canvas(
-                |_, _, _| (),
-                move |_, _, window, _| {
-                    let align = window.text_style().text_align;
-                    for bounds in range_bounds(&layout, &ranges, align, px(HORIZONTAL_PADDING)) {
-                        let mut quad = gpui::fill(bounds, Theme::global().INLINE_CODE_BG);
-                        quad.corner_radii = px(3.).into();
-                        window.paint_quad(quad);
-                    }
-                    let pointer = window.mouse_position();
-                    if !hover_links.is_empty()
-                        && window.content_mask().bounds.contains(&pointer)
-                        && let Ok(index) = layout.index_for_position(pointer)
-                        && let Some(range) = hover_links.iter().find(|range| range.contains(&index))
-                    {
-                        for bounds in
-                            range_bounds(&layout, std::slice::from_ref(range), align, px(0.))
-                        {
-                            let underline = Bounds::new(
-                                point(bounds.left(), bounds.bottom() - px(4.)),
-                                size(bounds.size.width, px(1.)),
-                            );
-                            window.paint_quad(gpui::fill(underline, Theme::global().LINK));
-                        }
-                    }
-                },
-            )
-            .absolute()
-            .size_full(),
-        )
-        .child(child);
-    if has_hover {
-        // Native hover state needs an ID to invalidate the paint on exit.
-        wrapper.id(key).hover(|style| style).into_any_element()
-    } else {
-        wrapper.into_any_element()
+pub(super) fn paint(
+    layout: &TextLayout,
+    ranges: &[Range<usize>],
+    hover_links: &[Range<usize>],
+    window: &mut Window,
+    mut painted: impl FnMut(Bounds<Pixels>),
+) {
+    let align = window.text_style().text_align;
+    range_bounds(layout, ranges, align, px(HORIZONTAL_PADDING), |bounds| {
+        let quad = gpui::fill(bounds, Theme::global().INLINE_CODE_BG).corner_radii(px(3.));
+        window.paint_quad(quad);
+        painted(bounds);
+    });
+    let pointer = window.mouse_position();
+    if !hover_links.is_empty()
+        && window.content_mask().bounds.contains(&pointer)
+        && let Ok(index) = layout.index_for_position(pointer)
+        && let Some(range) = hover_links.iter().find(|range| range.contains(&index))
+    {
+        range_bounds(
+            layout,
+            std::slice::from_ref(range),
+            align,
+            px(0.),
+            |bounds| {
+                let underline = Bounds::new(
+                    point(bounds.left(), bounds.bottom() - px(4.)),
+                    size(bounds.size.width, px(1.)),
+                );
+                window.paint_quad(gpui::fill(underline, Theme::global().LINK));
+            },
+        );
     }
 }
 
@@ -74,15 +52,15 @@ fn range_bounds(
     ranges: &[Range<usize>],
     align: TextAlign,
     padding: Pixels,
-) -> Vec<Bounds<Pixels>> {
+    mut emit: impl FnMut(Bounds<Pixels>),
+) {
     if ranges.is_empty() {
-        return Vec::new();
+        return;
     }
     let bounds = layout.bounds();
     let height = layout.line_height();
     let mut origin = bounds.origin;
     let mut offset = 0;
-    let mut result = Vec::new();
     for line in layout.line_layouts() {
         let unwrapped = &line.unwrapped_layout;
         let ends = line
@@ -108,7 +86,7 @@ fn range_bounds(
                 let left = unwrapped.x_for_index(lo - offset) - start_x;
                 let right = unwrapped.x_for_index(hi - offset) - start_x;
                 if right > left {
-                    result.push(Bounds::new(
+                    emit(Bounds::new(
                         point(origin.x + alignment + left - padding, origin.y),
                         size(right - left + padding * 2., height),
                     ));
@@ -119,16 +97,17 @@ fn range_bounds(
         }
         offset += line.len() + 1;
     }
-    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{Render, StyledText};
+    use crate::text_selection::{self, TextSelection};
+    use gpui::{Render, StyledText, div, prelude::*};
     use std::{cell::RefCell, rc::Rc};
 
     struct Fixture {
+        selection: gpui::Entity<TextSelection>,
         layout: TextLayout,
         output: Rc<RefCell<Vec<Bounds<Pixels>>>>,
     }
@@ -136,9 +115,10 @@ mod tests {
         fn render(
             &mut self,
             _: &mut gpui::Window,
-            _: &mut gpui::Context<Self>,
+            cx: &mut gpui::Context<Self>,
         ) -> impl IntoElement {
-            let text = StyledText::new("prefix diff_tool_result diff_model café🙂 tail");
+            let source = "prefix diff_tool_result diff_model café🙂 tail";
+            let text = StyledText::new(source);
             self.layout = text.layout().clone();
             let layout = self.layout.clone();
             let output = self.output.clone();
@@ -148,34 +128,28 @@ mod tests {
                 .font_family("monospace")
                 .text_size(px(14.))
                 .line_height(px(22.))
-                .child(wrap(
-                    text.into_any_element(),
-                    layout.clone(),
-                    ranges.clone(),
-                    Vec::new(),
-                    "inline-code".into(),
+                .child(text_selection::selectable_with_underlay(
+                    self.selection.clone(),
+                    "code",
+                    source,
+                    layout,
+                    text,
+                    0,
+                    Some(move |layout: &TextLayout, window: &mut Window| {
+                        let mut output = output.borrow_mut();
+                        output.clear();
+                        paint(layout, &ranges, &[], window, |bounds| output.push(bounds));
+                    }),
+                    cx,
                 ))
-                .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |_, _, _, _| {
-                            *output.borrow_mut() = range_bounds(
-                                &layout,
-                                &ranges,
-                                TextAlign::Left,
-                                px(HORIZONTAL_PADDING),
-                            );
-                        },
-                    )
-                    .absolute(),
-                )
         }
     }
 
     #[gpui::test]
     fn rounded_code_backgrounds_follow_wrapping_and_unicode(cx: &mut gpui::TestAppContext) {
         let output = Rc::new(RefCell::new(Vec::new()));
-        let (view, vcx) = cx.add_window_view(|_, _| Fixture {
+        let (view, vcx) = cx.add_window_view(|_, cx| Fixture {
+            selection: cx.new(TextSelection::new),
             layout: TextLayout::default(),
             output: output.clone(),
         });
@@ -199,11 +173,13 @@ mod tests {
             // One range of six glyphs, not the six indices.
             #[allow(clippy::single_range_in_vec_init)]
             let whole = [0..6];
-            let padded = range_bounds(
+            let mut padded = Vec::new();
+            range_bounds(
                 &view.layout,
                 &whole,
                 TextAlign::Left,
                 px(HORIZONTAL_PADDING),
+                |rect| padded.push(rect),
             );
             assert_eq!(padded.len(), 1);
             let lines = view.layout.line_layouts();
@@ -214,13 +190,21 @@ mod tests {
                 text.left() + line.x_for_index(6) + px(3.)
             );
             assert_eq!(padded[0].top(), text.top());
-            assert!(
-                range_bounds(&view.layout, &[], TextAlign::Left, px(HORIZONTAL_PADDING)).is_empty()
+            range_bounds(
+                &view.layout,
+                &[],
+                TextAlign::Left,
+                px(HORIZONTAL_PADDING),
+                |_| panic!("unexpected fill"),
             );
             #[allow(clippy::single_range_in_vec_init)]
             let empty = [7..7];
-            assert!(
-                range_bounds(&view.layout, &empty, TextAlign::Left, px(HORIZONTAL_PADDING)).is_empty()
+            range_bounds(
+                &view.layout,
+                &empty,
+                TextAlign::Left,
+                px(HORIZONTAL_PADDING),
+                |_| panic!("unexpected fill"),
             );
         });
     }

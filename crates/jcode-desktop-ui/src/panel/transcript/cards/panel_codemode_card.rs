@@ -1,7 +1,6 @@
-use super::*;
 use super::classify::{is_codemode, wrapper_failed};
+use super::*;
 use jcode_sdk::api::{CodemodeCall, CodemodeCallStatus, CodemodeSummary};
-
 
 pub(super) fn history_summaries(
     messages: &[jcode_sdk::HistoryMessage],
@@ -25,7 +24,6 @@ pub(super) fn single_swarm(summary: &CodemodeSummary) -> Option<&CodemodeCall> {
         && call.status != CodemodeCallStatus::Interrupted)
         .then_some(call)
 }
-
 
 fn source(input: &str) -> Option<String> {
     let args: serde_json::Value = serde_json::from_str(input).ok()?;

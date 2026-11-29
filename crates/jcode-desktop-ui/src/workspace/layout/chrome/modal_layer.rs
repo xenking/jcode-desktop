@@ -156,10 +156,7 @@ impl Render for ModalLayer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{
-        InteractiveElement, ParentElement, Styled, TestAppContext,
-        div, px,
-    };
+    use gpui::{InteractiveElement, ParentElement, Styled, TestAppContext, div, px};
 
     struct Probe {
         focus: FocusHandle,
@@ -223,7 +220,11 @@ mod tests {
         (host, vcx)
     }
 
-    fn show(host: &Entity<Host>, vcx: &mut gpui::VisualTestContext, takes_focus: bool) -> Entity<Probe> {
+    fn show(
+        host: &Entity<Host>,
+        vcx: &mut gpui::VisualTestContext,
+        takes_focus: bool,
+    ) -> Entity<Probe> {
         let layer = host.read_with(vcx, |host, _| host.layer.clone());
         let probe = vcx.new(|cx| Probe::new(takes_focus, cx));
         vcx.update(|window, cx| {
@@ -283,7 +284,9 @@ mod tests {
         let _first = show(&host, vcx, true);
         let second = show(&host, vcx, true);
         let layer = host.read_with(vcx, |host, _| host.layer.clone());
-        layer.read_with(vcx, |layer, _| assert!(layer.active::<Probe>() == Some(second.clone())));
+        layer.read_with(vcx, |layer, _| {
+            assert!(layer.active::<Probe>() == Some(second.clone()))
+        });
         second.update(vcx, |_, cx| cx.emit(DismissEvent));
         vcx.run_until_parked();
         vcx.update(|window, _| assert!(editor.is_focused(window)));

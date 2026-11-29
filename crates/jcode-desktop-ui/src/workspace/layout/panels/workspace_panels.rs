@@ -31,7 +31,12 @@ impl Workspace {
         self.new_panel(&NewPanel, window, cx);
     }
 
-    pub(super) fn new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn new_terminal(
+        &mut self,
+        _: &NewTerminal,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let working_dir = self.default_working_dir();
         if self.single_panel {
             if let Err(error) = panel_window::open_terminal_window(working_dir, self.host, cx) {
@@ -116,9 +121,13 @@ impl Workspace {
     pub(crate) fn install_panel_window_origin(cx: &mut App) {
         cx.set_global(panel_window::OriginRoutes {
             restore: |session, fallback, refresh, choose_model, window, cx| {
-                let Some(Some(root)) = window.root::<Self>() else { return false };
+                let Some(Some(root)) = window.root::<Self>() else {
+                    return false;
+                };
                 root.update(cx, |workspace, cx| {
-                    let source = workspace.slots.iter()
+                    let source = workspace
+                        .slots
+                        .iter()
                         .find(|slot| !slot.closing && session == Some(slot.panel.session_id(cx)))
                         .and_then(|slot| slot.panel.chat().cloned())
                         .or(fallback);
@@ -129,7 +138,13 @@ impl Workspace {
                         });
                     }
                     if choose_model {
-                        workspace.open_model_window_or_picker(&OpenModelPicker { source: source.entity_id() }, window, cx);
+                        workspace.open_model_window_or_picker(
+                            &OpenModelPicker {
+                                source: source.entity_id(),
+                            },
+                            window,
+                            cx,
+                        );
                     }
                     source.update(cx, |panel, cx| panel.focus_input(window, cx));
                     window.activate_window();
@@ -138,7 +153,9 @@ impl Workspace {
             },
             fleet: |action, window, cx| {
                 if let Some(Some(root)) = window.root::<Self>() {
-                    root.update(cx, |workspace, cx| workspace.open_fleet_session(action, window, cx));
+                    root.update(cx, |workspace, cx| {
+                        workspace.open_fleet_session(action, window, cx)
+                    });
                     window.activate_window();
                 }
             },
@@ -300,7 +317,12 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn open_code_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_code_file(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.open_document_file(
             &crate::ui_actions::OpenDocumentFile {
                 path,
@@ -474,7 +496,10 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn orchestration_opener(&self, cx: &mut Context<Self>) -> crate::panel::SessionOpener {
+    pub(super) fn orchestration_opener(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> crate::panel::SessionOpener {
         let workspace = cx.weak_entity();
         std::sync::Arc::new(move |session, window, cx| {
             let _ = workspace.update(cx, |workspace, cx| {
@@ -530,7 +555,12 @@ impl Workspace {
         }
     }
 
-    pub(super) fn open_openrig(&mut self, _: &OpenOpenrig, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_openrig(
+        &mut self,
+        _: &OpenOpenrig,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(index) = self
             .slots
             .iter()
@@ -592,7 +622,12 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn open_todoist(&mut self, _: &OpenTodoist, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_todoist(
+        &mut self,
+        _: &OpenTodoist,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(index) = self
             .slots
             .iter()
@@ -651,7 +686,12 @@ impl Workspace {
         self.open_default_draft(self.new_session_directory(), cx);
     }
 
-    pub(super) fn close_panel(&mut self, _: &ClosePanel, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_panel(
+        &mut self,
+        _: &ClosePanel,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(slot) = self.slots.get(self.active).filter(|slot| !slot.closing)
             && !slot.panel.surface().confirm_close(cx)
         {
@@ -767,10 +807,13 @@ impl Workspace {
             .find(|session| session.session_id == session_id)
             .and_then(|session| session.title.clone())
             .filter(|title| !title.trim().is_empty());
-        self.sessions.retain(|session| session.session_id != session_id);
+        self.sessions
+            .retain(|session| session.session_id != session_id);
         self.sidebar_closed_sessions.insert(session_id.to_owned());
-        let machine = harness::remote_host(session_id)
-            .map_or_else(|| "its machine".to_owned(), |host| machines::machine_label(&host));
+        let machine = harness::remote_host(session_id).map_or_else(
+            || "its machine".to_owned(),
+            |host| machines::machine_label(&host),
+        );
         self.status = format!(
             "{} no longer exists on {machine}. It was removed from the list.",
             title.map_or_else(|| "A session".to_owned(), |title| format!("\"{title}\""))
@@ -812,8 +855,11 @@ impl Workspace {
                 self.focus_pending = true;
             }
             if self.row_focus[row] == Some(closed_id) {
-                self.row_focus[row] = (!remaining.is_empty())
-                    .then(|| self.slots[focus_after_close(closed, &remaining)].panel.entity_id());
+                self.row_focus[row] = (!remaining.is_empty()).then(|| {
+                    self.slots[focus_after_close(closed, &remaining)]
+                        .panel
+                        .entity_id()
+                });
             }
             self.retarget_camera();
             cx.notify();

@@ -167,7 +167,10 @@ impl Panel {
                     prefix.push(item);
                 }
                 "assistant" if !message.content.trim().is_empty() => {
-                    prefix.push(Item::history_assistant(message.content.clone(), message.response_stats.is_some()))
+                    prefix.push(Item::history_assistant(
+                        message.content.clone(),
+                        message.response_stats.is_some(),
+                    ))
                 }
                 _ => {}
             }
@@ -254,7 +257,10 @@ impl Panel {
                         self.items.push(item);
                     }
                     "assistant" if !message.content.trim().is_empty() => {
-                        self.items.push(Item::history_assistant(message.content.clone(), message.response_stats.is_some()))
+                        self.items.push(Item::history_assistant(
+                            message.content.clone(),
+                            message.response_stats.is_some(),
+                        ))
                     }
                     _ => {}
                 }

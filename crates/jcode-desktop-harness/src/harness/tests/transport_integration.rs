@@ -505,7 +505,7 @@ fn side_question_answers_in_a_hidden_fork_and_leaves_the_parent_alone() {
 }
 
 fn assert_side_question_reaches_hidden_fork(status: &str) {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_capabilities(vec!["runtime_commands", "queued_model_switch_v1"]);
     let (commands, updates, bridge) = bridge_loop(fixture.pool);
     let parent_id = remote::namespace("btw-host", "parent");
     commands

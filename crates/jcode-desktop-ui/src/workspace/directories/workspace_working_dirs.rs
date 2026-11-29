@@ -17,7 +17,9 @@ pub(super) fn launch_working_dir(launch: &jcode_desktop_api::WindowLaunch) -> Op
     launch_directory_override(launch).or_else(crate::platform_dirs::home_string)
 }
 
-pub(super) fn launch_directory_override(launch: &jcode_desktop_api::WindowLaunch) -> Option<String> {
+pub(super) fn launch_directory_override(
+    launch: &jcode_desktop_api::WindowLaunch,
+) -> Option<String> {
     default_working_dir_from(
         launch.var("JCODE_DESKTOP_WORKING_DIR").map(str::to_owned),
         None,

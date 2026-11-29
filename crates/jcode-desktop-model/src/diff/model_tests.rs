@@ -902,7 +902,10 @@ fn replacement_block(old: &[&str], new: &[&str]) -> (Vec<DiffLine>, Vec<usize>, 
 
 #[test]
 fn review_fixture_pairs_title_replacement_after_inserted_comment() {
-    let preview = from_patch(include_str!("../../../../assets/previews/change-review.diff")).unwrap();
+    let preview = from_patch(include_str!(
+        "../../../../assets/previews/change-review.diff"
+    ))
+    .unwrap();
     let lines = &preview.files[0].hunks[0].lines;
     let removed = lines
         .iter()

@@ -431,9 +431,14 @@ fn send_requires_agent_owned_draft_and_preserves_user_draft(cx: &mut gpui::TestA
         ));
         input.update(cx, |input, cx| input.set_content(String::new(), cx));
         let set = req(DesktopAction::SetComposer {
-            target: target.clone(), text: "agent draft".into(), allow_user_window: false,
+            target: target.clone(),
+            text: "agent draft".into(),
+            allow_user_window: false,
         });
-        assert!(matches!(w.handle_desktop_request(set, window, cx), DesktopResponse::Ok { .. }));
+        assert!(matches!(
+            w.handle_desktop_request(set, window, cx),
+            DesktopResponse::Ok { .. }
+        ));
         assert!(matches!(
             w.handle_desktop_request(send(), window, cx),
             DesktopResponse::Ok { .. }
@@ -564,7 +569,10 @@ fn desktop_control_pointer_move_can_update_workspace(cx: &mut gpui::TestAppConte
         w
     });
     vcx.run_until_parked();
-    let position = vcx.debug_bounds("live-session-tab-1-slot").unwrap().center();
+    let position = vcx
+        .debug_bounds("live-session-tab-1-slot")
+        .unwrap()
+        .center();
     vcx.update(|window, cx| {
         let target = DesktopTarget {
             window_id: format!(

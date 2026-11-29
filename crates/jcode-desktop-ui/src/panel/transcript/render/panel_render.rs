@@ -200,12 +200,17 @@ impl Render for Panel {
                     .w(px(4.))
                 }),
             )
-            .children(crate::fixture_control_targets::transcript_scroll_fixture().then(|| {
-                crate::fixture_control_targets::marker(
-                    || "scroll:pin-prompt".into(),
-                    || Some(self.session_id.clone()),
-                ).unwrap().right_auto().w(px(4.))
-            }))
+            .children(
+                crate::fixture_control_targets::transcript_scroll_fixture().then(|| {
+                    crate::fixture_control_targets::marker(
+                        || "scroll:pin-prompt".into(),
+                        || Some(self.session_id.clone()),
+                    )
+                    .unwrap()
+                    .right_auto()
+                    .w(px(4.))
+                }),
+            )
             // Tagged so render tests can assert a streamed response painted.
             .debug_selector(move || {
                 if streaming {
@@ -274,6 +279,16 @@ impl Render for Panel {
             self.cancel_transcript_momentum();
             self.tail_glide.reset();
         }
+        if let Some(index) = self.transcript_measurements.dirty_tool.take() {
+            if let Some(row) = rows
+                .iter()
+                .position(|row| matches!(row.source, TranscriptRowSource::Settled(i) if i == index))
+            {
+                self.transcript_measurements.dirty_from = Some(row);
+            } else {
+                self.transcript_measurements.invalidate();
+            }
+        }
         // The publish tracker replaces the collapsible todo summary with
         // fixed, always-visible pipeline stages fed by the same snapshot.
         let publish_tracker = if clean_chat {
@@ -340,7 +355,8 @@ impl Render for Panel {
         }
         let context_root = self.composer_context_root();
         if self.input.read(cx).context_root() != context_root {
-            self.input.update(cx, |input, cx| input.set_context_root(context_root, cx));
+            self.input
+                .update(cx, |input, cx| input.set_context_root(context_root, cx));
         }
         if let Some((PickerKind::Context, search)) = &self.picker_search
             && search.read(cx).context_root() != context_root
@@ -431,9 +447,6 @@ impl Render for Panel {
         let wheel_input_bounds = input_bounds.clone();
         let (wheel_root, wheel_hitbox) = crate::transcript_scroll::capture_root();
         let list_rows = rows.clone();
-        let first_visible_row = std::rc::Rc::new(std::cell::Cell::new(None));
-        let row_first_visible = first_visible_row.clone();
-        let prompt_list = self.transcript_list.clone();
         let end_visible = std::rc::Rc::new(std::cell::Cell::new(false));
         let row_end_visible = end_visible.clone();
         let end_list = self.transcript_list.clone();
@@ -621,13 +634,7 @@ impl Render for Panel {
                                                 el
                                             }
                                         },
-                                    )
-                                    .child(prompt::visibility_marker(
-                                        row_index,
-                                        classify::is_pinnable_prompt(item),
-                                        row_first_visible.clone(),
-                                        prompt_list.clone(),
-                                    ));
+                                    );
                                 let rendered = if row.index < panel.items.len() {
                                     panel.render_rewind_row(row.index, item, padded, cx)
                                 } else {
@@ -688,7 +695,12 @@ impl Render for Panel {
                             .pb(px(COMPOSER_BOTTOM_INSET))
                             .flex()
                             .justify_center()
-                            .child(self.render_composer_stack(input_bounds.clone(), false, window, cx)),
+                            .child(self.render_composer_stack(
+                                input_bounds.clone(),
+                                false,
+                                window,
+                                cx,
+                            )),
                     )
                     .into_any_element()
             } else {
@@ -964,7 +976,7 @@ impl Render for Panel {
                         el.child(self.render_composer_dock(input_bounds.clone(), window, cx))
                     })
                     .child(startup::input_marker(body_bounds.clone()))
-                    .child(self.prompt_visibility_observer(prompt_rows, first_visible_row, cx))
+                    .child(self.prompt_visibility_observer(prompt_rows, cx))
                     .child(self.transcript_end_observer(end_visible, row_count, cx))
                     .child(self.tail_growth_observer(cx))
                     .when(!startup_growing, |el| {
@@ -1109,4 +1121,3 @@ impl Render for Panel {
             .into_any_element()
     }
 }
-

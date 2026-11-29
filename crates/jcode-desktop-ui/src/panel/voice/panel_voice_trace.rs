@@ -360,5 +360,4 @@ mod tests {
         assert!(action_pills(&trace, true, false).iter().all(|p| !p.winner));
         assert!(action_pills(&trace, false, true).iter().all(|p| !p.winner));
     }
-
 }

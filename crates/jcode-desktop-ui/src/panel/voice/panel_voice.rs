@@ -2,12 +2,12 @@
 //! event means, this module performs the effects: it opens the microphone,
 //! updates the composer, spawns the tasks that wait on providers and sends
 //! what was said. Audio and interim text are never snapshotted.
-use super::*;
 use super::voice_state::{
     Ended, JEV_ROUTING, Outcome, Phase, Preview, Received, Route, Routing, Stop, voice_log,
 };
-use gpui::FutureExt as _;
 use super::voice_trace::{ActionPill, VoiceTrace, action_pills, cost_lines, cost_summary};
+use super::*;
+use gpui::FutureExt as _;
 use jcode_base::voice_intent::{self, VoiceIntent};
 use jcode_voice::{self as voice, NariEvent, NariRecording, VoiceError};
 use std::sync::atomic::AtomicBool;
@@ -223,7 +223,8 @@ impl Panel {
     /// as ABNORMAL so unexpected stops can be found and fixed.
     fn cancel_voice(&mut self, normal: bool, reason: &'static str, cx: &mut Context<Self>) {
         if self.voice.cancel(normal, reason) {
-            self.input.update(cx, |input, cx| input.end_live_dictation(None, cx));
+            self.input
+                .update(cx, |input, cx| input.end_live_dictation(None, cx));
         }
         self.clear_voice_preview(cx);
         cx.notify();
@@ -272,14 +273,15 @@ impl Panel {
         }
         // `[dictation] backend` and `model` decide the provider. Only `auto`
         // chooses (Nari, else Soniox), and the label says so.
-        let result = NariRecording::start_configured_plan(attempt.clone()).map(|(recording, plan)| {
-            let provider = if plan.auto {
-                format!("auto: {}", plan.label())
-            } else {
-                plan.label()
-            };
-            (recording, provider)
-        });
+        let result =
+            NariRecording::start_configured_plan(attempt.clone()).map(|(recording, plan)| {
+                let provider = if plan.auto {
+                    format!("auto: {}", plan.label())
+                } else {
+                    plan.label()
+                };
+                (recording, provider)
+            });
         self.finish_voice_startup(&attempt, result, cx);
     }
 
@@ -350,9 +352,11 @@ impl Panel {
                     && self.ask_voice_input().is_none()
                     && dictation_mode() == jcode_base::protocol::TranscriptMode::Insert;
                 let timer = self.spawn_voice_ticker(cx);
-                self.voice.recording_started(recording, timer, provider, inline);
+                self.voice
+                    .recording_started(recording, timer, provider, inline);
                 if inline {
-                    self.input.update(cx, |input, cx| input.begin_live_dictation(cx));
+                    self.input
+                        .update(cx, |input, cx| input.begin_live_dictation(cx));
                 } else {
                     self.input.update(cx, |input, cx| {
                         input.set_voice_preview(Some(String::new()), cx);
@@ -451,7 +455,8 @@ impl Panel {
     /// Revise the words in the draft as they are spoken, for screenshots and tests.
     fn begin_inline_voice(&mut self, cx: &mut Context<Self>) {
         self.voice.fixture_inline_recording();
-        self.input.update(cx, |input, cx| input.begin_live_dictation(cx));
+        self.input
+            .update(cx, |input, cx| input.begin_live_dictation(cx));
     }
 
     fn apply_voice_event(&mut self, event: NariEvent, cx: &mut Context<Self>) {
@@ -459,7 +464,8 @@ impl Panel {
             Received::Words => {
                 let live = self.voice.transcript().to_owned();
                 if self.voice.is_inline() {
-                    self.input.update(cx, |input, cx| input.revise_live_dictation(&live, cx));
+                    self.input
+                        .update(cx, |input, cx| input.revise_live_dictation(&live, cx));
                 } else {
                     let target = self.ask_voice_input().unwrap_or_else(|| self.input.clone());
                     target.update(cx, |input, cx| input.set_voice_preview(Some(live), cx));
@@ -519,7 +525,6 @@ impl Panel {
         cx.notify();
     }
 
-
     /// Put finished words in the draft for editing, per `[dictation] mode`.
     /// Nothing is submitted and the composer keeps keyboard focus.
     fn keep_voice_in_draft_with(
@@ -569,7 +574,8 @@ impl Panel {
     }
 
     fn stop_voice(&mut self, reason: &'static str, cx: &mut Context<Self>) {
-        if self.session_id == "screenshot-fixture" && crate::fixture_control_targets::voice_recording()
+        if self.session_id == "screenshot-fixture"
+            && crate::fixture_control_targets::voice_recording()
         {
             self.voice.note_stop(reason);
             self.apply_voice_event(NariEvent::Finished(Ok("spoken words".into())), cx);
@@ -646,7 +652,8 @@ impl Panel {
         self.clear_voice_preview(cx);
         if was_inline {
             let final_text = result.as_ref().ok().map(String::as_str);
-            self.input.update(cx, |input, cx| input.end_live_dictation(final_text, cx));
+            self.input
+                .update(cx, |input, cx| input.end_live_dictation(final_text, cx));
         }
         match result {
             Ok(text) if !text.trim().is_empty() => {
@@ -656,7 +663,9 @@ impl Panel {
                     cx.notify();
                     return;
                 }
-                if !self.voice.is_global() && let Some(input) = self.ask_voice_input() {
+                if !self.voice.is_global()
+                    && let Some(input) = self.ask_voice_input()
+                {
                     input.update(cx, |input, cx| input.insert_dictation(&text, cx));
                     self.voice.settle();
                     cx.notify();
@@ -792,7 +801,8 @@ impl Panel {
                 panel.finish_voice_report(&attempt, result, cx);
             });
         });
-        self.voice.routing_started(candidates, questions, audio, task);
+        self.voice
+            .routing_started(candidates, questions, audio, task);
         cx.notify();
     }
 
@@ -822,7 +832,9 @@ impl Panel {
         match self.voice.resolve_route(result) {
             // Send only this utterance, never text or attachments already in the composer.
             // Send ASAP like Enter: an active turn is steered, not queued behind.
-            Route::CodingAgent(text) => self.submit_or_queue(tag::wrap(&text), Vec::new(), false, cx),
+            Route::CodingAgent(text) => {
+                self.submit_or_queue(tag::wrap(&text), Vec::new(), false, cx)
+            }
             Route::QuickAction(action, text) => cx.emit(VoiceActionRequested(action, text)),
             Route::Session(session, text) => cx.emit(VoiceSessionRequested(session, text)),
             Route::Draft(text) => self.input.update(cx, |input, cx| {
@@ -914,7 +926,13 @@ impl Panel {
                 theme.prompt_background(usize::MAX)
             })
             .when(!active, |el| el.hover(|el| el.bg(theme.USER_BG)))
-            .tooltip(move |_, cx| cx.new(|_| crate::components::Tooltip::header_text(tooltip_status.clone()).debug_selector("voice-shortcut-tooltip")).into())
+            .tooltip(move |_, cx| {
+                cx.new(|_| {
+                    crate::components::Tooltip::header_text(tooltip_status.clone())
+                        .debug_selector("voice-shortcut-tooltip")
+                })
+                .into()
+            })
             .on_click(cx.listener(|panel, _, window, cx| {
                 // All controls use the same action path. Workspace captures
                 // this before the panel fallback to stop the existing owner,
@@ -926,20 +944,30 @@ impl Panel {
             .children(
                 (crate::fixture_control_targets::voice_recording()
                     || crate::fixture_control_targets::voice_soniox())
-                    .then(|| {
-                        crate::fixture_control_targets::marker(
-                            || "composer.voice".into(),
-                            || Some(self.session_id.clone()),
-                        )
-                    })
-                    .flatten(),
+                .then(|| {
+                    crate::fixture_control_targets::marker(
+                        || "composer.voice".into(),
+                        || Some(self.session_id.clone()),
+                    )
+                })
+                .flatten(),
             )
             .child({
                 let icon = if active {
-                    div().absolute().inset_0().flex().items_center().justify_center()
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
                         .debug_selector(|| "voice-recording-indicator".into())
-                        .child(div().debug_selector(|| "voice-stop-icon".into())
-                            .size(px(10.)).rounded(px(1.)).bg(icon_color))
+                        .child(
+                            div()
+                                .debug_selector(|| "voice-stop-icon".into())
+                                .size(px(10.))
+                                .rounded(px(1.))
+                                .bg(icon_color),
+                        )
                 } else {
                     voice_microphone_face(icon_color.into())
                 };
@@ -947,9 +975,12 @@ impl Panel {
                     gpui::AnimationExt::with_animation(
                         icon,
                         "voice-recording-pulse",
-                        gpui::Animation::new(Duration::from_millis(1200)).repeat().with_easing(gpui::pulsating_between(0.5, 1.0)),
+                        gpui::Animation::new(Duration::from_millis(1200))
+                            .repeat()
+                            .with_easing(gpui::pulsating_between(0.5, 1.0)),
                         |el, opacity| el.opacity(opacity),
-                    ).into_any_element()
+                    )
+                    .into_any_element()
                 } else {
                     icon.into_any_element()
                 }

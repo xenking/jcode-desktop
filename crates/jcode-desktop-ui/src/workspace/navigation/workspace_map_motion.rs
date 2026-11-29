@@ -31,7 +31,6 @@ impl Workspace {
         self.row_progress = AnimatedValue::new(0.0, transition::policy(Transition::Row).duration);
         self.row_progress.set(1.0, now);
     }
-
 }
 
 #[cfg(test)]

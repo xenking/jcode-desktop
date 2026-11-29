@@ -24,6 +24,7 @@ impl Panel {
             event,
             ApiEvent::TextDelta { .. }
                 | ApiEvent::ReasoningDelta { .. }
+                | ApiEvent::ToolInputDelta { .. }
                 | ApiEvent::TokenUsage { .. }
                 | ApiEvent::RequestUsage { .. }
                 | ApiEvent::ContextOccupancy { .. }
@@ -44,7 +45,10 @@ impl Panel {
         self.response_stats.observe(event, self.provider.as_deref());
         self.observe_activity_state(event);
         self.observe_session_image_ids(event, cx);
-        if matches!(event, ApiEvent::TurnDone { .. } | ApiEvent::TurnStopped { .. }) {
+        if matches!(
+            event,
+            ApiEvent::TurnDone { .. } | ApiEvent::TurnStopped { .. }
+        ) {
             self.dismiss_routing_gate(cx);
         }
         if let Some(cue) = self.sound_events.observe(event)
@@ -251,13 +255,17 @@ impl Panel {
                     Instant::now(),
                 );
             }
-            ApiEvent::TextDelta { text, message_id, .. } => {
+            ApiEvent::TextDelta {
+                text, message_id, ..
+            } => {
                 self.append_assistant_delta(text, message_id.as_deref());
             }
             ApiEvent::TextDone { message_id, .. } => {
                 self.close_assistant_output(message_id.as_deref());
             }
-            ApiEvent::TextReplace { text, message_id, .. } => {
+            ApiEvent::TextReplace {
+                text, message_id, ..
+            } => {
                 self.replace_assistant_output(message_id.as_deref(), text);
             }
             ApiEvent::ReasoningDelta { text, .. } => {
@@ -289,10 +297,14 @@ impl Panel {
                 });
             }
             ApiEvent::ToolInputDelta { call_id, delta, .. } => {
-                if let Some(Item::Tool { input, name, .. }) = self.find_tool(call_id) {
-                    input.push_str(delta);
-                    if name == "ask" {
-                        self.schedule_ask_recovery(cx);
+                if let Some(index) = self.find_tool_index(call_id) {
+                    let dirty = &mut self.transcript_measurements.dirty_tool;
+                    *dirty = Some(dirty.map_or(index, |old| old.min(index)));
+                    if let Item::Tool { input, name, .. } = &mut self.items[index] {
+                        input.push_str(delta);
+                        if name == "ask" {
+                            self.schedule_ask_recovery(cx);
+                        }
                     }
                 }
             }
@@ -325,7 +337,9 @@ impl Panel {
                 ..
             } => {
                 let record = ask::resolve_record(name, record.as_deref(), output);
-                if classify::is_codemode(name) && let Some(summary) = codemode {
+                if classify::is_codemode(name)
+                    && let Some(summary) = codemode
+                {
                     self.codemode_summaries
                         .insert(call_id.clone(), summary.clone());
                 }
@@ -528,7 +542,14 @@ impl Panel {
                 }
             }
             ApiEvent::SidePaneImages { images, .. } => {
-                self.note_session_image_ordinal(images.iter().filter_map(|image| image.session_image.as_ref()).map(|image| image.ordinal).max(), cx);
+                self.note_session_image_ordinal(
+                    images
+                        .iter()
+                        .filter_map(|image| image.session_image.as_ref())
+                        .map(|image| image.ordinal)
+                        .max(),
+                    cx,
+                );
                 for image in images.iter().cloned() {
                     self.insert_rendered_image(image);
                 }
@@ -759,10 +780,16 @@ impl Panel {
                 self.sync_effort_menu(cx);
                 self.update_speed(*speed_mode, speed_options, cx);
             }
-            ApiEvent::SpeedModeChanged { speed_mode, speed_options, .. } => {
+            ApiEvent::SpeedModeChanged {
+                speed_mode,
+                speed_options,
+                ..
+            } => {
                 self.update_speed(*speed_mode, speed_options, cx);
             }
-            ApiEvent::SpeedModeReported { requested, actual, .. } => {
+            ApiEvent::SpeedModeReported {
+                requested, actual, ..
+            } => {
                 self.record_speed_report(*requested, *actual, cx);
             }
             ApiEvent::TokenUsage {
@@ -847,7 +874,11 @@ impl Panel {
     /// Advance the paced reveal of live reasoning and response text. Only the
     /// visible prefix is rendered, so bursts flow in instead of jumping.
     /// Returns true when motion is instant this frame (reduced motion, tests).
-    pub(crate) fn tick_stream_reveal(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn tick_stream_reveal(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         // Render tests assert on painted text from a single frame.
         #[cfg(test)]
         let test_snap = !self.animate_stream_in_tests;
@@ -879,6 +910,11 @@ impl Panel {
     }
 
     pub(crate) fn find_tool(&mut self, call_id: &str) -> Option<&mut Item> {
+        let index = self.find_tool_index(call_id)?;
+        Some(&mut self.items[index])
+    }
+
+    fn find_tool_index(&self, call_id: &str) -> Option<usize> {
         // The legacy harness protocol streams `tool_input` without an id. The
         // bridge preserves that fact as an empty call_id, so associate those
         // deltas with the most recent active call. Exact ids still win for
@@ -886,11 +922,10 @@ impl Panel {
         if call_id.is_empty() {
             return self
                 .items
-                .iter_mut()
-                .rev()
-                .find(|item| matches!(item, Item::Tool { done: false, .. }));
+                .iter()
+                .rposition(|item| matches!(item, Item::Tool { done: false, .. }));
         }
-        self.items.iter_mut().rev().find(
+        self.items.iter().rposition(
             |item| matches!(item, Item::Tool { call_id: existing, .. } if existing == call_id),
         )
     }

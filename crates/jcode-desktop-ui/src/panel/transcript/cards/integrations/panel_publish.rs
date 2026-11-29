@@ -133,8 +133,9 @@ impl Panel {
                         .gap_2()
                         .child(
                             gpui::svg()
-                                .data(include_bytes!("../../../../../../../assets/icons/publish.svg")
-                                    as &'static [u8])
+                                .data(include_bytes!(
+                                    "../../../../../../../assets/icons/publish.svg"
+                                ) as &'static [u8])
                                 .text_color(headline_color)
                                 .flex_none()
                                 .size(px(13.)),
@@ -168,7 +169,9 @@ impl Panel {
                                 StageState::Done => theme.OK,
                                 StageState::Running => theme.ACCENT,
                                 StageState::Blocked => theme.WARN,
-                                StageState::Pending => theme.wash(crate::theme::Ink::TextFaint, 0.35),
+                                StageState::Pending => {
+                                    theme.wash(crate::theme::Ink::TextFaint, 0.35)
+                                }
                             })
                         })),
                 )

@@ -111,7 +111,11 @@ impl State {
 
     /// Probe the directories this frame asked about, off the UI thread. When
     /// the answers land the sidebar redraws if anything differs.
-    pub(super) fn probe_in_background<T: 'static>(&mut self, cx: &mut Context<T>, state: fn(&mut T) -> &mut Self) {
+    pub(super) fn probe_in_background<T: 'static>(
+        &mut self,
+        cx: &mut Context<T>,
+        state: fn(&mut T) -> &mut Self,
+    ) {
         let directories = self.probes.take_queued();
         let workspace = cx.entity().downgrade();
         crate::background_probe::run(cx, directories, probe_directory, move |answers, cx| {

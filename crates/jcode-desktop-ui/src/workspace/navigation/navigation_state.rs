@@ -17,10 +17,12 @@ impl Workspace {
             .get(self.active)
             .filter(|slot| slot.row == self.active_row)
             .map(|_| self.active);
-        let keyboard_panel = self
-            .slots
-            .iter()
-            .position(|slot| slot.panel.surface().input_focus_handle(cx).is_focused(window));
+        let keyboard_panel = self.slots.iter().position(|slot| {
+            slot.panel
+                .surface()
+                .input_focus_handle(cx)
+                .is_focused(window)
+        });
         let rows: Vec<_> = (0..self.row_count())
             .map(|row| {
                 let panels: Vec<_> = self

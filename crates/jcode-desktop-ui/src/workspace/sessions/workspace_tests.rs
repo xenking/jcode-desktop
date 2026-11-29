@@ -157,15 +157,15 @@ pub(super) fn fake_gmail_provider(cx: &mut gpui::VisualTestContext) {
     });
 }
 
-#[path = "../sidebar/catalog/workspace_session_catalog_tests.rs"]
-mod session_catalog;
-#[path = "../sidebar/catalog/workspace_sidebar_tests.rs"]
-mod sidebar;
-#[path = "../layout/workspace_folder_strip_tests.rs"]
-mod folder_strip;
-#[path = "../layout/workspace_shortcut_tests.rs"]
-mod shortcut;
-#[path = "../onboarding/workspace_tutorial_tests.rs"]
-mod tutorial;
 #[path = "../sidebar/accounts/workspace_accounts_panel_tests.rs"]
 mod accounts_panel;
+#[path = "../layout/workspace_folder_strip_tests.rs"]
+mod folder_strip;
+#[path = "../sidebar/catalog/workspace_session_catalog_tests.rs"]
+mod session_catalog;
+#[path = "../layout/workspace_shortcut_tests.rs"]
+mod shortcut;
+#[path = "../sidebar/catalog/workspace_sidebar_tests.rs"]
+mod sidebar;
+#[path = "../onboarding/workspace_tutorial_tests.rs"]
+mod tutorial;

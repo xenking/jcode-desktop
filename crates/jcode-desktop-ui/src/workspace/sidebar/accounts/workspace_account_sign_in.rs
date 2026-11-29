@@ -168,8 +168,8 @@ fn should_offer(handled: bool, connected: bool, fixture: bool) -> bool {
 pub(super) fn offered_at_startup() -> bool {
     let fixture = harness::screenshot_mode();
     let connected = !fixture && auth::has_credentials();
-    let preview = fixture
-        && std::env::var("JCODE_DESKTOP_SCREENSHOT_ACCOUNT_SIGN_IN").as_deref() == Ok("1");
+    let preview =
+        fixture && std::env::var("JCODE_DESKTOP_SCREENSHOT_ACCOUNT_SIGN_IN").as_deref() == Ok("1");
     preview || should_offer(crate::config::account_sign_in_handled(), connected, fixture)
 }
 
@@ -517,7 +517,9 @@ impl Workspace {
             Some((provider, model, method)) => (Some(provider), Some(model), method),
             None => (None, None, None),
         };
-        panel.update(cx, |panel, cx| panel.show_identity(provider, model, method, cx));
+        panel.update(cx, |panel, cx| {
+            panel.show_identity(provider, model, method, cx)
+        });
     }
 
     /// Right-half action: import the checked logins, then enter the workspace.
@@ -580,9 +582,7 @@ impl Workspace {
         self.continue_account_sign_in(window, cx);
         let usable = self.slots.get(self.active).is_some_and(|slot| {
             slot.panel.read_chat(cx).is_some_and(|panel| {
-                !panel.is_preview()
-                    && !panel.is_default_directory()
-                    && !panel.is_machines()
+                !panel.is_preview() && !panel.is_default_directory() && !panel.is_machines()
             })
         });
         if !usable {
@@ -1446,7 +1446,9 @@ impl Workspace {
                     .when(busy, |el| el.opacity(0.5))
                     .child(
                         gpui::svg()
-                            .data(include_bytes!("../../../../../../assets/icons/arrow-right.svg"))
+                            .data(include_bytes!(
+                                "../../../../../../assets/icons/arrow-right.svg"
+                            ))
                             .size(px(15.0))
                             .text_color(theme.BG),
                     )

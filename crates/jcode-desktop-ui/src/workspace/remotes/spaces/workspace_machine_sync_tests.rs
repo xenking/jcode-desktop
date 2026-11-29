@@ -67,7 +67,12 @@ fn new_workspace(
     (workspace, vcx, commands)
 }
 
-fn link(vcx: &mut gpui::VisualTestContext, w: &Entity<Workspace>, host: Option<&str>, status: LinkStatus) {
+fn link(
+    vcx: &mut gpui::VisualTestContext,
+    w: &Entity<Workspace>,
+    host: Option<&str>,
+    status: LinkStatus,
+) {
     w.update(vcx, |w, cx| {
         w.apply(
             Update::MachineLink {
@@ -79,7 +84,12 @@ fn link(vcx: &mut gpui::VisualTestContext, w: &Entity<Workspace>, host: Option<&
     });
 }
 
-fn state(vcx: &mut gpui::VisualTestContext, w: &Entity<Workspace>, host: Option<&str>, event: MachineStateEvent) {
+fn state(
+    vcx: &mut gpui::VisualTestContext,
+    w: &Entity<Workspace>,
+    host: Option<&str>,
+    event: MachineStateEvent,
+) {
     w.update(vcx, |w, cx| {
         w.apply(
             Update::MachineState {
@@ -147,14 +157,21 @@ fn applied(
 fn set_draft(vcx: &mut gpui::VisualTestContext, w: &Entity<Workspace>, index: usize, text: &str) {
     w.update(vcx, |w, cx| {
         let text = text.to_owned();
-        w.slots[index]
-            .panel
-            .update_chat(cx, |panel, cx| panel.apply_shared_draft(text.clone(), text.len(), Vec::new(), cx));
+        w.slots[index].panel.update_chat(cx, |panel, cx| {
+            panel.apply_shared_draft(text.clone(), text.len(), Vec::new(), cx)
+        });
     });
 }
 
 fn draft_text(vcx: &mut gpui::VisualTestContext, w: &Entity<Workspace>, index: usize) -> String {
-    w.read_with(vcx, |w, cx| w.slots[index].panel.read_chat(cx).unwrap().shared_draft(cx).0)
+    w.read_with(vcx, |w, cx| {
+        w.slots[index]
+            .panel
+            .read_chat(cx)
+            .unwrap()
+            .shared_draft(cx)
+            .0
+    })
 }
 
 fn put_value(changes: &[DesktopStateChange], key: &str) -> Option<Value> {
@@ -209,19 +226,36 @@ fn another_desktops_draft_appears_in_the_panel_without_echoing_back(cx: &mut gpu
         vcx,
         &w,
         None,
-        changed(2, vec![entry("draft/session_fox_1_aa", 2, Some(draft("from the other desktop")))]),
+        changed(
+            2,
+            vec![entry(
+                "draft/session_fox_1_aa",
+                2,
+                Some(draft("from the other desktop")),
+            )],
+        ),
     );
     assert_eq!(draft_text(vcx, &w, 0), "from the other desktop");
     tick(vcx, &w);
     tick(vcx, &w);
-    assert!(writes(&commands).is_empty(), "showing it is not a change to write back");
+    assert!(
+        writes(&commands).is_empty(),
+        "showing it is not a change to write back"
+    );
     // The other Desktop sent the prompt: its draft is gone here too.
-    state(vcx, &w, None, changed(3, vec![entry("draft/session_fox_1_aa", 3, None)]));
+    state(
+        vcx,
+        &w,
+        None,
+        changed(3, vec![entry("draft/session_fox_1_aa", 3, None)]),
+    );
     assert_eq!(draft_text(vcx, &w, 0), "");
 }
 
 #[gpui::test]
-fn the_composer_being_typed_in_keeps_its_draft_over_another_desktops(cx: &mut gpui::TestAppContext) {
+fn the_composer_being_typed_in_keeps_its_draft_over_another_desktops(
+    cx: &mut gpui::TestAppContext,
+) {
     let (w, vcx, commands) = new_workspace(cx, false);
     w.update(vcx, |w, cx| w.push_test_panel("session_fox_1_aa", cx));
     link(vcx, &w, None, LinkStatus::Connected);
@@ -230,17 +264,26 @@ fn the_composer_being_typed_in_keeps_its_draft_over_another_desktops(cx: &mut gp
     set_draft(vcx, &w, 0, "mine, typing now");
     // The user is in this composer when the other Desktop's draft arrives.
     w.update(vcx, |w, _| {
-        w.machine_sync.typing.insert("draft/session_fox_1_aa".into());
+        w.machine_sync
+            .typing
+            .insert("draft/session_fox_1_aa".into());
     });
     state(
         vcx,
         &w,
         None,
-        changed(2, vec![entry("draft/session_fox_1_aa", 2, Some(draft("theirs")))]),
+        changed(
+            2,
+            vec![entry("draft/session_fox_1_aa", 2, Some(draft("theirs")))],
+        ),
     );
     assert_eq!(draft_text(vcx, &w, 0), "mine, typing now");
     let rewrites = writes(&commands);
-    assert_eq!(rewrites.len(), 1, "the focused draft is written over theirs");
+    assert_eq!(
+        rewrites.len(),
+        1,
+        "the focused draft is written over theirs"
+    );
     assert_eq!(rewrites[0].1, 2, "on top of their revision, so it wins");
     assert_eq!(
         put_value(&rewrites[0].2, "draft/session_fox_1_aa").unwrap()["text"],
@@ -270,9 +313,21 @@ fn a_fresh_desktop_restores_a_paired_machines_panels_layout_and_drafts_from_its_
                         [{"panel": "session_work_3", "width": 1.0}],
                     ]})),
                 ),
-                entry("panel/session_work_1", 1, Some(panel("session_work_1", "Deploy checks"))),
-                entry("panel/session_work_2", 2, Some(panel("session_work_2", "Fix flaky CI"))),
-                entry("panel/session_work_3", 3, Some(panel("session_work_3", "Triage alerts"))),
+                entry(
+                    "panel/session_work_1",
+                    1,
+                    Some(panel("session_work_1", "Deploy checks")),
+                ),
+                entry(
+                    "panel/session_work_2",
+                    2,
+                    Some(panel("session_work_2", "Fix flaky CI")),
+                ),
+                entry(
+                    "panel/session_work_3",
+                    3,
+                    Some(panel("session_work_3", "Triage alerts")),
+                ),
                 entry("draft/session_work_2", 4, Some(draft("half a thought"))),
             ],
         ),
@@ -295,9 +350,15 @@ fn a_fresh_desktop_restores_a_paired_machines_panels_layout_and_drafts_from_its_
     );
     assert_eq!(draft_text(vcx, &w, 1), "half a thought");
     assert_eq!(w.read_with(vcx, |w, _| w.slots[0].width_fraction), 0.5);
-    assert!(writes(&commands).is_empty(), "restoring changes nothing on the daemon");
+    assert!(
+        writes(&commands).is_empty(),
+        "restoring changes nothing on the daemon"
+    );
     // And none of it was written to this machine's own state.
-    assert!(w.read_with(vcx, |w, _| w.machine_state_applied(None)).is_none());
+    assert!(
+        w.read_with(vcx, |w, _| w.machine_state_applied(None))
+            .is_none()
+    );
 }
 
 #[gpui::test]
@@ -312,7 +373,9 @@ fn a_panel_another_desktop_closed_closes_here_and_a_moved_one_moves(cx: &mut gpu
         snapshot(
             4,
             vec![
-                layout(json!([[{"panel": "session_a", "width": 0.5}, {"panel": "session_b", "width": 0.5}]])),
+                layout(
+                    json!([[{"panel": "session_a", "width": 0.5}, {"panel": "session_b", "width": 0.5}]]),
+                ),
                 entry("panel/session_a", 1, Some(panel("session_a", "A"))),
                 entry("panel/session_b", 2, Some(panel("session_b", "B"))),
             ],
@@ -332,9 +395,16 @@ fn a_panel_another_desktop_closed_closes_here_and_a_moved_one_moves(cx: &mut gpu
         ),
     );
     w.read_with(vcx, |w, cx| {
-        let a = w.slots.iter().find(|s| s.panel.session_id(cx).ends_with("session_a")).unwrap();
+        let a = w
+            .slots
+            .iter()
+            .find(|s| s.panel.session_id(cx).ends_with("session_a"))
+            .unwrap();
         assert_eq!((a.row, a.width_fraction), (ROWS_PER_SPACE + 2, 1.0));
-        assert_eq!(w.gone_sessions, [harness::remote_session_id(WORK, "session_b")]);
+        assert_eq!(
+            w.gone_sessions,
+            [harness::remote_session_id(WORK, "session_b")]
+        );
     });
 }
 
@@ -343,7 +413,10 @@ fn panels_reorder_to_the_order_another_desktop_chose(cx: &mut gpui::TestAppConte
     let (w, vcx, _commands) = new_workspace(cx, false);
     link(vcx, &w, None, LinkStatus::Connected);
     let layout = |order: [&str; 3]| {
-        let slots: Vec<Value> = order.iter().map(|id| json!({"panel": id, "width": 0.3})).collect();
+        let slots: Vec<Value> = order
+            .iter()
+            .map(|id| json!({"panel": id, "width": 0.3}))
+            .collect();
         entry("layout", 9, Some(json!({"v": 1, "rows": [slots]})))
     };
     let panels = ["session_a", "session_b", "session_c"]
@@ -351,26 +424,42 @@ fn panels_reorder_to_the_order_another_desktop_chose(cx: &mut gpui::TestAppConte
     let mut first = vec![layout(["session_a", "session_b", "session_c"])];
     first.extend(panels);
     state(vcx, &w, None, snapshot(3, first));
-    state(vcx, &w, None, changed(4, vec![layout(["session_c", "session_a", "session_b"])]));
+    state(
+        vcx,
+        &w,
+        None,
+        changed(4, vec![layout(["session_c", "session_a", "session_b"])]),
+    );
     let order: Vec<String> = w.read_with(vcx, |w, cx| {
-        w.slots.iter().map(|slot| slot.panel.session_id(cx).to_owned()).collect()
+        w.slots
+            .iter()
+            .map(|slot| slot.panel.session_id(cx).to_owned())
+            .collect()
     });
     assert_eq!(order, ["session_c", "session_a", "session_b"]);
 }
 
 #[gpui::test]
-fn focus_comes_back_to_the_last_panel_only_inside_the_space_the_user_is_in(cx: &mut gpui::TestAppContext) {
+fn focus_comes_back_to_the_last_panel_only_inside_the_space_the_user_is_in(
+    cx: &mut gpui::TestAppContext,
+) {
     let (w, vcx, _commands) = new_workspace(cx, true);
     let entries = || {
         vec![
             entry(
                 "layout",
                 3,
-                Some(json!({"v": 1, "rows": [[{"panel": "session_a", "width": 0.5}, {"panel": "session_b", "width": 0.5}]]})),
+                Some(
+                    json!({"v": 1, "rows": [[{"panel": "session_a", "width": 0.5}, {"panel": "session_b", "width": 0.5}]]}),
+                ),
             ),
             entry("panel/session_a", 1, Some(panel("session_a", "A"))),
             entry("panel/session_b", 2, Some(panel("session_b", "B"))),
-            entry("focus", 3, Some(json!({"v": 1, "row": 0, "panel": "session_b"}))),
+            entry(
+                "focus",
+                3,
+                Some(json!({"v": 1, "row": 0, "panel": "session_b"})),
+            ),
         ]
     };
     // The user is on this machine's workspaces: the other machine's focus waits.
@@ -385,12 +474,19 @@ fn focus_comes_back_to_the_last_panel_only_inside_the_space_the_user_is_in(cx: &
     state(vcx, &w, Some(WORK), snapshot(3, entries()));
     w.read_with(vcx, |w, cx| {
         assert_eq!(w.active_row, ROWS_PER_SPACE);
-        assert!(w.slots[w.active].panel.session_id(cx).ends_with("session_b"));
+        assert!(
+            w.slots[w.active]
+                .panel
+                .session_id(cx)
+                .ends_with("session_b")
+        );
     });
 }
 
 #[gpui::test]
-fn what_was_typed_while_the_machine_was_lost_is_written_after_it_comes_back(cx: &mut gpui::TestAppContext) {
+fn what_was_typed_while_the_machine_was_lost_is_written_after_it_comes_back(
+    cx: &mut gpui::TestAppContext,
+) {
     let (w, vcx, commands) = new_workspace(cx, false);
     w.update(vcx, |w, cx| {
         w.push_test_panel("session_a", cx);
@@ -403,7 +499,10 @@ fn what_was_typed_while_the_machine_was_lost_is_written_after_it_comes_back(cx: 
     link(vcx, &w, None, LinkStatus::Lost);
     set_draft(vcx, &w, 0, "typed offline");
     tick(vcx, &w);
-    assert!(writes(&commands).is_empty(), "nothing is sent while the machine is lost");
+    assert!(
+        writes(&commands).is_empty(),
+        "nothing is sent while the machine is lost"
+    );
 
     // It returns having changed the other panel's draft meanwhile.
     link(vcx, &w, None, LinkStatus::Connected);
@@ -416,8 +515,18 @@ fn what_was_typed_while_the_machine_was_lost_is_written_after_it_comes_back(cx: 
             vec![
                 entry("panel/session_a", 1, Some(panel("session_a", "session_a"))),
                 entry("panel/session_b", 1, Some(panel("session_b", "session_b"))),
-                entry("layout", 1, Some(json!({"v": 1, "rows": [[{"panel": "session_a", "width": 0.5}, {"panel": "session_b", "width": 0.5}]]}))),
-                entry("focus", 1, Some(json!({"v": 1, "row": 0, "panel": "session_b"}))),
+                entry(
+                    "layout",
+                    1,
+                    Some(
+                        json!({"v": 1, "rows": [[{"panel": "session_a", "width": 0.5}, {"panel": "session_b", "width": 0.5}]]}),
+                    ),
+                ),
+                entry(
+                    "focus",
+                    1,
+                    Some(json!({"v": 1, "row": 0, "panel": "session_b"})),
+                ),
                 entry("draft/session_b", 2, Some(draft("typed elsewhere"))),
             ],
         ),
@@ -426,12 +535,17 @@ fn what_was_typed_while_the_machine_was_lost_is_written_after_it_comes_back(cx: 
     assert_eq!(draft_text(vcx, &w, 0), "typed offline");
     let sent = writes(&commands);
     assert_eq!(sent.len(), 1);
-    assert_eq!(put_value(&sent[0].2, "draft/session_a").unwrap()["text"], "typed offline");
+    assert_eq!(
+        put_value(&sent[0].2, "draft/session_a").unwrap()["text"],
+        "typed offline"
+    );
     assert!(put_value(&sent[0].2, "draft/session_b").is_none());
 }
 
 #[gpui::test]
-fn a_machine_that_needs_an_update_says_so_and_nothing_is_written_there(cx: &mut gpui::TestAppContext) {
+fn a_machine_that_needs_an_update_says_so_and_nothing_is_written_there(
+    cx: &mut gpui::TestAppContext,
+) {
     let (w, vcx, commands) = new_workspace(cx, true);
     w.update(vcx, |w, cx| w.push_test_panel("session_a", cx));
     link(vcx, &w, Some(WORK), LinkStatus::NeedsUpdate);
@@ -473,18 +587,30 @@ fn machines_attach_only_when_needed(cx: &mut gpui::TestAppContext) {
             .collect()
     };
     tick(vcx, &w);
-    assert_eq!(attached(&commands), [None], "this machine always; the paired one waits");
+    assert_eq!(
+        attached(&commands),
+        [None],
+        "this machine always; the paired one waits"
+    );
     tick(vcx, &w);
-    assert!(attached(&commands).is_empty(), "each machine is asked for once");
+    assert!(
+        attached(&commands).is_empty(),
+        "each machine is asked for once"
+    );
     w.update(vcx, |w, _| w.select_row(ROWS_PER_SPACE, 0));
     tick(vcx, &w);
-    assert_eq!(attached(&commands), [Some(WORK.to_owned())], "in its space, it attaches");
+    assert_eq!(
+        attached(&commands),
+        [Some(WORK.to_owned())],
+        "in its space, it attaches"
+    );
 }
 
 // ---- what a Desktop wrote last time meets what the daemon holds now ----
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("jcode-machine-sync-{}-{name}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("jcode-machine-sync-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir.join("machine-sync.json")
@@ -495,13 +621,20 @@ fn keep(vcx: &mut gpui::VisualTestContext, w: &Entity<Workspace>, path: &std::pa
 }
 
 fn entries_of(changes: &[DesktopStateChange], rev: u64) -> Vec<DesktopStateEntry> {
-    changes.iter().map(|c| entry(&c.key, rev, c.value.clone())).collect()
+    changes
+        .iter()
+        .map(|c| entry(&c.key, rev, c.value.clone()))
+        .collect()
 }
 
 /// A Desktop that synced a draft with a machine and quit: the machine holds
 /// `seed` and the file beside the snapshot remembers it. Returns the entries
 /// the machine holds.
-fn synced_once(cx: &mut gpui::TestAppContext, path: &std::path::Path, seed: &str) -> Vec<DesktopStateEntry> {
+fn synced_once(
+    cx: &mut gpui::TestAppContext,
+    path: &std::path::Path,
+    seed: &str,
+) -> Vec<DesktopStateEntry> {
     let (w, vcx, commands) = new_workspace(cx, false);
     keep(vcx, &w, path);
     w.update(vcx, |w, cx| w.push_test_panel("session_fox_1_aa", cx));
@@ -518,7 +651,11 @@ fn relaunched<'a>(
     cx: &'a mut gpui::TestAppContext,
     path: &std::path::Path,
     cached_draft: &str,
-) -> (Entity<Workspace>, &'a mut gpui::VisualTestContext, Receiver<Command>) {
+) -> (
+    Entity<Workspace>,
+    &'a mut gpui::VisualTestContext,
+    Receiver<Command>,
+) {
     let (w, vcx, commands) = new_workspace(cx, false);
     keep(vcx, &w, path);
     w.update(vcx, |w, cx| w.push_test_panel("session_fox_1_aa", cx));
@@ -527,7 +664,9 @@ fn relaunched<'a>(
 }
 
 #[gpui::test]
-fn a_draft_edited_by_a_build_without_sync_is_written_to_the_daemon_not_replaced(cx: &mut gpui::TestAppContext) {
+fn a_draft_edited_by_a_build_without_sync_is_written_to_the_daemon_not_replaced(
+    cx: &mut gpui::TestAppContext,
+) {
     let path = scratch("rollback");
     let held = synced_once(cx, &path, "seed text");
     // The older Desktop edited the cached draft; the daemon still holds the seed.
@@ -544,7 +683,9 @@ fn a_draft_edited_by_a_build_without_sync_is_written_to_the_daemon_not_replaced(
 }
 
 #[gpui::test]
-fn a_draft_typed_while_the_machine_was_down_is_written_when_it_returns(cx: &mut gpui::TestAppContext) {
+fn a_draft_typed_while_the_machine_was_down_is_written_when_it_returns(
+    cx: &mut gpui::TestAppContext,
+) {
     let (w, vcx, commands) = new_workspace(cx, true);
     // A session of the paired machine, in that machine's space.
     let routed = crate::harness::remote_session_id(WORK, "session_fox_1_aa");
@@ -578,41 +719,71 @@ fn a_draft_changed_on_both_sides_keeps_this_text_and_the_other_stays_one_up_arro
     let (w, vcx, commands) = relaunched(cx, &path, "mine, typed offline");
     let theirs: Vec<_> = held
         .into_iter()
-        .map(|e| if e.key == "draft/session_fox_1_aa" { entry(&e.key, 2, Some(draft("theirs, typed on another Desktop"))) } else { e })
+        .map(|e| {
+            if e.key == "draft/session_fox_1_aa" {
+                entry(&e.key, 2, Some(draft("theirs, typed on another Desktop")))
+            } else {
+                e
+            }
+        })
         .collect();
     link(vcx, &w, None, LinkStatus::Connected);
     state(vcx, &w, None, snapshot(2, theirs));
     assert_eq!(draft_text(vcx, &w, 0), "mine, typed offline");
     let pushed = writes(&commands);
-    assert_eq!(put_value(&pushed[0].2, "draft/session_fox_1_aa").unwrap()["text"], "mine, typed offline");
-    let history = w.read_with(vcx, |w, cx| w.slots[0].panel.read_chat(cx).unwrap().prompt_history(cx));
-    assert!(history.contains(&"theirs, typed on another Desktop".to_owned()), "{history:?}");
+    assert_eq!(
+        put_value(&pushed[0].2, "draft/session_fox_1_aa").unwrap()["text"],
+        "mine, typed offline"
+    );
+    let history = w.read_with(vcx, |w, cx| {
+        w.slots[0].panel.read_chat(cx).unwrap().prompt_history(cx)
+    });
+    assert!(
+        history.contains(&"theirs, typed on another Desktop".to_owned()),
+        "{history:?}"
+    );
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[gpui::test]
-fn a_daemon_newer_than_an_untouched_desktop_wins_and_the_displaced_text_is_kept(cx: &mut gpui::TestAppContext) {
+fn a_daemon_newer_than_an_untouched_desktop_wins_and_the_displaced_text_is_kept(
+    cx: &mut gpui::TestAppContext,
+) {
     let path = scratch("newer");
     let held = synced_once(cx, &path, "seed text");
     let (w, vcx, commands) = relaunched(cx, &path, "seed text");
     let newer: Vec<_> = held
         .into_iter()
-        .map(|e| if e.key == "draft/session_fox_1_aa" { entry(&e.key, 2, Some(draft("typed on another Desktop"))) } else { e })
+        .map(|e| {
+            if e.key == "draft/session_fox_1_aa" {
+                entry(&e.key, 2, Some(draft("typed on another Desktop")))
+            } else {
+                e
+            }
+        })
         .collect();
     link(vcx, &w, None, LinkStatus::Connected);
     state(vcx, &w, None, snapshot(2, newer));
     assert_eq!(draft_text(vcx, &w, 0), "typed on another Desktop");
     assert!(
-        writes(&commands).iter().all(|(_, _, changes)| put_value(changes, "draft/session_fox_1_aa").is_none()),
+        writes(&commands).iter().all(|(_, _, changes)| put_value(
+            changes,
+            "draft/session_fox_1_aa"
+        )
+        .is_none()),
         "the untouched draft is not written back"
     );
-    let history = w.read_with(vcx, |w, cx| w.slots[0].panel.read_chat(cx).unwrap().prompt_history(cx));
+    let history = w.read_with(vcx, |w, cx| {
+        w.slots[0].panel.read_chat(cx).unwrap().prompt_history(cx)
+    });
     assert!(history.contains(&"seed text".to_owned()));
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[gpui::test]
-fn first_launch_with_both_stores_empty_writes_and_opens_nothing_of_a_draft_or_panel(cx: &mut gpui::TestAppContext) {
+fn first_launch_with_both_stores_empty_writes_and_opens_nothing_of_a_draft_or_panel(
+    cx: &mut gpui::TestAppContext,
+) {
     let path = scratch("empty");
     let (w, vcx, commands) = new_workspace(cx, false);
     keep(vcx, &w, &path);
@@ -621,29 +792,48 @@ fn first_launch_with_both_stores_empty_writes_and_opens_nothing_of_a_draft_or_pa
     tick(vcx, &w);
     assert!(w.read_with(vcx, |w, _| w.slots.is_empty()));
     for (_, _, changes) in writes(&commands) {
-        assert!(changes.iter().all(|c| !c.key.starts_with("panel/") && !c.key.starts_with("draft/")));
+        assert!(
+            changes
+                .iter()
+                .all(|c| !c.key.starts_with("panel/") && !c.key.starts_with("draft/"))
+        );
     }
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[gpui::test]
-fn a_new_session_panel_keeps_its_name_and_directory_across_a_restart(cx: &mut gpui::TestAppContext) {
+fn a_new_session_panel_keeps_its_name_and_directory_across_a_restart(
+    cx: &mut gpui::TestAppContext,
+) {
     let (w, vcx, _commands) = new_workspace(cx, false);
-    w.update(vcx, |w, cx| w.open_local_draft(Some("/home/me/project".into()), cx));
+    w.update(vcx, |w, cx| {
+        w.open_local_draft(Some("/home/me/project".into()), cx)
+    });
     tick(vcx, &w);
     let before = w.read_with(vcx, |w, cx| w.machine_entries(None, None, cx));
-    let panel_key = before.keys().find(|k| k.starts_with("panel/c-")).cloned().expect("compose panel is shared");
+    let panel_key = before
+        .keys()
+        .find(|k| k.starts_with("panel/c-"))
+        .cloned()
+        .expect("compose panel is shared");
     assert_eq!(before[&panel_key]["working_dir"], "/home/me/project");
 
     let snap = w.update_in(vcx, |w, window, cx| w.snapshot(window, cx).unwrap());
-    let snap: crate::workspace::WorkspaceSnapshot = serde_json::from_value(serde_json::to_value(snap).unwrap()).unwrap();
+    let snap: crate::workspace::WorkspaceSnapshot =
+        serde_json::from_value(serde_json::to_value(snap).unwrap()).unwrap();
     let (again, vcx, _commands) = new_workspace(cx, false);
     again.update(vcx, |w, cx| w.apply_snapshot(snap, cx));
     tick(vcx, &again);
     let after = again.read_with(vcx, |w, cx| w.machine_entries(None, None, cx));
     assert_eq!(
-        after.keys().filter(|k| k.starts_with("panel/")).collect::<Vec<_>>(),
-        before.keys().filter(|k| k.starts_with("panel/")).collect::<Vec<_>>(),
+        after
+            .keys()
+            .filter(|k| k.starts_with("panel/"))
+            .collect::<Vec<_>>(),
+        before
+            .keys()
+            .filter(|k| k.starts_with("panel/"))
+            .collect::<Vec<_>>(),
         "the same entry, not a second one"
     );
     assert_eq!(after[&panel_key]["working_dir"], "/home/me/project");
@@ -654,7 +844,9 @@ fn a_new_session_panel_of_a_paired_machine_keeps_its_directory_across_a_restart_
     cx: &mut gpui::TestAppContext,
 ) {
     let (w, vcx, _commands) = new_workspace(cx, true);
-    w.update(vcx, |w, cx| w.open_remote_draft_in(WORK.to_owned(), Some("/work/proj".into()), cx));
+    w.update(vcx, |w, cx| {
+        w.open_remote_draft_in(WORK.to_owned(), Some("/work/proj".into()), cx)
+    });
     tick(vcx, &w);
     let local = w.read_with(vcx, |w, cx| w.machine_entries(None, None, cx));
     assert!(
@@ -662,7 +854,8 @@ fn a_new_session_panel_of_a_paired_machine_keeps_its_directory_across_a_restart_
         "a path on the paired machine never goes into this machine's daemon"
     );
     let snap = w.update_in(vcx, |w, window, cx| w.snapshot(window, cx).unwrap());
-    let snap: crate::workspace::WorkspaceSnapshot = serde_json::from_value(serde_json::to_value(snap).unwrap()).unwrap();
+    let snap: crate::workspace::WorkspaceSnapshot =
+        serde_json::from_value(serde_json::to_value(snap).unwrap()).unwrap();
     let (again, vcx, _commands) = new_workspace(cx, true);
     again.update(vcx, |w, cx| w.apply_snapshot(snap, cx));
     let dirs = again.read_with(vcx, |w, cx| {
@@ -675,14 +868,22 @@ fn a_new_session_panel_of_a_paired_machine_keeps_its_directory_across_a_restart_
 }
 
 #[gpui::test]
-fn a_daemon_that_refuses_the_compose_directory_is_written_without_it(cx: &mut gpui::TestAppContext) {
+fn a_daemon_that_refuses_the_compose_directory_is_written_without_it(
+    cx: &mut gpui::TestAppContext,
+) {
     let (w, vcx, commands) = new_workspace(cx, false);
-    w.update(vcx, |w, cx| w.open_local_draft(Some("/home/me/project".into()), cx));
+    w.update(vcx, |w, cx| {
+        w.open_local_draft(Some("/home/me/project".into()), cx)
+    });
     tick(vcx, &w);
     link(vcx, &w, None, LinkStatus::Connected);
     state(vcx, &w, None, snapshot(0, vec![]));
     let first = writes(&commands);
-    assert!(first[0].2.iter().any(|c| c.value.as_ref().is_some_and(|v| v.get("working_dir").is_some())));
+    assert!(first[0].2.iter().any(|c| {
+        c.value
+            .as_ref()
+            .is_some_and(|v| v.get("working_dir").is_some())
+    }));
     w.update(vcx, |w, cx| {
         w.apply(
             Update::MachineStatePut {
@@ -700,7 +901,10 @@ fn a_daemon_that_refuses_the_compose_directory_is_written_without_it(cx: &mut gp
     let again = writes(&commands);
     assert!(!again.is_empty(), "the panel is written again");
     assert!(
-        again.iter().flat_map(|(_, _, c)| c).all(|c| c.value.as_ref().is_none_or(|v| v.get("working_dir").is_none())),
+        again.iter().flat_map(|(_, _, c)| c).all(|c| c
+            .value
+            .as_ref()
+            .is_none_or(|v| v.get("working_dir").is_none())),
         "without the field the daemon refused"
     );
 }
@@ -734,14 +938,20 @@ fn a_lost_snapshot_with_a_surviving_record_adopts_the_daemons_state_and_deletes_
     state(vcx, &w, None, snapshot(1, held));
     tick(vcx, &w);
     tick(vcx, &w);
-    assert_eq!(deleted(&commands), Vec::<String>::new(), "the daemon's state is not deleted");
+    assert_eq!(
+        deleted(&commands),
+        Vec::<String>::new(),
+        "the daemon's state is not deleted"
+    );
     assert_eq!(open_panels(vcx, &w), 1, "its panel is shown again");
     assert_eq!(draft_text(vcx, &w, 0), "draft kept by the daemon");
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[gpui::test]
-fn a_snapshot_with_fewer_panels_than_the_record_gets_the_missing_ones_back(cx: &mut gpui::TestAppContext) {
+fn a_snapshot_with_fewer_panels_than_the_record_gets_the_missing_ones_back(
+    cx: &mut gpui::TestAppContext,
+) {
     let path = scratch("truncated");
     // Two panels synced; the snapshot that survives parses but holds one.
     let (w, vcx, commands) = new_workspace(cx, false);
@@ -798,8 +1008,15 @@ fn a_panel_the_user_closes_is_deleted_from_the_daemon_and_stays_closed_after_a_r
     link(vcx, &again, None, LinkStatus::Connected);
     state(vcx, &again, None, snapshot(1, held));
     tick(vcx, &again);
-    assert!(deleted(&commands).contains(&"panel/session_owl_2_bb".to_owned()), "the removal reaches the daemon");
-    assert_eq!(open_panels(vcx, &again), 1, "and the panel is not brought back");
+    assert!(
+        deleted(&commands).contains(&"panel/session_owl_2_bb".to_owned()),
+        "the removal reaches the daemon"
+    );
+    assert_eq!(
+        open_panels(vcx, &again),
+        1,
+        "and the panel is not brought back"
+    );
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
@@ -821,7 +1038,9 @@ fn a_corrupt_or_missing_record_with_good_local_state_deletes_nothing_on_either_s
 }
 
 #[gpui::test]
-fn with_the_snapshot_and_the_record_both_lost_the_daemons_state_is_adopted(cx: &mut gpui::TestAppContext) {
+fn with_the_snapshot_and_the_record_both_lost_the_daemons_state_is_adopted(
+    cx: &mut gpui::TestAppContext,
+) {
     let path = scratch("both-lost");
     let held = synced_once(cx, &path, "kept by the daemon");
     std::fs::write(&path, b"garbage").unwrap();
@@ -842,8 +1061,15 @@ fn a_record_written_before_removals_were_kept_is_still_read(cx: &mut gpui::TestA
     let held = synced_once(cx, &path, "kept");
     // The earlier format: fingerprints only, no removals.
     let now: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    let old: serde_json::Map<String, Value> = now["machines"]["local"]["applied"].as_object().unwrap().clone();
-    std::fs::write(&path, serde_json::to_vec(&json!({"v": 1, "machines": {"local": old}})).unwrap()).unwrap();
+    let old: serde_json::Map<String, Value> = now["machines"]["local"]["applied"]
+        .as_object()
+        .unwrap()
+        .clone();
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&json!({"v": 1, "machines": {"local": old}})).unwrap(),
+    )
+    .unwrap();
     let (w, vcx, commands) = new_workspace(cx, false);
     keep(vcx, &w, &path);
     link(vcx, &w, None, LinkStatus::Connected);

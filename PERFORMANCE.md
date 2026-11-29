@@ -2,7 +2,7 @@
 
 Current budgets, how to measure them, and the constraints that follow from past
 measurements. Dated investigation records were cut; `git log -- PERFORMANCE.md`
-holds them. Raw artifacts lived under `target/` and were never committed.
+and `git log upstream/main -- PERFORMANCE.md` retain them. Raw artifacts lived under `target/` and were never committed.
 
 ## Budgets
 

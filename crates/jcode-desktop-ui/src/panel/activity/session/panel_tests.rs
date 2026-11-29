@@ -153,9 +153,7 @@ fn tab_waits_for_parked_work_and_live_questions(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
-fn minimap_state_covers_session_lifecycle_and_latest_todo_progress(
-    cx: &mut gpui::TestAppContext,
-) {
+fn minimap_state_covers_session_lifecycle_and_latest_todo_progress(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace =
             crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
@@ -824,7 +822,9 @@ fn full_live_reasoning_is_preserved_after_it_settles(cx: &mut gpui::TestAppConte
         panel.flush_reasoning();
 
         assert!(panel.streaming_reasoning.is_empty());
-        assert!(matches!(panel.items.as_slice(), [Item::Reasoning(text)] if text == &complete_thought));
+        assert!(
+            matches!(panel.items.as_slice(), [Item::Reasoning(text)] if text == &complete_thought)
+        );
     });
 }
 
@@ -1586,7 +1586,13 @@ fn clicking_copy_on_a_code_block_fills_the_clipboard(cx: &mut gpui::TestAppConte
 #[gpui::test]
 fn swarm_worker_notices_remain_compact_transcript_rows(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = cx.add_window_view(|_, cx| {
-        Panel::new("swarm-notices".into(), None, None, crate::harness::spawn_inert(), cx)
+        Panel::new(
+            "swarm-notices".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
     });
     panel.update(vcx, |panel, cx| {
         let initial = panel.items.len();
@@ -1606,7 +1612,13 @@ fn swarm_worker_notices_remain_compact_transcript_rows(cx: &mut gpui::TestAppCon
 #[gpui::test]
 fn setting_changes_reload_from_history_as_notice_rows(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = cx.add_window_view(|_, cx| {
-        Panel::new("setting-history".into(), None, None, crate::harness::spawn_inert(), cx)
+        Panel::new(
+            "setting-history".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
     });
     panel.update(vcx, |panel, cx| {
         let history: jcode_sdk::HistoryMessage = serde_json::from_value(serde_json::json!({
@@ -1652,7 +1664,13 @@ fn a_setting_row_is_shown_once_whichever_of_its_history_and_live_notice_arrives_
         message: failover.into(),
     };
     let (panel, vcx) = cx.add_window_view(|_, cx| {
-        Panel::new("setting-once".into(), None, None, crate::harness::spawn_inert(), cx)
+        Panel::new(
+            "setting-once".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
     });
     panel.update(vcx, |panel, cx| {
         // History first (attach), then the notice that was still in flight.
@@ -1661,7 +1679,13 @@ fn a_setting_row_is_shown_once_whichever_of_its_history_and_live_notice_arrives_
         assert_eq!(notices(panel), [failover]);
     });
     let (panel, vcx) = cx.add_window_view(|_, cx| {
-        Panel::new("setting-once-b".into(), None, None, crate::harness::spawn_inert(), cx)
+        Panel::new(
+            "setting-once-b".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
     });
     panel.update(vcx, |panel, cx| {
         // The notice first, then the first history reply that already holds it.
@@ -1676,7 +1700,13 @@ fn setting_rows_the_user_caused_are_dropped_when_an_older_daemon_still_sends_the
     cx: &mut gpui::TestAppContext,
 ) {
     let (panel, vcx) = cx.add_window_view(|_, cx| {
-        Panel::new("setting-old-daemon".into(), None, None, crate::harness::spawn_inert(), cx)
+        Panel::new(
+            "setting-old-daemon".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
     });
     panel.update(vcx, |panel, cx| {
         panel.load_history(
@@ -1881,7 +1911,7 @@ fn settle_tool_details(panel: &Entity<Panel>, cx: &mut gpui::VisualTestContext) 
     cx.run_until_parked();
 }
 
-#[path = "panel_todo_chrome_tests.rs"]
-mod panel_todo_chrome_tests;
 #[path = "panel_more_tests.rs"]
 mod more;
+#[path = "panel_todo_chrome_tests.rs"]
+mod panel_todo_chrome_tests;

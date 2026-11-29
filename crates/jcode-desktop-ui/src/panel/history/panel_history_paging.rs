@@ -273,7 +273,8 @@ impl Panel {
         self.codemode_summaries
             .extend(super::codemode_card::history_summaries(&page.messages));
         if let Some(mut recovery) = paging.recovery.take() {
-            let (mut items, mut times) = crate::panel::history_items::build(page.messages, page.images);
+            let (mut items, mut times) =
+                crate::panel::history_items::build(page.messages, page.images);
             let added = items.len();
             times.extend(
                 recovery
@@ -666,8 +667,17 @@ mod tests {
             );
             panel.request_older_history();
         });
-        assert!(matches!(commands.try_recv(), Ok(Command::ListSessionImages { .. })));
-        assert!(matches!(commands.try_recv(), Ok(Command::GetHistoryPage { before: Some(_), .. })));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::ListSessionImages { .. })
+        ));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::GetHistoryPage {
+                before: Some(_),
+                ..
+            })
+        ));
         panel.update(vcx, |panel, cx| {
             panel.load_bounded_history_page(Err("internal: stale cursor".into()), cx)
         });
@@ -720,8 +730,17 @@ mod tests {
             panel.request_older_history();
             panel.load_bounded_history_page(Err("stale cursor".into()), cx);
         });
-        assert!(matches!(commands.try_recv(), Ok(Command::ListSessionImages { .. })));
-        assert!(matches!(commands.try_recv(), Ok(Command::GetHistoryPage { before: Some(_), .. })));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::ListSessionImages { .. })
+        ));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::GetHistoryPage {
+                before: Some(_),
+                ..
+            })
+        ));
         assert!(matches!(
             commands.try_recv(),
             Ok(Command::GetHistoryPage { before: None, .. })
@@ -780,7 +799,10 @@ mod tests {
             panel.request_older_history();
             panel.request_older_history();
         });
-        assert!(matches!(commands.try_recv(), Ok(Command::ListSessionImages { .. })));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::ListSessionImages { .. })
+        ));
         assert!(
             matches!(commands.try_recv(), Ok(Command::GetHistoryPage { before, .. }) if before.as_deref() == Some("cursor1"))
         );
@@ -854,7 +876,10 @@ mod tests {
         });
         vcx.run_until_parked();
         scroll_momentum_tests::settle(vcx);
-        assert!(matches!(commands.try_recv(), Ok(Command::ListSessionImages { .. })));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::ListSessionImages { .. })
+        ));
         assert!(
             matches!(commands.try_recv(), Ok(Command::GetHistoryPage { before, .. }) if before.as_deref() == Some("cursor"))
         );
@@ -1037,7 +1062,8 @@ mod tests {
         let (messages, images, _) = render(64);
         panel.update(cx, |panel, cx| panel.load_history(messages, images, cx));
         let (full_messages, full_images, full_info) = render(usize::MAX);
-        let (expected, _) = crate::panel::history_items::build(full_messages.clone(), full_images.clone());
+        let (expected, _) =
+            crate::panel::history_items::build(full_messages.clone(), full_images.clone());
         for window in [192, usize::MAX] {
             let (messages, images, info) = if window == usize::MAX {
                 (

@@ -29,7 +29,6 @@ impl Panel {
         cx.notify();
     }
 
-
     pub(crate) fn render_provider_picker(
         &mut self,
         window: &mut Window,

@@ -80,12 +80,7 @@ fn interleaved_notifications_do_not_split_or_merge_assistant_markdown(
             .collect();
         assert_eq!(
             timeline,
-            [
-                first,
-                "Incoming DM",
-                "One recalled memory",
-                second,
-            ],
+            [first, "Incoming DM", "One recalled memory", second,],
         );
         assert_eq!(
             panel.workspace_command_page(false).content,
@@ -101,8 +96,16 @@ fn interleaved_notifications_do_not_split_or_merge_assistant_markdown(
         let rows = panel.transcript_render_rows();
         let mut doc = text_document::TranscriptTextDocument::default();
         let segments = doc.sync(&panel.items, &rows, &HashSet::new()).unwrap();
-        let first_plain = segments.iter().filter(|(key, _)| key.starts_with("0-")).map(|(_, text)| text.as_ref()).collect::<String>();
-        let second_plain = segments.iter().filter(|(key, _)| key.starts_with("3-")).map(|(_, text)| text.as_ref()).collect::<String>();
+        let first_plain = segments
+            .iter()
+            .filter(|(key, _)| key.starts_with("0-"))
+            .map(|(_, text)| text.as_ref())
+            .collect::<String>();
+        let second_plain = segments
+            .iter()
+            .filter(|(key, _)| key.starts_with("3-"))
+            .map(|(_, text)| text.as_ref())
+            .collect::<String>();
         assert_eq!(first_plain, "Список вкладок в окне.");
         assert_eq!(second_plain, second);
         cx.notify();
@@ -133,22 +136,46 @@ fn reconnect_history_does_not_extend_a_preceding_framed_answer(cx: &mut gpui::Te
                 message_id: Some("first".into()),
                 text: "Ready.".into(),
             },
-            ApiEvent::TextDone { session_id: session_id.clone(), message_id: Some("first".into()) },
+            ApiEvent::TextDone {
+                session_id: session_id.clone(),
+                message_id: Some("first".into()),
+            },
         ] {
             panel.apply(&event, cx);
         }
         let message = |role: &str, content: &str| jcode_sdk::HistoryMessage {
-            role: role.into(), content: content.into(), attachments: vec![],
-            tool: None, response_stats: None, timestamp_ms: None,
+            role: role.into(),
+            content: content.into(),
+            attachments: vec![],
+            tool: None,
+            response_stats: None,
+            timestamp_ms: None,
         };
-        panel.load_history(vec![
-            message("user", "Question"),
-            message("assistant", "Ready."),
-            message("assistant", "Ready. The switch works."),
-        ], vec![], cx);
-        panel.apply(&ApiEvent::SessionStatus { session_id, status: "idle".into(), pending_soft_interrupts: None }, cx);
-        assert_eq!(panel.items.iter().filter_map(Item::assistant_text).collect::<Vec<_>>(),
-            ["Ready.", "Ready. The switch works."]);
+        panel.load_history(
+            vec![
+                message("user", "Question"),
+                message("assistant", "Ready."),
+                message("assistant", "Ready. The switch works."),
+            ],
+            vec![],
+            cx,
+        );
+        panel.apply(
+            &ApiEvent::SessionStatus {
+                session_id,
+                status: "idle".into(),
+                pending_soft_interrupts: None,
+            },
+            cx,
+        );
+        assert_eq!(
+            panel
+                .items
+                .iter()
+                .filter_map(Item::assistant_text)
+                .collect::<Vec<_>>(),
+            ["Ready.", "Ready. The switch works."]
+        );
     });
 }
 

@@ -103,7 +103,9 @@ pub(super) fn sidebar_session_title_with_open_title(
 }
 
 #[cfg(test)]
-pub(super) fn sidebar_session_order(sessions: &[jcode_sdk::SessionInfo]) -> Vec<jcode_sdk::SessionInfo> {
+pub(super) fn sidebar_session_order(
+    sessions: &[jcode_sdk::SessionInfo],
+) -> Vec<jcode_sdk::SessionInfo> {
     let mut ordered = sessions.to_vec();
     sort_sidebar_sessions(&mut ordered, sidebar_session_catalog::Sort::Recent);
     ordered
@@ -121,7 +123,10 @@ impl Workspace {
         self.remotes.machine_sessions.values().flat_map(|listed| {
             let mut newest: Vec<_> = listed.iter().collect();
             newest.sort_by_key(|session| sidebar_session_sort_key(session));
-            newest.into_iter().take(MACHINE_SIDEBAR_SESSIONS).map(|session| session.session_id.clone())
+            newest
+                .into_iter()
+                .take(MACHINE_SIDEBAR_SESSIONS)
+                .map(|session| session.session_id.clone())
         })
     }
 }
@@ -141,11 +146,16 @@ pub(super) fn sort_sidebar_sessions(
     }
 }
 
-pub(super) fn sidebar_session_sort_key(session: &jcode_sdk::SessionInfo) -> std::cmp::Reverse<(bool, i64)> {
+pub(super) fn sidebar_session_sort_key(
+    session: &jcode_sdk::SessionInfo,
+) -> std::cmp::Reverse<(bool, i64)> {
     std::cmp::Reverse((session.saved, sidebar_session_recency_ms(session)))
 }
 
-pub(super) fn same_session_catalog(a: &[jcode_sdk::SessionInfo], b: &[jcode_sdk::SessionInfo]) -> bool {
+pub(super) fn same_session_catalog(
+    a: &[jcode_sdk::SessionInfo],
+    b: &[jcode_sdk::SessionInfo],
+) -> bool {
     if a == b {
         return true;
     }
@@ -281,12 +291,16 @@ pub(super) fn sidebar_session_meta(session: &jcode_sdk::SessionInfo) -> Option<S
     session_meta(session, created)
 }
 
-pub(super) fn session_meta(session: &jcode_sdk::SessionInfo, age: Option<String>) -> Option<String> {
+pub(super) fn session_meta(
+    session: &jcode_sdk::SessionInfo,
+    age: Option<String>,
+) -> Option<String> {
     let tokens = session
         .transcript_bytes
         .filter(|bytes| *bytes > 0)
         .map(|bytes| {
-            let tokens = jcode_base::message::TokenFamily::default().tokens_for_bytes(bytes as usize);
+            let tokens =
+                jcode_base::message::TokenFamily::default().tokens_for_bytes(bytes as usize);
             format_estimated_tokens(tokens as u64)
         });
     match (age, tokens) {

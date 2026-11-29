@@ -292,9 +292,15 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
         "composer:resize"
     } else if matches!(selector, "sidebar-resize-drag" | "sidebar-resize-up") {
         "sidebar-resize"
-    } else if matches!(selector, "side-question-resize-up" | "side-question-resize-down") {
+    } else if matches!(
+        selector,
+        "side-question-resize-up" | "side-question-resize-down"
+    ) {
         "side-question-resize"
-    } else if matches!(selector, "ask-resize-drag" | "ask-resize-up" | "ask-resize-reset") {
+    } else if matches!(
+        selector,
+        "ask-resize-drag" | "ask-resize-up" | "ask-resize-reset"
+    ) {
         "ask-resize"
     } else if matches!(
         selector,
@@ -359,7 +365,8 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
         );
         return true;
     }
-    if gallery_navigation() && marker == "gallery:filmstrip" && selector.starts_with("gallery-nav:") {
+    if gallery_navigation() && marker == "gallery:filmstrip" && selector.starts_with("gallery-nav:")
+    {
         let wheel = |delta, touch_phase, window: &mut Window, cx: &mut App| {
             window.dispatch_event(
                 PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
@@ -373,9 +380,18 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
         };
         use gpui::{ScrollDelta, TouchPhase};
         if selector == "gallery-nav:lines" {
-            wheel(ScrollDelta::Lines(point(0., -4.)), TouchPhase::Moved, window, cx);
+            wheel(
+                ScrollDelta::Lines(point(0., -4.)),
+                TouchPhase::Moved,
+                window,
+                cx,
+            );
         } else {
-            let direction = if selector == "gallery-nav:first" { 1. } else { -1. };
+            let direction = if selector == "gallery-nav:first" {
+                1.
+            } else {
+                -1.
+            };
             for (phase, pixels) in [
                 (TouchPhase::Started, 12_000.),
                 (TouchPhase::Moved, 400.),

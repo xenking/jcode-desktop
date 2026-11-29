@@ -20,8 +20,9 @@ enum HistoryImageDemand {
 pub(super) fn fixture_image() -> TranscriptImage {
     TranscriptImage::new(
         "image/png".into(),
-        base64::engine::general_purpose::STANDARD
-            .encode(include_bytes!("../../../../../assets/previews/image-preview.png")),
+        base64::engine::general_purpose::STANDARD.encode(include_bytes!(
+            "../../../../../assets/previews/image-preview.png"
+        )),
         Some("Image preview test chart".into()),
     )
 }
@@ -49,7 +50,8 @@ impl Panel {
         }
         let mut requests = self.history_image_requests.borrow_mut();
         if requests.get(key).is_some_and(|state| {
-            demand != HistoryImageDemand::Explicit || !matches!(state, HistoryImageLoad::Unavailable)
+            demand != HistoryImageDemand::Explicit
+                || !matches!(state, HistoryImageLoad::Unavailable)
         }) || (demand == HistoryImageDemand::Gallery
             && requests
                 .values()
@@ -268,9 +270,12 @@ impl Panel {
             if let Item::Image(image) = item
                 && image.lazy_key() == Some(key.as_str())
             {
-                let preview = stored.as_ref().and_then(|stored| stored.preview.clone()).or_else(|| {
-                    TranscriptImage::new(image.media_type.clone(), data.clone(), None).preview
-                });
+                let preview = stored
+                    .as_ref()
+                    .and_then(|stored| stored.preview.clone())
+                    .or_else(|| {
+                        TranscriptImage::new(image.media_type.clone(), data.clone(), None).preview
+                    });
                 let Some(preview) = preview else {
                     invalid = true;
                     continue;

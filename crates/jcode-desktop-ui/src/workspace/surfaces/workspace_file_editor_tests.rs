@@ -140,7 +140,12 @@ fn opened_source_file_takes_focus_and_is_listed_once(cx: &mut gpui::TestAppConte
                 slot.panel.profile().working_dir(cx),
                 path.parent().and_then(|dir| dir.to_str())
             );
-            assert!(slot.panel.surface().input_focus_handle(cx).is_focused(window));
+            assert!(
+                slot.panel
+                    .surface()
+                    .input_focus_handle(cx)
+                    .is_focused(window)
+            );
         });
         // Opening the same file again activates the open panel.
         workspace.update(cx, |workspace, cx| {

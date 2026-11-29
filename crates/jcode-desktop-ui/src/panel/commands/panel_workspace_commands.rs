@@ -1,7 +1,7 @@
 //! Panel-owned helpers for workspace commands. This module never imports workspace.
 use super::*;
-pub(crate) use crate::workspace_command_parse as parse;
 use crate::ui_actions::WorkspaceSlashCommand;
+pub(crate) use crate::workspace_command_parse as parse;
 use jcode_sdk::SidePanelPage;
 
 impl Panel {

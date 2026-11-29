@@ -411,7 +411,11 @@ impl Workspace {
 
     /// A single skill row: the keys, what they do, and a bar showing how well
     /// the model believes this shortcut is known right now.
-    pub(super) fn render_skill_row(&self, skill: &learning::Skill, mastery: f32) -> gpui::AnyElement {
+    pub(super) fn render_skill_row(
+        &self,
+        skill: &learning::Skill,
+        mastery: f32,
+    ) -> gpui::AnyElement {
         let known = mastery >= 0.7;
         div()
             .flex()
@@ -470,7 +474,11 @@ impl Workspace {
     /// The coach view: what the user knows, what they do not, and what to learn
     /// next. This replaces a flat cheat sheet, because the useful information is
     /// which of these the user has not yet made their own.
-    pub(super) fn render_hints_overlay(&self, progress: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn render_hints_overlay(
+        &self,
+        progress: f32,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let now = learning::now();
         let overall = self.coach.overall_mastery(now);
         let next = self.coach.next_lesson(now);

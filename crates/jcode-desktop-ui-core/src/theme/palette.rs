@@ -170,14 +170,14 @@ impl Palette {
         self.TEXT_DIM.blend(self.TEXT.opacity(0.2))
     }
 
-    /// Raised paper for the active pane, recessed backing for its neighbors.
+    /// Recessed backing for the active pane, raised paper for its neighbors.
     /// Use palette roles rather than dimming the entire pane so transcript text,
     /// code, images, and controls retain their original contrast and opacity.
     pub fn panel_background(&self, focused: bool) -> Rgba {
         if focused {
-            self.PANEL_BG
-        } else {
             self.HEADER_BG
+        } else {
+            self.PANEL_BG
         }
     }
 
@@ -239,11 +239,11 @@ impl Palette {
         Self {
             BG: rgb_c(0x1c1a18),
             CANVAS_DOT: rgba_c(0xe4ddd30a),
-            PANEL_BG: rgb_c(0x25221f),
+            PANEL_BG: rgb_c(0x272420),
             PANEL_BORDER: rgb_c(0x403a34),
             PANEL_BORDER_FOCUS: rgb_c(0x87796b),
             PANEL_BORDER_IDLE: rgba_c(0x00000000),
-            HEADER_BG: rgb_c(0x302b27),
+            HEADER_BG: rgb_c(0x1c1a18),
             TEXT: rgb_c(0xe4ddd3),
             TEXT_DIM: rgb_c(0xa79d91),
             TEXT_USER: rgb_c(0xeee7de),

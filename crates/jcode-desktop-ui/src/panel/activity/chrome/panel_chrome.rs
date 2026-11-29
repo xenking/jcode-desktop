@@ -91,7 +91,6 @@ impl gpui::Render for CardActionTooltip {
     }
 }
 
-
 pub(super) fn embedded_reply_frame(
     input: &Entity<PromptInput>,
     selected: bool,
@@ -128,7 +127,11 @@ pub(super) fn copy_pill(id: &'static str, index: usize, text: String) -> gpui::S
     })
 }
 
-pub(super) fn action_pill(id: &'static str, index: usize, label: &'static str) -> gpui::Stateful<gpui::Div> {
+pub(super) fn action_pill(
+    id: &'static str,
+    index: usize,
+    label: &'static str,
+) -> gpui::Stateful<gpui::Div> {
     div()
         .id((id, index))
         .debug_selector(move || id.into())
@@ -143,5 +146,3 @@ pub(super) fn action_pill(id: &'static str, index: usize, label: &'static str) -
         .hover(|el| el.opacity(0.8))
         .child(label)
 }
-
-

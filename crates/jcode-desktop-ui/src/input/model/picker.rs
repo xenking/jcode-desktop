@@ -31,7 +31,11 @@ pub(super) fn grid_description(row: &CommandSuggestion) -> Option<String> {
         return None;
     }
     let one_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let detail = row.detail.as_deref().map(one_line).filter(|d| !d.is_empty());
+    let detail = row
+        .detail
+        .as_deref()
+        .map(one_line)
+        .filter(|d| !d.is_empty());
     let help = one_line(&row.help);
     let text = match (detail, help.is_empty()) {
         (Some(detail), false) => format!("{detail} · {help}"),
@@ -43,11 +47,19 @@ pub(super) fn grid_description(row: &CommandSuggestion) -> Option<String> {
 
 /// A row's background and name ink. Name-and-description rows lighten under
 /// the selection and keep their ink; the others (models, efforts) still invert.
-pub(super) fn row_paint(lean: bool, selected: bool, mode: bool, theme: &crate::theme::Palette) -> (gpui::Rgba, gpui::Rgba) {
+pub(super) fn row_paint(
+    lean: bool,
+    selected: bool,
+    mode: bool,
+    theme: &crate::theme::Palette,
+) -> (gpui::Rgba, gpui::Rgba) {
     use crate::theme::Ink;
     match (lean, selected) {
         (true, true) => (theme.wash(Ink::Text, 0.08), theme.TEXT),
-        (true, false) => (theme.wash(Ink::Text, 0.0), if mode { theme.TEXT } else { theme.TEXT_DIM }),
+        (true, false) => (
+            theme.wash(Ink::Text, 0.0),
+            if mode { theme.TEXT } else { theme.TEXT_DIM },
+        ),
         (false, true) => (theme.TEXT, theme.BG),
         (false, false) => (theme.HEADER_BG, theme.TEXT_DIM),
     }
@@ -105,22 +117,33 @@ impl PromptInput {
         let trimmed = command_content.trim_end();
         let first = trimmed.split_whitespace().next().unwrap_or_default();
         if first == "/speed" {
-            let query = trimmed.strip_prefix("/speed").unwrap_or_default().trim().to_ascii_lowercase();
-            return self.speed_picker.iter().flat_map(|picker| {
-                picker.options.iter().filter_map(|(tier, detail)| {
-                    let value = crate::speed_icon::command_value(*tier);
-                    value.trim_start_matches("/speed ").contains(&query).then(|| CommandSuggestion {
-                        value,
-                        help: String::new(),
-                        active_choice: *tier == picker.active,
-                        detail: Some(detail.clone()),
-                        header: None,
-                        toggle: None,
-                        context_action: None,
-                        action: None,
+            let query = trimmed
+                .strip_prefix("/speed")
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
+            return self
+                .speed_picker
+                .iter()
+                .flat_map(|picker| {
+                    picker.options.iter().filter_map(|(tier, detail)| {
+                        let value = crate::speed_icon::command_value(*tier);
+                        value
+                            .trim_start_matches("/speed ")
+                            .contains(&query)
+                            .then(|| CommandSuggestion {
+                                value,
+                                help: String::new(),
+                                active_choice: *tier == picker.active,
+                                detail: Some(detail.clone()),
+                                header: None,
+                                toggle: None,
+                                context_action: None,
+                                action: None,
+                            })
                     })
                 })
-            }).collect();
+                .collect();
         }
         let now = model_menu::now_unix_secs();
         if first == "/mode" {
@@ -761,15 +784,24 @@ impl PromptInput {
         let (fill, ink) = row_paint(lean, selected, mode.is_some(), theme);
         let opens_submenu = suggestion.context_action == Some(Action::Mcp);
         let list_change = suggestion.context_action.clone().filter(changes_the_list);
-        let draft_target = crate::fixture_control_targets::draft_session().then(|| {
-            model
-                .map(|spec| self.model_details.get(spec).map_or(spec, |route| route.model.as_str()))
-                .map(|model| format!("draft-model-row:{model}"))
-                .or_else(|| (suggestion.value == "/effort high").then(|| "draft-effort-high".to_owned()))
-        }).flatten();
+        let draft_target = crate::fixture_control_targets::draft_session()
+            .then(|| {
+                model
+                    .map(|spec| {
+                        self.model_details
+                            .get(spec)
+                            .map_or(spec, |route| route.model.as_str())
+                    })
+                    .map(|model| format!("draft-model-row:{model}"))
+                    .or_else(|| {
+                        (suggestion.value == "/effort high").then(|| "draft-effort-high".to_owned())
+                    })
+            })
+            .flatten();
         let active_mode =
             mode.is_some_and(|name| self.current_modes.iter().any(|active| active == name));
-        let mode_icon = mode.map(|name| crate::mode_catalog::icon(name, self.mode_catalog.get(name)))
+        let mode_icon = mode
+            .map(|name| crate::mode_catalog::icon(name, self.mode_catalog.get(name)))
             .or_else(|| match suggestion.context_action.as_ref()? {
                 Action::File(_) => Some(crate::mode_catalog::ModeIcon::Document),
                 Action::Browse => Some(crate::mode_catalog::ModeIcon::Search),
@@ -907,22 +939,24 @@ impl PromptInput {
         let stage_row = suggestion.action.is_some() && model.is_none();
         let label = if let Some(speed) = speed {
             crate::speed_icon::label(speed).into()
-        } else { match (model, suggestion.value.strip_prefix("/effort ")) {
-            (Some(model), _) => model_menu::pretty_title(model, &self.model_details),
-            // Effort rows keep the level name beside the drawn mark: a
-            // picker has no hover to hide it in.
-            (None, Some(effort)) => effort_row_label(effort),
-            _ => mode.map_or_else(
-                || suggestion.value.clone(),
-                |name| {
-                    if name == "off" {
-                        "Clear all".into()
-                    } else {
-                        name.into()
-                    }
-                },
-            ),
-        }};
+        } else {
+            match (model, suggestion.value.strip_prefix("/effort ")) {
+                (Some(model), _) => model_menu::pretty_title(model, &self.model_details),
+                // Effort rows keep the level name beside the drawn mark: a
+                // picker has no hover to hide it in.
+                (None, Some(effort)) => effort_row_label(effort),
+                _ => mode.map_or_else(
+                    || suggestion.value.clone(),
+                    |name| {
+                        if name == "off" {
+                            "Clear all".into()
+                        } else {
+                            name.into()
+                        }
+                    },
+                ),
+            }
+        };
         let speed_tooltip = speed.and(suggestion.detail.clone());
         div()
             .w_full()
@@ -937,7 +971,10 @@ impl PromptInput {
                 div()
                     .id(("slash-command", index))
                     .relative()
-                    .children(draft_target.and_then(|id| crate::fixture_control_targets::marker(|| id, || None)))
+                    .children(
+                        draft_target
+                            .and_then(|id| crate::fixture_control_targets::marker(|| id, || None)),
+                    )
                     .debug_selector(move || {
                         if is_toggle {
                             format!("model-picker-toggle-{index}")
@@ -953,13 +990,19 @@ impl PromptInput {
                     .when(!compact || model.is_none(), |row| row.gap_3().px_3())
                     .when(lean, |row| row.h(px(LEAN_ROW)).rounded_full())
                     .when(!lean, |row| row.py_1p5().rounded_md())
-                    .when(model.is_some() || speed.is_some() || suggestion.value.starts_with("/effort "), |row| {
-                        row.border_1().border_color(match (active_choice, selected) {
-                            (true, true) => crate::theme::to_hsla(Theme::global().BG),
-                            (true, false) => crate::theme::to_hsla(Theme::global().TEXT),
-                            (false, _) => gpui::transparent_black(),
-                        })
-                    })
+                    .when(
+                        model.is_some()
+                            || speed.is_some()
+                            || suggestion.value.starts_with("/effort "),
+                        |row| {
+                            row.border_1()
+                                .border_color(match (active_choice, selected) {
+                                    (true, true) => crate::theme::to_hsla(Theme::global().BG),
+                                    (true, false) => crate::theme::to_hsla(Theme::global().TEXT),
+                                    (false, _) => gpui::transparent_black(),
+                                })
+                        },
+                    )
                     .bg(fill)
                     .when(!selected && !lean, |row| {
                         row.hover(|style| style.bg(Theme::global().INPUT_BG))
@@ -969,7 +1012,10 @@ impl PromptInput {
                     .text_color(ink)
                     .cursor_pointer()
                     .when_some(speed_tooltip, |row, detail| {
-                        row.tooltip(move |_, cx| cx.new(|_| crate::components::Tooltip::header_text(detail.clone())).into())
+                        row.tooltip(move |_, cx| {
+                            cx.new(|_| crate::components::Tooltip::header_text(detail.clone()))
+                                .into()
+                        })
                     })
                     .on_mouse_move(cx.listener(move |this, _, _, cx| {
                         if this.command_selection != index {
@@ -989,39 +1035,46 @@ impl PromptInput {
                             .when(!compact || model.is_none(), |row| row.gap_3())
                             .children(logo)
                             .children(effort_mark)
-                            .children(speed.map(|tier| div().flex_none()
-                                .debug_selector(move || format!("speed-picker-icon-{index}"))
-                                .child(crate::speed_icon::render(tier, 14., ink))))
-                            .children(
-                                mode_icon.map(|icon| {
-                                    div()
-                                        .debug_selector(move || format!("mode-picker-icon-{}-{index}", icon.name()))
-                                        .size(px(18.0))
-                                        .flex_none()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .child(icon.render(
-                                            16.0,
-                                            if mode.is_some() {
-                                                icon.tint(Theme::global())
-                                            } else {
-                                                ink
-                                            },
-                                        ))
-                                }),
+                            .children(speed.map(|tier| {
+                                div()
+                                    .flex_none()
+                                    .debug_selector(move || format!("speed-picker-icon-{index}"))
+                                    .child(crate::speed_icon::render(tier, 14., ink))
+                            }))
+                            .children(mode_icon.map(|icon| {
+                                div()
+                                    .debug_selector(move || {
+                                        format!("mode-picker-icon-{}-{index}", icon.name())
+                                    })
+                                    .size(px(18.0))
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(icon.render(
+                                        16.0,
+                                        if mode.is_some() {
+                                            icon.tint(Theme::global())
+                                        } else {
+                                            ink
+                                        },
+                                    ))
+                            }))
+                            .font_family(
+                                if model.is_some() || speed.is_some() || stage_row || lean {
+                                    Theme::global().FONT_UI
+                                } else {
+                                    Theme::global().FONT_MONO
+                                },
                             )
-                            .font_family(if model.is_some() || speed.is_some() || stage_row || lean {
-                                Theme::global().FONT_UI
-                            } else {
-                                Theme::global().FONT_MONO
-                            })
                             .text_color(ink)
                             .when(selected, |label| {
                                 label
                                     .debug_selector(|| "picker-keyboard-focus".into())
                                     // A bolder name would push the description along.
-                                    .when(!lean, |label| label.font_weight(gpui::FontWeight::SEMIBOLD))
+                                    .when(!lean, |label| {
+                                        label.font_weight(gpui::FontWeight::SEMIBOLD)
+                                    })
                             })
                             .child(
                                 div()
@@ -1036,22 +1089,24 @@ impl PromptInput {
                                             .truncate()
                                             .child(label),
                                     )
-                                    .children(suggestion.detail.clone().filter(|_| !grid).map(|detail| {
-                                        div()
-                                            .debug_selector(move || {
-                                                format!("model-picker-detail-{index}")
-                                            })
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_size(px(11.0))
-                                            .font_weight(gpui::FontWeight::NORMAL)
-                                            .text_color(if selected {
-                                                ink
-                                            } else {
-                                                Theme::global().TEXT_FAINT
-                                            })
-                                            .child(detail)
-                                    })),
+                                    .children(suggestion.detail.clone().filter(|_| !grid).map(
+                                        |detail| {
+                                            div()
+                                                .debug_selector(move || {
+                                                    format!("model-picker-detail-{index}")
+                                                })
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_size(px(11.0))
+                                                .font_weight(gpui::FontWeight::NORMAL)
+                                                .text_color(if selected {
+                                                    ink
+                                                } else {
+                                                    Theme::global().TEXT_FAINT
+                                                })
+                                                .child(detail)
+                                        },
+                                    )),
                             ),
                     )
                     .children(grid_help.map(|text| {
@@ -1073,7 +1128,9 @@ impl PromptInput {
                             .max_w(relative(0.4))
                             .min_w_0()
                             .when(mode.is_none(), |help| help.truncate())
-                            .when(mode.is_some(), |help| help.whitespace_nowrap().overflow_hidden())
+                            .when(mode.is_some(), |help| {
+                                help.whitespace_nowrap().overflow_hidden()
+                            })
                             .text_color(if selected {
                                 ink
                             } else {
@@ -1107,10 +1164,12 @@ impl PromptInput {
                                         )
                                 })
                                 .when(opens_submenu, |marker| {
-                                    marker.debug_selector(|| "picker-submenu-chevron".into()).child(
-                                        crate::mode_catalog::ModeIcon::ChevronRight
-                                            .render(14.0, Theme::global().TEXT_DIM),
-                                    )
+                                    marker
+                                        .debug_selector(|| "picker-submenu-chevron".into())
+                                        .child(
+                                            crate::mode_catalog::ModeIcon::ChevronRight
+                                                .render(14.0, Theme::global().TEXT_DIM),
+                                        )
                                 })
                                 .when(!lean && selected, |marker| {
                                     marker
@@ -1124,7 +1183,12 @@ impl PromptInput {
                             MouseButton::Left,
                             cx.listener(move |this, event: &MouseUpEvent, window, cx| {
                                 cx.stop_propagation();
-                                this.apply_context_action(action.clone(), event.modifiers.alt, window, cx);
+                                this.apply_context_action(
+                                    action.clone(),
+                                    event.modifiers.alt,
+                                    window,
+                                    cx,
+                                );
                             }),
                         )
                     })
@@ -1139,7 +1203,12 @@ impl PromptInput {
                                 // shrinks under the held button and the release lands
                                 // outside the popup, which dismisses it. They run on release.
                                 if !changes_the_list(&action) {
-                                    this.apply_context_action(action, event.modifiers.alt, window, cx);
+                                    this.apply_context_action(
+                                        action,
+                                        event.modifiers.alt,
+                                        window,
+                                        cx,
+                                    );
                                 }
                                 return;
                             }
@@ -1231,7 +1300,8 @@ impl PromptInput {
                             if on { ink } else { ink.opacity(0.75) },
                         ))
                         .tooltip(move |_, cx| {
-                            cx.new(|_| crate::components::Tooltip::header_text(tooltip.clone())).into()
+                            cx.new(|_| crate::components::Tooltip::header_text(tooltip.clone()))
+                                .into()
                         })
                         .on_mouse_down(
                             MouseButton::Left,
@@ -1296,8 +1366,10 @@ impl PromptInput {
                 .children(crate::effort_icon::picker_icon(effort, 11.0))
                 .when(on && !compact, |pill| pill.child(effort_row_label(effort)))
                 .tooltip(move |_, cx| {
-                    cx.new(|_| crate::components::Tooltip::header_text(crate::effort::tooltip(effort)))
-                        .into()
+                    cx.new(|_| {
+                        crate::components::Tooltip::header_text(crate::effort::tooltip(effort))
+                    })
+                    .into()
                 })
                 .on_mouse_down(
                     MouseButton::Left,

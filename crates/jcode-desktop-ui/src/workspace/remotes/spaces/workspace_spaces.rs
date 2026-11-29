@@ -49,7 +49,9 @@ impl Workspace {
     /// another machine's workspaces, and a session on any other host (this
     /// machine, SSH, Cloud) never in a paired machine's.
     pub(super) fn bound_row(&self, host: Option<&str>, row: usize) -> usize {
-        let first = host.and_then(|host| self.space_first_row(host)).unwrap_or(0);
+        let first = host
+            .and_then(|host| self.space_first_row(host))
+            .unwrap_or(0);
         if row / ROWS_PER_SPACE * ROWS_PER_SPACE == first {
             row
         } else {
@@ -142,7 +144,9 @@ mod tests {
     fn each_paired_machine_gets_its_own_four_workspaces_after_this_machines(
         cx: &mut gpui::TestAppContext,
     ) {
-        let workspace = cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx)).0;
+        let workspace = cx
+            .add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx))
+            .0;
         workspace.update(cx, |w, _| {
             assert_eq!(w.row_count(), ROWS_PER_SPACE);
             w.remotes.paired = vec![paired_machine("aa", "work"), paired_machine("bb", "lab")];
@@ -150,9 +154,18 @@ mod tests {
             assert_eq!(w.row_count(), 3 * ROWS_PER_SPACE);
             assert_eq!(w.row_host(0), None);
             assert_eq!(w.row_host(ROWS_PER_SPACE - 1), None);
-            assert_eq!(w.row_host(ROWS_PER_SPACE), Some(w.remotes.paired[0].host().as_str()));
-            assert_eq!(w.row_host(3 * ROWS_PER_SPACE - 1), Some(w.remotes.paired[1].host().as_str()));
-            assert_eq!(w.space_first_row(&w.remotes.paired[1].host()), Some(2 * ROWS_PER_SPACE));
+            assert_eq!(
+                w.row_host(ROWS_PER_SPACE),
+                Some(w.remotes.paired[0].host().as_str())
+            );
+            assert_eq!(
+                w.row_host(3 * ROWS_PER_SPACE - 1),
+                Some(w.remotes.paired[1].host().as_str())
+            );
+            assert_eq!(
+                w.space_first_row(&w.remotes.paired[1].host()),
+                Some(2 * ROWS_PER_SPACE)
+            );
             paired::publish_labels(&w.remotes.paired);
             assert_eq!(w.workspace_title(2), "Workspace 3");
             assert_eq!(w.workspace_tab_label(2), "3");
@@ -169,7 +182,9 @@ mod tests {
     fn an_unpaired_machine_keeps_its_workspaces_only_while_they_hold_panels(
         cx: &mut gpui::TestAppContext,
     ) {
-        let workspace = cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx)).0;
+        let workspace = cx
+            .add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx))
+            .0;
         workspace.update(cx, |w, cx| {
             w.remotes.paired = vec![paired_machine("aa", "work")];
             w.sync_spaces();
@@ -177,7 +192,11 @@ mod tests {
             w.slots[0].row = ROWS_PER_SPACE;
             w.remotes.paired.clear();
             w.sync_spaces();
-            assert_eq!(w.row_count(), 2 * ROWS_PER_SPACE, "an open panel keeps its space");
+            assert_eq!(
+                w.row_count(),
+                2 * ROWS_PER_SPACE,
+                "an open panel keeps its space"
+            );
             w.slots[0].row = 0;
             w.sync_spaces();
             assert_eq!(w.row_count(), ROWS_PER_SPACE);
@@ -186,13 +205,18 @@ mod tests {
 
     #[gpui::test]
     fn a_new_session_starts_on_the_machine_of_the_active_workspace(cx: &mut gpui::TestAppContext) {
-        let workspace = cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx)).0;
+        let workspace = cx
+            .add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx))
+            .0;
         workspace.update(cx, |w, _| {
             w.remotes.paired = vec![paired_machine("aa", "work")];
             w.sync_spaces();
             assert_eq!(w.new_session_destination(), None);
             w.active_row = ROWS_PER_SPACE + 1;
-            assert_eq!(w.new_session_destination(), Some(w.remotes.paired[0].host()));
+            assert_eq!(
+                w.new_session_destination(),
+                Some(w.remotes.paired[0].host())
+            );
             // This machine's workspaces still honour a default that has no
             // workspaces of its own, and never a paired one.
             w.active_row = 0;
@@ -207,7 +231,12 @@ mod tests {
         let mut rows: Vec<_> = w
             .slots
             .iter()
-            .map(|slot| (slot.panel.chat().unwrap().read(cx).session_id.clone(), slot.row))
+            .map(|slot| {
+                (
+                    slot.panel.chat().unwrap().read(cx).session_id.clone(),
+                    slot.row,
+                )
+            })
             .collect();
         rows.sort();
         rows
@@ -263,7 +292,9 @@ mod tests {
         });
 
         // Saved again, it is a version 2 file that restores to the same rows.
-        let v2 = new.update_in(new_cx, |w, window, cx| w.snapshot_inner(window, cx, true).unwrap());
+        let v2 = new.update_in(new_cx, |w, window, cx| {
+            w.snapshot_inner(window, cx, true).unwrap()
+        });
         assert_eq!(v2.format_version, SNAPSHOT_FORMAT_VERSION);
         assert_eq!(v2.space_hosts, [machine.host()]);
         let (again, again_cx) = cx.add_window_view(|_, cx| {
@@ -296,8 +327,13 @@ mod tests {
             let remote_slot = w.open_session_with_identity(remote.clone(), None, None, 2, cx);
             assert_eq!(w.slots[remote_slot].row, ROWS_PER_SPACE + 2);
             // And a local session opened from that machine's space comes home.
-            let local_slot =
-                w.open_session_with_identity("session_local_1".into(), None, None, ROWS_PER_SPACE + 1, cx);
+            let local_slot = w.open_session_with_identity(
+                "session_local_1".into(),
+                None,
+                None,
+                ROWS_PER_SPACE + 1,
+                cx,
+            );
             assert_eq!(w.slots[local_slot].row, 1);
         });
     }
@@ -315,14 +351,20 @@ mod tests {
         });
         workspace.update_in(vcx, |w, window, cx| {
             w.move_panel_to_row(1, window, cx);
-            assert_eq!((w.slots[0].row, w.active_row), (ROWS_PER_SPACE - 1, ROWS_PER_SPACE - 1));
+            assert_eq!(
+                (w.slots[0].row, w.active_row),
+                (ROWS_PER_SPACE - 1, ROWS_PER_SPACE - 1)
+            );
             w.move_panel_to_row(-1, window, cx);
             assert_eq!(w.slots[0].row, ROWS_PER_SPACE - 2);
         });
     }
 
     /// Selector text is `'static`; a test leaks the few it builds.
-    fn bounds(vcx: &mut gpui::VisualTestContext, selector: String) -> Option<gpui::Bounds<gpui::Pixels>> {
+    fn bounds(
+        vcx: &mut gpui::VisualTestContext,
+        selector: String,
+    ) -> Option<gpui::Bounds<gpui::Pixels>> {
         vcx.debug_bounds(Box::leak(selector.into_boxed_str()))
     }
 
@@ -353,10 +395,16 @@ mod tests {
     ) {
         let (workspace, vcx) = sectioned_workspace(cx, &["work", "lab"]);
         for space in 0..3 {
-            assert!(bounds(vcx, format!("space-section-{space}")).is_some(), "section {space}");
+            assert!(
+                bounds(vcx, format!("space-section-{space}")).is_some(),
+                "section {space}"
+            );
         }
         for row in 0..3 * ROWS_PER_SPACE {
-            assert!(bounds(vcx, format!("space-workspace-{row}")).is_some(), "workspace {row}");
+            assert!(
+                bounds(vcx, format!("space-workspace-{row}")).is_some(),
+                "workspace {row}"
+            );
         }
         // Picking a workspace of a machine switches to it.
         let target = bounds(vcx, format!("space-workspace-{}", ROWS_PER_SPACE + 1)).unwrap();
@@ -378,9 +426,16 @@ mod tests {
         vcx.run_until_parked();
         let this_machine = vcx.debug_bounds("workspace-tab-machine-0").unwrap();
         let work = vcx.debug_bounds("workspace-tab-machine-1").unwrap();
-        let work_digit = bounds(vcx, format!("workspace-tab-group-label-{}", ROWS_PER_SPACE + 1)).unwrap();
+        let work_digit = bounds(
+            vcx,
+            format!("workspace-tab-group-label-{}", ROWS_PER_SPACE + 1),
+        )
+        .unwrap();
         assert!(this_machine.right() <= work.left(), "names do not overlap");
-        assert!(work.right() <= work_digit.left(), "a name leads its group's digit");
+        assert!(
+            work.right() <= work_digit.left(),
+            "a name leads its group's digit"
+        );
     }
 
     #[gpui::test]
@@ -394,7 +449,13 @@ mod tests {
         let (workspace, vcx) = sectioned_workspace(cx, &["work"]);
         let remote = format!("paired://{}/remote_session", "0a".repeat(16));
         workspace.update(vcx, |w, cx| {
-            w.open_session_with_identity(remote.clone(), Some("remote work".into()), None, ROWS_PER_SPACE, cx);
+            w.open_session_with_identity(
+                remote.clone(),
+                Some("remote work".into()),
+                None,
+                ROWS_PER_SPACE,
+                cx,
+            );
             w.sessions = vec![
                 crate::workspace::tests::session_info("local session", Some("local session")),
                 crate::workspace::tests::session_info(&remote, Some("remote work")),
@@ -410,8 +471,14 @@ mod tests {
             bounds(vcx, "space-section-0".into()).unwrap(),
             bounds(vcx, "space-section-1".into()).unwrap(),
         );
-        assert!(local.bottom() <= rows[0].top(), "this machine's header leads its sessions");
-        assert!(rows[0].bottom() <= work.top() && work.bottom() <= rows[1].top(), "then the next machine's");
+        assert!(
+            local.bottom() <= rows[0].top(),
+            "this machine's header leads its sessions"
+        );
+        assert!(
+            rows[0].bottom() <= work.top() && work.bottom() <= rows[1].top(),
+            "then the next machine's"
+        );
     }
 
     #[gpui::test]
@@ -425,28 +492,57 @@ mod tests {
             .map(|name| format!("paired://{}/{name}", "0a".repeat(16)))
             .collect();
         workspace.update(vcx, |w, cx| {
-            let listed = ids.iter().map(|id| crate::workspace::tests::session_info(id, Some(id))).collect();
-            w.apply(Update::MachineSessions { host: host.clone(), result: Ok(listed) }, cx);
+            let listed = ids
+                .iter()
+                .map(|id| crate::workspace::tests::session_info(id, Some(id)))
+                .collect();
+            w.apply(
+                Update::MachineSessions {
+                    host: host.clone(),
+                    result: Ok(listed),
+                },
+                cx,
+            );
         });
         workspace.read_with(vcx, |w, _| {
             for id in &ids {
-                let session = w.sessions.iter().find(|s| &s.session_id == id).expect("listed");
-                assert_eq!(w.session_machine(session), 1, "under the machine's own heading");
+                let session = w
+                    .sessions
+                    .iter()
+                    .find(|s| &s.session_id == id)
+                    .expect("listed");
+                assert_eq!(
+                    w.session_machine(session),
+                    1,
+                    "under the machine's own heading"
+                );
             }
         });
         // The local catalog refreshes every few seconds and knows nothing of them.
         workspace.update(vcx, |w, cx| {
-            let local = vec![crate::workspace::tests::session_info("local session", Some("local"))];
+            let local = vec![crate::workspace::tests::session_info(
+                "local session",
+                Some("local"),
+            )];
             w.apply(Update::Sessions { sessions: local }, cx);
         });
         workspace.read_with(vcx, |w, _| {
             assert_eq!(w.sessions.len(), 4);
-            assert!(ids.iter().all(|id| w.sessions.iter().any(|s| &s.session_id == id)));
+            assert!(
+                ids.iter()
+                    .all(|id| w.sessions.iter().any(|s| &s.session_id == id))
+            );
         });
         // A machine that stops listing a session stops showing it.
         workspace.update(vcx, |w, cx| {
             let listed = vec![crate::workspace::tests::session_info(&ids[0], Some("one"))];
-            w.apply(Update::MachineSessions { host: host.clone(), result: Ok(listed) }, cx);
+            w.apply(
+                Update::MachineSessions {
+                    host: host.clone(),
+                    result: Ok(listed),
+                },
+                cx,
+            );
         });
         workspace.read_with(vcx, |w, _| assert_eq!(w.sessions.len(), 2));
     }
@@ -460,32 +556,78 @@ mod tests {
         let id = |n: usize| format!("paired://{}/s{n:02}", "0a".repeat(16));
         workspace.update(vcx, |w, cx| {
             // One of them is already open here: it is a panel, not a second row.
-            w.open_session_with_identity(id(24), Some("session 24".into()), None, ROWS_PER_SPACE, cx);
+            w.open_session_with_identity(
+                id(24),
+                Some("session 24".into()),
+                None,
+                ROWS_PER_SPACE,
+                cx,
+            );
             let listed = (0..25)
                 .map(|n| {
-                    let mut session = crate::workspace::tests::session_info(&id(n), Some(&format!("session {n}")));
+                    let mut session = crate::workspace::tests::session_info(
+                        &id(n),
+                        Some(&format!("session {n}")),
+                    );
                     session.updated_at_ms = Some(1_000 + n as i64);
                     session
                 })
                 .collect();
-            w.apply(Update::MachineSessions { host: host.clone(), result: Ok(listed) }, cx);
+            w.apply(
+                Update::MachineSessions {
+                    host: host.clone(),
+                    result: Ok(listed),
+                },
+                cx,
+            );
         });
         vcx.run_until_parked();
         workspace.read_with(vcx, |w, _| {
-            let rows: Vec<_> = w.sidebar_session_layout.iter().map(|row| row.session_id.clone()).collect();
+            let rows: Vec<_> = w
+                .sidebar_session_layout
+                .iter()
+                .map(|row| row.session_id.clone())
+                .collect();
             let machine_rows: Vec<_> = rows.iter().filter(|r| r.starts_with("paired://")).collect();
-            assert_eq!(machine_rows.iter().filter(|r| **r == &id(24)).count(), 1, "an open session is not repeated");
-            assert_eq!(machine_rows.len(), 20, "the newest twenty, the open one among them");
-            assert!(machine_rows.contains(&&id(5)) && !machine_rows.contains(&&id(4)), "newest first, the oldest left to search");
-            let first = rows.iter().position(|r| r.starts_with("paired://")).unwrap();
-            assert!(rows[..first].iter().all(|r| !r.starts_with("paired://")), "after this machine's own");
+            assert_eq!(
+                machine_rows.iter().filter(|r| **r == &id(24)).count(),
+                1,
+                "an open session is not repeated"
+            );
+            assert_eq!(
+                machine_rows.len(),
+                20,
+                "the newest twenty, the open one among them"
+            );
+            assert!(
+                machine_rows.contains(&&id(5)) && !machine_rows.contains(&&id(4)),
+                "newest first, the oldest left to search"
+            );
+            let first = rows
+                .iter()
+                .position(|r| r.starts_with("paired://"))
+                .unwrap();
+            assert!(
+                rows[..first].iter().all(|r| !r.starts_with("paired://")),
+                "after this machine's own"
+            );
         });
         // The picker and its search reach every session the machine listed, the capped-out ones too.
         workspace.update_in(vcx, |w, window, cx| {
             w.open_resume(&OpenResume, window, cx);
-            assert_eq!(w.resume_matches(cx).iter().filter(|s| s.session_id.starts_with("paired://")).count(), 25);
+            assert_eq!(
+                w.resume_matches(cx)
+                    .iter()
+                    .filter(|s| s.session_id.starts_with("paired://"))
+                    .count(),
+                25
+            );
             w.resume.as_mut().unwrap().query = "session 4".into();
-            let found: Vec<_> = w.resume_matches(cx).into_iter().map(|s| s.session_id).collect();
+            let found: Vec<_> = w
+                .resume_matches(cx)
+                .into_iter()
+                .map(|s| s.session_id)
+                .collect();
             assert!(found.contains(&id(4)), "{found:?}");
         });
     }
@@ -499,12 +641,25 @@ mod tests {
         let id = format!("paired://{}/unopened", "0a".repeat(16));
         workspace.update(vcx, |w, cx| {
             let listed = vec![crate::workspace::tests::session_info(&id, Some("unopened"))];
-            w.apply(Update::MachineSessions { host, result: Ok(listed) }, cx);
+            w.apply(
+                Update::MachineSessions {
+                    host,
+                    result: Ok(listed),
+                },
+                cx,
+            );
         });
         vcx.run_until_parked();
         workspace.read_with(vcx, |w, _| {
-            let row = w.sidebar_session_layout.iter().find(|row| row.session_id == id).expect("listed");
-            assert!(!row.collapsed, "the local panel is live, the machine's group still opens");
+            let row = w
+                .sidebar_session_layout
+                .iter()
+                .find(|row| row.session_id == id)
+                .expect("listed");
+            assert!(
+                !row.collapsed,
+                "the local panel is live, the machine's group still opens"
+            );
         });
     }
 
@@ -516,24 +671,53 @@ mod tests {
         let host = workspace.read_with(vcx, |w, _| w.remotes.paired[0].host());
         let id = format!("paired://{}/one", "0a".repeat(16));
         workspace.update(vcx, |w, cx| {
-            w.remotes.machine_status.insert(host.clone(), machines::MachineStatus::Connected);
+            w.remotes
+                .machine_status
+                .insert(host.clone(), machines::MachineStatus::Connected);
             let listed = vec![crate::workspace::tests::session_info(&id, Some("one"))];
-            w.apply(Update::MachineSessions { host: host.clone(), result: Ok(listed) }, cx);
             w.apply(
-                Update::MachineSessions { host: host.clone(), result: Err("disconnected: harness API stream closed".into()) },
+                Update::MachineSessions {
+                    host: host.clone(),
+                    result: Ok(listed),
+                },
+                cx,
+            );
+            w.apply(
+                Update::MachineSessions {
+                    host: host.clone(),
+                    result: Err("disconnected: harness API stream closed".into()),
+                },
                 cx,
             );
         });
         workspace.read_with(vcx, |w, _| {
-            assert!(w.sessions.iter().any(|s| s.session_id == id), "the known list stays");
+            assert!(
+                w.sessions.iter().any(|s| s.session_id == id),
+                "the known list stays"
+            );
             assert!(w.remotes.listing_failed.contains_key(&host));
         });
-        assert_eq!(machines::MachineStatus::Connected.header_label(true), "Can't list sessions");
-        assert_eq!(machines::MachineStatus::Connected.header_label(false), "Connected");
-        assert_eq!(machines::MachineStatus::Lost.header_label(true), "Lost connection");
+        assert_eq!(
+            machines::MachineStatus::Connected.header_label(true),
+            "Can't list sessions"
+        );
+        assert_eq!(
+            machines::MachineStatus::Connected.header_label(false),
+            "Connected"
+        );
+        assert_eq!(
+            machines::MachineStatus::Lost.header_label(true),
+            "Lost connection"
+        );
         // The next listing that works clears it.
         workspace.update(vcx, |w, cx| {
-            w.apply(Update::MachineSessions { host: host.clone(), result: Ok(Vec::new()) }, cx);
+            w.apply(
+                Update::MachineSessions {
+                    host: host.clone(),
+                    result: Ok(Vec::new()),
+                },
+                cx,
+            );
         });
         workspace.read_with(vcx, |w, _| assert!(w.remotes.listing_failed.is_empty()));
     }
@@ -557,15 +741,25 @@ mod tests {
         let (workspace, vcx) = sectioned_workspace(cx, &[long]);
         let host = workspace.read_with(vcx, |w, _| w.remotes.paired[0].host());
         workspace.update(vcx, |w, cx| {
-            w.remotes.machine_status.insert(host, machines::MachineStatus::NeedsUpdate);
+            w.remotes
+                .machine_status
+                .insert(host, machines::MachineStatus::NeedsUpdate);
             cx.notify();
         });
         vcx.run_until_parked();
         let name = bounds(vcx, "space-name-1".into()).unwrap();
         let status = bounds(vcx, "space-status-1".into()).unwrap();
         let section = vcx.debug_bounds("space-section-1").unwrap();
-        assert!(name.size.height < gpui::px(20.0), "name wrapped: {:?}", name.size);
-        assert!(status.size.height < gpui::px(20.0), "status wrapped: {:?}", status.size);
+        assert!(
+            name.size.height < gpui::px(20.0),
+            "name wrapped: {:?}",
+            name.size
+        );
+        assert!(
+            status.size.height < gpui::px(20.0),
+            "status wrapped: {:?}",
+            status.size
+        );
         assert!(name.right() <= section.right() && status.right() <= section.right());
     }
 
@@ -580,14 +774,26 @@ mod tests {
         };
         assert_eq!(notice(vcx, ROWS_PER_SPACE), None);
         workspace.update(vcx, |w, _| {
-            w.remotes.machine_status.insert(host.clone(), machines::MachineStatus::NeedsUpdate);
+            w.remotes
+                .machine_status
+                .insert(host.clone(), machines::MachineStatus::NeedsUpdate);
         });
-        assert!(notice(vcx, ROWS_PER_SPACE).unwrap().contains("Update Jcode on work"));
+        assert!(
+            notice(vcx, ROWS_PER_SPACE)
+                .unwrap()
+                .contains("Update Jcode on work")
+        );
         workspace.update(vcx, |w, _| {
-            w.remotes.machine_status.insert(host, machines::MachineStatus::Lost);
+            w.remotes
+                .machine_status
+                .insert(host, machines::MachineStatus::Lost);
         });
         assert!(notice(vcx, ROWS_PER_SPACE + 1).unwrap().contains("work"));
-        assert_eq!(notice(vcx, 0), None, "this machine's workspaces keep the daemon status");
+        assert_eq!(
+            notice(vcx, 0),
+            None,
+            "this machine's workspaces keep the daemon status"
+        );
     }
 
     #[gpui::test]
@@ -619,7 +825,9 @@ mod tests {
         let status = |vcx: &mut gpui::VisualTestContext| {
             workspace.read_with(vcx, |w, _| w.remotes.machine_status.get(&host).copied())
         };
-        let report = |vcx: &mut gpui::VisualTestContext, message: &str, failure: Option<jcode_sdk::PairedFailure>| {
+        let report = |vcx: &mut gpui::VisualTestContext,
+                      message: &str,
+                      failure: Option<jcode_sdk::PairedFailure>| {
             workspace.update(vcx, |w, cx| {
                 w.apply(
                     Update::RemoteStatus {
@@ -628,10 +836,12 @@ mod tests {
                         request_id: None,
                         failed: failure.is_some(),
                         failure: failure.map(|kind| {
-                            crate::connect_failure::ConnectFailure::from_error(&jcode_sdk::Error::new(
-                                jcode_sdk::ErrorKind::Paired(kind),
-                                "fixture",
-                            ))
+                            crate::connect_failure::ConnectFailure::from_error(
+                                &jcode_sdk::Error::new(
+                                    jcode_sdk::ErrorKind::Paired(kind),
+                                    "fixture",
+                                ),
+                            )
                         }),
                     },
                     cx,
@@ -641,9 +851,17 @@ mod tests {
         assert_eq!(status(vcx), None);
         report(vcx, "Connected to paired machine", None);
         assert_eq!(status(vcx), Some(machines::MachineStatus::Connected));
-        report(vcx, "Remote session failed: timeout", Some(jcode_sdk::PairedFailure::TimedOut));
+        report(
+            vcx,
+            "Remote session failed: timeout",
+            Some(jcode_sdk::PairedFailure::TimedOut),
+        );
         assert_eq!(status(vcx), Some(machines::MachineStatus::Lost));
-        report(vcx, "Remote session failed: too old", Some(jcode_sdk::PairedFailure::TooOld));
+        report(
+            vcx,
+            "Remote session failed: too old",
+            Some(jcode_sdk::PairedFailure::TooOld),
+        );
         assert_eq!(status(vcx), Some(machines::MachineStatus::NeedsUpdate));
     }
 
@@ -655,7 +873,10 @@ mod tests {
         workspace.update_in(vcx, |w, window, cx| {
             w.active_row = ROWS_PER_SPACE - 1;
             w.focus_down(&FocusDown, window, cx);
-            assert_eq!(w.active_row, ROWS_PER_SPACE, "down from this machine's last workspace");
+            assert_eq!(
+                w.active_row, ROWS_PER_SPACE,
+                "down from this machine's last workspace"
+            );
             w.focus_up(&FocusUp, window, cx);
             assert_eq!(w.active_row, ROWS_PER_SPACE - 1);
         });

@@ -285,7 +285,8 @@ impl Workspace {
         }
         let detail: String = match selected {
             DictationBackend::Auto => {
-                "Uses a Nari key if present, else a Soniox key. Pick one to choose its model.".into()
+                "Uses a Nari key if present, else a Soniox key. Pick one to choose its model."
+                    .into()
             }
             DictationBackend::ElevenLabs => {
                 if StreamingBackend::ElevenLabs.api_key().is_some() {
@@ -498,7 +499,10 @@ mod tests {
         });
 
         // An empty model is shown as the backend default, not as a blank.
-        assert_eq!(model_label(StreamingBackend::Soniox, ""), "stt-rt-v6 (default)");
+        assert_eq!(
+            model_label(StreamingBackend::Soniox, ""),
+            "stt-rt-v6 (default)"
+        );
         assert_eq!(model_label(StreamingBackend::Soniox, " stt-x "), "stt-x");
         TEST_DICTATION.with(|c| *c.borrow_mut() = None);
     }
@@ -506,9 +510,7 @@ mod tests {
     /// A model name belongs to one provider: switching backend saves the
     /// backend and clears the model, picking the same backend again does not.
     #[gpui::test]
-    fn switching_backend_clears_the_model_and_reselecting_keeps_it(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn switching_backend_clears_the_model_and_reselecting_keeps_it(cx: &mut gpui::TestAppContext) {
         show(soniox_with_model("stt-rt-chosen"));
         let (_workspace, vcx) = settings_window(cx);
         let nari = vcx.debug_bounds("settings-voice-nari").unwrap();
@@ -516,7 +518,10 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(
             TEST_SAVED.with(|s| s.borrow().clone()),
-            [("backend".into(), "nari".into()), ("model".into(), "".into())]
+            [
+                ("backend".into(), "nari".into()),
+                ("model".into(), "".into())
+            ]
         );
 
         show(soniox_with_model("stt-rt-chosen"));
@@ -634,7 +639,7 @@ mod tests {
     /// fallback would show up as the wrong backend.
     #[test]
     fn saved_backend_and_model_are_the_ones_started() {
-        use jcode_voice::{StreamingBackend, plan_streaming, trigger_route, TriggerRoute};
+        use jcode_voice::{StreamingBackend, TriggerRoute, plan_streaming, trigger_route};
         let dir = tempfile::tempdir().unwrap();
         for (backend, slug, _) in BACKENDS {
             let path = dir.path().join(format!("{slug}.toml"));

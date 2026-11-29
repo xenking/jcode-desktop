@@ -133,8 +133,9 @@ impl Gallery {
 
     /// Remembers the keys; `true` when any was new and the list must be asked again.
     pub(super) fn request_prompt_keys(&mut self, keys: Vec<String>) -> bool {
-        keys.into_iter()
-            .fold(false, |new, key| self.requested_prompt_keys.insert(key) | new)
+        keys.into_iter().fold(false, |new, key| {
+            self.requested_prompt_keys.insert(key) | new
+        })
     }
 
     fn ordinal(&self, id: &str) -> Option<usize> {

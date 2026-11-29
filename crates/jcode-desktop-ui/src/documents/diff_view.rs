@@ -6,8 +6,8 @@ use gpui::{
     SharedString, StyledText, Window, div, prelude::*, px, relative,
 };
 
-use crate::diff_model::{DiffFile, DiffLine, DiffPreview, LineKind, replacement_pairs};
 use crate::code_block::{flatten_highlights, highlight_code};
+use crate::diff_model::{DiffFile, DiffLine, DiffPreview, LineKind, replacement_pairs};
 use crate::text_selection::{self, TextSelection};
 use crate::theme::{Theme, to_hsla};
 

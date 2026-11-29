@@ -2,7 +2,6 @@
 use super::*;
 
 impl Panel {
-
     pub(super) fn line(&self) -> String {
         if self.continuing_after_reload && self.activity_active() && self.status != "compacting" {
             return "Interrupted by update, continuing…".into();

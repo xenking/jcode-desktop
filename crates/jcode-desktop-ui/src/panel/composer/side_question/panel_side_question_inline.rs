@@ -1,7 +1,11 @@
 use super::*;
 
 impl Panel {
-    pub(in crate::panel) fn record_inline_side_question(&mut self, child_session_id: &str, question: &str) {
+    pub(in crate::panel) fn record_inline_side_question(
+        &mut self,
+        child_session_id: &str,
+        question: &str,
+    ) {
         self.push_inline_side_question(InlineQuestion {
             child_session_id: child_session_id.into(),
             first: InlineTurn::pending(question),

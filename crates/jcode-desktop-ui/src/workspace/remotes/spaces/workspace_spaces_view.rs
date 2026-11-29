@@ -14,7 +14,8 @@ impl Workspace {
 
     /// Machines get a name in the session list only once one is paired.
     pub(super) fn machines_shown(&self) -> bool {
-        !self.space_hosts.is_empty() || self.remotes.local_link == Some(machines::MachineStatus::NeedsUpdate)
+        !self.space_hosts.is_empty()
+            || self.remotes.local_link == Some(machines::MachineStatus::NeedsUpdate)
     }
 
     /// A machine's heading in the session list: its name and link status, and
@@ -33,7 +34,12 @@ impl Workspace {
 
     /// `dim` is false where the caller dims the header together with the rows
     /// that belong to it, so it is not dimmed twice.
-    pub(super) fn render_machine_header(&self, space: usize, dim: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn render_machine_header(
+        &self,
+        space: usize,
+        dim: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let theme = Theme::global();
         let first = space * ROWS_PER_SPACE;
         let host = self.row_host(first);
@@ -48,7 +54,8 @@ impl Workspace {
         };
         // A machine that answers but cannot list its sessions shows only what is
         // open here, so say so instead of looking complete.
-        let listing_failed = host.is_some_and(|host| self.remotes.listing_failed.contains_key(host));
+        let listing_failed =
+            host.is_some_and(|host| self.remotes.listing_failed.contains_key(host));
         let status = link.map(|link| link.header_label(listing_failed));
         let offline = dim && self.machine_offline(space);
         let pills = (0..ROWS_PER_SPACE).map(|offset| {
@@ -69,7 +76,11 @@ impl Workspace {
                 .rounded_full()
                 .cursor_pointer()
                 .text_size(px(11.0))
-                .text_color(if occupied || active { theme.TEXT } else { theme.TEXT_DIM })
+                .text_color(if occupied || active {
+                    theme.TEXT
+                } else {
+                    theme.TEXT_DIM
+                })
                 .when(active, |el| el.bg(theme.HEADER_BG))
                 .hover(|el| el.bg(theme.HEADER_BG))
                 .relative()
@@ -169,9 +180,16 @@ impl Workspace {
             (1, Some("aa"), "Triage alerts"),
             (0, Some("bb"), "Benchmark run"),
         ];
-        let open = |this: &mut Self, host: Option<&str>, row: usize, title: &str, cx: &mut Context<Self>| {
+        let open = |this: &mut Self,
+                    host: Option<&str>,
+                    row: usize,
+                    title: &str,
+                    cx: &mut Context<Self>| {
             let session_id = match host {
-                Some(id) => remote(id, &format!("session_{}", title.replace(' ', "_").to_lowercase())),
+                Some(id) => remote(
+                    id,
+                    &format!("session_{}", title.replace(' ', "_").to_lowercase()),
+                ),
                 None => format!("session_{}", title.replace(' ', "_").to_lowercase()),
             };
             let first = host.map_or(0, |id| {
@@ -185,7 +203,8 @@ impl Workspace {
             for (row, host, title) in titles.iter().filter(|(_, host, _)| *host != Some("bb")) {
                 open(self, *host, *row, title, cx);
             }
-            let mut v1 = serde_json::to_value(self.snapshot_inner(window, cx, true).unwrap()).unwrap();
+            let mut v1 =
+                serde_json::to_value(self.snapshot_inner(window, cx, true).unwrap()).unwrap();
             v1["format_version"] = 1.into();
             v1.as_object_mut().unwrap().remove("space_hosts");
             let snapshot = WorkspaceSnapshot::decode(&serde_json::to_vec(&v1).unwrap()).unwrap();
@@ -210,9 +229,10 @@ impl Workspace {
         };
         self.remotes.machine_status.insert(host, status);
         if two {
-            self.remotes
-                .machine_status
-                .insert(format!("paired:{}", "bb".repeat(16)), machines::MachineStatus::Connecting);
+            self.remotes.machine_status.insert(
+                format!("paired:{}", "bb".repeat(16)),
+                machines::MachineStatus::Connecting,
+            );
         }
         self.active_row = 0;
         self.active = 0;

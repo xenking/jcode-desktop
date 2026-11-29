@@ -201,7 +201,8 @@ pub fn parse(entries: &Entries) -> Remote {
                 ));
             }
         } else if let Some(id) = key.strip_prefix(PANEL).filter(|id| valid_id(id, 64)) {
-            if let Some(mut panel) = typed::<PanelDoc>(value).filter(|p| p.v == DESKTOP_STATE_SCHEMA)
+            if let Some(mut panel) =
+                typed::<PanelDoc>(value).filter(|p| p.v == DESKTOP_STATE_SCHEMA)
                 && panel
                     .session_id
                     .as_deref()
@@ -259,7 +260,10 @@ pub fn fingerprint(value: &Value) -> u64 {
 }
 
 pub fn fingerprints(entries: &Entries) -> Fingerprints {
-    entries.iter().map(|(k, v)| (k.clone(), fingerprint(v))).collect()
+    entries
+        .iter()
+        .map(|(k, v)| (k.clone(), fingerprint(v)))
+        .collect()
 }
 
 /// What to do about a difference between this Desktop and the daemon.
@@ -352,7 +356,8 @@ pub fn reconcile(
         }
     }
     // Whatever the rules above did, only removals the user made reach the daemon.
-    plan.push.retain(|(key, value)| value.is_some() || (key != FOCUS && tombstones.contains(key)));
+    plan.push
+        .retain(|(key, value)| value.is_some() || (key != FOCUS && tombstones.contains(key)));
     plan
 }
 
@@ -436,15 +441,32 @@ mod tests {
         compose.working_dir = Some("/srv/app".into());
         let mut with_dir = session("session_a_1", 0, "");
         with_dir.working_dir = Some("/srv/app".into());
-        let written = entries(&Facts { panels: vec![compose, with_dir], focus: None }, None);
+        let written = entries(
+            &Facts {
+                panels: vec![compose, with_dir],
+                focus: None,
+            },
+            None,
+        );
         assert_eq!(written["panel/c-1"]["working_dir"], "/srv/app");
         assert!(written["panel/session_a_1"].get("working_dir").is_none());
         let back = parse(&canonical(&written));
         assert_eq!(back.panels["c-1"].working_dir.as_deref(), Some("/srv/app"));
         // A relative path is not written at all.
-        let mut relative = PanelFacts { id: "c-2".into(), kind: PanelKind::Compose, session_id: None, ..session("x", 0, "") };
+        let mut relative = PanelFacts {
+            id: "c-2".into(),
+            kind: PanelKind::Compose,
+            session_id: None,
+            ..session("x", 0, "")
+        };
         relative.working_dir = Some("srv/app".into());
-        let written = entries(&Facts { panels: vec![relative], focus: None }, None);
+        let written = entries(
+            &Facts {
+                panels: vec![relative],
+                focus: None,
+            },
+            None,
+        );
         assert!(written["panel/c-2"].get("working_dir").is_none());
     }
 
@@ -533,7 +555,14 @@ mod tests {
     }
 
     fn plan(applied: &Entries, remote: &Entries, local: &Entries, first: bool) -> Plan {
-        reconcile(&fingerprints(applied), remote, local, &BTreeSet::new(), &BTreeSet::new(), first)
+        reconcile(
+            &fingerprints(applied),
+            remote,
+            local,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            first,
+        )
     }
 
     #[test]
@@ -546,13 +575,19 @@ mod tests {
 
     #[test]
     fn first_launch_with_both_stores_empty_does_nothing() {
-        assert_eq!(plan(&Entries::new(), &Entries::new(), &Entries::new(), true), Plan::default());
+        assert_eq!(
+            plan(&Entries::new(), &Entries::new(), &Entries::new(), true),
+            Plan::default()
+        );
     }
 
     #[test]
     fn a_daemon_newer_than_an_untouched_desktop_wins() {
         let synced = e(&[("draft/a", json!("agreed")), ("panel/a", json!(1))]);
-        let remote = e(&[("draft/a", json!("typed on another Desktop")), ("panel/a", json!(1))]);
+        let remote = e(&[
+            ("draft/a", json!("typed on another Desktop")),
+            ("panel/a", json!(1)),
+        ]);
         let p = plan(&synced, &remote, &synced, true);
         assert!(p.push.is_empty() && p.stash.is_empty());
         assert_eq!(p.adopt.iter().collect::<Vec<_>>(), ["draft/a"]);
@@ -568,7 +603,10 @@ mod tests {
             ("draft/b", json!("other seed")),
         ]);
         let p = plan(&seeded, &seeded, &edited_by_old_build, true);
-        assert_eq!(p.push, [("draft/a".to_owned(), Some(json!("seed, then newer text")))]);
+        assert_eq!(
+            p.push,
+            [("draft/a".to_owned(), Some(json!("seed, then newer text")))]
+        );
         assert!(p.adopt.is_empty() && p.stash.is_empty());
     }
 
@@ -577,7 +615,10 @@ mod tests {
         let agreed = e(&[("draft/a", json!("older, known to the machine"))]);
         let typed_offline = e(&[("draft/a", json!("typed while it was down"))]);
         let p = plan(&agreed, &agreed, &typed_offline, true);
-        assert_eq!(p.push, [("draft/a".to_owned(), Some(json!("typed while it was down")))]);
+        assert_eq!(
+            p.push,
+            [("draft/a".to_owned(), Some(json!("typed while it was down")))]
+        );
         assert!(p.adopt.is_empty());
     }
 
@@ -602,7 +643,11 @@ mod tests {
         let local = e(&[("panel/mine", json!(1)), ("draft/mine", json!("a"))]);
         let remote = e(&[("panel/theirs", json!(2))]);
         let p = plan(&Entries::new(), &remote, &local, true);
-        assert_eq!(p.push.len(), 2, "nothing of this Desktop's is closed or dropped");
+        assert_eq!(
+            p.push.len(),
+            2,
+            "nothing of this Desktop's is closed or dropped"
+        );
         assert_eq!(p.adopt.iter().collect::<Vec<_>>(), ["panel/theirs"]);
     }
 
@@ -637,7 +682,14 @@ mod tests {
         assert_eq!(p.adopt.iter().collect::<Vec<_>>(), ["draft/a"]);
         // Absence here is a deletion only when the user was seen removing it.
         let removed: BTreeSet<String> = ["draft/a".to_owned()].into();
-        let p = reconcile(&fingerprints(&base), &base, &Entries::new(), &BTreeSet::new(), &removed, false);
+        let p = reconcile(
+            &fingerprints(&base),
+            &base,
+            &Entries::new(),
+            &BTreeSet::new(),
+            &removed,
+            false,
+        );
         assert_eq!(p.push, [("draft/a".to_owned(), None)]);
     }
 
@@ -668,27 +720,55 @@ mod tests {
     #[test]
     fn a_truncated_snapshot_loses_only_what_the_user_was_seen_removing() {
         let held = synced_state();
-        let truncated = e(&[("panel/a", json!(1)), ("draft/a", json!("kept in the daemon")), ("focus", json!({"row": 0})), ("layout", json!({"rows": 1}))]);
+        let truncated = e(&[
+            ("panel/a", json!(1)),
+            ("draft/a", json!("kept in the daemon")),
+            ("focus", json!({"row": 0})),
+            ("layout", json!({"rows": 1})),
+        ]);
         let removed: BTreeSet<String> = ["panel/b".to_owned()].into();
-        let p = reconcile(&fingerprints(&held), &held, &truncated, &BTreeSet::new(), &removed, true);
+        let p = reconcile(
+            &fingerprints(&held),
+            &held,
+            &truncated,
+            &BTreeSet::new(),
+            &removed,
+            true,
+        );
         assert_eq!(p.push, [("panel/b".to_owned(), None)]);
         assert!(p.adopt.is_empty());
         let p = plan(&held, &held, &truncated, true);
         assert!(p.push.is_empty());
-        assert_eq!(p.adopt.iter().collect::<Vec<_>>(), ["panel/b"], "the unexplained gap is shown again");
+        assert_eq!(
+            p.adopt.iter().collect::<Vec<_>>(),
+            ["panel/b"],
+            "the unexplained gap is shown again"
+        );
     }
 
     #[test]
     fn focus_is_never_deleted_from_the_daemon() {
         let held = e(&[("focus", json!({"row": 1}))]);
         let removed: BTreeSet<String> = ["focus".to_owned()].into();
-        let p = reconcile(&fingerprints(&held), &held, &Entries::new(), &BTreeSet::new(), &removed, false);
+        let p = reconcile(
+            &fingerprints(&held),
+            &held,
+            &Entries::new(),
+            &BTreeSet::new(),
+            &removed,
+            false,
+        );
         assert!(p.push.is_empty());
     }
 
     #[test]
     fn no_plan_deletes_more_than_its_tombstones() {
-        let values = [None, Some(json!("one")), Some(json!("two")), Some(json!("three"))];
+        let values = [
+            None,
+            Some(json!("one")),
+            Some(json!("two")),
+            Some(json!("three")),
+        ];
         for key in ["panel/x", "draft/x", "layout", "focus"] {
             for a in &values {
                 for r in &values {
@@ -696,10 +776,23 @@ mod tests {
                         for tombstoned in [false, true] {
                             for protected in [false, true] {
                                 for first in [false, true] {
-                                    let one = |v: &Option<Value>| v.iter().map(|v| (key.to_owned(), v.clone())).collect::<Entries>();
-                                    let tombstones: BTreeSet<String> = tombstoned.then(|| key.to_owned()).into_iter().collect();
-                                    let protect: BTreeSet<String> = protected.then(|| key.to_owned()).into_iter().collect();
-                                    let p = reconcile(&fingerprints(&one(a)), &one(r), &one(l), &protect, &tombstones, first);
+                                    let one = |v: &Option<Value>| {
+                                        v.iter()
+                                            .map(|v| (key.to_owned(), v.clone()))
+                                            .collect::<Entries>()
+                                    };
+                                    let tombstones: BTreeSet<String> =
+                                        tombstoned.then(|| key.to_owned()).into_iter().collect();
+                                    let protect: BTreeSet<String> =
+                                        protected.then(|| key.to_owned()).into_iter().collect();
+                                    let p = reconcile(
+                                        &fingerprints(&one(a)),
+                                        &one(r),
+                                        &one(l),
+                                        &protect,
+                                        &tombstones,
+                                        first,
+                                    );
                                     for (k, v) in &p.push {
                                         assert!(
                                             v.is_some() || (tombstones.contains(k) && k != FOCUS),
@@ -717,12 +810,23 @@ mod tests {
 
     #[test]
     fn a_lost_agreement_record_with_good_local_state_deletes_nothing_on_either_side() {
-        let local = e(&[("panel/mine", json!(1)), ("draft/mine", json!("a")), ("panel/both", json!(3))]);
-        let remote = e(&[("panel/theirs", json!(2)), ("draft/theirs", json!("b")), ("panel/both", json!(3))]);
+        let local = e(&[
+            ("panel/mine", json!(1)),
+            ("draft/mine", json!("a")),
+            ("panel/both", json!(3)),
+        ]);
+        let remote = e(&[
+            ("panel/theirs", json!(2)),
+            ("draft/theirs", json!("b")),
+            ("panel/both", json!(3)),
+        ]);
         let p = plan(&Entries::new(), &remote, &local, true);
         assert!(p.push.iter().all(|(_, v)| v.is_some()), "no deletion");
         assert_eq!(p.push.len(), 2, "what only this Desktop has is written");
-        assert_eq!(p.adopt.iter().collect::<Vec<_>>(), ["draft/theirs", "panel/theirs"]);
+        assert_eq!(
+            p.adopt.iter().collect::<Vec<_>>(),
+            ["draft/theirs", "panel/theirs"]
+        );
     }
 
     #[test]
@@ -730,7 +834,11 @@ mod tests {
         let remote = synced_state();
         let p = plan(&Entries::new(), &remote, &Entries::new(), true);
         assert!(p.push.is_empty());
-        assert_eq!(p.adopt.len(), remote.len(), "everything, the focus included");
+        assert_eq!(
+            p.adopt.len(),
+            remote.len(),
+            "everything, the focus included"
+        );
     }
 
     #[test]
@@ -738,9 +846,11 @@ mod tests {
         // Desktop B lost its snapshot while Desktop A is live on the same daemon.
         let held = synced_state();
         let b = plan(&held, &held, &Entries::new(), true);
-        assert!(b.push.is_empty(), "so A, which reads the daemon, sees no panel closed");
+        assert!(
+            b.push.is_empty(),
+            "so A, which reads the daemon, sees no panel closed"
+        );
     }
-
 
     #[test]
     fn a_draft_typed_on_both_sides_is_never_replaced_whether_or_not_it_is_focused() {
@@ -749,7 +859,14 @@ mod tests {
         let there = e(&[("draft/a", json!("theirs"))]);
         let focused: BTreeSet<String> = ["draft/a".to_owned()].into();
         for protected in [&focused, &BTreeSet::new()] {
-            let p = reconcile(&fingerprints(&base), &there, &here, protected, &BTreeSet::new(), false);
+            let p = reconcile(
+                &fingerprints(&base),
+                &there,
+                &here,
+                protected,
+                &BTreeSet::new(),
+                false,
+            );
             assert_eq!(p.push, [("draft/a".to_owned(), Some(json!("mine")))]);
             assert!(p.adopt.is_empty());
         }
@@ -762,9 +879,23 @@ mod tests {
         let base = e(&[("draft/a", json!("mine, already written"))]);
         let there = e(&[("draft/a", json!("theirs"))]);
         let focused: BTreeSet<String> = ["draft/a".to_owned()].into();
-        let p = reconcile(&fingerprints(&base), &there, &base, &focused, &BTreeSet::new(), false);
+        let p = reconcile(
+            &fingerprints(&base),
+            &there,
+            &base,
+            &focused,
+            &BTreeSet::new(),
+            false,
+        );
         assert_eq!(p, Plan::default());
-        let p = reconcile(&fingerprints(&base), &there, &base, &BTreeSet::new(), &BTreeSet::new(), false);
+        let p = reconcile(
+            &fingerprints(&base),
+            &there,
+            &base,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            false,
+        );
         assert_eq!(p.adopt.iter().collect::<Vec<_>>(), ["draft/a"]);
     }
 

@@ -81,8 +81,9 @@ fn add_image(input: &Entity<PromptInput>, cx: &mut gpui::VisualTestContext) {
         let mut snapshot = input.snapshot();
         snapshot.attachments.push(crate::input::AttachmentSnapshot {
             media_type: "image/png".into(),
-            encoded: base64::engine::general_purpose::STANDARD
-                .encode(include_bytes!("../../../../../assets/previews/image-preview.png")),
+            encoded: base64::engine::general_purpose::STANDARD.encode(include_bytes!(
+                "../../../../../assets/previews/image-preview.png"
+            )),
             label: "pending image".into(),
         });
         input.restore(snapshot, cx);
@@ -684,11 +685,7 @@ fn new_draft_without_a_directory_can_choose_one_in_place(cx: &mut gpui::TestAppC
     assert!(vcx.debug_bounds("folder-picker-overlay").is_some());
     let dir = tempfile::tempdir().unwrap();
     workspace.update(vcx, |w, cx| {
-        assert!(w.switch_source_directory(
-            w.picker_source(cx),
-            dir.path().to_str().unwrap(),
-            cx
-        ));
+        assert!(w.switch_source_directory(w.picker_source(cx), dir.path().to_str().unwrap(), cx));
         assert_eq!(w.slots.len(), 2);
         assert_eq!(w.slots[w.active].panel.entity_id(), panel.entity_id());
         assert_eq!(panel.read(cx).session_id, id);
@@ -852,33 +849,42 @@ fn typing_a_runtime_command_does_not_create_an_empty_session(cx: &mut gpui::Test
 }
 
 #[gpui::test]
-fn draft_model_effort_and_speed_reach_the_runtime_before_the_first_prompt(cx: &mut gpui::TestAppContext) {
+fn draft_model_effort_and_speed_reach_the_runtime_before_the_first_prompt(
+    cx: &mut gpui::TestAppContext,
+) {
     use jcode_provider_core::{SpeedAvailability, SpeedMode, SpeedOption};
 
     let (workspace, vcx, commands) = setup(cx);
     workspace.update(vcx, |w, cx| {
-        w.apply(Update::DraftModels {
-            current: Some("gpt-5.6-terra".into()),
-            routes: ["gpt-5.6-terra", "gpt-5.6-sol"]
-                .into_iter()
-                .map(|model| jcode_sdk::ModelRouteInfo {
-                    account: None,
-                    icon: None,
-                    reasoning_efforts: None,
-                    speed_options: if model == "gpt-5.6-sol" {
-                        vec![SpeedOption { mode: SpeedMode::Fast, availability: SpeedAvailability::Available, reason: None }]
-                    } else {
-                        Vec::new()
-                    },
-                    usage: None,
-                    model: model.into(),
-                    provider: "openai".into(),
-                    api_method: "openai".into(),
-                    available: true,
-                    detail: String::new(),
-                })
-                .collect(),
-        }, cx);
+        w.apply(
+            Update::DraftModels {
+                current: Some("gpt-5.6-terra".into()),
+                routes: ["gpt-5.6-terra", "gpt-5.6-sol"]
+                    .into_iter()
+                    .map(|model| jcode_sdk::ModelRouteInfo {
+                        account: None,
+                        icon: None,
+                        reasoning_efforts: None,
+                        speed_options: if model == "gpt-5.6-sol" {
+                            vec![SpeedOption {
+                                mode: SpeedMode::Fast,
+                                availability: SpeedAvailability::Available,
+                                reason: None,
+                            }]
+                        } else {
+                            Vec::new()
+                        },
+                        usage: None,
+                        model: model.into(),
+                        provider: "openai".into(),
+                        api_method: "openai".into(),
+                        available: true,
+                        detail: String::new(),
+                    })
+                    .collect(),
+            },
+            cx,
+        );
     });
     vcx.simulate_keystrokes("super-n");
     vcx.run_until_parked();

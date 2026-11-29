@@ -70,7 +70,10 @@ pub(crate) fn human_auth_method(method: &str) -> String {
 fn family_logo(model: &str) -> Option<&'static str> {
     let bare = model.trim().rsplit('/').next().unwrap_or_default();
     let vendor = bare.to_ascii_lowercase();
-    let first = vendor.split(['-', '.', '_', ':']).next().unwrap_or_default();
+    let first = vendor
+        .split(['-', '.', '_', ':'])
+        .next()
+        .unwrap_or_default();
     Some(match first {
         "claude" | "anthropic" => "anthropic-api",
         "gpt" | "o1" | "o3" | "o4" | "chatgpt" | "openai" => "openai",
@@ -135,7 +138,10 @@ mod tests {
 
     #[test]
     fn a_model_family_mark_wins_over_the_route() {
-        assert_eq!(logo_id(Some("openrouter"), Some("openai/gpt-5.6")), "openai");
+        assert_eq!(
+            logo_id(Some("openrouter"), Some("openai/gpt-5.6")),
+            "openai"
+        );
         assert_eq!(
             logo_id(Some("claude-oauth"), Some("claude-opus-5-5")),
             "anthropic-api"

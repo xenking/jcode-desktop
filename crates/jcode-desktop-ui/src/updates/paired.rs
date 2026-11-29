@@ -53,7 +53,11 @@ fn pending_label(preview: &Preview) -> String {
         .into_iter()
         .filter(|(_, change)| is_pending(change))
         .map(|(name, change)| {
-            format!("{name} {} ({})", change.target_version, short_sha(&change.target_sha))
+            format!(
+                "{name} {} ({})",
+                change.target_version,
+                short_sha(&change.target_sha)
+            )
         })
         .collect();
     if parts.is_empty() {

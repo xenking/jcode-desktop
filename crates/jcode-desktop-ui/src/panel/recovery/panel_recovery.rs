@@ -1,6 +1,6 @@
 //! Native recovery actions. Route changes never pass through the composer.
-use super::*;
 use super::chrome::{action_pill, copy_pill};
+use super::*;
 use gpui::AnyElement;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,7 +170,6 @@ impl Panel {
             );
         }
     }
-
 
     pub(super) fn render_recovery_error(
         &self,

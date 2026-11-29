@@ -6,13 +6,14 @@ const DRAFT: &str = "Keep my unfinished image question";
 #[gpui::test]
 fn image_pane_preloads_the_selection_and_scrolled_thumbnails(cx: &mut gpui::TestAppContext) {
     let (bridge, commands) = crate::harness::spawn_recording();
-    let (panel, vcx) = cx.add_window_view(|_, cx| {
-        Panel::new("image-preload".into(), None, None, bridge, cx)
-    });
+    let (panel, vcx) =
+        cx.add_window_view(|_, cx| Panel::new("image-preload".into(), None, None, bridge, cx));
     let window = vcx.update(|window, _| window.window_handle());
     vcx.simulate_window_resize(window, gpui::size(px(1000.), px(700.)));
     panel.update(vcx, |panel, cx| {
-        let markers: String = (1..=96).map(|number| format!(" [#image {number}]")).collect();
+        let markers: String = (1..=96)
+            .map(|number| format!(" [#image {number}]"))
+            .collect();
         *panel.items = std::iter::once(Item::User(format!("Inspect these images{markers}")))
             .chain((0..96).map(|number| {
                 Item::Image(TranscriptImage::new(
@@ -43,7 +44,10 @@ fn image_pane_preloads_the_selection_and_scrolled_thumbnails(cx: &mut gpui::Test
     assert!(initial.iter().any(|key| key == "preload-95"), "{initial:?}");
     assert!(initial.iter().any(|key| key != "preload-95"), "{initial:?}");
     assert!(initial.len() <= 12, "{initial:?}");
-    assert!(!initial.iter().any(|key| key == "preload-45"), "{initial:?}");
+    assert!(
+        !initial.iter().any(|key| key == "preload-45"),
+        "{initial:?}"
+    );
 
     let png = image_preview::fixture_image().data;
     panel.update(vcx, |panel, cx| {
@@ -61,7 +65,10 @@ fn image_pane_preloads_the_selection_and_scrolled_thumbnails(cx: &mut gpui::Test
     });
     vcx.run_until_parked();
     let scrolled = read_requests();
-    assert!(scrolled.iter().any(|key| key == "preload-45"), "{scrolled:?}");
+    assert!(
+        scrolled.iter().any(|key| key == "preload-45"),
+        "{scrolled:?}"
+    );
     assert!(scrolled.len() <= 12, "{scrolled:?}");
     assert!(vcx.debug_bounds("image-preview").is_none());
 }
@@ -76,7 +83,10 @@ fn image_pane_late_reply_cannot_replace_the_other_sessions_preview(cx: &mut gpui
         workspace
     });
     let (source, other) = workspace.read_with(vcx, |workspace, _| {
-        (workspace.test_panel(0).unwrap(), workspace.test_panel(1).unwrap())
+        (
+            workspace.test_panel(0).unwrap(),
+            workspace.test_panel(1).unwrap(),
+        )
     });
     let key = "img_0123456789abcdef0123456789abcdef";
     let lazy = TranscriptImage::new("image/png".into(), format!("jcode-lazy:{key}"), None);
@@ -107,7 +117,11 @@ fn image_pane_late_reply_cannot_replace_the_other_sessions_preview(cx: &mut gpui
         });
         vcx.run_until_parked();
     };
-    deliver("gallery-source", Ok(image_preview::fixture_image().data), vcx);
+    deliver(
+        "gallery-source",
+        Ok(image_preview::fixture_image().data),
+        vcx,
+    );
     source.read_with(vcx, |panel, _| {
         assert!(matches!(&panel.items[0], Item::Image(image) if image.preview.is_some()));
         assert!(panel.image_preview.is_none());
@@ -192,15 +206,26 @@ fn session_image_marker_labels_the_user_chip(cx: &mut gpui::TestAppContext) {
         let mut image = image_preview::fixture_image();
         image.source = jcode_sdk::RenderedImageSource::UserInput;
         image.label = Some(marker.into());
-        *panel.items = vec![Item::User(format!("Inspect {marker}(then continue)")), Item::Image(image)];
+        *panel.items = vec![
+            Item::User(format!("Inspect {marker}(then continue)")),
+            Item::Image(image),
+        ];
         assert_eq!(panel.user_image_markers(0), vec![(1, marker.to_string())]);
         cx.notify();
     });
     vcx.run_until_parked();
-    let chip = vcx.debug_bounds("transcript-image-chip").expect("session ID chip");
-    assert!(chip.size.width < px(100.), "storage ID reserved excess inline space: {chip:?}");
+    let chip = vcx
+        .debug_bounds("transcript-image-chip")
+        .expect("session ID chip");
+    assert!(
+        chip.size.width < px(100.),
+        "storage ID reserved excess inline space: {chip:?}"
+    );
     let label = vcx.debug_bounds("transcript-image-label").expect("label");
-    assert!(chip.right() - label.right() <= px(16.), "chip leaves a gap after its label: {chip:?} {label:?}");
+    assert!(
+        chip.right() - label.right() <= px(16.),
+        "chip leaves a gap after its label: {chip:?} {label:?}"
+    );
     vcx.simulate_click(chip.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("image-preview-full").is_some());
@@ -373,7 +398,8 @@ fn image_pane_arrows_and_escape_only_capture_when_the_filmstrip_has_focus(
 #[gpui::test]
 fn image_pane_captures_wheel_and_precise_swipes_at_both_ends(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
-        let mut workspace = crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
         workspace.push_test_panel("many-images", cx);
         workspace.push_test_panel("another-session", cx);
         workspace
@@ -386,9 +412,15 @@ fn image_pane_captures_wheel_and_precise_swipes_at_both_ends(cx: &mut gpui::Test
     });
     vcx.run_until_parked();
     click(vcx, "panel-images");
-    let at = vcx.debug_bounds("session-image-thumbnails").unwrap().center();
+    let at = vcx
+        .debug_bounds("session-image-thumbnails")
+        .unwrap()
+        .center();
     let (first, max) = panel.read_with(vcx, |p, _| {
-        (p.image_pane_scroll.offset().x, p.image_pane_scroll.max_offset().x)
+        (
+            p.image_pane_scroll.offset().x,
+            p.image_pane_scroll.max_offset().x,
+        )
     });
     let focus = workspace.read_with(vcx, |w, _| w.test_focus_position());
     let transcript = panel.read_with(vcx, |p, _| p.test_scroll_offset_y());
@@ -408,7 +440,10 @@ fn image_pane_captures_wheel_and_precise_swipes_at_both_ends(cx: &mut gpui::Test
     use gpui::{ScrollDelta, TouchPhase};
     let lines = if first == px(0.) { -4. } else { 4. };
     assert_ne!(
-        wheel(ScrollDelta::Lines(gpui::point(0., lines)), TouchPhase::Moved),
+        wheel(
+            ScrollDelta::Lines(gpui::point(0., lines)),
+            TouchPhase::Moved
+        ),
         first
     );
     for (delta, edge) in [(-10_000., -max), (10_000., px(0.))] {
@@ -417,15 +452,19 @@ fn image_pane_captures_wheel_and_precise_swipes_at_both_ends(cx: &mut gpui::Test
         assert_eq!(wheel(payload, TouchPhase::Moved), edge);
         assert_eq!(wheel(payload, TouchPhase::Ended), edge);
     }
-    assert_eq!(workspace.read_with(vcx, |w, _| w.test_focus_position()), focus);
-    assert_eq!(panel.read_with(vcx, |p, _| p.test_scroll_offset_y()), transcript);
+    assert_eq!(
+        workspace.read_with(vcx, |w, _| w.test_focus_position()),
+        focus
+    );
+    assert_eq!(
+        panel.read_with(vcx, |p, _| p.test_scroll_offset_y()),
+        transcript
+    );
     assert_eq!(vcx.debug_bounds("panel-0").unwrap().origin, panel_origin);
 }
 
 #[gpui::test]
-fn image_pane_leaves_room_for_the_picture_with_a_full_metadata_list(
-    cx: &mut gpui::TestAppContext,
-) {
+fn image_pane_leaves_room_for_the_picture_with_a_full_metadata_list(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = setup(cx);
     let window = vcx.update(|window, _| window.window_handle());
     vcx.simulate_window_resize(window, gpui::size(px(480.), px(540.)));
@@ -439,7 +478,9 @@ fn image_pane_leaves_room_for_the_picture_with_a_full_metadata_list(
                 })
             })
             .collect();
-        panel.session_image_gallery.receive(Ok(serde_json::to_string(&rows).unwrap()));
+        panel
+            .session_image_gallery
+            .receive(Ok(serde_json::to_string(&rows).unwrap()));
         cx.notify();
     });
     vcx.run_until_parked();
@@ -449,8 +490,14 @@ fn image_pane_leaves_room_for_the_picture_with_a_full_metadata_list(
     let pane = vcx.debug_bounds("session-image-pane").unwrap();
     let list = vcx.debug_bounds("session-gallery-list").unwrap();
     let first_row = vcx.debug_bounds("session-gallery-image-0").unwrap();
-    assert!(first_row.size.height >= px(20.), "{first_row:?} in {list:?}");
-    assert!(first_row.bottom() <= list.bottom(), "{first_row:?} in {list:?}");
+    assert!(
+        first_row.size.height >= px(20.),
+        "{first_row:?} in {list:?}"
+    );
+    assert!(
+        first_row.bottom() <= list.bottom(),
+        "{first_row:?} in {list:?}"
+    );
     assert!(picture.size.height > px(24.), "{picture:?} within {pane:?}");
     assert!(strip.bottom() <= pane.bottom(), "{strip:?} within {pane:?}");
     click(vcx, "session-image-picture");

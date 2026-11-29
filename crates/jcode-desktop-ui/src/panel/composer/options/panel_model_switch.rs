@@ -110,9 +110,8 @@ impl Panel {
     ) -> Option<gpui::Stateful<gpui::Div>> {
         let target = self.pending_model.as_deref()?;
         let label = format!("→ {} · queued", chrome::pretty_model_label(Some(target)));
-        let hover = format!(
-            "Switching to {target} when this turn ends. Click to keep the current model."
-        );
+        let hover =
+            format!("Switching to {target} when this turn ends. Click to keep the current model.");
         Some(
             chrome::composer_pill("panel-model-pending")
                 .relative()
@@ -184,10 +183,13 @@ mod tests {
                 panel.render_pending_model_chip(cx).is_some(),
                 "the target is shown beside the chip"
             );
-            assert!(assistant_lines(panel).last().is_some_and(|line| line
-                .contains("queued")
-                && line.contains("gpt-6.2-sol")
-                && line.contains("claude-opus-5-5")));
+            assert!(
+                assistant_lines(panel)
+                    .last()
+                    .is_some_and(|line| line.contains("queued")
+                        && line.contains("gpt-6.2-sol")
+                        && line.contains("claude-opus-5-5"))
+            );
 
             // The daemon reports the new identity, then that the switch landed.
             panel.apply(&identity("s", "gpt-6.2-sol"), cx);
@@ -218,7 +220,10 @@ mod tests {
                 Ok(Command::CancelPendingModel { session_id }) if session_id == panel.session_id
             ));
 
-            panel.apply(&switch(ModelSwitchState::Cancelled, Some("gpt-6.2-sol")), cx);
+            panel.apply(
+                &switch(ModelSwitchState::Cancelled, Some("gpt-6.2-sol")),
+                cx,
+            );
             assert_eq!(panel.pending_model, None);
             assert_eq!(panel.model.as_deref(), Some("claude-opus-5-5"));
         });

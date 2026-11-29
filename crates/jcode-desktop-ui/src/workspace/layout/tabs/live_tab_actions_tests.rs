@@ -55,7 +55,10 @@ fn title_actions_fit_and_rename_does_not_select_or_close(cx: &mut gpui::TestAppC
             assert_eq!(w.active, 0);
             assert_eq!(w.slots.len(), 2);
             assert!(w.slots.iter().all(|slot| !slot.closing));
-            assert!(w.active_modal::<crate::workspace::rename::Rename>(cx).is_some());
+            assert!(
+                w.active_modal::<crate::workspace::rename::Rename>(cx)
+                    .is_some()
+            );
         });
         vcx.update(|window, cx| {
             workspace.update(cx, |w, cx| {
@@ -145,7 +148,10 @@ fn hovered_inactive_tab_close_targets_that_tab_only(cx: &mut gpui::TestAppContex
             .map(|slot| slot.panel.read(cx).session_id.as_str())
             .collect();
         assert_eq!(surviving, ["session_fox_original"]);
-        assert!(w.active_modal::<crate::workspace::rename::Rename>(cx).is_none());
+        assert!(
+            w.active_modal::<crate::workspace::rename::Rename>(cx)
+                .is_none()
+        );
     });
 }
 

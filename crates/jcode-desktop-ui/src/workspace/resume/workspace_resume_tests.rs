@@ -40,10 +40,7 @@ fn messages() -> Vec<jcode_sdk::HistoryMessage> {
         .collect()
 }
 
-fn seed_preview(
-    workspace: &Entity<Workspace>,
-    vcx: &mut gpui::VisualTestContext,
-) -> Entity<Panel> {
+fn seed_preview(workspace: &Entity<Workspace>, vcx: &mut gpui::VisualTestContext) -> Entity<Panel> {
     let preview = workspace.update(vcx, |w, cx| {
         let state = w.resume.as_mut().unwrap();
         let id = state.preview_id.clone().unwrap();
@@ -130,9 +127,7 @@ fn resume_click_selects_without_opening_and_keyboard_opens(cx: &mut gpui::TestAp
 }
 
 #[gpui::test]
-fn resume_opens_by_button_and_double_click_and_reuses_open_panel(
-    cx: &mut gpui::TestAppContext,
-) {
+fn resume_opens_by_button_and_double_click_and_reuses_open_panel(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = picker(cx);
     click(vcx, "resume-row-1-action-open");
     let beta = workspace.read_with(vcx, |w, cx| {
@@ -296,9 +291,7 @@ fn resume_preview_uses_full_chat_history_shape() {
 }
 
 #[gpui::test]
-fn resume_preview_renders_through_the_chat_panel_without_composer(
-    cx: &mut gpui::TestAppContext,
-) {
+fn resume_preview_renders_through_the_chat_panel_without_composer(cx: &mut gpui::TestAppContext) {
     let message = |role: &str, content: &str| jcode_sdk::HistoryMessage {
         attachments: Vec::new(),
         response_stats: None,
@@ -375,9 +368,7 @@ fn resume_preview_loads_persisted_messages_without_modifying_storage() {
         modified
     );
     assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
-    assert!(
-        crate::persisted_history::load_path(&directory.path().join("missing.json")).is_err()
-    );
+    assert!(crate::persisted_history::load_path(&directory.path().join("missing.json")).is_err());
     std::fs::write(&path, b"malformed").unwrap();
     assert!(crate::persisted_history::load_path(&path).is_err());
 }
@@ -775,9 +766,7 @@ fn session_catalog_reorders_when_message_activity_changes(cx: &mut gpui::TestApp
 }
 
 #[gpui::test]
-fn session_catalog_sort_and_origin_filter_survive_window_snapshot(
-    cx: &mut gpui::TestAppContext,
-) {
+fn session_catalog_sort_and_origin_filter_survive_window_snapshot(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut w = Workspace::for_test(learning::Coach::new(), cx);
         w.open_startup_draft(cx);
@@ -930,8 +919,7 @@ fn resume_reload_legacy_recovers_only_requested_active_startup(cx: &mut gpui::Te
         w
     });
     workspace.update_in(vcx, |w, window, cx| {
-        let mut json =
-            serde_json::to_value(w.snapshot_for_reload(window, cx).unwrap()).unwrap();
+        let mut json = serde_json::to_value(w.snapshot_for_reload(window, cx).unwrap()).unwrap();
         json.as_object_mut().unwrap().remove("resume");
         let legacy = WorkspaceSnapshot::decode(&serde_json::to_vec(&json).unwrap()).unwrap();
         assert_eq!(legacy.resume, Snapshot::Legacy);

@@ -849,7 +849,12 @@ impl Workspace {
     }
 
     /// Move the list selection by `delta` rows, returning focus to the search field.
-    pub(super) fn step_resume_selection(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn step_resume_selection(
+        &mut self,
+        delta: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(state) = self.resume.as_ref() else {
             return;
         };

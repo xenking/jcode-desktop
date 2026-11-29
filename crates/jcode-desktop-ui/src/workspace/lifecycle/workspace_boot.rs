@@ -83,18 +83,29 @@ impl Workspace {
         // hot-reloaded UI fix an older, still-running host process.
         crate::memory::disable_transparent_huge_pages();
         let housekeeping_task = cx.spawn(async move |this, cx| {
-            let mut catalog = housekeeping::CatalogRefresh::new(Instant::now(), session_refresh_interval);
+            let mut catalog =
+                housekeeping::CatalogRefresh::new(Instant::now(), session_refresh_interval);
             let mut focused = initially_focused;
             let mut last_update_state = updates::current();
             let mut last_release_state = updates::release_status();
             let mut last_check_visible = updates::user_check_visible();
             loop {
-                let delay = if focused { housekeeping::FOREGROUND_TICK } else { housekeeping::BACKGROUND_TICK };
+                let delay = if focused {
+                    housekeeping::FOREGROUND_TICK
+                } else {
+                    housekeeping::BACKGROUND_TICK
+                };
                 let activated = futures_lite::future::race(
                     async { focus_changes.recv().await.is_ok() },
-                    async { cx.background_executor().timer(delay).await; false },
-                ).await;
-                let Ok(is_active) = window_handle.update(cx, |_, window, _| window.is_window_active()) else {
+                    async {
+                        cx.background_executor().timer(delay).await;
+                        false
+                    },
+                )
+                .await;
+                let Ok(is_active) =
+                    window_handle.update(cx, |_, window, _| window.is_window_active())
+                else {
                     break;
                 };
                 focused = is_active;
@@ -144,7 +155,10 @@ impl Workspace {
                     }
                 }
                 let accounts = accounts_feed.latest();
-                let picker_open = focused && this.read_with(cx, |w, _| w.resume.is_some()).unwrap_or(false);
+                let picker_open = focused
+                    && this
+                        .read_with(cx, |w, _| w.resume.is_some())
+                        .unwrap_or(false);
                 if catalog.due(Instant::now(), focused, activated, picker_open) {
                     housekeeping_bridge.send(Command::RefreshSessions);
                 }
@@ -230,19 +244,22 @@ impl Workspace {
             global_voice: Default::default(),
             voice_key: Default::default(),
             last_voice_chat: None,
-            _voice_activation: Some(cx.observe_window_activation(window, move |this, window, cx| {
-                let active = window.is_window_active();
-                let _ = focus_wake.try_send(());
-                crate::openrig_feed::window_activation_changed(cx);
-                this.bridge.send(Command::SetCatalogForeground(active));
-                this.global_voice.set_active(active);
-                if !active {
-                    if this.voice_key.is_down() {
-                        this.end_voice_hold(&EndVoiceHold, window, cx);
+            _voice_activation: Some(cx.observe_window_activation(
+                window,
+                move |this, window, cx| {
+                    let active = window.is_window_active();
+                    let _ = focus_wake.try_send(());
+                    crate::openrig_feed::window_activation_changed(cx);
+                    this.bridge.send(Command::SetCatalogForeground(active));
+                    this.global_voice.set_active(active);
+                    if !active {
+                        if this.voice_key.is_down() {
+                            this.end_voice_hold(&EndVoiceHold, window, cx);
+                        }
+                        this.voice_key = Default::default();
                     }
-                    this.voice_key = Default::default();
-                }
-            })),
+                },
+            )),
             #[cfg(unix)]
             desktop_control: None,
             #[cfg(unix)]
@@ -274,6 +291,8 @@ impl Workspace {
             show_sidebar: sidebar_enabled(&launch.args, crate::config::get().workspace.sidebar),
             compact_sidebar_open: false,
             compact_sidebar_motion: responsive::VisibilityMotion::default(),
+            sidebar_hover_open: false,
+            sidebar_hover_motion: responsive::VisibilityMotion::default(),
             last_canvas_width: None,
             // Offline captures can open on the accounts list directly.
             sidebar_view: if crate::harness::screenshot_mode()
@@ -471,8 +490,7 @@ impl Workspace {
             let worktree_fixture = crate::fixture_control_targets::enabled()
                 .then(|| std::env::var("JCODE_DESKTOP_CONTROL_SWARM_WORKTREE").ok())
                 .flatten();
-            let file_mentions = std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT")
-                .as_deref()
+            let file_mentions = std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref()
                 == Ok("file-mentions");
             let session = jcode_sdk::SessionInfo {
                 user_connected: false,
@@ -617,7 +635,9 @@ impl Workspace {
                             }
                             // Builds on the fixture above, so the cache card
                             // and the chip can be reviewed after a switch.
-                            if let Ok(stage) = std::env::var("JCODE_DESKTOP_SCREENSHOT_MODEL_SWITCH") {
+                            if let Ok(stage) =
+                                std::env::var("JCODE_DESKTOP_SCREENSHOT_MODEL_SWITCH")
+                            {
                                 panel.apply_model_switch_fixture(&stage, cx);
                             }
                         }
@@ -736,7 +756,9 @@ impl Workspace {
                 // their icons, and budgets.
                 workspace.routing_view = Some(crate::routing::feed::fixture());
                 // Past the end: the list clamps it, so the routing rows show.
-                workspace.accounts_scroll.set_offset(gpui::point(px(0.0), px(-4000.0)));
+                workspace
+                    .accounts_scroll
+                    .set_offset(gpui::point(px(0.0), px(-4000.0)));
             }
             if std::env::var("JCODE_DESKTOP_SCREENSHOT_ACCOUNTS").as_deref() == Ok("1")
                 && let Some(slot) = workspace.slots.first()
@@ -901,6 +923,8 @@ impl Workspace {
             folder_frame: Default::default(),
             compact_sidebar_open: false,
             compact_sidebar_motion: responsive::VisibilityMotion::default(),
+            sidebar_hover_open: false,
+            sidebar_hover_motion: responsive::VisibilityMotion::default(),
             last_canvas_width: None,
             sidebar_view: SidebarView::Sessions,
             session_catalog: Default::default(),

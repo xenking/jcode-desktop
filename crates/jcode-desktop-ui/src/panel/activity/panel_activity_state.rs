@@ -1,8 +1,8 @@
 //! Turn activity outlives individual text/reasoning buffers. A block ending or
 //! a tool completing is not a turn completion. Keep the latest semantic state
 //! until a real terminal event settles it in `Panel::finish_response`.
-use super::*;
 use super::classify::is_retry_phase;
+use super::*;
 
 impl Panel {
     pub(super) fn observe_activity_state(&mut self, event: &ApiEvent) {
@@ -75,7 +75,6 @@ impl Panel {
         }
     }
 }
-
 
 pub(super) fn is_request_phase(phase: &str) -> bool {
     let phase = phase.trim().replace('_', " ").to_ascii_lowercase();

@@ -46,8 +46,11 @@ impl Icon {
     fn data(self) -> &'static [u8] {
         macro_rules! icon {
             ($name:literal) => {
-                include_bytes!(concat!("../../../../../../../assets/icons/swarm/", $name, ".svg"))
-                    as &'static [u8]
+                include_bytes!(concat!(
+                    "../../../../../../../assets/icons/swarm/",
+                    $name,
+                    ".svg"
+                )) as &'static [u8]
             };
         }
         match self {
@@ -279,7 +282,11 @@ impl Marks {
         refresh: impl FnOnce(&mut V, &mut Context<V>),
         cx: &mut Context<T>,
     ) -> AnyElement {
-        match self.pinned.clone().and_then(|view| view.downcast::<V>().ok()) {
+        match self
+            .pinned
+            .clone()
+            .and_then(|view| view.downcast::<V>().ok())
+        {
             Some(view) => {
                 view.update(cx, refresh);
                 view.into_any_element()

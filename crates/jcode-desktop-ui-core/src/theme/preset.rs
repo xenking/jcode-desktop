@@ -7,6 +7,7 @@ pub enum ThemePreset {
     WarmNeutral,
     MonokaiProRistretto,
     WarmStudio,
+    #[default]
     NeutralDark,
     NeutralLight,
     Midnight,
@@ -21,7 +22,6 @@ pub enum ThemePreset {
     Silver,
     LightNeutral,
     DarkNeutral,
-    #[default]
     PureBlack,
     Glass,
 }

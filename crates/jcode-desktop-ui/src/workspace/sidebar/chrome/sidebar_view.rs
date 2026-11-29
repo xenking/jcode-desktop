@@ -20,7 +20,10 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn render_sidebar_navigation_scrollbar(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn render_sidebar_navigation_scrollbar(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let folders = self.layout_mode == crate::config::LayoutMode::FolderTabs;
         let handle = &self.sidebar_navigation_scroll;
         let width = f32::from(handle.bounds().size.width).max(1.0);
@@ -84,11 +87,9 @@ impl Workspace {
     }
 
     pub(super) fn render_files_sidebar(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        if self
-            .slots
-            .get(self.active)
-            .is_some_and(|slot| harness::is_remote_session(&self.panel_metadata(slot, cx).session_id))
-        {
+        if self.slots.get(self.active).is_some_and(|slot| {
+            harness::is_remote_session(&self.panel_metadata(slot, cx).session_id)
+        }) {
             return div().debug_selector(|| "remote-file-browser-notice".into()).p_3().text_size(px(11.0)).text_color(Theme::global().TEXT_DIM)
                 .child("This panel runs on a remote machine. Ask Jcode to inspect its files in chat. The local file browser is available on local panels.")
                 .into_any_element();
@@ -182,7 +183,11 @@ impl Workspace {
         self.daemon_running.get(session_id).cloned()
     }
 
-    pub(super) fn render_sidebar(&mut self, fullscreen: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn render_sidebar(
+        &mut self,
+        fullscreen: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         // Release checks and the packaged automatic-update loop start here, on
         // the first frame of the window, not from the avatar's update badge: a
         // fresh packaged launch has no release state yet, so there is nothing
@@ -473,7 +478,8 @@ impl Workspace {
         // Stable: open-before-history and recency survive inside each group.
         // One list, grouped by machine: this machine's projects, then each
         // paired machine's in the order of its workspaces.
-        grouped.sort_by_key(|(_, session)| (self.session_machine(session), rank_collection(session)));
+        grouped
+            .sort_by_key(|(_, session)| (self.session_machine(session), rank_collection(session)));
         for (live, session) in grouped {
             // open_marks contains exactly the non-closing local panel ids.
             let open = open_marks.contains_key(&session.session_id);
@@ -602,7 +608,9 @@ impl Workspace {
                 let default = sidebar_collections::id_from_key(&project.key).is_none()
                     && any_live
                     && *live == 0
-                    && rows.first().is_none_or(|row| self.session_machine(&row.session) == 0);
+                    && rows
+                        .first()
+                        .is_none_or(|row| self.session_machine(&row.session) == 0);
                 headers && self.sidebar_projects.collapsed(&project.key, default)
             })
             .collect::<Vec<_>>();
@@ -646,14 +654,17 @@ impl Workspace {
         // A machine with nothing listed still needs its workspaces reachable.
         // Those ahead of the first listed machine lead the list; the rest trail it.
         let first_listed = machines_listed.iter().next().copied();
-        let (machines_above, machines_below): (Vec<usize>, Vec<usize>) = (0..=self.space_hosts.len())
-            .filter(|machine| machines_shown && !machines_listed.contains(machine))
-            .partition(|machine| first_listed.is_none_or(|first| *machine < first));
-        let selection_order = ordered_sessions
-            .iter()
-            .filter(|row| row.open && !row.collapsed)
-            .map(|row| row.session.session_id.clone())
-            .collect::<Vec<_>>();
+        let (machines_above, machines_below): (Vec<usize>, Vec<usize>) =
+            (0..=self.space_hosts.len())
+                .filter(|machine| machines_shown && !machines_listed.contains(machine))
+                .partition(|machine| first_listed.is_none_or(|first| *machine < first));
+        let selection_order = std::rc::Rc::new(
+            ordered_sessions
+                .iter()
+                .filter(|row| row.open && !row.collapsed)
+                .map(|row| row.session.session_id.clone())
+                .collect::<Vec<_>>(),
+        );
         self.sidebar_selection.retain(&selection_order);
         // Keep only visible rows (plus a small overscan) in GPUI's layout and
         // text-shaping work. Hover invalidates this view, so eagerly building
@@ -712,7 +723,8 @@ impl Workspace {
             self.sidebar_sessions_list.scroll_to_reveal_item(index);
         }
         // Render read cached Git state only. Probe what it lacked off-thread.
-        self.sidebar_projects.probe_in_background(cx, |workspace: &mut Self| &mut workspace.sidebar_projects);
+        self.sidebar_projects
+            .probe_in_background(cx, |workspace: &mut Self| &mut workspace.sidebar_projects);
         let folders = self.layout_mode == crate::config::LayoutMode::FolderTabs;
         let folder_frame = self.folder_frame.clone();
         let workspace = cx.entity();

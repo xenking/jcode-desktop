@@ -146,10 +146,7 @@ fn default_directory_panel_can_focus_move_resize_and_close_like_chat(
         let w = workspace.read(cx);
         assert_eq!(w.slots.len(), 3, "reopening must not duplicate the picker");
         assert_eq!(w.slots[w.active].panel.entity_id(), picker_id);
-        assert_eq!(
-            w.picker_search(cx).unwrap().read(cx).content,
-            "unfinished"
-        );
+        assert_eq!(w.picker_search(cx).unwrap().read(cx).content, "unfinished");
         assert!(
             w.slots[w.active]
                 .panel
@@ -435,10 +432,7 @@ fn invalid_default_directory_preserves_prior_and_displays_error(cx: &mut gpui::T
                 workspace.pinned_working_dir.as_deref(),
                 prior.path().to_str()
             );
-            assert_eq!(
-                workspace.picker_dir(cx).as_deref(),
-                Some(invalid.as_path())
-            );
+            assert_eq!(workspace.picker_dir(cx).as_deref(), Some(invalid.as_path()));
             assert!(workspace.picker_sets_default(cx));
             assert!(workspace.picker_search(cx).is_some());
             assert!(

@@ -65,7 +65,9 @@ fn global_voice_pill_labels_jev_decisions(cx: &mut gpui::TestAppContext) {
             assert_eq!(pill.title, title);
             assert!(pill.decided);
         }
-        panel.voice.set_decision(Some("Jev chose: Quick action · Navigation".into()));
+        panel
+            .voice
+            .set_decision(Some("Jev chose: Quick action · Navigation".into()));
         panel.set_global_voice_decision("Jev chose: Quick action · Previous session".into(), cx);
         assert_eq!(
             panel.global_voice_snapshot(&attempt).unwrap().title,
@@ -78,7 +80,9 @@ fn global_voice_pill_labels_jev_decisions(cx: &mut gpui::TestAppContext) {
 fn focused_hold_ignores_global_decision_refinement(cx: &mut gpui::TestAppContext) {
     let panel = cx.new(|cx| Panel::new_preview(PreviewState::Empty, cx));
     panel.update(cx, |panel, cx| {
-        panel.voice.set_decision(Some("Jev chose: Quick action · Navigation".into()));
+        panel
+            .voice
+            .set_decision(Some("Jev chose: Quick action · Navigation".into()));
         panel.set_global_voice_decision("Jev chose: Quick action · New session".into(), cx);
         assert_eq!(
             panel.voice.decision(),

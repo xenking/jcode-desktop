@@ -267,6 +267,12 @@ pub enum Update {
         session_id: String,
         reason: String,
     },
+    /// The local runtime cannot reattach the session; the panel may replace it.
+    SessionMissing {
+        session_id: String,
+        reason: String,
+        unaccepted_files: Vec<(String, Vec<jcode_sdk::api::Attachment>)>,
+    },
     /// The machine answered and does not have this session, in its list or on
     /// disk. Retrying cannot help: the panel and its list entry go away.
     SessionGone {

@@ -193,15 +193,36 @@ mod tests {
     #[test]
     fn well_known_modes_get_their_own_glyph_and_colour() {
         let theme = crate::theme::Theme::global();
-        let looks: Vec<_> = ["plan", "debug", "multitask", "ask", "selfdev", "swarm", "quiet", "poteto-mode"]
-            .into_iter()
-            .map(|name| {
-                let icon = icon(name, None);
-                (icon.name(), icon.tint(theme))
-            })
-            .collect();
+        let looks: Vec<_> = [
+            "plan",
+            "debug",
+            "multitask",
+            "ask",
+            "selfdev",
+            "swarm",
+            "quiet",
+            "poteto-mode",
+        ]
+        .into_iter()
+        .map(|name| {
+            let icon = icon(name, None);
+            (icon.name(), icon.tint(theme))
+        })
+        .collect();
         let names: Vec<_> = looks.iter().map(|look| look.0).collect();
-        assert_eq!(names, ["plan", "bug", "multitask", "help", "selfdev", "swarm", "moon", "crown"]);
+        assert_eq!(
+            names,
+            [
+                "plan",
+                "bug",
+                "multitask",
+                "help",
+                "selfdev",
+                "swarm",
+                "moon",
+                "crown"
+            ]
+        );
         for (index, look) in looks.iter().enumerate() {
             assert!(
                 looks[index + 1..].iter().all(|other| other.0 != look.0),
@@ -217,9 +238,21 @@ mod tests {
 
     #[test]
     fn unknown_modes_spread_over_glyphs_and_never_change() {
-        let names = ["alpha", "beta-flow", "gamma-ray", "delta", "epsilon-run", "zeta", "eta-pass", "theta"];
+        let names = [
+            "alpha",
+            "beta-flow",
+            "gamma-ray",
+            "delta",
+            "epsilon-run",
+            "zeta",
+            "eta-pass",
+            "theta",
+        ];
         let first: Vec<_> = names.iter().map(|name| icon(name, None).name()).collect();
-        let again: Vec<_> = names.iter().map(|name| icon(&name.to_uppercase(), None).name()).collect();
+        let again: Vec<_> = names
+            .iter()
+            .map(|name| icon(&name.to_uppercase(), None).name())
+            .collect();
         assert_eq!(first, again, "case does not move a mode to another icon");
         let mut distinct = first.clone();
         distinct.sort_unstable();

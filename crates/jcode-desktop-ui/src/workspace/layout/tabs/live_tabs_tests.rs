@@ -3,9 +3,7 @@ use super::*;
 gpui::actions!(jcode_desktop_host, [CloseWindow]);
 
 #[gpui::test]
-fn next_workspace_pill_reaches_the_next_occupied_workspace_by_mouse(
-    cx: &mut gpui::TestAppContext,
-) {
+fn next_workspace_pill_reaches_the_next_occupied_workspace_by_mouse(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut w = Workspace::for_test(learning::Coach::new(), cx);
         w.push_test_panel("first", cx);
@@ -108,8 +106,13 @@ fn a_machine_named_strip_reserves_its_name_before_that_machines_first_workspace_
     assert_eq!(plain, TabLayout::grouped(1400.0, &rows, 0));
     let (label, machine) = (TAB_GROUP_LABEL_WIDTH, TAB_MACHINE_LABEL_WIDTH);
     assert_eq!(plain[0].left, label);
-    assert_eq!(named[0].left, label + machine, "this machine's name leads its first group");
-    let between = |tabs: &[TabGeometry], i: usize| tabs[i].left - tabs[i - 1].left - tabs[i - 1].width;
+    assert_eq!(
+        named[0].left,
+        label + machine,
+        "this machine's name leads its first group"
+    );
+    let between =
+        |tabs: &[TabGeometry], i: usize| tabs[i].left - tabs[i - 1].left - tabs[i - 1].width;
     // Workspace 2 of the same machine carries only its digit; the next machine
     // brings its own name.
     assert!((between(&named, 2) - (TAB_GROUP_GAP + label)).abs() < 0.001);
@@ -543,9 +546,7 @@ fn live_tabs_leave_a_small_gap_between_uncrowded_sessions() {
             let tabs = TabLayout::grouped(1600.0, &rows, selected);
             for (i, pair) in tabs.windows(2).enumerate() {
                 if rows[i] == rows[i + 1] {
-                    assert!(
-                        (pair[1].left - pair[0].left - pair[0].width - TAB_GAP).abs() < 0.001
-                    );
+                    assert!((pair[1].left - pair[0].left - pair[0].width - TAB_GAP).abs() < 0.001);
                 }
             }
         }
@@ -842,16 +843,18 @@ fn live_tabs_two_panel_cluster_keeps_every_offscreen_tab_visible_and_clickable(
                 workspace.read_with(vcx, |w, _| w.active),
                 selected,
                 "window={width}, selected={selected}, track={track:?}, targets={targets:?}, camera={:?}",
-                workspace.read_with(vcx, |w, _| (w.camera_x.clone(), w.camera_target.clone(), w.camera_dirty.clone()))
+                workspace.read_with(vcx, |w, _| (
+                    w.camera_x.clone(),
+                    w.camera_target.clone(),
+                    w.camera_dirty.clone()
+                ))
             );
         }
     }
 }
 
 #[gpui::test]
-fn live_tabs_four_panel_group_stays_left_aligned_when_focus_changes(
-    cx: &mut gpui::TestAppContext,
-) {
+fn live_tabs_four_panel_group_stays_left_aligned_when_focus_changes(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut w = Workspace::for_test(learning::Coach::new(), cx);
         w.show_sidebar = false;
@@ -1129,9 +1132,7 @@ fn live_tabs_switch_rows_and_stay_detached_from_panels(cx: &mut gpui::TestAppCon
 }
 
 #[gpui::test]
-fn live_tabs_remain_reachable_during_resize_and_keyboard_navigation(
-    cx: &mut gpui::TestAppContext,
-) {
+fn live_tabs_remain_reachable_during_resize_and_keyboard_navigation(cx: &mut gpui::TestAppContext) {
     cx.update(crate::bind_workspace_keys);
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
@@ -1281,9 +1282,7 @@ fn live_tabs_remain_reachable_during_resize_and_keyboard_navigation(
 }
 
 #[gpui::test]
-fn overflow_keeps_workspace_labels_and_promotes_the_chosen_session(
-    cx: &mut gpui::TestAppContext,
-) {
+fn overflow_keeps_workspace_labels_and_promotes_the_chosen_session(cx: &mut gpui::TestAppContext) {
     cx.update(crate::bind_workspace_keys);
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
@@ -1363,9 +1362,7 @@ fn live_tabs_reserve_space_in_normal_mode_and_beside_minimap(cx: &mut gpui::Test
 }
 
 #[gpui::test]
-fn empty_workspace_does_not_mark_another_rows_session_as_focused(
-    cx: &mut gpui::TestAppContext,
-) {
+fn empty_workspace_does_not_mark_another_rows_session_as_focused(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
         workspace.push_test_panel("Session", cx);

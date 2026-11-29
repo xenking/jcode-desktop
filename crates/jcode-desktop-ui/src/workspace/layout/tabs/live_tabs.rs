@@ -55,7 +55,10 @@ fn fit_tabs(
         .filter(|(_, _, position)| *position == 0)
         .count();
     let machines = if named {
-        let mut spaces: Vec<_> = entries.iter().map(|(_, row, _)| row / ROWS_PER_SPACE).collect();
+        let mut spaces: Vec<_> = entries
+            .iter()
+            .map(|(_, row, _)| row / ROWS_PER_SPACE)
+            .collect();
         spaces.dedup();
         spaces.len()
     } else {
@@ -152,7 +155,12 @@ fn machine_label_width(available: f32, group_count: usize) -> f32 {
 
 /// Whether the group starting at `rows[start]` is the first of its machine's
 /// workspaces, so it carries the machine's name.
-fn names_machine(named: bool, rows: &[usize], groups: &[std::ops::Range<usize>], group: usize) -> bool {
+fn names_machine(
+    named: bool,
+    rows: &[usize],
+    groups: &[std::ops::Range<usize>],
+    group: usize,
+) -> bool {
     named
         && (group == 0
             || rows[groups[group].start] / ROWS_PER_SPACE
@@ -220,12 +228,23 @@ impl TabLayout {
         Self::grouped_named(available, rows, selected, false)
     }
 
-    /// `named` reserves a machine's name before its first workspace.
+    #[cfg(test)]
     fn grouped_named(
         available: f32,
         rows: &[usize],
         selected: usize,
         named: bool,
+    ) -> Vec<TabGeometry> {
+        Self::grouped_named_visible(available, rows, selected, named, &vec![false; rows.len()])
+    }
+
+    /// `named` reserves a machine's name before its first workspace.
+    fn grouped_named_visible(
+        available: f32,
+        rows: &[usize],
+        selected: usize,
+        named: bool,
+        visible: &[bool],
     ) -> Vec<TabGeometry> {
         if rows.is_empty() {
             return Vec::new();
@@ -265,24 +284,46 @@ impl TabLayout {
         // down to the same tiny tabs. Every remote session still gets a lip.
         let compact_budget = compact_total.min(content * 0.35);
         let active = &groups[active_group];
-        let active_layout = Self::new(content - compact_budget, active.len());
-        let active_used =
-            active_layout.active_width + active_layout.step * (active.len() - 1) as f32;
+        let active_budget = content - compact_budget;
+        let active_layout = Self::new(active_budget, active.len());
+        let selected_in_group = selected - active.start;
+        let visible = &visible[active.clone()];
+        let active_tabs = if visible
+            .iter()
+            .enumerate()
+            .any(|(i, shown)| i != selected_in_group && *shown)
+        {
+            active_layout.group_geometry(active_budget, selected_in_group, visible)
+        } else {
+            (0..active.len())
+                .map(|i| active_layout.geometry(i, selected_in_group))
+                .collect()
+        };
+        let active_left = active_tabs[0].left;
+        let active_used = active_tabs
+            .iter()
+            .map(|tab| tab.left + tab.width)
+            .fold(active_left, f32::max)
+            - active_left;
         let mut left = 0.0;
         let mut tabs = Vec::with_capacity(rows.len());
         for (group_index, group) in groups.iter().enumerate() {
-            left += label_width + if heads[group_index] { machine_width } else { 0.0 };
+            left += label_width
+                + if heads[group_index] {
+                    machine_width
+                } else {
+                    0.0
+                };
             let width = if group_index == active_group {
                 active_used
             } else {
                 compact_budget * compact_ideal(group.len()) / compact_total
             };
             if group_index == active_group {
-                for position in 0..group.len() {
-                    let mut tab = active_layout.geometry(position, selected - group.start);
-                    tab.left += left - active_layout.start;
-                    tabs.push(tab);
-                }
+                tabs.extend(active_tabs.iter().map(|tab| TabGeometry {
+                    left: tab.left + left - active_left,
+                    ..*tab
+                }));
             } else {
                 let tab_width = if group.len() == 1 {
                     width
@@ -358,6 +399,73 @@ impl TabLayout {
         }
     }
 
+    fn group_geometry(self, available: f32, selected: usize, visible: &[bool]) -> Vec<TabGeometry> {
+        let count = visible.len();
+        if count == 0 {
+            return Vec::new();
+        }
+        let available = available.max(0.0);
+        let widths: Vec<f32> = (0..count)
+            .map(|position| {
+                if position == selected {
+                    self.active_width
+                } else if visible[position] {
+                    (self.active_width + self.inactive_width) / 2.0
+                } else {
+                    self.inactive_width
+                }
+            })
+            .collect();
+        let heights: Vec<f32> = (0..count)
+            .map(|position| {
+                if position == selected {
+                    TAB_HEIGHT
+                } else if visible[position] {
+                    TAB_HEIGHT - 2.0
+                } else {
+                    TAB_HEIGHT - 4.0
+                }
+            })
+            .collect();
+        let uncrowded_used: f32 =
+            widths.iter().sum::<f32>() + TAB_GAP * count.saturating_sub(1) as f32;
+        if uncrowded_used <= available {
+            let mut left = (available - uncrowded_used) / 2.0;
+            return (0..count)
+                .map(|position| {
+                    let tab = TabGeometry {
+                        left,
+                        width: widths[position],
+                        height: heights[position],
+                    };
+                    left += widths[position] + TAB_GAP;
+                    tab
+                })
+                .collect();
+        }
+        let step = if count == 1 {
+            0.0
+        } else {
+            (available - self.active_width) / (count - 1) as f32
+        };
+        (0..count)
+            .map(|position| {
+                let width = widths[position];
+                let left = step * position.min(selected) as f32
+                    + if position > selected {
+                        self.active_width - width + step * (position - selected) as f32
+                    } else {
+                        0.0
+                    };
+                TabGeometry {
+                    left,
+                    width,
+                    height: heights[position],
+                }
+            })
+            .collect()
+    }
+
     fn paint_order(count: usize, selected: usize) -> impl Iterator<Item = usize> {
         (0..selected)
             .chain((selected + 1..count).rev())
@@ -387,23 +495,60 @@ impl TabLayout {
         }
     }
 
-    /// Keep labels, status dots, and click targets out of the overlapping lip.
+    #[cfg(test)]
     fn exposed(tabs: &[TabGeometry], position: usize, selected: usize) -> (f32, f32) {
         let order: Vec<_> = Self::paint_order(tabs.len(), selected).collect();
         Self::exposed_in(tabs, position, &order)
     }
 
+    fn exposed_slots(
+        tabs: &[TabGeometry],
+        selected: usize,
+        hovered: Option<usize>,
+    ) -> Vec<(f32, f32)> {
+        if tabs.is_empty() {
+            return Vec::new();
+        }
+        if hovered.is_none()
+            && tabs.iter().all(|tab| tab.width > 0.)
+            && tabs
+                .windows(2)
+                .all(|w| w[0].left < w[1].left && w[0].left + w[0].width <= w[1].left + w[1].width)
+        {
+            return tabs
+                .iter()
+                .enumerate()
+                .map(|(i, tab)| {
+                    let mut left = tab.left;
+                    let mut right = left + tab.width;
+                    if i < selected {
+                        right = right.min(tabs[i + 1].left);
+                    } else if i > selected {
+                        left = left.max(tabs[i - 1].left + tabs[i - 1].width);
+                    }
+                    (left, (right - left).max(0.))
+                })
+                .collect();
+        }
+        let order = Self::hover_paint_order(tabs.len(), selected, hovered);
+        let mut slots = vec![(0., 0.); tabs.len()];
+        for (rank, &i) in order.iter().enumerate() {
+            slots[i] = Self::exposed_under(tabs, i, &order[rank + 1..]);
+        }
+        slots
+    }
+
+    #[cfg(test)]
     fn exposed_in(tabs: &[TabGeometry], position: usize, order: &[usize]) -> (f32, f32) {
+        let rank = order.iter().position(|&i| i == position).unwrap();
+        Self::exposed_under(tabs, position, &order[rank + 1..])
+    }
+
+    fn exposed_under(tabs: &[TabGeometry], position: usize, above: &[usize]) -> (f32, f32) {
         let tab = tabs[position];
         let mut left = tab.left;
         let mut right = tab.left + tab.width;
-        for other in order
-            .iter()
-            .copied()
-            .skip_while(|&i| i != position)
-            .skip(1)
-            .map(|i| tabs[i])
-        {
+        for other in above.iter().map(|&i| tabs[i]) {
             if other.left >= right || other.left + other.width <= left {
                 continue;
             }
@@ -588,7 +733,6 @@ impl TabMotion {
         }
     }
 }
-
 
 impl Workspace {
     /// Workspace a pointer "next" click lands on: the next occupied workspace
@@ -933,7 +1077,26 @@ impl Workspace {
             self.live_tabs.close_overflow();
         }
         let rows: Vec<_> = entries.iter().map(|(_, row, _)| *row).collect();
-        let layout = TabLayout::grouped_named(available, &rows, selected, named);
+        let viewport_w = canvas_width.max(1.0);
+        let camera_x = self.camera_target[self.active_row];
+        let mut panel_left = 0.0;
+        let mut on_screen = std::collections::HashSet::new();
+        for index in self
+            .row_indices(self.active_row)
+            .filter(|&index| !self.slots[index].closing)
+        {
+            let width = self.slot_width(index, viewport_w);
+            let start = panel_left - camera_x;
+            if (start + width).min(viewport_w) - start.max(0.0) >= 24.0 {
+                on_screen.insert(index);
+            }
+            panel_left += width + GAP;
+        }
+        let visible: Vec<_> = entries
+            .iter()
+            .map(|(index, _, _)| index.is_some_and(|index| on_screen.contains(&index)))
+            .collect();
+        let layout = TabLayout::grouped_named_visible(available, &rows, selected, named, &visible);
         let keys: Vec<u64> = entries
             .iter()
             .map(|(index, row, _)| {
@@ -999,6 +1162,10 @@ impl Workspace {
         self.live_tabs
             .begin_header(track_left, version_header_width(available));
         let paint_order = TabLayout::hover_paint_order(entries.len(), selected, hovered);
+        let resting_slots = TabLayout::exposed_slots(&layout, selected, None);
+        let moving_slots = (hovered.is_some() || geometry != layout)
+            .then(|| TabLayout::exposed_slots(&geometry, selected, hovered));
+        let visible_slots = moving_slots.as_ref().unwrap_or(&resting_slots);
         let mut tab_bodies = Vec::with_capacity(entries.len());
         let mut slots = Vec::with_capacity(entries.len());
         for &position in &paint_order {
@@ -1013,13 +1180,13 @@ impl Workspace {
                 .panel_background(focused)
                 .blend(accent.opacity(if focused { 0.16 } else { 0.05 }));
             let current = geometry[position];
-            let (exposed_left, visible) = TabLayout::exposed_in(&geometry, position, &paint_order);
+            let (exposed_left, visible) = visible_slots[position];
             // The pointer target is the tab's resting slot, except while it is
             // popped: then it is the whole popped body (its final geometry,
             // not the animating one), so the actions at the body's right edge
             // stay reachable and what you see is what you click. The popped
             // body always covers the resting slot, so it cannot flicker.
-            let (rest_left, rest_width) = TabLayout::exposed(&layout, position, selected);
+            let (rest_left, rest_width) = resting_slots[position];
             let (slot_left, slot_width) = if hot {
                 (targets[position].1.left, targets[position].1.width)
             } else {
@@ -1263,7 +1430,9 @@ impl Workspace {
                             }
                         }))
                     })
-                    .tooltip(tab_tooltip(format!("{} · {title}", self.workspace_title(row))).builder())
+                    .tooltip(
+                        tab_tooltip(format!("{} · {title}", self.workspace_title(row))).builder(),
+                    )
                     .when_some(index, |el, index| {
                         let entity = cx.weak_entity();
                         crate::keyboard::press_button(el, move |window, cx| {
@@ -1296,7 +1465,9 @@ impl Workspace {
                     div()
                         .debug_selector(move || format!("workspace-tab-machine-{space}"))
                         .absolute()
-                        .left(px((layout[position].left - label_width - machine_width).max(0.0)))
+                        .left(px(
+                            (layout[position].left - label_width - machine_width).max(0.0)
+                        ))
                         .bottom(px(TAB_FLOAT_GAP))
                         .w(px(machine_width))
                         .h(px(TAB_HEIGHT))
@@ -1308,10 +1479,10 @@ impl Workspace {
                         .text_ellipsis()
                         .text_size(px(11.0))
                         .text_color(Theme::global().TEXT_DIM)
-                        .child(self.row_host(row).map_or_else(
-                            || "Local".to_owned(),
-                            machines::machine_label,
-                        )),
+                        .child(
+                            self.row_host(row)
+                                .map_or_else(|| "Local".to_owned(), machines::machine_label),
+                        ),
                 );
             }
             previous_space = Some(space);

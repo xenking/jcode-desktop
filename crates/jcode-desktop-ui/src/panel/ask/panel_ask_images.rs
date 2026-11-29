@@ -61,10 +61,14 @@ impl Panel {
             .map(|(index, range)| {
                 (
                     range.clone(),
-                    selected[index].and_then(|i| images.get(i))
+                    selected[index]
+                        .and_then(|i| images.get(i))
                         .and_then(TranscriptImage::image_ordinal)
                         .or_else(|| self.gallery_image_ordinal(&shown[range.clone()]))
-                        .map_or_else(|| shown[range.clone()].to_owned(), |number| format!("[#image {number}]")),
+                        .map_or_else(
+                            || shown[range.clone()].to_owned(),
+                            |number| format!("[#image {number}]"),
+                        ),
                     selected[index]
                         .and_then(|i| images.get(i))
                         .and_then(|image| image.preview.clone()),
@@ -98,19 +102,24 @@ impl Panel {
             .filter(|(index, _)| !selected.contains(&Some(*index)))
             .filter(|_| show_extras)
             .map(|(index, image)| {
-                let label = image.image_ordinal().map(|number| format!("[#image {number}]")).or_else(|| image
-                    .data
-                    .strip_prefix("jcode-lazy:")
-                    .filter(|id| id.starts_with("img_"))
-                    .map(|id| format!("[#{id}]"))
+                let label = image
+                    .image_ordinal()
+                    .map(|number| format!("[#image {number}]"))
                     .or_else(|| {
-                        image.label.as_ref().and_then(|text| {
-                            crate::image_chip::image_marker_ranges(text)
-                                .into_iter()
-                                .map(|range| text[range].to_owned())
-                                .find(|marker| marker.starts_with("[#img_"))
-                        })
-                    }))
+                        image
+                            .data
+                            .strip_prefix("jcode-lazy:")
+                            .filter(|id| id.starts_with("img_"))
+                            .map(|id| format!("[#{id}]"))
+                            .or_else(|| {
+                                image.label.as_ref().and_then(|text| {
+                                    crate::image_chip::image_marker_ranges(text)
+                                        .into_iter()
+                                        .map(|range| text[range].to_owned())
+                                        .find(|marker| marker.starts_with("[#img_"))
+                                })
+                            })
+                    })
                     .unwrap_or_else(|| format!("[#image {}]", index + 1));
                 crate::image_chip::chip(
                     image.preview.clone(),

@@ -52,12 +52,12 @@ impl ConnectFailure {
     /// One line naming the machine, the cause and, where useful, the fix.
     pub fn summary(&self, label: &str) -> String {
         match self.kind {
-            FailureKind::Paired(PairedFailure::Unresolved) => format!(
-                "Can't reach {label} (name did not resolve). Is Tailscale or the VPN on?"
-            ),
-            FailureKind::Paired(PairedFailure::Refused) => format!(
-                "Can't reach {label} (connection refused). Is Jcode running there?"
-            ),
+            FailureKind::Paired(PairedFailure::Unresolved) => {
+                format!("Can't reach {label} (name did not resolve). Is Tailscale or the VPN on?")
+            }
+            FailureKind::Paired(PairedFailure::Refused) => {
+                format!("Can't reach {label} (connection refused). Is Jcode running there?")
+            }
             FailureKind::Paired(PairedFailure::TimedOut) => {
                 format!("{label} did not answer in time. It may be asleep or offline.")
             }
@@ -109,12 +109,17 @@ mod tests {
             PairedFailure::TooOld,
             PairedFailure::NoToken,
         ];
-        let lines: std::collections::HashSet<_> =
-            all.iter().map(|kind| failure(*kind).summary("WORK")).collect();
+        let lines: std::collections::HashSet<_> = all
+            .iter()
+            .map(|kind| failure(*kind).summary("WORK"))
+            .collect();
         assert_eq!(lines.len(), all.len());
         for line in &lines {
             assert!(line.contains("WORK"), "{line}");
-            assert!(!line.contains("paired:") && !line.contains("connect_failed"), "{line}");
+            assert!(
+                !line.contains("paired:") && !line.contains("connect_failed"),
+                "{line}"
+            );
         }
     }
 
@@ -130,10 +135,18 @@ mod tests {
 
     #[test]
     fn rejected_credentials_offer_repair_not_retry() {
-        for kind in [PairedFailure::Revoked, PairedFailure::WrongOrigin, PairedFailure::NoToken] {
+        for kind in [
+            PairedFailure::Revoked,
+            PairedFailure::WrongOrigin,
+            PairedFailure::NoToken,
+        ] {
             assert_eq!(failure(kind).action(), FailureAction::Repair);
         }
-        for kind in [PairedFailure::Unresolved, PairedFailure::TimedOut, PairedFailure::TooOld] {
+        for kind in [
+            PairedFailure::Unresolved,
+            PairedFailure::TimedOut,
+            PairedFailure::TooOld,
+        ] {
             assert_eq!(failure(kind).action(), FailureAction::Retry);
         }
     }

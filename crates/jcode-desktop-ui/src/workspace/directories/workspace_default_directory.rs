@@ -1,6 +1,6 @@
 //! The visible local default for Super+Enter, backed by the existing pinned preference.
-use super::*;
 use super::folder_picker::FolderPicker;
+use super::*;
 use gpui::DismissEvent;
 
 impl Workspace {

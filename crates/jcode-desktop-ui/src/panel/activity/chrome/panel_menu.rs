@@ -102,8 +102,7 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !(self.step_rewind_message(true, cx)
-            || self.press_routing_gate(GateKey::Up, window, cx))
+        if !(self.step_rewind_message(true, cx) || self.press_routing_gate(GateKey::Up, window, cx))
         {
             cx.propagate();
         }
@@ -114,9 +113,7 @@ impl Panel {
 mod tests {
     use super::*;
 
-    fn panel(
-        cx: &mut gpui::TestAppContext,
-    ) -> (Entity<Panel>, &mut gpui::VisualTestContext) {
+    fn panel(cx: &mut gpui::TestAppContext) -> (Entity<Panel>, &mut gpui::VisualTestContext) {
         cx.update(crate::bind_workspace_keys);
         cx.add_window_view(|_, cx| {
             Panel::new(

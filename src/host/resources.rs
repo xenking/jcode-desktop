@@ -322,10 +322,9 @@ unsafe extern "C-unwind" fn terminal_release(context: *mut c_void, id: u64) {
         resource.attachments = resource.attachments.saturating_sub(1);
         resource.attachments == 0
     });
-    if remove
-        && let Some(mut resource) = terminals.resources.remove(&id) {
-            let _ = resource.killer.kill();
-        }
+    if remove && let Some(mut resource) = terminals.resources.remove(&id) {
+        let _ = resource.killer.kill();
+    }
 }
 
 fn default_shell() -> String {
@@ -462,10 +461,7 @@ mod tests {
         assert_eq!(host.read(id, 0, &mut []).closed, 0);
         let bytes = collect_until_closed(host, id, 2);
         assert_eq!(bytes, b"buffered-tail");
-        assert_ne!(
-            host.read(id, bytes.len() as u64, &mut []).closed,
-            0
-        );
+        assert_ne!(host.read(id, bytes.len() as u64, &mut []).closed, 0);
         host.release(id);
     }
 

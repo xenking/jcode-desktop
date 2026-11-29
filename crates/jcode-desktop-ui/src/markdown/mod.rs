@@ -33,15 +33,15 @@ use diagram::*;
 use latex::*;
 use parse::*;
 
-pub(crate) use crate::prompt_images::{PromptImage, PromptImages, with_prompt_images};
-pub(crate) use diagram::MediaPreviewHandler;
-pub(crate) use parse::public_transcript;
 #[cfg(test)]
 pub(crate) use crate::prompt_images::take_painted_prompt_thumbnails;
+pub(crate) use crate::prompt_images::{PromptImage, PromptImages, with_prompt_images};
+pub(crate) use diagram::MediaPreviewHandler;
 #[cfg(test)]
 pub(crate) use diagram::mermaid_natural_size;
 #[cfg(test)]
 pub(crate) use parse::parse_count;
+pub(crate) use parse::public_transcript;
 
 type OpenHeading = dyn Fn(&str, &mut gpui::App);
 
@@ -354,7 +354,6 @@ fn file_images_keep_surrounding_prose() {
     );
 }
 
-
 /// A styled inline run. Links are clickable when any are present.
 fn styled_line(
     source: &str,
@@ -434,7 +433,9 @@ fn styled_line_with_avatar(
                                         .id(part_key)
                                         .cursor_pointer()
                                         .text_color(Theme::global().ACCENT_MUTED)
-                                        .on_click(move |_, window, cx| on_link.open_markdown(&target, window, cx))
+                                        .on_click(move |_, window, cx| {
+                                            on_link.open_markdown(&target, window, cx)
+                                        })
                                         .child(label)
                                         .into_any_element()
                                 } else {
@@ -522,7 +523,6 @@ pub(crate) fn capture_painted_font_styles() -> PaintedFontStyles {
 pub(crate) fn take_rendered_prompt_text() -> Vec<String> {
     PAINTED_PROMPT_TEXT.with(|text| std::mem::take(&mut *text.borrow_mut()))
 }
-
 
 /// Render `f` with every occurrence of `terms` marked as a search match.
 pub(crate) fn with_search_terms<R>(terms: &[String], render: impl FnOnce() -> R) -> R {
@@ -661,7 +661,8 @@ fn styled_inline_layout(
         crate::image_chip::image_marker_ranges(&inline.plain)
             .into_iter()
             .filter_map(|range| {
-                if inline.links
+                if inline
+                    .links
                     .iter()
                     .any(|(link, _)| link.start < range.end && range.start < link.end)
                 {
@@ -731,7 +732,10 @@ fn styled_inline_layout(
             ),
         );
     let layout = text.layout().clone();
-    let hover_links = mentions.iter().map(|(range, _)| shift(range.clone())).collect();
+    let hover_links: Vec<_> = mentions
+        .iter()
+        .map(|(range, _)| shift(range.clone()))
+        .collect();
     let child = if inline.links.is_empty() && mentions.is_empty() {
         text.into_any_element()
     } else {
@@ -794,16 +798,24 @@ fn styled_inline_layout(
         };
         interactive.into_any_element()
     };
-    let child = crate::markdown_inline_code::wrap(
-        child,
-        layout.clone(),
-        inline.code_ranges.iter().cloned().map(shift).collect(),
-        hover_links,
-        key.clone(),
-    );
+    let code: Vec<_> = inline.code_ranges.into_iter().map(shift).collect();
+    let underlay = (!code.is_empty() || !hover_links.is_empty()).then(|| {
+        move |layout: &gpui::TextLayout, window: &mut gpui::Window| {
+            crate::markdown_inline_code::paint(layout, &code, &hover_links, window, |_| {});
+        }
+    });
     let image_overlay = images.as_ref().filter(|_| !chips.is_empty()).map(|images| {
-        let keys = markers.iter().map(|(range, _)| inline.plain[range.clone()].to_owned()).collect();
-        crate::image_chip::PositionedChips::new(layout.clone(), chips, key.clone(), keys, images.on_click.clone())
+        let keys = markers
+            .iter()
+            .map(|(range, _)| inline.plain[range.clone()].to_owned())
+            .collect();
+        crate::image_chip::PositionedChips::new(
+            layout.clone(),
+            chips,
+            key.clone(),
+            keys,
+            images.on_click.clone(),
+        )
     });
     #[cfg(test)]
     let capture = PAINTED_FONT_STYLES.with(|slot| {
@@ -811,13 +823,14 @@ fn styled_inline_layout(
             .clone()
             .map(|styles| (inline.plain.clone(), styles))
     });
-    let selectable = text_selection::selectable_with_offsets(
+    let selectable = text_selection::selectable_with_offsets_and_underlay(
         selection.clone(),
         key,
         inline.plain,
         layout.clone(),
         child,
         offsets,
+        underlay,
         cx,
     );
     // The selectable leaf already establishes a relative containing block.
@@ -829,7 +842,9 @@ fn styled_inline_layout(
             .relative()
             .child(selectable)
             .children(image_overlay)
-            .when(avatar, |el| el.child(div().absolute().top_0().left_0().child(assistant_avatar())))
+            .when(avatar, |el| {
+                el.child(div().absolute().top_0().left_0().child(assistant_avatar()))
+            })
             .into_any_element()
     } else {
         selectable
@@ -843,7 +858,9 @@ fn styled_inline_layout(
                 gpui::canvas(
                     |_, _, _| {},
                     move |_, (), window, _| {
-                        styles.borrow_mut().insert(text, window.text_style().font_style);
+                        styles
+                            .borrow_mut()
+                            .insert(text, window.text_style().font_style);
                     },
                 )
                 .absolute(),
@@ -966,7 +983,6 @@ impl PinnedPromptPreview {
             .into_any_element()
     }
 }
-
 
 /// Logical reading order for transcript selection without laying out offscreen rows.
 /// Keys match selectable render leaves, including reasoning namespaces and padded
@@ -1096,7 +1112,10 @@ pub(crate) fn render_prompt(
 
 /// Render a duplicate prompt in its own selection namespace. Pinned overlays
 /// must not reuse the transcript's logical row keys or replace its text leaves.
-#[allow(clippy::too_many_arguments, reason = "render signature carries the row's data")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "render signature carries the row's data"
+)]
 pub(crate) fn render_prompt_with_prefix(
     source: &str,
     row: usize,
@@ -1158,7 +1177,10 @@ pub(crate) fn render_inline_answer(
     )
 }
 
-#[allow(clippy::too_many_arguments, reason = "render signature carries the row's data")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "render signature carries the row's data"
+)]
 pub(crate) fn render_interactive_with_avatar(
     source: &str,
     row: usize,
@@ -1204,7 +1226,10 @@ fn render_with_style(
     )
 }
 
-#[allow(clippy::too_many_arguments, reason = "render signature carries the row's data")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "render signature carries the row's data"
+)]
 fn render_document(
     source: &str,
     row: usize,
@@ -1221,7 +1246,10 @@ fn render_document(
     )
 }
 
-#[allow(clippy::too_many_arguments, reason = "render signature carries the row's data")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "render signature carries the row's data"
+)]
 fn render_document_with_prompt_background(
     source: &str,
     row: usize,

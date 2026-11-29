@@ -22,9 +22,10 @@ fn countdown_ring(progress: f32) -> gpui::AnyElement {
             gpui::canvas(
                 |_, _, _| (),
                 move |bounds, _, window, _| {
-                    for (fraction, color) in
-                        [(1.0, theme.wash(crate::theme::Ink::Accent, 0.18)), (remaining, theme.ACCENT)]
-                    {
+                    for (fraction, color) in [
+                        (1.0, theme.wash(crate::theme::Ink::Accent, 0.18)),
+                        (remaining, theme.ACCENT),
+                    ] {
                         if fraction <= 0.0 {
                             continue;
                         }
@@ -233,7 +234,9 @@ mod tests {
         vcx.executor().advance_clock(COUNTDOWN);
         vcx.run_until_parked();
         vcx.update(|window, _| assert!(other_focus.is_focused(window)));
-        workspace.read_with(vcx, |w, cx| assert!(w.active_modal::<BetaNotice>(cx).is_none()));
+        workspace.read_with(vcx, |w, cx| {
+            assert!(w.active_modal::<BetaNotice>(cx).is_none())
+        });
     }
 
     #[gpui::test]

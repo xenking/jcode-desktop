@@ -405,7 +405,8 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.collections.absorb(result, "could not load collections");
+                this.collections
+                    .absorb(result, "could not load collections");
                 cx.notify();
             });
         })
@@ -432,7 +433,8 @@ impl Workspace {
                 let result = write.await;
                 let _ = this.update(cx, |this, cx| {
                     // The file may hold edits from other windows too.
-                    this.collections.absorb(result, "could not save collections");
+                    this.collections
+                        .absorb(result, "could not save collections");
                     cx.notify();
                 });
             })

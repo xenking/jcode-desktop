@@ -41,8 +41,14 @@ fn editing_fifo_prompt_keeps_fifo_mode(cx: &mut gpui::TestAppContext) {
     vcx.simulate_click(save.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     let sent = drain_commands(&commands);
-    assert!(sent.iter().any(|command| matches!(command, Command::EditQueuedPrompt { prompt_id, .. } if prompt_id == "a")));
-    assert!(!sent.iter().any(|command| matches!(command, Command::SetQueuedPromptMode { .. })));
+    assert!(sent.iter().any(
+        |command| matches!(command, Command::EditQueuedPrompt { prompt_id, .. } if prompt_id == "a")
+    ));
+    assert!(
+        !sent
+            .iter()
+            .any(|command| matches!(command, Command::SetQueuedPromptMode { .. }))
+    );
 }
 
 #[gpui::test]
@@ -55,11 +61,23 @@ fn legacy_fifo_combines_when_batch_is_explicit(cx: &mut gpui::TestAppContext) {
         panel
     });
     panel.update(cx, |panel, cx| {
-        panel.submit_or_queue("first [#image 1]".into(), vec![("image/png".into(), "one".into())], true, cx);
-        panel.submit_or_queue("second [#image 1]".into(), vec![("image/png".into(), "two".into())], true, cx);
+        panel.submit_or_queue(
+            "first [#image 1]".into(),
+            vec![("image/png".into(), "one".into())],
+            true,
+            cx,
+        );
+        panel.submit_or_queue(
+            "second [#image 1]".into(),
+            vec![("image/png".into(), "two".into())],
+            true,
+            cx,
+        );
         panel.interrupt_queue_section(jcode_sdk::api::QueuedPromptMode::Queue, cx);
     });
-    assert!(matches!(commands.try_recv(), Ok(Command::Send { content, images, .. }) if content == "first [#image 1]\n\nsecond [#image 2]" && images.len() == 2 && images[0].1 == "one" && images[1].1 == "two"));
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::Send { content, images, .. }) if content == "first [#image 1]\n\nsecond [#image 2]" && images.len() == 2 && images[0].1 == "one" && images[1].1 == "two")
+    );
     assert!(commands.try_recv().is_err());
 }
 
@@ -73,12 +91,24 @@ fn legacy_fifo_does_not_merge_without_explicit_batch(cx: &mut gpui::TestAppConte
         panel
     });
     panel.update(cx, |panel, cx| {
-        panel.submit_or_queue("first".into(), vec![("image/png".into(), "one".into())], true, cx);
-        panel.submit_or_queue("second".into(), vec![("image/png".into(), "two".into())], true, cx);
+        panel.submit_or_queue(
+            "first".into(),
+            vec![("image/png".into(), "one".into())],
+            true,
+            cx,
+        );
+        panel.submit_or_queue(
+            "second".into(),
+            vec![("image/png".into(), "two".into())],
+            true,
+            cx,
+        );
         panel.status = "idle".into();
         panel.send_queued_prompts(cx);
     });
-    assert!(matches!(commands.try_recv(), Ok(Command::Send { content, images, .. }) if content == "first" && images[0].1 == "one"));
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::Send { content, images, .. }) if content == "first" && images[0].1 == "one")
+    );
     panel.read_with(cx, |panel, _| {
         assert_eq!(panel.prompt_queue.prompts.len(), 1);
         assert_eq!(panel.prompt_queue.prompts[0].content, "second");
@@ -108,18 +138,31 @@ fn ctrl_enter_queues_two_fifo_prompts_until_explicit_batch(cx: &mut gpui::TestAp
         vcx.simulate_keystrokes("ctrl-enter");
     }
     vcx.run_until_parked();
-    let prompts: Vec<_> = (0..2).map(|_| match commands.try_recv().unwrap() {
-        Command::QueuePrompt { prompt, .. } => prompt,
-        _ => panic!("expected queue command"),
-    }).collect();
-    assert_eq!(prompts.iter().map(|p| p.content.as_str()).collect::<Vec<_>>(), ["first", "second"]);
+    let prompts: Vec<_> = (0..2)
+        .map(|_| match commands.try_recv().unwrap() {
+            Command::QueuePrompt { prompt, .. } => prompt,
+            _ => panic!("expected queue command"),
+        })
+        .collect();
+    assert_eq!(
+        prompts
+            .iter()
+            .map(|p| p.content.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "second"]
+    );
     assert!(prompts.iter().all(|p| p.mode == Queue));
-    assert!(commands.try_recv().is_err(), "queueing does not interrupt or batch");
+    assert!(
+        commands.try_recv().is_err(),
+        "queueing does not interrupt or batch"
+    );
     assert!(vcx.debug_bounds("queue-section-fifo").is_some());
     let send = vcx.debug_bounds("queue-send-all-fifo").expect("send batch");
     vcx.simulate_click(send.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
-    assert!(matches!(commands.try_recv(), Ok(Command::InterruptQueuedPrompts { ids, .. }) if ids == prompts.iter().map(|p| p.client_id.clone()).collect::<Vec<_>>()));
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::InterruptQueuedPrompts { ids, .. }) if ids == prompts.iter().map(|p| p.client_id.clone()).collect::<Vec<_>>())
+    );
 }
 
 #[gpui::test]
@@ -527,7 +570,9 @@ fn remote_and_steered_queue_images_use_same_chip(cx: &mut gpui::TestAppContext) 
 
 #[test]
 fn queue_edit_rejects_unrestorable_attachments() {
-    let attachment = jcode_sdk::api::Attachment::PastedText { text: "must not disappear".into() };
+    let attachment = jcode_sdk::api::Attachment::PastedText {
+        text: "must not disappear".into(),
+    };
     assert!(Files::restorable(&[attachment]).is_none());
 }
 
@@ -648,7 +693,7 @@ fn pending_connection_prompts_remain_separate_daemon_turns(cx: &mut gpui::TestAp
                 images: vec![],
                 files: vec![],
                 after_yield: true,
-            fifo_queue: false,
+                fifo_queue: false,
                 send_now: false,
             },
             QueuedPrompt {
@@ -657,7 +702,7 @@ fn pending_connection_prompts_remain_separate_daemon_turns(cx: &mut gpui::TestAp
                 images: vec![],
                 files: vec![],
                 after_yield: true,
-            fifo_queue: false,
+                fifo_queue: false,
                 send_now: false,
             },
         ];
@@ -902,7 +947,9 @@ fn split_queue_offers_explicit_batch_across_both_sections(cx: &mut gpui::TestApp
     let batch = vcx.debug_bounds("queue-send-batch").expect("batch action");
     vcx.simulate_click(batch.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
-    assert!(matches!(commands.try_recv(), Ok(Command::InterruptQueuedPrompts { ids, .. }) if ids == ["a", "b", "c"]));
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::InterruptQueuedPrompts { ids, .. }) if ids == ["a", "b", "c"])
+    );
     assert!(commands.try_recv().is_err());
 }
 
@@ -920,7 +967,9 @@ fn batch_does_not_send_a_prompt_edited_by_another_client(cx: &mut gpui::TestAppC
     let batch = vcx.debug_bounds("queue-send-batch").expect("batch action");
     vcx.simulate_click(batch.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
-    assert!(matches!(commands.try_recv(), Ok(Command::InterruptQueuedPrompts { ids, .. }) if ids == ["steer", "image"]));
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::InterruptQueuedPrompts { ids, .. }) if ids == ["steer", "image"])
+    );
     assert!(commands.try_recv().is_err());
 }
 
@@ -1011,9 +1060,7 @@ fn enter_with_text_sends_only_the_new_prompt_and_keeps_after_yield_queued(
 }
 
 #[gpui::test]
-fn enter_while_pending_promotes_only_the_new_prompt_once_connected(
-    cx: &mut gpui::TestAppContext,
-) {
+fn enter_while_pending_promotes_only_the_new_prompt_once_connected(cx: &mut gpui::TestAppContext) {
     cx.update(crate::input::bind_keys);
     let (bridge, commands) = crate::harness::spawn_recording();
     let (panel, vcx) = cx.add_window_view(|_, cx| {
@@ -1033,7 +1080,10 @@ fn enter_while_pending_promotes_only_the_new_prompt_once_connected(
     panel.update(vcx, |p, cx| {
         p.attach_startup_session(attached_session("session-ready"), cx);
         p.status = "running".into();
-        p.apply(&event(json!({"ev":"queued_prompts", "session_id":"session-ready", "prompts":[]})), cx);
+        p.apply(
+            &event(json!({"ev":"queued_prompts", "session_id":"session-ready", "prompts":[]})),
+            cx,
+        );
         p.load_history(vec![], vec![], cx);
     });
     vcx.run_until_parked();
@@ -1046,8 +1096,14 @@ fn enter_while_pending_promotes_only_the_new_prompt_once_connected(
         })
         .collect();
     assert_eq!(queued.len(), 2, "both prompts reach the daemon queue");
-    let after_yield = queued.iter().find(|p| p.content == "after yield prompt").unwrap();
-    let now = queued.iter().find(|p| p.content == "send this now").unwrap();
+    let after_yield = queued
+        .iter()
+        .find(|p| p.content == "after yield prompt")
+        .unwrap();
+    let now = queued
+        .iter()
+        .find(|p| p.content == "send this now")
+        .unwrap();
     assert_eq!(after_yield.mode, jcode_sdk::api::QueuedPromptMode::Queue);
     let interrupts: Vec<_> = sent
         .iter()

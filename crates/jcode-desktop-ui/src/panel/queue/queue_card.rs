@@ -6,7 +6,6 @@ const SEND: &[u8] = include_bytes!("../../../../../assets/icons/arrow-up.svg");
 const PENCIL: &[u8] = include_bytes!("../../../../../assets/icons/pencil.svg");
 const TRASH: &[u8] = include_bytes!("../../../../../assets/icons/trash.svg");
 
-
 /// The prompt row whose action menu is open.
 enum CardRow {
     Remote { id: String, index: usize },
@@ -154,7 +153,11 @@ impl Panel {
         let steered = self.queue_section(QueuedPromptMode::Steer, cx);
         let after_yield = self.queue_section(QueuedPromptMode::AfterYield, cx);
         let fifo = self.queue_section(QueuedPromptMode::Queue, cx);
-        let split = [steered.is_some(), after_yield.is_some(), fifo.is_some()].into_iter().filter(|present| *present).count() > 1;
+        let split = [steered.is_some(), after_yield.is_some(), fifo.is_some()]
+            .into_iter()
+            .filter(|present| *present)
+            .count()
+            > 1;
         if steered.is_none() && after_yield.is_none() && fifo.is_none() {
             return None;
         }
@@ -242,11 +245,10 @@ impl Panel {
             .pending_remote
             .iter()
             .filter(|prompt| prompt.mode == mode);
-        let local = queue
-            .prompts
-            .iter()
-            .enumerate()
-            .filter(|(_, prompt)| Delivery::mode(prompt.after_yield, prompt.fifo_queue) == mode);
+        let local =
+            queue.prompts.iter().enumerate().filter(|(_, prompt)| {
+                Delivery::mode(prompt.after_yield, prompt.fifo_queue) == mode
+            });
         let orphan_edit = queue.queued_edit.as_ref().filter(|edit| {
             Delivery::mode(edit.after_yield, edit.fifo_queue) == mode
                 && matches!(&edit.target, QueueEditTarget::Remote(id)
@@ -573,11 +575,9 @@ impl Panel {
         let id = prompt.client_id.clone();
         let row_index = index.unwrap_or(0);
         if !pending
-            && let Some(edit) = self
-                .prompt_queue
-                .queued_edit
-                .as_ref()
-                .filter(|edit| matches!(&edit.target, QueueEditTarget::Remote(edit_id) if *edit_id == id))
+            && let Some(edit) = self.prompt_queue.queued_edit.as_ref().filter(
+                |edit| matches!(&edit.target, QueueEditTarget::Remote(edit_id) if *edit_id == id),
+            )
         {
             return self.queue_edit_row(
                 edit,
@@ -599,7 +599,8 @@ impl Panel {
             && !self.prompt_queue.remote_removing.contains(&id);
         let editing_supported = self.prompt_queue.remote_editing_supported;
         let failed = self.prompt_queue.remote_failures.contains_key(&id);
-        let can_send = !pending && self.queue_connection_ready() && self.queued_remote_sendable(prompt);
+        let can_send =
+            !pending && self.queue_connection_ready() && self.queued_remote_sendable(prompt);
         let group: SharedString = format!("queue-row-remote-{id}").into();
         div()
             .id(SharedString::from(format!("daemon-queued-{id}")))
@@ -708,20 +709,23 @@ impl Panel {
                             }),
                         ))
                     })
-                    .when(mutations && editing_supported && !pending && !prompt.editing, |el| {
-                        el.child(queue_row_action(
-                            SharedString::from(format!("remote-queue-edit-{row_index}")),
-                            PENCIL,
-                            "Edit",
-                            group.clone(),
-                            selected,
-                            cx.listener(move |this, _, window, cx| {
-                                this.prompt_queue.card_menu = None;
-                                this.begin_queued_prompt_edit(row_index, window, cx);
-                                cx.stop_propagation();
-                            }),
-                        ))
-                    })
+                    .when(
+                        mutations && editing_supported && !pending && !prompt.editing,
+                        |el| {
+                            el.child(queue_row_action(
+                                SharedString::from(format!("remote-queue-edit-{row_index}")),
+                                PENCIL,
+                                "Edit",
+                                group.clone(),
+                                selected,
+                                cx.listener(move |this, _, window, cx| {
+                                    this.prompt_queue.card_menu = None;
+                                    this.begin_queued_prompt_edit(row_index, window, cx);
+                                    cx.stop_propagation();
+                                }),
+                            ))
+                        },
+                    )
                     .when(!pending && mutations, |el| {
                         el.child(queue_row_action(
                             SharedString::from(format!("remote-queue-delete-{row_index}")),
@@ -827,7 +831,11 @@ impl Panel {
                     .children(
                         [
                             (QueuedPromptMode::Steer, "queue-edit-mode-steer", "Steer"),
-                            (QueuedPromptMode::AfterYield, "queue-edit-mode-after-yield", "After yield"),
+                            (
+                                QueuedPromptMode::AfterYield,
+                                "queue-edit-mode-after-yield",
+                                "After yield",
+                            ),
                             (QueuedPromptMode::Queue, "queue-edit-mode-fifo", "Queue"),
                         ]
                         .map(|(mode, selector, label)| {
@@ -845,14 +853,17 @@ impl Panel {
                                     cx.stop_propagation();
                                 }),
                             )
-                            .bg(if Delivery::mode(edit.after_yield, edit.fifo_queue) == mode {
-                                theme.TOOL_BG
-                            } else {
-                                theme.QUOTE_BG
-                            })
-                            .when(Delivery::mode(edit.after_yield, edit.fifo_queue) == mode, |el| {
-                                el.text_color(theme.TEXT)
-                            })
+                            .bg(
+                                if Delivery::mode(edit.after_yield, edit.fifo_queue) == mode {
+                                    theme.TOOL_BG
+                                } else {
+                                    theme.QUOTE_BG
+                                },
+                            )
+                            .when(
+                                Delivery::mode(edit.after_yield, edit.fifo_queue) == mode,
+                                |el| el.text_color(theme.TEXT),
+                            )
                             .when(saving, |el| el.opacity(0.6))
                         }),
                     )
@@ -889,8 +900,6 @@ impl Panel {
             .into_any_element()
     }
 }
-
-
 
 struct QueueActionTooltip(&'static str);
 

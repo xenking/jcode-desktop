@@ -55,8 +55,7 @@ impl PromptInput {
             .sum::<usize>();
         let changed = (span.start + prefix_len)..span.end;
         let next_end = span.start + replacement.len();
-        let follows_voice =
-            self.sel.range == (span.end..span.end) && self.sel.marked.is_none();
+        let follows_voice = self.sel.range == (span.end..span.end) && self.sel.marked.is_none();
         self.sel.range = rebase_range(&self.sel.range, &changed, next_end);
         if follows_voice {
             self.sel.range = next_end..next_end;

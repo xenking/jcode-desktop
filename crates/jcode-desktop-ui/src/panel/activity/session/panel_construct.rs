@@ -201,8 +201,12 @@ impl Panel {
         });
         let fixture = screenshot_fixture_for(&session_id);
         let tool_card_fixture = crate::harness::screenshot_mode()
-            && matches!(fixture.as_deref(), Some("tool-cards" | "tool-cards-details"));
-        let (mut fixture_tool_durations, mut fixture_tool_wall_times) = demo_tool_times(fixture.as_deref());
+            && matches!(
+                fixture.as_deref(),
+                Some("tool-cards" | "tool-cards-details")
+            );
+        let (mut fixture_tool_durations, mut fixture_tool_wall_times) =
+            demo_tool_times(fixture.as_deref());
         let (items, fixture_codemode_summaries) = if tool_card_fixture {
             let history = codemode_card::screenshot_history();
             let codemode = codemode_card::history_summaries(&history).collect();
@@ -212,7 +216,10 @@ impl Panel {
                     fixture_tool_durations.insert(id, duration);
                 }
             }
-            (crate::panel::history_items::build(history, Vec::new()).0, codemode)
+            (
+                crate::panel::history_items::build(history, Vec::new()).0,
+                codemode,
+            )
         } else {
             (demo_items(fixture.as_deref()), HashMap::new())
         };
@@ -222,9 +229,13 @@ impl Panel {
         // collapsed rows.
         let expanded_regions =
             if tool_card_fixture && fixture.as_deref() == Some("tool-cards-details") {
-                HashSet::from(["fixture-codemode-multi".into(), "codemode-calls:fixture-codemode-multi".into()])
+                HashSet::from([
+                    "fixture-codemode-multi".into(),
+                    "codemode-calls:fixture-codemode-multi".into(),
+                ])
             } else if crate::harness::screenshot_mode()
-                && (expandable::Regions::screenshot_expanded() || fixture.as_deref() == Some("btw-clean-expanded"))
+                && (expandable::Regions::screenshot_expanded()
+                    || fixture.as_deref() == Some("btw-clean-expanded"))
             {
                 expandable::Regions::all(&items)
             } else {
@@ -252,7 +263,10 @@ impl Panel {
             "idle"
         };
         if crate::harness::screenshot_mode()
-            && matches!(fixture.as_deref(), Some("btw-normal" | "btw-clean-expanded"))
+            && matches!(
+                fixture.as_deref(),
+                Some("btw-normal" | "btw-clean-expanded")
+            )
         {
             let panel = cx.weak_entity();
             cx.defer(move |cx| {
@@ -362,7 +376,9 @@ impl Panel {
             #[cfg(test)]
             animate_stream_in_tests: false,
             sound_events: crate::sound_events::SoundEvents::default(),
-            activity_spinner: cx.new(|cx| activity::Spinner::for_panel(Self::activity_readings(&activity_owner), cx)),
+            activity_spinner: cx.new(|cx| {
+                activity::Spinner::for_panel(Self::activity_readings(&activity_owner), cx)
+            }),
             swarm_workers: Vec::new(),
             background_jobs: Default::default(),
             pending_awaits: Vec::new(),
@@ -379,17 +395,21 @@ impl Panel {
             swarm_marks: Default::default(),
             swarm_usage: Default::default(),
             swarm_row_focus: Default::default(),
-            latest_activity_spinner: cx
-                .new(|cx| activity::Spinner::for_panel(Self::activity_readings(&activity_owner), cx)),
-            tab_outline: cx.new(|cx| tab_outline::TabOutline::new(
+            latest_activity_spinner: cx.new(|cx| {
+                activity::Spinner::for_panel(Self::activity_readings(&activity_owner), cx)
+            }),
+            tab_outline: cx.new(|cx| {
+                tab_outline::TabOutline::new(
                     Live::of(&activity_owner, |panel: &Panel, _| panel.tab_ring()),
                     cx,
-                )),
+                )
+            }),
             // The completed-plan fixture shows a turn that finished unseen.
             finished_unseen: crate::harness::screenshot_mode()
                 && fixture.as_deref() == Some("todos-completed"),
-            sidebar_spinner: cx
-                .new(|cx| activity::Spinner::for_sidebar(Self::activity_readings(&activity_owner), cx)),
+            sidebar_spinner: cx.new(|cx| {
+                activity::Spinner::for_sidebar(Self::activity_readings(&activity_owner), cx)
+            }),
             surface_focused: true,
             input,
             voice: voice_state::VoiceState::default(),
@@ -414,7 +434,10 @@ impl Panel {
             focus_handle,
             rewind_selection: None,
             transcript_list,
-            clean_chat_override: match fixture.as_deref().filter(|_| crate::harness::screenshot_mode()) {
+            clean_chat_override: match fixture
+                .as_deref()
+                .filter(|_| crate::harness::screenshot_mode())
+            {
                 Some("external-dm-clean" | "btw-clean" | "btw-clean-expanded") => Some(true),
                 Some("btw-normal") => Some(false),
                 Some("external-dm") => Some(false),
@@ -479,6 +502,7 @@ impl Panel {
             applet_rows: Vec::new(),
             applet_rows_version: 0,
             transcript_derived: None,
+            todo_progress: Default::default(),
             control_reveal: None,
             tool_started: HashMap::new(),
             tool_durations: fixture_tool_durations,
@@ -554,7 +578,9 @@ impl Panel {
                                     || (!queued && this.has_visible_queued_prompts())
                                 {
                                     let restore = match kind {
-                                        crate::input::SubmissionKind::Skill(name) => Some(this.active_skill.replace(name)),
+                                        crate::input::SubmissionKind::Skill(name) => {
+                                            Some(this.active_skill.replace(name))
+                                        }
                                         _ => None,
                                     };
                                     this.submit_or_queue_with_files(

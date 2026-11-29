@@ -434,7 +434,17 @@ fn render_frames_probe_filesystem_counts(cx: &mut gpui::TestAppContext) {
         let after_expiry = frame_probes(&workspace, vcx, 3);
         eprintln!(
             "FS-PROBES cold(window+settle): main={} background={} | warm 3 frames: main={} bg={} renders={} | ttl-expired 1 frame: main={} bg={} renders={} | next 3 frames: main={} bg={} renders={}",
-            cold.0, cold.1, warm.0, warm.1, warm.2, expired.0, expired.1, expired.2, after_expiry.0, after_expiry.1, after_expiry.2
+            cold.0,
+            cold.1,
+            warm.0,
+            warm.1,
+            warm.2,
+            expired.0,
+            expired.1,
+            expired.2,
+            after_expiry.0,
+            after_expiry.1,
+            after_expiry.2
         );
         // Render never reads the disk. The probes still run, on the background
         // executor, once per cold key and once per expired key.

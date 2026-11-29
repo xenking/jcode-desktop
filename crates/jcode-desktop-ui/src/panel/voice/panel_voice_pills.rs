@@ -1,7 +1,6 @@
 //! Compact concrete-action evidence, independent of the optional detailed trace.
 use super::*;
 
-
 /// Rows shown before the "+N" chip. Details lists every action.
 const COMPACT_ROWS: usize = 3;
 
@@ -23,10 +22,13 @@ impl Panel {
                 .font_family(theme.FONT_MONO)
                 .text_size(px(10.))
                 .text_color(theme.TEXT_DIM)
-                .tooltip(move |_, cx| cx.new(|_| super::meter::RowsTooltip {
-                    title: "Voice cost estimate".into(),
-                    rows: tooltip.clone(),
-                }).into())
+                .tooltip(move |_, cx| {
+                    cx.new(|_| super::meter::RowsTooltip {
+                        title: "Voice cost estimate".into(),
+                        rows: tooltip.clone(),
+                    })
+                    .into()
+                })
                 .child(cost_summary(trace, waiting)),
         )
     }
@@ -57,7 +59,11 @@ impl Panel {
                 index + 1,
                 pill.label,
                 pill.score,
-                if pill.winner { " · Selected route" } else { "" }
+                if pill.winner {
+                    " · Selected route"
+                } else {
+                    ""
+                }
             );
             let winner = pill.winner;
             div()
@@ -67,7 +73,13 @@ impl Panel {
                 .items_center()
                 .gap(px(6.))
                 .min_w_0()
-                .tooltip(move |_, cx| cx.new(|_| crate::components::Tooltip::header_text(tooltip.clone()).debug_selector("voice-shortcut-tooltip")).into())
+                .tooltip(move |_, cx| {
+                    cx.new(|_| {
+                        crate::components::Tooltip::header_text(tooltip.clone())
+                            .debug_selector("voice-shortcut-tooltip")
+                    })
+                    .into()
+                })
                 .child(
                     div()
                         .debug_selector(move || format!("voice-action-rank-{}", index + 1))

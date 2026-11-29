@@ -361,8 +361,7 @@ fn account_routes() -> Vec<jcode_sdk::ModelRouteInfo> {
         .map(|label| jcode_sdk::ModelRouteInfo {
             account: Some(format!("claude:{label}")),
             icon: Some(
-                jcode_session_types::account_icon::account_icon(label, None)
-                    .replace("🦊", "🚀"),
+                jcode_session_types::account_icon::account_icon(label, None).replace("🦊", "🚀"),
             ),
             speed_options: Vec::new(),
             reasoning_efforts: None,
@@ -396,7 +395,10 @@ fn the_same_model_lists_one_route_per_account_and_marks_the_serving_one(
         input.set_current_account(Some("claude:claude-fox".into()), cx);
         input.set_content("/model ".into(), cx);
         let rows = input.command_suggestions();
-        let models: Vec<_> = rows.iter().filter(|row| row.value.starts_with("/model ")).collect();
+        let models: Vec<_> = rows
+            .iter()
+            .filter(|row| row.value.starts_with("/model "))
+            .collect();
         assert_eq!(models.len(), 3, "one selectable route per account");
         let specs: HashSet<_> = models.iter().map(|row| row.value.clone()).collect();
         assert_eq!(specs.len(), 3, "each account has its own spec");
@@ -413,8 +415,8 @@ fn the_same_model_lists_one_route_per_account_and_marks_the_serving_one(
     vcx.run_until_parked();
     let icons: Vec<_> = (0..12)
         .filter_map(|index| {
-            let selector =
-                Box::leak(format!("model-picker-account-icon-{index}").into_boxed_str()) as &'static str;
+            let selector = Box::leak(format!("model-picker-account-icon-{index}").into_boxed_str())
+                as &'static str;
             vcx.debug_bounds(selector)
         })
         .collect();
@@ -422,17 +424,30 @@ fn the_same_model_lists_one_route_per_account_and_marks_the_serving_one(
     let active_marks = (0..12)
         .filter(|index| {
             let selector =
-                Box::leak(format!("model-picker-account-active-{index}").into_boxed_str()) as &'static str;
+                Box::leak(format!("model-picker-account-active-{index}").into_boxed_str())
+                    as &'static str;
             vcx.debug_bounds(selector).is_some()
         })
         .count();
-    assert_eq!(active_marks, 1, "only the serving account's group says active");
+    assert_eq!(
+        active_marks, 1,
+        "only the serving account's group says active"
+    );
     for index in 0..12 {
-        let label = Box::leak(format!("model-picker-group-label-{index}").into_boxed_str()) as &'static str;
-        let icon = Box::leak(format!("model-picker-account-icon-{index}").into_boxed_str()) as &'static str;
+        let label =
+            Box::leak(format!("model-picker-group-label-{index}").into_boxed_str()) as &'static str;
+        let icon = Box::leak(format!("model-picker-account-icon-{index}").into_boxed_str())
+            as &'static str;
         if let (Some(label), Some(icon)) = (vcx.debug_bounds(label), vcx.debug_bounds(icon)) {
-            assert!(icon.right() <= label.left(), "icon first: {icon:?} {label:?}");
-            assert_eq!(icon.top() < label.bottom() && label.top() < icon.bottom(), true, "one line");
+            assert!(
+                icon.right() <= label.left(),
+                "icon first: {icon:?} {label:?}"
+            );
+            assert_eq!(
+                icon.top() < label.bottom() && label.top() < icon.bottom(),
+                true,
+                "one line"
+            );
         }
     }
 }
@@ -442,7 +457,13 @@ fn every_account_group_and_the_serving_marker_are_reachable_in_a_short_window(
     cx: &mut gpui::TestAppContext,
 ) {
     cx.update(crate::input::bind_keys);
-    let labels = ["claude-otter", "claude-fox", "claude-panda", "claude-hare", "claude-wren"];
+    let labels = [
+        "claude-otter",
+        "claude-fox",
+        "claude-panda",
+        "claude-hare",
+        "claude-wren",
+    ];
     let routes: Vec<_> = labels
         .into_iter()
         .flat_map(|label| {
@@ -488,11 +509,16 @@ fn every_account_group_and_the_serving_marker_are_reachable_in_a_short_window(
     let on_screen = (0..rows)
         .filter(|index| visible(vcx, format!("model-picker-group-label-{index}")).is_some())
         .count();
-    assert!(on_screen < labels.len(), "the window must be too short to show every group");
+    assert!(
+        on_screen < labels.len(),
+        "the window must be too short to show every group"
+    );
     for step in 0..rows {
         vcx.update(|window, cx| window.draw(cx).clear(cx));
         let viewport = vcx.debug_bounds("slash-command-scroll").expect("list");
-        let focus = vcx.debug_bounds("picker-keyboard-focus").expect("a highlighted row");
+        let focus = vcx
+            .debug_bounds("picker-keyboard-focus")
+            .expect("a highlighted row");
         assert!(
             focus.top() >= viewport.top() && focus.bottom() <= viewport.bottom(),
             "step {step}: the highlighted row is outside the list: {focus:?} in {viewport:?}"
@@ -506,29 +532,42 @@ fn every_account_group_and_the_serving_marker_are_reachable_in_a_short_window(
         vcx.simulate_keystrokes("down");
         vcx.run_until_parked();
     }
-    assert_eq!(headers.len(), labels.len(), "groups that were ever on screen: {headers:?}");
-    assert!(active_seen, "the serving account's marker never came into view");
+    assert_eq!(
+        headers.len(),
+        labels.len(),
+        "groups that were ever on screen: {headers:?}"
+    );
+    assert!(
+        active_seen,
+        "the serving account's marker never came into view"
+    );
 }
 
 #[gpui::test]
 fn the_wheel_scrolls_the_model_list_down_to_its_last_account_group(cx: &mut gpui::TestAppContext) {
-    let routes: Vec<_> = ["claude-otter", "claude-fox", "claude-panda", "claude-hare", "claude-wren"]
-        .into_iter()
-        .flat_map(|label| {
-            ["claude-opus-4-8", "claude-sonnet-5-5"].map(|model| jcode_sdk::ModelRouteInfo {
-                account: Some(format!("claude:{label}")),
-                icon: Some("🦊".into()),
-                speed_options: Vec::new(),
-                reasoning_efforts: None,
-                model: model.into(),
-                provider: "Anthropic".into(),
-                api_method: format!("claude-oauth@{label}"),
-                available: true,
-                detail: String::new(),
-                usage: None,
-            })
+    let routes: Vec<_> = [
+        "claude-otter",
+        "claude-fox",
+        "claude-panda",
+        "claude-hare",
+        "claude-wren",
+    ]
+    .into_iter()
+    .flat_map(|label| {
+        ["claude-opus-4-8", "claude-sonnet-5-5"].map(|model| jcode_sdk::ModelRouteInfo {
+            account: Some(format!("claude:{label}")),
+            icon: Some("🦊".into()),
+            speed_options: Vec::new(),
+            reasoning_efforts: None,
+            model: model.into(),
+            provider: "Anthropic".into(),
+            api_method: format!("claude-oauth@{label}"),
+            available: true,
+            detail: String::new(),
+            usage: None,
         })
-        .collect();
+    })
+    .collect();
     let (fixture, vcx) = cx.add_window_view(|_, cx| {
         Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
     });
@@ -543,10 +582,18 @@ fn the_wheel_scrolls_the_model_list_down_to_its_last_account_group(cx: &mut gpui
     vcx.update(|window, cx| window.draw(cx).clear(cx));
     let viewport = vcx.debug_bounds("slash-command-scroll").expect("list");
     let last_group = input.read_with(vcx, |input, _| {
-        input.command_suggestions().iter().rposition(|row| row.header.is_some()).expect("groups")
+        input
+            .command_suggestions()
+            .iter()
+            .rposition(|row| row.header.is_some())
+            .expect("groups")
     });
-    let label = Box::leak(format!("model-picker-group-label-{last_group}").into_boxed_str()) as &'static str;
-    assert!(vcx.debug_bounds(label).is_none(), "the last group starts below the fold");
+    let label = Box::leak(format!("model-picker-group-label-{last_group}").into_boxed_str())
+        as &'static str;
+    assert!(
+        vcx.debug_bounds(label).is_none(),
+        "the last group starts below the fold"
+    );
     let mut reached = false;
     for _ in 0..40 {
         vcx.simulate_event(gpui::ScrollWheelEvent {
@@ -556,12 +603,18 @@ fn the_wheel_scrolls_the_model_list_down_to_its_last_account_group(cx: &mut gpui
         });
         vcx.run_until_parked();
         vcx.update(|window, cx| window.draw(cx).clear(cx));
-        if vcx.debug_bounds(label).is_some_and(|bounds| bounds.bottom() <= viewport.bottom()) {
+        if vcx
+            .debug_bounds(label)
+            .is_some_and(|bounds| bounds.bottom() <= viewport.bottom())
+        {
             reached = true;
             break;
         }
     }
-    assert!(reached, "the wheel never brought the last group's header into view");
+    assert!(
+        reached,
+        "the wheel never brought the last group's header into view"
+    );
 }
 
 #[gpui::test]

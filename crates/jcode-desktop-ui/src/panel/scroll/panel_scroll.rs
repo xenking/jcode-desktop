@@ -26,7 +26,11 @@ impl Panel {
         cx.notify();
     }
 
-    pub(crate) fn schedule_transcript_wheel_frame(&mut self, window: &Window, cx: &mut Context<Self>) {
+    pub(crate) fn schedule_transcript_wheel_frame(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.transcript_wheel_frame.is_none() || self.transcript_wheel_frame_pending {
             return;
         }
@@ -58,7 +62,11 @@ impl Panel {
         self.advance_transcript_wheel_by(Duration::from_millis(16), cx)
     }
 
-    pub(crate) fn advance_transcript_wheel_by(&mut self, elapsed: Duration, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn advance_transcript_wheel_by(
+        &mut self,
+        elapsed: Duration,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if elapsed.is_zero() {
             cx.notify();
             return true;

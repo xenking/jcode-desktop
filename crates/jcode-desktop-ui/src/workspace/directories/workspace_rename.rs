@@ -123,9 +123,20 @@ impl Workspace {
         let title = target.read(cx).folder_title();
         let workspace = cx.weak_entity();
         self.modal_layer.update(cx, |layer, cx| {
-            layer.toggle(window, cx, |_, cx| Rename::new(Box::new(move |target, title, app| {
-                workspace.update(app, |workspace, cx| workspace.send_rename(target, title, cx)).ok()
-            }), target, title, cx))
+            layer.toggle(window, cx, |_, cx| {
+                Rename::new(
+                    Box::new(move |target, title, app| {
+                        workspace
+                            .update(app, |workspace, cx| {
+                                workspace.send_rename(target, title, cx)
+                            })
+                            .ok()
+                    }),
+                    target,
+                    title,
+                    cx,
+                )
+            })
         });
     }
 

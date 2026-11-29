@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Task, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
+    px,
 };
 use jcode_desktop_model::markdown_file::{self, LinkTarget};
 
@@ -75,15 +76,16 @@ impl FilePanel {
                 .background_executor()
                 .spawn(async move {
                     let loaded = jcode_desktop_model::text_buffer::load(&requested);
-                    let document = loaded
-                        .as_ref()
-                        .ok()
-                        .filter(|_| supports_preview)
-                        .and_then(|file| {
-                            let snapshot = file.buffer.snapshot();
-                            (snapshot.byte_len() <= MAX_MARKDOWN_PREVIEW_BYTES)
-                                .then(|| markdown::FileDocument::parse(&snapshot.text()))
-                        });
+                    let document =
+                        loaded
+                            .as_ref()
+                            .ok()
+                            .filter(|_| supports_preview)
+                            .and_then(|file| {
+                                let snapshot = file.buffer.snapshot();
+                                (snapshot.byte_len() <= MAX_MARKDOWN_PREVIEW_BYTES)
+                                    .then(|| markdown::FileDocument::parse(&snapshot.text()))
+                            });
                     (loaded, document)
                 })
                 .await;
@@ -160,7 +162,11 @@ impl FilePanel {
     /// Where keys typed into this panel go: the editor while the source shows,
     /// the panel itself while the rendered preview does.
     pub(crate) fn input_focus_handle(&self, cx: &App) -> FocusHandle {
-        if self.markdown.as_ref().is_some_and(|preview| preview.visible) {
+        if self
+            .markdown
+            .as_ref()
+            .is_some_and(|preview| preview.visible)
+        {
             self.focus_handle.clone()
         } else {
             self.editor.read(cx).focus_handle.clone()
@@ -317,8 +323,13 @@ impl Render for FilePanel {
         let body = if let Some(preview) = preview {
             self.render_markdown(preview, window, cx)
         } else {
-            div().id("code-file-contents").debug_selector(|| "code-file-contents".into())
-                .flex_1().min_h_0().child(self.editor.clone()).into_any_element()
+            div()
+                .id("code-file-contents")
+                .debug_selector(|| "code-file-contents".into())
+                .flex_1()
+                .min_h_0()
+                .child(self.editor.clone())
+                .into_any_element()
         };
         let contents = div()
             .size_full()
@@ -354,8 +365,14 @@ impl Render for FilePanel {
                             )),
                     )
                     .when_some(self.badge, |header, badge| {
-                        header.child(div().id("code-file-badge").debug_selector(|| "code-file-badge".into())
-                            .flex_none().text_color(Theme::global().ACCENT).child(badge))
+                        header.child(
+                            div()
+                                .id("code-file-badge")
+                                .debug_selector(|| "code-file-badge".into())
+                                .flex_none()
+                                .text_color(Theme::global().ACCENT)
+                                .child(badge),
+                        )
                     })
                     .when(self.markdown.is_some(), |header| {
                         header.child(
@@ -371,9 +388,9 @@ impl Render for FilePanel {
                                 .bg(Theme::global().CODE_BG)
                                 .hover(|style| style.bg(Theme::global().wash(Ink::Accent, 0.15)))
                                 .cursor_pointer()
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.toggle_preview(window, cx)),
-                                )
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_preview(window, cx)
+                                }))
                                 .child(if preview.is_some() {
                                     "Source"
                                 } else {
@@ -388,14 +405,12 @@ impl Render for FilePanel {
             .track_focus(&self.focus_handle)
             .key_context("FileDocument")
             .on_action(cx.listener(|panel, _: &crate::code_editor::Save, _, cx| {
-                panel.editor.update(cx, |editor, cx| editor.save_to_disk(cx));
+                panel
+                    .editor
+                    .update(cx, |editor, cx| editor.save_to_disk(cx));
                 cx.stop_propagation();
             }))
-            .child(TextSelection::focus_scope(
-                contents,
-                &self.selection,
-                cx,
-            ))
+            .child(TextSelection::focus_scope(contents, &self.selection, cx))
             .into_any_element()
     }
 }

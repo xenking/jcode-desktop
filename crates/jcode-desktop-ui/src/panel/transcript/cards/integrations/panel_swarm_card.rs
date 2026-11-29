@@ -1,6 +1,6 @@
 //! Compact, expandable transcript rows for swarm calls.
-use super::*;
 use super::classify::is_swarm;
+use super::*;
 use crate::swarm_view::friendly_name;
 use jcode_desktop_harness::swarm_usage::WorkerUsage;
 use jcode_sdk::api::{CodemodeCall, CodemodeCallStatus, CodemodeDirection, CodemodeSummary};
@@ -47,7 +47,6 @@ fn row_preview(text: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
-
 
 fn external_target(output: &str) -> Option<&str> {
     let receipt = output
@@ -514,7 +513,10 @@ impl Panel {
                         .track_focus(&focus)
                         .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
                             if event.keystroke.key == "enter" && !event.is_held {
-                                expandable::Regions::flip(&mut this.expanded_regions, &key_for_enter);
+                                expandable::Regions::flip(
+                                    &mut this.expanded_regions,
+                                    &key_for_enter,
+                                );
                                 this.transcript_measurements.invalidate();
                                 cx.stop_propagation();
                                 cx.notify();

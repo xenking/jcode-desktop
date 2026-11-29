@@ -64,10 +64,12 @@ impl Workspace {
             .is_some_and(|picker| picker.focus_handle(cx).is_focused(window))
         {
             FocusSnapshot::FolderSearch
-        } else if let Some(index) = slots
-            .iter()
-            .position(|slot| slot.panel.surface().input_focus_handle(cx).is_focused(window))
-        {
+        } else if let Some(index) = slots.iter().position(|slot| {
+            slot.panel
+                .surface()
+                .input_focus_handle(cx)
+                .is_focused(window)
+        }) {
             FocusSnapshot::Panel(index)
         } else if let Some(index) = review_source {
             FocusSnapshot::Panel(index)
@@ -106,7 +108,11 @@ impl Workspace {
             } else {
                 self.active_row
             },
-            row_focus: self.row_focus.iter().map(|id| id.and_then(index_for_id)).collect(),
+            row_focus: self
+                .row_focus
+                .iter()
+                .map(|id| id.and_then(index_for_id))
+                .collect(),
             previous: self.previous.and_then(index_for_id),
             last_voice_chat: self.last_voice_chat.and_then(index_for_id),
             camera_x: self.camera_x.clone(),
@@ -116,9 +122,7 @@ impl Workspace {
             folder_picker_sets_default: picker.as_ref().is_some_and(|p| p.read(cx).sets_default),
             folder_picker_dir: picker.as_ref().map(|p| p.read(cx).dir.clone()),
             folder_picker_error: picker.as_ref().and_then(|p| p.read(cx).checkpoint(cx).0),
-            folder_search: picker
-                .as_ref()
-                .map(|p| p.read(cx).checkpoint(cx).1),
+            folder_search: picker.as_ref().map(|p| p.read(cx).checkpoint(cx).1),
             focus,
         })
     }
@@ -320,7 +324,8 @@ impl Workspace {
             }
             *restored_index.last_mut().expect("pushed for this slot") = Some(self.slots.len());
             if let Some(shared_id) = saved.shared_id.clone() {
-                self.machine_sync.keep_shared_id(panel.entity_id(), shared_id);
+                self.machine_sync
+                    .keep_shared_id(panel.entity_id(), shared_id);
             }
             self.slots.push(restored_slot(
                 PanelItem::Chat(panel),
@@ -581,7 +586,8 @@ impl WorkspaceSnapshot {
     pub fn decode(bytes: &[u8]) -> anyhow::Result<Self> {
         let snapshot: Self = serde_json::from_slice(bytes)?;
         anyhow::ensure!(
-            (LAST_FLAT_SNAPSHOT_VERSION..=SNAPSHOT_FORMAT_VERSION).contains(&snapshot.format_version),
+            (LAST_FLAT_SNAPSHOT_VERSION..=SNAPSHOT_FORMAT_VERSION)
+                .contains(&snapshot.format_version),
             "unsupported workspace snapshot format {}",
             snapshot.format_version
         );

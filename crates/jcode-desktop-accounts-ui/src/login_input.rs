@@ -693,7 +693,10 @@ mod tests {
         cx.simulate_keystrokes("left left backspace");
         window
             .update(&mut cx, |input, _, _| {
-                assert_eq!(input.secret.text, "a😀\u{301}b", "one scalar, not the cluster");
+                assert_eq!(
+                    input.secret.text, "a😀\u{301}b",
+                    "one scalar, not the cluster"
+                );
                 assert_eq!(input.secret.sel.range, 5..5);
             })
             .unwrap();

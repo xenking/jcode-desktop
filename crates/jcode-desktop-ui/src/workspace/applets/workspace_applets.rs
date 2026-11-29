@@ -106,8 +106,10 @@ impl Workspace {
     pub(crate) fn sync_applet_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let runtime = crate::applet_runtime::get(cx);
         runtime.pump();
-        let wanted: Vec<String> =
-            runtime.instance_ids(|placement| matches!(placement, Placement::Panel { .. }), None);
+        let wanted: Vec<String> = runtime.instance_ids(
+            |placement| matches!(placement, Placement::Panel { .. }),
+            None,
+        );
         for instance in wanted {
             let session_id = format!("{}{instance}", crate::panel::applet_panel::APPLET_PREFIX);
             let shown = self
@@ -459,7 +461,12 @@ pub(crate) fn showcase_messages() -> Vec<ProviderMessage> {
 impl Workspace {
     /// Super+Shift+G and the sidebar inbox entry open the bundled Gmail
     /// applet. An open Gmail panel is focused instead of duplicated.
-    pub(super) fn open_gmail(&mut self, _: &OpenGmail, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_gmail(
+        &mut self,
+        _: &OpenGmail,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let prefix = format!(
             "{}{GMAIL_APPLET}#",
             crate::panel::applet_panel::APPLET_PREFIX

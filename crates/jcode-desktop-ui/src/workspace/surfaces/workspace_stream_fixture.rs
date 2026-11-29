@@ -16,7 +16,11 @@ pub(super) fn enabled() -> bool {
 
 /// Streams the demo script into `session_id` forever, at about the cadence a
 /// provider delivers deltas.
-pub(super) fn spawn<T: 'static>(session_id: String, cx: &mut Context<T>, apply: fn(&mut T, Update, &mut Context<T>) -> bool) -> gpui::Task<()> {
+pub(super) fn spawn<T: 'static>(
+    session_id: String,
+    cx: &mut Context<T>,
+    apply: fn(&mut T, Update, &mut Context<T>) -> bool,
+) -> gpui::Task<()> {
     const CHUNK_DELAY: Duration = Duration::from_millis(30);
     // `JCODE_DESKTOP_SCREENSHOT_STREAM=steady` leaves out the pauses that a
     // real turn has, so every sampling window measures the same load.

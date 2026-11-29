@@ -253,9 +253,7 @@ fn interaction_latency_profile(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
-fn empty_strip_navigation_is_captured_but_boundary_noops_are_not(
-    cx: &mut gpui::TestAppContext,
-) {
+fn empty_strip_navigation_is_captured_but_boundary_noops_are_not(cx: &mut gpui::TestAppContext) {
     cx.update(crate::bind_workspace_keys);
     let directory = tempfile::tempdir().unwrap();
     let (workspace, vcx) =
@@ -543,15 +541,12 @@ fn sidebar_prefers_the_sdk_title_and_uses_the_session_animal_icon() {
 }
 
 #[gpui::test]
-fn identical_sdk_session_snapshots_do_not_invalidate_the_sidebar(
-    cx: &mut gpui::TestAppContext,
-) {
+fn identical_sdk_session_snapshots_do_not_invalidate_the_sidebar(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) =
         cx.add_window_view(|_window, cx| Workspace::for_test(learning::Coach::new(), cx));
     let mut sessions: Vec<_> = (0..12)
         .map(|i| {
-            let mut session =
-                session_info(&format!("session_fox_{i}_deadbeef"), Some("Planning"));
+            let mut session = session_info(&format!("session_fox_{i}_deadbeef"), Some("Planning"));
             session.updated_at_ms = Some(i + 1);
             session
         })
@@ -620,7 +615,10 @@ fn session_refresh_updates_the_footer_directory_without_a_title(cx: &mut gpui::T
                 },
                 cx,
             );
-            assert_eq!(workspace.slots[slot].panel.profile().working_dir(cx), Some(directory));
+            assert_eq!(
+                workspace.slots[slot].panel.profile().working_dir(cx),
+                Some(directory)
+            );
         }
         for directory in [None, Some("   ")] {
             session.working_dir = directory.map(str::to_owned);
@@ -824,9 +822,7 @@ fn live_sdk_events_advance_sidebar_recency_at_turn_boundaries(cx: &mut gpui::Tes
 }
 
 #[gpui::test]
-fn sidebar_spins_for_daemon_running_sessions_without_open_panels(
-    cx: &mut gpui::TestAppContext,
-) {
+fn sidebar_spins_for_daemon_running_sessions_without_open_panels(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
         workspace
@@ -1111,11 +1107,8 @@ fn sidebar_and_tab_titles_match_for_untitled_and_named_sessions() {
     );
     assert_eq!(
         sidebar_session_title(&session).1,
-        crate::panel::folder_session_title(
-            &session.session_id,
-            session.title.as_deref().unwrap()
-        )
-        .as_ref(),
+        crate::panel::folder_session_title(&session.session_id, session.title.as_deref().unwrap())
+            .as_ref(),
     );
 }
 

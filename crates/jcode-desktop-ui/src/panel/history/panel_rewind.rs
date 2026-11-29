@@ -259,7 +259,11 @@ impl Panel {
     }
 
     /// Up and Down walk messages. False when no rewind selection is open.
-    pub(in crate::panel) fn step_rewind_message(&mut self, older: bool, cx: &mut Context<Self>) -> bool {
+    pub(in crate::panel) fn step_rewind_message(
+        &mut self,
+        older: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.rewind_selection.is_none() {
             return false;
         }

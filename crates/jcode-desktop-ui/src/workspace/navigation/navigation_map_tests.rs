@@ -72,9 +72,8 @@ fn workspace_bindings_never_share_a_chord_with_a_deeper_context(cx: &mut gpui::T
     cx.update(|cx| {
         let keymap = cx.key_bindings();
         let keymap = keymap.borrow();
-        let context = |binding: &gpui::KeyBinding| {
-            binding.predicate().map(|predicate| predicate.to_string())
-        };
+        let context =
+            |binding: &gpui::KeyBinding| binding.predicate().map(|predicate| predicate.to_string());
         let workspace_chords: Vec<_> = keymap
             .bindings()
             .filter(|binding| context(binding).as_deref() == Some(crate::workspace::KEY_CONTEXT))
@@ -91,7 +90,9 @@ fn workspace_bindings_never_share_a_chord_with_a_deeper_context(cx: &mut gpui::T
                 continue;
             }
             assert!(
-                !workspace_chords.iter().any(|chords| chords == binding.keystrokes()),
+                !workspace_chords
+                    .iter()
+                    .any(|chords| chords == binding.keystrokes()),
                 "{:?} is bound in {predicate:?} and in Workspace",
                 binding.keystrokes()
             );

@@ -20,9 +20,8 @@ fn folder_picker_wheel_scrolls_back_up_over_an_empty_panel(cx: &mut gpui::TestAp
     vcx.run_until_parked();
     let list = vcx.debug_bounds("folder-picker-list").unwrap();
     assert!(vcx.debug_bounds("folder-picker-entry-59").is_some());
-    let parent_top = |cx: &mut gpui::VisualTestContext| {
-        cx.debug_bounds("folder-picker-parent").unwrap().top()
-    };
+    let parent_top =
+        |cx: &mut gpui::VisualTestContext| cx.debug_bounds("folder-picker-parent").unwrap().top();
     let wheel = |cx: &mut gpui::VisualTestContext, lines| {
         cx.simulate_event(gpui::ScrollWheelEvent {
             position: list.center(),
@@ -854,9 +853,7 @@ fn a_committed_pan_cannot_move_down_a_workspace(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
-fn vertical_scroll_over_an_empty_panel_cannot_move_down_a_workspace(
-    cx: &mut gpui::TestAppContext,
-) {
+fn vertical_scroll_over_an_empty_panel_cannot_move_down_a_workspace(cx: &mut gpui::TestAppContext) {
     cx.update(crate::bind_workspace_keys);
     let (workspace, cx) = cx.add_window_view(|_, cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);

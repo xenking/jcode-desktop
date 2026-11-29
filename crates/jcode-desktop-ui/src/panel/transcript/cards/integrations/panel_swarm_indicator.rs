@@ -755,15 +755,39 @@ mod tests {
         assert!(vcx.debug_bounds("session-status-idle").is_some());
         let slot_size = gpui::size(px(18.), px(super::super::chrome::TAB_HEIGHT));
         for (frame, expected) in [
-            (serde_json::json!({"ev":"reasoning_delta","text":"hm"}), "session-status-working"),
-            (serde_json::json!({"ev":"tool_start","call_id":"c1","name":"swarm"}), "session-status-tools"),
-            (serde_json::json!({"ev":"tool_input_delta","call_id":"c1","delta":"{\"action\":\"await_members\"}"}), "session-status-waiting"),
-            (serde_json::json!({"ev":"tool_done","call_id":"c1","name":"swarm","output":"timed out"}), "session-status-working"),
+            (
+                serde_json::json!({"ev":"reasoning_delta","text":"hm"}),
+                "session-status-working",
+            ),
+            (
+                serde_json::json!({"ev":"tool_start","call_id":"c1","name":"swarm"}),
+                "session-status-tools",
+            ),
+            (
+                serde_json::json!({"ev":"tool_input_delta","call_id":"c1","delta":"{\"action\":\"await_members\"}"}),
+                "session-status-waiting",
+            ),
+            (
+                serde_json::json!({"ev":"tool_done","call_id":"c1","name":"swarm","output":"timed out"}),
+                "session-status-working",
+            ),
             (serde_json::json!({"ev":"turn_done"}), "session-status-done"),
-            (serde_json::json!({"ev":"session_status","status":"idle"}), "session-status-done"),
-            (serde_json::json!({"ev":"message_accepted"}), "session-status-working"),
-            (serde_json::json!({"ev":"error","code":"internal","message":"Failed"}), "session-status-error"),
-            (serde_json::json!({"ev":"session_status","status":"idle"}), "session-status-error"),
+            (
+                serde_json::json!({"ev":"session_status","status":"idle"}),
+                "session-status-done",
+            ),
+            (
+                serde_json::json!({"ev":"message_accepted"}),
+                "session-status-working",
+            ),
+            (
+                serde_json::json!({"ev":"error","code":"internal","message":"Failed"}),
+                "session-status-error",
+            ),
+            (
+                serde_json::json!({"ev":"session_status","status":"idle"}),
+                "session-status-error",
+            ),
         ] {
             let before = vcx.debug_bounds("session-status").expect("footer slot");
             panel.update(vcx, |panel, cx| panel.apply(&event(frame.clone()), cx));
@@ -779,23 +803,35 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_cancelled_tool_only_turn_is_stopped_but_a_later_final_is_done(cx: &mut gpui::TestAppContext) {
+    fn a_cancelled_tool_only_turn_is_stopped_but_a_later_final_is_done(
+        cx: &mut gpui::TestAppContext,
+    ) {
         let (panel, vcx) = setup(cx);
         for (case, events, expected) in [
-            ("turn cancelled", vec![
-                serde_json::json!({"ev":"tool_start","call_id":"ask","name":"ask"}),
-                serde_json::json!({"ev":"tool_done","call_id":"ask","name":"ask","output":"[Tool 'ask' cancelled by the user after 1.0s]","error":"cancelled by the user"}),
-                serde_json::json!({"ev":"turn_done"}),
-            ], "session-status-stopped"),
-            ("next turn", vec![
-                serde_json::json!({"ev":"message_accepted"}),
-            ], "session-status-working"),
-            ("assistant continues after a single cancelled tool", vec![
-                serde_json::json!({"ev":"tool_start","call_id":"bash","name":"bash"}),
-                serde_json::json!({"ev":"tool_done","call_id":"bash","name":"bash","output":"Tool cancelled","error":"cancelled by the user"}),
-                serde_json::json!({"ev":"text_delta","text":"Completed without that tool."}),
-                serde_json::json!({"ev":"turn_done"}),
-            ], "session-status-done"),
+            (
+                "turn cancelled",
+                vec![
+                    serde_json::json!({"ev":"tool_start","call_id":"ask","name":"ask"}),
+                    serde_json::json!({"ev":"tool_done","call_id":"ask","name":"ask","output":"[Tool 'ask' cancelled by the user after 1.0s]","error":"cancelled by the user"}),
+                    serde_json::json!({"ev":"turn_done"}),
+                ],
+                "session-status-stopped",
+            ),
+            (
+                "next turn",
+                vec![serde_json::json!({"ev":"message_accepted"})],
+                "session-status-working",
+            ),
+            (
+                "assistant continues after a single cancelled tool",
+                vec![
+                    serde_json::json!({"ev":"tool_start","call_id":"bash","name":"bash"}),
+                    serde_json::json!({"ev":"tool_done","call_id":"bash","name":"bash","output":"Tool cancelled","error":"cancelled by the user"}),
+                    serde_json::json!({"ev":"text_delta","text":"Completed without that tool."}),
+                    serde_json::json!({"ev":"turn_done"}),
+                ],
+                "session-status-done",
+            ),
         ] {
             panel.update(vcx, |panel, cx| {
                 for frame in &events {
@@ -808,7 +844,9 @@ mod tests {
     }
 
     #[gpui::test]
-    fn workers_running_independently_do_not_mean_the_session_is_waiting(cx: &mut gpui::TestAppContext) {
+    fn workers_running_independently_do_not_mean_the_session_is_waiting(
+        cx: &mut gpui::TestAppContext,
+    ) {
         let (panel, vcx) = setup(cx);
         panel.update(vcx, |panel, cx| {
             panel.set_swarm_workers(vec![worker("rose", "running")], cx);
@@ -1598,7 +1636,9 @@ mod tests {
         vcx.run_until_parked();
         let pill = vcx.debug_bounds("composer-workers").expect("pill");
         let count = vcx.debug_bounds("composer-workers-count").expect("count");
-        let status = vcx.debug_bounds("session-status-waiting").expect("waiting status");
+        let status = vcx
+            .debug_bounds("session-status-waiting")
+            .expect("waiting status");
         assert!(inside(count, pill));
         assert!(pill.right() <= status.left() || status.right() <= pill.left());
         assert!(vcx.debug_bounds("composer-workers-awaiting").is_none());

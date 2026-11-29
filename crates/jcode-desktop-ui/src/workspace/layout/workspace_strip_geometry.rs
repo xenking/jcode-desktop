@@ -38,7 +38,12 @@ pub(super) fn describe_strip(widths: &[f32], focus_position: Option<usize>, row:
 }
 
 /// The coach's observable state, for the diagnostic dump.
-pub(super) fn describe_coach(mastery: f32, saved: u32, wasted: u32, teaching: Option<&'static str>) -> String {
+pub(super) fn describe_coach(
+    mastery: f32,
+    saved: u32,
+    wasted: u32,
+    teaching: Option<&'static str>,
+) -> String {
     format!(
         "coach mastery={:.2} saved={saved} wasted={wasted} teaching={}",
         mastery,
@@ -144,7 +149,12 @@ pub(super) fn pan_camera(current: f32, delta: f32, total_width: f32, viewport: f
     (current + delta).clamp(-STRUT, max_scroll)
 }
 
-pub(super) fn smoothed_camera_position(from: f32, target: f32, elapsed: Duration, duration: Duration) -> f32 {
+pub(super) fn smoothed_camera_position(
+    from: f32,
+    target: f32,
+    elapsed: Duration,
+    duration: Duration,
+) -> f32 {
     if elapsed >= duration {
         return target;
     }
@@ -209,7 +219,11 @@ pub(super) fn panel_at_viewport_center(
 pub(super) fn width_for_fraction(fraction: f32, viewport: f32) -> f32 {
     // Narrow windows show one readable conversation without overwriting the
     // user's width presets. Widening restores the original arrangement.
-    let fraction = if viewport < SINGLE_PANEL_BREAKPOINT { 1.0 } else { fraction };
+    let fraction = if viewport < SINGLE_PANEL_BREAKPOINT {
+        1.0
+    } else {
+        fraction
+    };
     ((viewport - STRUT * 2.0) * fraction - GAP)
         .max(320.0_f32.min((viewport - STRUT * 2.0).max(1.0)))
 }

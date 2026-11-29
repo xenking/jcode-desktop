@@ -10,10 +10,19 @@ retention on and off, repeated, and reports medians.
 Results compare builds and settings on one machine, not presentation on the
 user's physical display. No daemon, credentials or input to the user's display.
 
+    python3 scripts/perf-suite.py target/perf/loaded-navigation --loaded-navigation-gate
     python3 scripts/perf-suite.py target/perf/run1
     python3 scripts/perf-suite.py target/perf/run2 --baseline target/perf/run1/summary.json
+    python3 scripts/perf-suite.py target/perf/stacks --cpu-stacks --scenario navigate
+
+Optional gperftools capture requires libprofiler.so, not perf/ptrace privileges.
+Each app directory contains cpu.prof.0, cpu.prof.1, etc., mapped to scenarios in
+runs.json. Decode with google-pprof --text <binary> <cpu.prof.N>. Sampling is off
+during startup/setup and enabled only inside the measurement window. Sampled
+timings include uncalibrated overhead and are excluded from baseline checks.
 """
 import argparse
+import csv
 import hashlib
 import importlib.util
 import json
@@ -22,6 +31,7 @@ import os
 from pathlib import Path
 import random
 import select
+import shutil
 import signal
 import statistics
 import subprocess
@@ -52,6 +62,8 @@ def scenario_keys(name, rng):
         return []
     if name == 'spawn-close':
         return [(NEW, settle)] * 6 + [(CLOSE, settle)] * 6
+    if name in ('horizontal', 'loaded-horizontal'):
+        return [(FOCUS['right'], 0.20)] * 5 + [(FOCUS['left'], 0.20)] * 5
     if name == 'navigate':
         keys = []
         for _ in range(3):
@@ -93,6 +105,50 @@ SCENARIOS = ('idle', 'spawn-close', 'navigate', 'rearrange', 'overview', 'stress
 SETUP = {'navigate': 'rows', 'rearrange': 'rows', 'stress': 'rows'}
 
 
+def loaded_row(nav):
+    rows = [row for row in nav['rows'] if row['panels']]
+    if len(rows) != 1 or rows[0]['row'] != nav['active_row'] or nav['overview']:
+        raise RuntimeError('loaded gate requires one active horizontal strip')
+    panels = rows[0]['panels']
+    if (len(panels) != 6 or len({p['id'] for p in panels}) != 6 or
+            any(p['width'] != 0.5 or p['history_items'] != 10_000 for p in panels)):
+        raise RuntimeError('loaded gate requires six distinct half-width panels with 10,000 actual items each')
+    return rows[0]
+
+
+def loaded_display(outputs, diagnostics):
+    active = [o for o in outputs if o['active']]
+    if (len(active) != 1 or active[0]['name'] != 'HEADLESS-1' or
+            active[0]['current_mode']['refresh'] != 120_000 or
+            'desktop graphics: GpuSpecs { is_software_emulated: false,' not in diagnostics):
+        raise RuntimeError('loaded gate requires a confirmed hardware GPU and private 120 Hz output')
+
+
+def loaded_gate_errors(result):
+    # Apply independently to every run. FPS covers consecutive animation
+    # presents, not idle time or physical scanout. Coverage rejects near-idle runs.
+    errors = []
+    def require(condition, message):
+        if not condition:
+            errors.append(message)
+    require(result['animation_fps'] is not None and result['animation_fps'] >= 119, 'animation FPS < 119')
+    require(result['animation_frames'] >= 60 * result['requested_seconds'], 'insufficient animation coverage')
+    require(result['seconds'] >= .85 * result['requested_seconds'], 'insufficient capture coverage')
+    require(result['animation_p95_max_ms'] is not None and result['animation_p95_max_ms'] <= 10,
+            'worst interval p95 > 10 ms or missing')
+    require(result['animation_max_ms'] is not None and result['animation_max_ms'] <= 12.5,
+            'worst animation interval > 12.5 ms or missing')
+    require(result['animation_missed_120hz_slots'] == 0, 'estimated missed 120 Hz refresh slots nonzero or missing')
+    require(result['actual_left_px'] >= result['canvas_width'] / 2 > 0 and
+            result['actual_right_px'] >= result['canvas_width'] / 2,
+            'actual camera did not travel at least half a canvas width in each direction')
+    require(result['sampler_count'] == 1 and result['active_capture'],
+            'overlapping samplers or inactive measurement window')
+    require(min(result['pan_left'], result['pan_right']) >= 2 and result['focused_panels'] == 6,
+            'did not traverse all six panels and pan multiple times in both directions')
+    return errors
+
+
 def summarize(frames, before, after):
     """FPS and frame cost over the frames sampled between `before` and `after`."""
     seconds = sum(f['interval_ms'] for f in frames) / 1000
@@ -120,6 +176,10 @@ def summarize(frames, before, after):
         # time between animations is not counted as a slow frame.
         animation_fps=1000 / present_mean if present_mean else None,
         animation_frames=presents,
+        animation_p95_max_ms=maximum('animation_present_p95_ms'),
+        animation_max_ms=maximum('animation_present_max_ms'),
+        animation_missed_120hz_slots=(sum(f['animation_missed_120hz_slots'] for f in frames)
+                                      if all('animation_missed_120hz_slots' in f for f in frames) else None),
         draw_mean_ms=mean(weighted),
         draw_p95_max_ms=maximum('draw_p95_ms'),
         draw_max_ms=maximum('draw_max_ms'),
@@ -141,6 +201,20 @@ def summarize(frames, before, after):
     )
 
 
+def write_pacing_trace(path, frames, start_ms):
+    """One row per complete sampling window. Idle windows have no active FPS."""
+    with path.open('w', newline='') as stream:
+        rows = csv.writer(stream)
+        rows.writerow(('end_ms', 'window_ms', 'active_intervals', 'active_fps', 'draw_mean_ms',
+                       'present_p95_ms', 'present_max_ms', 'estimated_missed_120hz_slots'))
+        for f in frames:
+            mean = f['animation_present_mean_ms']
+            rows.writerow((f['unix_ms'] - start_ms, f['interval_ms'], f['animation_present_count'],
+                           round(1000 / mean, 2) if mean else None, f['draw_mean_ms'],
+                           f.get('animation_present_p95_ms'), f.get('animation_present_max_ms'),
+                           f.get('animation_missed_120hz_slots')))
+
+
 def process_sample(pid):
     """`profile-live`'s process sample, plus the UI (main) thread's own CPU."""
     sample = profile.process_sample(pid)
@@ -154,14 +228,86 @@ def median_of(runs, key):
     return statistics.median(values) if values else None
 
 
+class CpuStacks:
+    """gperftools in the fixture app only, off until the measurement starts.
+
+    Signal toggles produce cpu.prof.0, cpu.prof.1, etc. Wait for the output FD
+    to close after stopping, rather than terminating the app before its flush.
+    This only reads our child's /proc files, never attaches or changes sysctls.
+    """
+
+    def __init__(self, root, library, frequency):
+        self.base = root / 'cpu.prof'
+        self.library, self.frequency = library, frequency
+        self.active = False
+        self.stopping = False
+        self.index = 0
+        self.path = None
+        self.process = None
+        self.control_seconds = 0
+
+    def environment(self, env):
+        return dict(env, LD_PRELOAD=str(self.library), CPUPROFILE=str(self.base),
+                    CPUPROFILESIGNAL=str(int(signal.SIGUSR2)),
+                    CPUPROFILE_FREQUENCY=str(self.frequency))
+
+    def _output_open(self):
+        for fd in Path(f'/proc/{self.process.pid}/fd').iterdir():
+            try:
+                if fd.readlink() == self.path:
+                    return True
+            except FileNotFoundError:
+                pass  # unrelated FD closed while inspecting our child
+        return False
+
+    def _wait(self, stopped):
+        deadline = time.monotonic() + 10
+        while True:
+            if self.process.poll() is not None:
+                raise RuntimeError('Fixture exited before CPU profile could be flushed')
+            if self.path.exists() and (not stopped or
+                                      (self.path.stat().st_size and not self._output_open())):
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f'CPU profiler did not {"flush" if stopped else "start"}: {self.path}')
+            time.sleep(0.01)
+
+    def start(self, process):
+        if self.active:
+            raise RuntimeError('CPU profiling is already active')
+        self.process = process
+        started = time.monotonic()
+        self.control_seconds = 0
+        self.path = Path(f'{self.base}.{self.index}')
+        self.index += 1
+        self.active = True
+        process.send_signal(signal.SIGUSR2)
+        self._wait(stopped=False)
+        self.control_seconds += time.monotonic() - started
+
+    def stop(self):
+        if not self.active:
+            return
+        started = time.monotonic()
+        if not self.stopping:
+            # Never retry the toggle after a flush timeout: that would restart it.
+            self.stopping = True
+            if self.process.poll() is None:
+                self.process.send_signal(signal.SIGUSR2)
+        self._wait(stopped=True)
+        self.active = self.stopping = False
+        self.control_seconds += time.monotonic() - started
+
+
 class App:
     """The real app on a private Xvfb with an isolated home and fixture data."""
 
     def __init__(self, root, binary, retention, panels, rows, transcript, display='xvfb', sway_prefix=None,
-                 panel_width=None, layout_mode='normal'):
+                 panel_width=None, layout_mode='normal', cpu_library=None, cpu_frequency=100):
         self.root = root
         self.display = display
         self.runtime_alias = None
+        self.cpu_stacks = CpuStacks(root, cpu_library, cpu_frequency) if cpu_library else None
         self.expect_camera = rows and panel_width is not None and panel_width * (panels - 1) > 1
         for name in ('home', 'runtime', 'config', 'cache', 'data', 'jcode'):
             (root / name).mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -306,7 +452,10 @@ class App:
     def _launch(self, name, command, **kwargs):
         log = (self.root / (name + '.log')).open('w')
         self.logs.append(log)
-        process = subprocess.Popen(command, env=self.env, cwd=self.root, stdout=log, stderr=log, **kwargs)
+        # Do not mutate self.env: compositor, keyboard helpers and window manager
+        # must NEVER inherit the preload or profiler settings.
+        env = self.cpu_stacks.environment(self.env) if name == 'app' and self.cpu_stacks else self.env
+        process = subprocess.Popen(command, env=env, cwd=self.root, stdout=log, stderr=log, **kwargs)
         self.processes.append(process)
         return process
 
@@ -387,14 +536,26 @@ class App:
             process.kill()
             process.wait(timeout=10)
 
-    def measure(self, capture, keys, seconds, profile_to=None):
+    def measure(self, capture, keys, seconds, profile_to=None, frame_details=False):
         """Plays `keys` in a loop for `seconds` while sampling frame timing."""
+        is_loaded = capture == 'loadedhorizontal'
+        pan_left = pan_right = 0
+        last_camera = last_actual = None
+        actual_left_px = actual_right_px = 0.0
+        focused_panels = set()
+        if is_loaded:
+            loaded_display(json.loads((self.root / 'outputs.json').read_text()),
+                           (self.root / 'logs/jcode-desktop/jcode-desktop.log').read_text())
+            fixture_nav = self.navigation() or {'rows': []}
+            fixture_row = loaded_row(fixture_nav)
         input_lead = 0.25 if self.display == 'wayland' else 0
-        schedule = self._schedule(keys, max(0, seconds - input_lead))
+        # Let the last pan finish within complete profile windows, not after sampling stops.
+        schedule = self._schedule(keys, max(0, seconds - input_lead - (0.35 if is_loaded else 0)))
         control = self.root / 'runtime/jcode-desktop-profile.json'
-        control.write_text(json.dumps(dict(capture_id=capture,
+        control.write_text(json.dumps(dict(capture_id=capture, frame_details=frame_details,
                                            until_unix_ms=int((time.time() + seconds + 4) * 1000))))
         sampler = typing = sampler_log = None
+        cpu_stacks = getattr(self, 'cpu_stacks', None)
         actions, states, cameras = 0, set(), set()
         try:
             time.sleep(1.2)
@@ -418,6 +579,8 @@ class App:
             before = process_sample(self.app.pid)
             started = time.monotonic()
             deadline = started + seconds
+            if cpu_stacks:
+                cpu_stacks.start(self.app)
             next_key = 0
             next_at = started
             while time.monotonic() < deadline:
@@ -433,26 +596,46 @@ class App:
                     next_at = time.monotonic() + pause
                 nav = self.navigation()
                 if nav:
+                    if is_loaded:
+                        row = loaded_row(nav)
+                        if nav['focused_slot'] in {p['slot'] for p in row['panels']}:
+                            focused_panels.add(nav['focused_slot'])
+                        actual = row['camera']
+                        if last_actual is not None:
+                            actual_left_px += max(0, last_actual - actual)
+                            actual_right_px += max(0, actual - last_actual)
+                        last_actual = actual
+                        camera = row['camera_target']
+                        if last_camera is not None and abs(camera - last_camera) > 1:
+                            pan_left += camera < last_camera
+                            pan_right += camera > last_camera
+                        last_camera = camera
                     states.add((nav['active_row'], nav['focused_slot'], nav['overview'],
                                 sum(len(row['panels']) for row in nav['rows'])))
                     cameras.add(tuple(round(row.get('camera_target', row.get('camera', 0)), 2)
                                       for row in nav['rows']))
                 time.sleep(min(0.03, max(0, deadline - time.monotonic())))
+            if cpu_stacks:
+                cpu_stacks.stop()
             after = process_sample(self.app.pid)
             elapsed = time.monotonic() - started
             if self.display == 'wayland':
                 actions = len(schedule)
         finally:
-            control.unlink(missing_ok=True)
             try:
-                self._stop(typing)
+                if cpu_stacks:
+                    cpu_stacks.stop()
             finally:
-                # Attached samply saves on SIGINT, even on input/app failures.
+                control.unlink(missing_ok=True)
                 try:
-                    self._stop(sampler, signal.SIGINT, timeout=120)
+                    self._stop(typing)
                 finally:
-                    if sampler_log:
-                        sampler_log.close()
+                    # Attached samply saves on SIGINT, even on input/app failures.
+                    try:
+                        self._stop(sampler, signal.SIGINT, timeout=120)
+                    finally:
+                        if sampler_log:
+                            sampler_log.close()
         if profile_to and (not profile_to.exists() or not profile_to.stat().st_size):
             raise RuntimeError(f'samply did not save a profile, see {self.root / f"samply-{capture}.log"}')
         time.sleep(0.3)
@@ -464,6 +647,12 @@ class App:
                   and f['unix_ms'] <= after['unix_ms']]
         if not frames:
             raise RuntimeError('No complete profile intervals inside the measurement window')
+        if frame_details:
+            if not any(f.get('frame_edges_ns') for f in frames):
+                raise RuntimeError('No frame edges from this binary during measurement')
+            with (self.root / f'{capture}-frames.jsonl').open('w') as stream:
+                for frame in frames:
+                    print(json.dumps(frame), file=stream)
         result = summarize(frames, before, after)
         result.update(actions=actions, distinct_states=len(states), distinct_camera_targets=len(cameras),
                       camera_target_range=max((max(c) - min(c) for c in zip(*cameras)), default=0), requested_seconds=seconds,
@@ -471,8 +660,21 @@ class App:
                       measurement_end_unix_ms=after['unix_ms'], display=self.display,
                       action_count_kind='scheduled' if self.display == 'wayland' else 'dispatched',
                       input_start_delay_seconds=input_lead,
+                      cpu_stack_profile=str(cpu_stacks.path) if cpu_stacks else None,
+                      cpu_profile_control_seconds=cpu_stacks.control_seconds if cpu_stacks else None,
+                      timing_comparable=not (cpu_stacks or profile_to or frame_details),
+                      sampling_overhead='included, not calibrated' if cpu_stacks or profile_to or frame_details else None,
                       profile_includes_warmup=bool(profile_to))
-        if keys and len(states) < 2:
+        if is_loaded:
+            write_pacing_trace(self.root / 'pacing.csv', frames, before['unix_ms'])
+            result.update(actual_left_px=actual_left_px, actual_right_px=actual_right_px,
+                          canvas_width=fixture_nav['canvas_width'],
+                          sampler_count=len({(f['window'], f['sampler_id']) for f in frames}),
+                          active_capture=all(f['window_active'] for f in frames),
+                          pan_left=pan_left, pan_right=pan_right, focused_panels=len(focused_panels),
+                          history_items=[p['history_items'] for p in fixture_row['panels']])
+            result['gate_errors'] = loaded_gate_errors(result)
+        if keys and len(states) < 2 and not is_loaded:
             raise RuntimeError(f'{capture}: shortcuts did not change the workspace; see {self.root}')
         if capture == 'navigate' and getattr(self, 'expect_camera', False) and len(cameras) < 2:
             raise RuntimeError(f'{capture}: wide panels did not exercise camera pans; see {self.root}')
@@ -480,8 +682,12 @@ class App:
 
     def close(self):
         try:
-            for process in reversed(self.processes):
-                self._stop(process)
+            try:
+                if self.cpu_stacks:
+                    self.cpu_stacks.stop()
+            finally:
+                for process in reversed(self.processes):
+                    self._stop(process)
         finally:
             for log in self.logs:
                 log.close()
@@ -507,13 +713,15 @@ def compare(current, baseline, tolerance):
     return worse
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('output', type=Path)
     parser.add_argument('--binary', type=Path, default=Path('target/release/jcode-desktop'))
-    parser.add_argument('--scenario', choices=SCENARIOS, action='append',
-                        help='repeatable; default runs every scenario')
-    parser.add_argument('--retention', choices=('on', 'off', 'both'), default='both')
+    parser.add_argument('--scenario', choices=(*SCENARIOS, 'horizontal'), action='append',
+                        help='repeatable; horizontal replays the loaded gate trace without enforcing its thresholds')
+    parser.add_argument('--loaded-navigation-gate', action='store_true',
+                        help='gate every unprofiled private 120 Hz hardware run: six half-width 10k-item panels, horizontal only')
+    parser.add_argument('--retention', choices=('on', 'off', 'both'))
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--seconds', type=float, default=8)
     parser.add_argument('--panels', type=int, choices=range(2, 7), default=3)
@@ -530,11 +738,47 @@ def main():
                              'private headless Sway at 120 Hz, for true frame pacing')
     parser.add_argument('--sway-prefix', type=Path, default=Path('target/headless-sway-tools'),
                         help='extracted Sway prefix containing usr/bin and usr/lib, if Sway is not installed')
-    parser.add_argument('--profile', action='store_true',
+    profilers = parser.add_mutually_exclusive_group()
+    profilers.add_argument('--profile', action='store_true',
                         help='record a samply CPU profile of each measured scenario (needs samply)')
-    args = parser.parse_args()
+    profilers.add_argument('--cpu-stacks', action='store_true',
+                           help='preload gperftools ONLY into the private fixture app and sample only '
+                                'the measurement window; sampled timings are not baseline-comparable')
+    parser.add_argument('--cpu-profiler-lib', type=Path,
+                        help='libprofiler.so path (auto-detected by default)')
+    parser.add_argument('--cpu-frequency', type=int, default=100,
+                        help='gperftools CPU samples/second, 1..1000 (default: 100)')
+    parser.add_argument('--frame-details', action='store_true',
+                        help='record GPUI frame edges for long-frame-report.py, diagnostics only')
+    args = parser.parse_args(argv)
+    args.retention = args.retention or ('on' if args.loaded_navigation_gate else 'both')
+    if args.loaded_navigation_gate:
+        if args.scenario or args.profile or args.cpu_stacks or args.frame_details or args.layout_mode != 'normal':
+            parser.error('loaded gate requires an exclusive unprofiled horizontal scenario in normal layout')
+        args.scenario, args.display = ['loaded-horizontal'], 'wayland'
+        args.panels, args.panel_width, args.transcript = 6, 0.5, 'long-history'
     if not math.isfinite(args.seconds) or args.seconds < 3 or args.repeats < 1:
         parser.error('need at least 3 seconds and one repeat')
+    if not 1 <= args.cpu_frequency <= 1000:
+        parser.error('--cpu-frequency must be between 1 and 1000')
+    if not args.cpu_stacks and (args.cpu_profiler_lib or args.cpu_frequency != 100):
+        parser.error('--cpu-profiler-lib and --cpu-frequency require --cpu-stacks')
+    if args.cpu_stacks:
+        candidates = [args.cpu_profiler_lib] if args.cpu_profiler_lib else [
+            Path(directory) / name
+            for directory in ('/usr/lib', '/usr/lib64', '/usr/lib/x86_64-linux-gnu',
+                              '/usr/lib/aarch64-linux-gnu', '/usr/local/lib')
+            for name in ('libprofiler.so', 'libprofiler.so.0')]
+        args.cpu_profiler_lib = next((p.resolve() for p in candidates if p.is_file()), None)
+        if not args.cpu_profiler_lib:
+            parser.error('libprofiler not found; supply --cpu-profiler-lib /path/to/libprofiler.so')
+        if any(c.isspace() or c == ':' for c in str(args.cpu_profiler_lib)):
+            parser.error('libprofiler path cannot contain LD_PRELOAD separators (whitespace or colon)')
+    return args
+
+
+def main():
+    args = parse_args()
     binary = args.binary.resolve(strict=True)
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False, mode=0o700)
@@ -546,11 +790,21 @@ def main():
                 seconds=args.seconds, panels=args.panels, panel_width=args.panel_width, layout_mode=args.layout_mode,
                 transcript=args.transcript, seed=args.seed,
                 display=args.display, private_compositor=True, measurement_version=2,
+                cpu_stack_profiler='gperftools' if args.cpu_stacks else None,
+                cpu_profiler_library=str(args.cpu_profiler_lib) if args.cpu_stacks else None,
+                cpu_profile_frequency=args.cpu_frequency if args.cpu_stacks else None,
+                pprof=shutil.which('google-pprof') or shutil.which('pprof'),
+                frame_details=args.frame_details,
+                timing_comparable=not (args.cpu_stacks or args.profile or args.frame_details),
+                sampling_overhead='included, not calibrated' if args.cpu_stacks or args.profile or args.frame_details else None,
                 mode=os.environ.get('PERF_SUITE_MODE', '2880x1800@120Hz') if args.display == 'wayland' else '1440x1000',
                 scale=os.environ.get('PERF_SUITE_SCALE', '1.6') if args.display == 'wayland' else '1',
                 renderer=os.environ.get('WLR_RENDERER', 'gles2') if args.display == 'wayland' else 'lavapipe',
                 loadavg=Path('/proc/loadavg').read_text().strip())
     (root / 'capture.json').write_text(json.dumps(meta, indent=2) + '\n')
+    if not meta['timing_comparable']:
+        print('Sampling enabled: CPU/frame timings include uncalibrated profiler overhead. '
+              'Do not compare these timings against unprofiled runs.', flush=True)
 
     runs = {}
     for repeat in range(args.repeats):
@@ -563,13 +817,14 @@ def main():
                     continue
                 tag = f'{"on" if retention else "off"}-{"rows" if rows else "flat"}-{repeat}'
                 app = App(root / tag, binary, retention, args.panels, rows, args.transcript, args.display,
-                          args.sway_prefix.resolve() if args.sway_prefix.exists() else None, args.panel_width, args.layout_mode)
+                          args.sway_prefix.resolve() if args.sway_prefix.exists() else None, args.panel_width, args.layout_mode,
+                          args.cpu_profiler_lib, args.cpu_frequency)
                 try:
                     for scenario in group:
                         keys = scenario_keys(scenario, random.Random(args.seed))
                         key = f'{scenario}/retention-{"on" if retention else "off"}'
                         profile_to = root / f'{key.replace("/", "-")}-{repeat}.json.gz' if args.profile else None
-                        result = app.measure(scenario.replace('-', ''), keys, args.seconds, profile_to)
+                        result = app.measure(scenario.replace('-', ''), keys, args.seconds, profile_to, args.frame_details)
                         runs.setdefault(key, []).append(result)
                         print(f'{key:32s} run {repeat + 1}: '
                               f'fps={result["animation_fps"] or 0:6.1f} '
@@ -577,13 +832,21 @@ def main():
                               f'p95max={result["draw_p95_max_ms"] or 0:6.2f}ms '
                               f'ui={result["main_thread_cpu_percent"] or 0:5.1f}% all={result["cpu_percent"]:5.1f}% actions={result["actions"]}',
                               flush=True)
+                        if args.loaded_navigation_gate:
+                            print(f'  active animation: {result["animation_frames"]} intervals, '
+                                  f'worst-window p95={result["animation_p95_max_ms"]} ms, '
+                                  f'max={result["animation_max_ms"]} ms, '
+                                  f'estimated missed 120 Hz slots={result["animation_missed_120hz_slots"]}, '
+                                  f'pans L/R={result["pan_left"]}/{result["pan_right"]}, '
+                                  f'gate={"FAIL" if result["gate_errors"] else "PASS"}', flush=True)
                         time.sleep(1)
                 finally:
                     app.close()
 
     metrics = ('animation_fps', 'draws_per_second', 'draw_mean_ms', 'draw_p95_max_ms', 'draw_max_ms',
                'input_max_ms', 'main_thread_cpu_percent', 'cpu_percent', 'rss_mb')
-    summary = {key: {m: median_of(results, m) for m in metrics} | {'runs': len(results)}
+    summary = {key: {m: median_of(results, m) for m in metrics} |
+               {'runs': len(results), 'timing_comparable': meta['timing_comparable']}
                for key, results in runs.items()}
     (root / 'runs.json').write_text(json.dumps(runs, indent=2) + '\n')
     (root / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
@@ -605,7 +868,17 @@ def main():
         profile.print_view_totals(first.get('views') or {}, first['seconds'] or 1)
         profile.print_cause_totals(first.get('causes') or {}, first['seconds'] or 1)
 
+    gate_failures = [f'{key} run {i}: {error}' for key, results in runs.items()
+                     for i, run in enumerate(results, 1) for error in run.get('gate_errors', [])]
+    if gate_failures:
+        print('\nLoaded navigation gate failed:\n' + '\n'.join(gate_failures))
+        return 1
     if args.baseline:
+        baseline = json.loads(args.baseline.read_text())
+        if not meta['timing_comparable'] or any(
+                not result.get('timing_comparable', True) for result in baseline.values()):
+            print('\nBaseline comparison skipped: sampled timings are not comparable.')
+            return 0
         baseline_meta = args.baseline.parent / 'capture.json'
         if baseline_meta.exists():
             previous = json.loads(baseline_meta.read_text())
@@ -614,7 +887,7 @@ def main():
             if mismatch:
                 print('\nWarning: baseline workload differs in ' + ', '.join(mismatch)
                       + '. This comparison is exploratory, not like-for-like.')
-        worse = compare(summary, json.loads(args.baseline.read_text()), args.tolerance)
+        worse = compare(summary, baseline, args.tolerance)
         if worse:
             print('\nRegressions against baseline:')
             for line in worse:
@@ -624,5 +897,11 @@ def main():
     return 0
 
 
+def interrupted(signum, frame):
+    # Let measure/close finally blocks flush the private child's CPU profile.
+    raise KeyboardInterrupt(f'Performance suite interrupted by signal {signum}')
+
+
 if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, interrupted)
     sys.exit(main())

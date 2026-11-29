@@ -162,11 +162,10 @@ impl Panel {
                 self.transcript_measurements.invalidate();
             }
             let rows = Arc::new(self.transcript_render_rows_with_display(&key.display));
-            if let Some(document) = self.transcript_text_document.sync(
-                &self.items,
-                &rows,
-                &self.expanded_regions,
-            ) {
+            if let Some(document) =
+                self.transcript_text_document
+                    .sync(&self.items, &rows, &self.expanded_regions)
+            {
                 self.transcript_selection
                     .update(cx, |selection, _| selection.set_document(document));
             }
@@ -351,7 +350,9 @@ impl Panel {
                     }
                     if let std::borrow::Cow::Owned(text) = public {
                         let public = match item {
-                            Item::AssistantOutput { phase, stream_id, .. } => Item::AssistantOutput {
+                            Item::AssistantOutput {
+                                phase, stream_id, ..
+                            } => Item::AssistantOutput {
                                 text,
                                 phase: *phase,
                                 stream_id: stream_id.clone(),
@@ -595,10 +596,14 @@ impl Panel {
             Item::Applet(instance) => {
                 let selection = self.applet_selection.clone();
                 crate::applet_surface::card_with_tasks(
-                    instance, true, &selection,
-                    Some((&self.session_id, &|app| self.applet_session_tasks(app))), window, cx,
+                    instance,
+                    true,
+                    &selection,
+                    Some((&self.session_id, &|app| self.applet_session_tasks(app))),
+                    window,
+                    cx,
                 )
-                    .unwrap_or_else(|| div().into_any_element())
+                .unwrap_or_else(|| div().into_any_element())
             }
             Item::Stopped(notice) => self.render_stop_notice(index, notice, window, cx),
             Item::SwarmWorkerNotice(text) => div()
@@ -996,12 +1001,25 @@ impl Panel {
                         .or_else(|| swarm_card::parse(name, input, output))
                     {
                         return self.render_swarm_card(
-                            index, call_id, &call, name, input, *done, output, error.as_deref(),
-                            nested, offset, opacity, window, cx,
+                            index,
+                            call_id,
+                            &call,
+                            name,
+                            input,
+                            *done,
+                            output,
+                            error.as_deref(),
+                            nested,
+                            offset,
+                            opacity,
+                            window,
+                            cx,
                         );
                     }
                 }
-                if self.clean_chat_with_display(&display) && let Some(summary) = codemode {
+                if self.clean_chat_with_display(&display)
+                    && let Some(summary) = codemode
+                {
                     return div()
                         .children(Self::render_external_codemode_messages(summary))
                         .into_any_element();
@@ -1394,6 +1412,20 @@ impl Panel {
                                 )),
                         )
                     })
+                    .when_some(error.as_deref().filter(|_| {
+                        !detail_visible || display.diff_display == crate::config::DiffDisplay::Off
+                            || diff_review::inline_result_files(name, input, "").is_empty()
+                    }), |el, error| {
+                        el.child(div()
+                            .debug_selector(|| "tool-error".into())
+                            .ml(px(24.))
+                            .pr_1()
+                            .py_1()
+                            .text_size(px(11.5))
+                            .font_family(Theme::global().FONT_MONO)
+                            .text_color(Theme::global().ERROR)
+                            .child(text_selection::plain(self.transcript_selection.clone(), format!("tool-error-{index}"), condense(&strip_ansi(error), 300), window, cx)))
+                    })
                     .into_any_element()
             }
             Item::Error(message) => self.render_recovery_error(index, message, false, window, cx),
@@ -1410,7 +1442,10 @@ impl Panel {
             && self.uses_catalog_todos()
         {
             return crate::applet_view::SessionTasks {
-                rows: rows.iter().map(|(name, status)| vec![name.clone(), status.clone()]).collect(),
+                rows: rows
+                    .iter()
+                    .map(|(name, status)| vec![name.clone(), status.clone()])
+                    .collect(),
                 completed,
                 total,
             };

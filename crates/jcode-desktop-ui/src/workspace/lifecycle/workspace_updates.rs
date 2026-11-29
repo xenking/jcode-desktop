@@ -157,7 +157,11 @@ impl Workspace {
                 self.apply_machine_state(host, event, cx);
                 return true;
             }
-            Update::MachineStatePut { host, token, result } => {
+            Update::MachineStatePut {
+                host,
+                token,
+                result,
+            } => {
                 self.apply_machine_put(host, token, result, cx);
                 return true;
             }
@@ -1053,6 +1057,13 @@ impl Workspace {
                         break;
                     }
                 }
+            }
+            Update::SessionMissing {
+                session_id,
+                unaccepted_files,
+                ..
+            } => {
+                self.heal_missing_session(&session_id, unaccepted_files, cx);
             }
             Update::SessionGone { session_id } => self.session_gone(&session_id),
             Update::ModelCatalogFailed { session_id, reason } => {

@@ -18,7 +18,11 @@ impl Workspace {
 
     /// Open `session` as a panel immediately to the right of the focused panel.
     /// Returns the index of the new slot.
-    pub(super) fn open_session(&mut self, session: jcode_sdk::SessionInfo, cx: &mut Context<Self>) -> usize {
+    pub(super) fn open_session(
+        &mut self,
+        session: jcode_sdk::SessionInfo,
+        cx: &mut Context<Self>,
+    ) -> usize {
         self.open_session_in_row(session, self.active_row, cx)
     }
 

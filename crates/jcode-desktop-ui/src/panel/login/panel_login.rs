@@ -193,18 +193,27 @@ impl Panel {
     /// Never the internal destination id.
     pub(crate) fn remote_machine_label(&self) -> Option<String> {
         let host = crate::harness::remote_host(&self.session_id)?;
-        Some(jcode_desktop_harness::paired::label(&host).unwrap_or_else(|| {
-            crate::managed_cloud::Destination::parse(&host).map_or(host.clone(), |cloud| cloud.label().to_owned())
-        }))
+        Some(
+            jcode_desktop_harness::paired::label(&host).unwrap_or_else(|| {
+                crate::managed_cloud::Destination::parse(&host)
+                    .map_or(host.clone(), |cloud| cloud.label().to_owned())
+            }),
+        )
     }
 
     pub(crate) fn empty_models_message(&self) -> String {
         let machine = self.remote_machine_label();
-        let on = machine.as_deref().map(|name| format!(" on {name}")).unwrap_or_default();
+        let on = machine
+            .as_deref()
+            .map(|name| format!(" on {name}"))
+            .unwrap_or_default();
         match self.empty_models() {
             EmptyModels::Loading => format!("Loading the model list{on}…"),
             EmptyModels::Lost(reason) => {
-                let to = machine.as_deref().map(|name| format!(" to {name}")).unwrap_or_default();
+                let to = machine
+                    .as_deref()
+                    .map(|name| format!(" to {name}"))
+                    .unwrap_or_default();
                 format!("Not connected{to}, so its models cannot be listed. {reason}")
             }
             EmptyModels::Failed(error) => format!("Could not load the model list{on}: {error}"),
@@ -251,12 +260,14 @@ impl Panel {
                     .justify_between()
                     .text_color(theme.TEXT)
                     .child("Choose a model")
-                    .child(action("recovery-model-close", "Close").on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.recovery_picker_open = false;
-                            cx.notify();
-                        },
-                    ))),
+                    .child(
+                        action("recovery-model-close", "Close").on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.recovery_picker_open = false;
+                                cx.notify();
+                            },
+                        )),
+                    ),
             )
             .child(
                 div()
@@ -277,14 +288,16 @@ impl Panel {
                         )
                     })
                     .when(connected, |el| {
-                        el.child(action("recovery-refresh-models", "Refresh choices").on_click(
-                            cx.listener(|this, _, _, _| {
-                                this.models_error = None;
-                                this.bridge.send(Command::RefreshRuntime {
-                                    session_id: this.session_id.clone(),
-                                });
-                            }),
-                        ))
+                        el.child(
+                            action("recovery-refresh-models", "Refresh choices").on_click(
+                                cx.listener(|this, _, _, _| {
+                                    this.models_error = None;
+                                    this.bridge.send(Command::RefreshRuntime {
+                                        session_id: this.session_id.clone(),
+                                    });
+                                }),
+                            ),
+                        )
                     }),
             )
             .into_any_element()
@@ -406,7 +419,9 @@ impl Panel {
         // only. Never start a local sign-in for a remote session, and never
         // copy credentials across: say what to run on the machine instead.
         if self.login_is_remote() {
-            let machine = self.remote_machine_label().unwrap_or_else(|| "another machine".into());
+            let machine = self
+                .remote_machine_label()
+                .unwrap_or_else(|| "another machine".into());
             self.login.as_mut().unwrap().error = Some(format!(
                 "This session runs on {machine}. Logins belong to each machine, and Desktop signs in on this computer only. To add an account on {machine}, run `{REMOTE_LOGIN_COMMAND}` there. Nothing was changed on either machine."
             ));
@@ -1559,7 +1574,10 @@ mod tests {
         panel.update(vcx, |panel, cx| {
             assert!(panel.handle_slash_command("/login openai", cx));
             let state = panel.login.as_ref().unwrap();
-            assert!(state.error.as_ref().unwrap().contains("test-host") && state.error.as_ref().unwrap().contains("jcode login"));
+            assert!(
+                state.error.as_ref().unwrap().contains("test-host")
+                    && state.error.as_ref().unwrap().contains("jcode login")
+            );
             assert!(state.provider.is_none());
             assert!(state.flow.is_none());
             assert!(state.task.is_none());

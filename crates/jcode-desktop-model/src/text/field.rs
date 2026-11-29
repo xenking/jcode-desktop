@@ -62,7 +62,11 @@ impl FieldSelection {
     /// names, else the marked text, else the selection. Marked and selected
     /// ranges go stale when text changes outside the IME, so the result is
     /// clamped to `text` rather than trusted.
-    pub fn replacement_range(&self, text: &str, range_utf16: Option<&Range<usize>>) -> Range<usize> {
+    pub fn replacement_range(
+        &self,
+        text: &str,
+        range_utf16: Option<&Range<usize>>,
+    ) -> Range<usize> {
         let range = range_utf16
             .map(|range| range_from_utf16(text, range))
             .or_else(|| self.marked.clone())
@@ -256,7 +260,11 @@ mod tests {
         let mut sel = FieldSelection::default();
         sel.mark(9, "你好", Some(&(1..9)));
         assert_eq!(sel.marked, Some(9..15));
-        assert_eq!(sel.range, 12..15, "UTF-16 1..9 is bytes 3..6 of the new text");
+        assert_eq!(
+            sel.range,
+            12..15,
+            "UTF-16 1..9 is bytes 3..6 of the new text"
+        );
         sel.mark(9, "ni", None);
         assert_eq!(sel.range, 11..11);
         sel.mark(9, "", None);
@@ -299,7 +307,11 @@ mod tests {
     fn char_boundaries_step_one_scalar_and_grapheme_boundaries_one_cluster() {
         // a, e, U+0301 (2 bytes), then a man and woman joined by a ZWJ.
         let text = "ae\u{301}👨\u{200d}👩";
-        assert_eq!(previous_char_boundary(text, 4), 2, "steps over the accent alone");
+        assert_eq!(
+            previous_char_boundary(text, 4),
+            2,
+            "steps over the accent alone"
+        );
         assert_eq!(previous_char_boundary(text, 2), 1);
         assert_eq!(previous_grapheme_boundary(text, 4), 1, "e + accent");
         assert_eq!(next_char_boundary(text, 1), 2);

@@ -130,7 +130,9 @@ impl Panel {
             let on_route = self
                 .cache_telemetry
                 .is_on_route(self.provider.as_deref(), self.model.as_deref());
-            let live = on_route.then(|| self.response_stats.cache_touch()).flatten();
+            let live = on_route
+                .then(|| self.response_stats.cache_touch())
+                .flatten();
             return self.cache_telemetry.retention(live);
         }
         let (provider, ttl_secs) = self.cache_retention()?;
@@ -259,11 +261,7 @@ pub(crate) struct CachePill {
 }
 
 impl CachePill {
-    pub(crate) fn new(
-        value: CachePillValue,
-        source: CacheSource,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub(crate) fn new(value: CachePillValue, source: CacheSource, cx: &mut Context<Self>) -> Self {
         Self {
             value,
             source,

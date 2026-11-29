@@ -56,18 +56,42 @@ impl Store {
             .ok()
             .and_then(|bytes| serde_json::from_slice::<File>(&bytes).ok())
             .filter(|file| file.v == 1)
-            .unwrap_or(File { v: 1, machines: BTreeMap::new() });
-        Self { path, file, dirty: false }
+            .unwrap_or(File {
+                v: 1,
+                machines: BTreeMap::new(),
+            });
+        Self {
+            path,
+            file,
+            dirty: false,
+        }
     }
 
     /// What was agreed with the machine, and what the user removed since.
     pub(super) fn kept(&self, host: Option<&str>) -> (Fingerprints, BTreeSet<String>) {
-        self.file.machines.get(&key(host)).map(Kept::split).unwrap_or_default()
+        self.file
+            .machines
+            .get(&key(host))
+            .map(Kept::split)
+            .unwrap_or_default()
     }
 
-    pub(super) fn record(&mut self, host: Option<&str>, applied: &Fingerprints, removed: &BTreeSet<String>) {
-        let now = Kept::Now { applied: applied.clone(), removed: removed.clone() };
-        let same = self.file.machines.get(&key(host)).map(Kept::split).is_some_and(|(a, r)| &a == applied && &r == removed);
+    pub(super) fn record(
+        &mut self,
+        host: Option<&str>,
+        applied: &Fingerprints,
+        removed: &BTreeSet<String>,
+    ) {
+        let now = Kept::Now {
+            applied: applied.clone(),
+            removed: removed.clone(),
+        };
+        let same = self
+            .file
+            .machines
+            .get(&key(host))
+            .map(Kept::split)
+            .is_some_and(|(a, r)| &a == applied && &r == removed);
         if !same {
             self.file.machines.insert(key(host), now);
             self.dirty = true;

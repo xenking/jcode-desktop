@@ -485,10 +485,17 @@ fn a_listing_that_fails_says_so_and_is_tried_again() {
     };
     assert!(result.unwrap_err().contains("closed"), "the cause is kept");
     daemon.set_sessions(Some(vec!["session_a"]));
-    next(&updates, "a later listing that works", |update| match update {
-        Update::MachineSessions { result: Ok(ref sessions), .. } if sessions.len() == 1 => Some(update),
-        _ => None,
-    });
+    next(
+        &updates,
+        "a later listing that works",
+        |update| match update {
+            Update::MachineSessions {
+                result: Ok(ref sessions),
+                ..
+            } if sessions.len() == 1 => Some(update),
+            _ => None,
+        },
+    );
 }
 
 #[test]

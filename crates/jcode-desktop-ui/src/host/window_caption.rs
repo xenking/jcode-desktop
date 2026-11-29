@@ -286,13 +286,7 @@ mod tests {
             "controls and content must never act as caption"
         );
         vcx.update(|window, cx| {
-            assert!(
-                fixture
-                    .read(cx)
-                    .input
-                    .read(cx)
-                    .is_focused(window)
-            );
+            assert!(fixture.read(cx).input.read(cx).is_focused(window));
         });
         click(vcx, 20., 20., 1, MouseButton::Left);
         click(vcx, 20., 20., 2, MouseButton::Left);

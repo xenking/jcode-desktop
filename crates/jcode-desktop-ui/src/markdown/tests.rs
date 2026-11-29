@@ -269,6 +269,18 @@ fn parsed_markdown_keeps_hot_sources_and_distinguishes_line_break_modes() {
 }
 
 #[test]
+fn markdown_cache_does_not_retain_an_oversized_parsed_document() {
+    let mut cache = ParsedSources::default();
+    // Source alone fits, but its source key plus parsed paragraph does not.
+    let source = "x".repeat(160 * 1024);
+    let cold = cache.get(&source, false);
+    assert_eq!(cold.blocks, [Block::Paragraph(source.clone())]);
+    let again = cache.get(&source, false);
+    assert!(!Rc::ptr_eq(&cold, &again));
+    assert!(cache.sources.is_empty());
+}
+
+#[test]
 fn bulk_inline_matches_scalar_at_every_streaming_boundary() {
     let examples = [
         "ordinary prose without markup. café 日本語 😀 hello",

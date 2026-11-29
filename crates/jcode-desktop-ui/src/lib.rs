@@ -1,9 +1,9 @@
 //! Jcode Desktop: a spatial, niri-inspired canvas of Jcode sessions.
 
-#[path = "panel/transcript/shared/ack.rs"]
-mod ack;
 #[path = "workspace/sidebar/chrome/shared/account_status.rs"]
 mod account_status;
+#[path = "panel/transcript/shared/ack.rs"]
+mod ack;
 #[path = "applets/applet_host.rs"]
 mod applet_host;
 #[path = "applets/applet_runtime.rs"]
@@ -43,8 +43,6 @@ mod diff_view;
 mod effort;
 #[path = "panel/composer/support/effort_icon.rs"]
 mod effort_icon;
-#[path = "panel/composer/support/speed_icon.rs"]
-mod speed_icon;
 #[path = "panel/composer/support/example_prompts.rs"]
 mod example_prompts;
 #[path = "host/control/fixture_control_targets.rs"]
@@ -65,10 +63,6 @@ mod inline_image;
 mod input;
 #[path = "host/platform/keyboard.rs"]
 mod keyboard;
-#[path = "workspace/layout/chrome/menu.rs"]
-mod menu;
-#[path = "workspace/layout/chrome/modal_layer.rs"]
-mod modal_layer;
 #[path = "workspace/sidebar/chrome/shared/live_profile.rs"]
 mod live_profile;
 mod markdown;
@@ -76,6 +70,10 @@ mod markdown;
 mod markdown_inline_code;
 #[path = "panel/transcript/shared/memory.rs"]
 pub mod memory;
+#[path = "workspace/layout/chrome/menu.rs"]
+mod menu;
+#[path = "workspace/layout/chrome/modal_layer.rs"]
+mod modal_layer;
 #[path = "panel/composer/support/mode_catalog.rs"]
 mod mode_catalog;
 #[path = "documents/native_mermaid.rs"]
@@ -111,6 +109,8 @@ mod restart_spawn;
 mod sound_events;
 #[path = "host/audio/sounds.rs"]
 mod sounds;
+#[path = "panel/composer/support/speed_icon.rs"]
+mod speed_icon;
 #[path = "workspace/sidebar/catalog/swarm/swarm_glyph.rs"]
 mod swarm_glyph;
 #[path = "workspace/sidebar/catalog/swarm/swarm_view.rs"]
@@ -153,8 +153,8 @@ pub(crate) use jcode_desktop_model::{
 // The shared UI foundation every view uses, in its own crate so feature view
 // crates can depend on it without the whole UI.
 pub(crate) use jcode_desktop_ui_core::{
-    animation_clock, choice_keys, components, config, image_cache, prompt_background, pulse_text, render_stats,
-    scrollbar, text_selection, theme, transition,
+    animation_clock, choice_keys, components, config, image_cache, prompt_background, pulse_text,
+    render_stats, scrollbar, text_selection, theme, transition,
 };
 // Feature leaves with no Panel/Workspace involvement, in their own crates.
 pub use jcode_desktop_accounts_ui::login_input;

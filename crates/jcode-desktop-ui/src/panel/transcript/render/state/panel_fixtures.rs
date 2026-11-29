@@ -98,10 +98,20 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("clean-chat") {
         return clean_chat::screenshot_fixture();
     }
-    if crate::harness::screenshot_mode() && matches!(fixture.as_deref(), Some("external-dm" | "external-dm-clean")) {
+    if crate::harness::screenshot_mode()
+        && matches!(
+            fixture.as_deref(),
+            Some("external-dm" | "external-dm-clean")
+        )
+    {
         return agent_message::screenshot_fixture();
     }
-    if crate::harness::screenshot_mode() && matches!(fixture.as_deref(), Some("btw-normal" | "btw-clean" | "btw-clean-expanded")) {
+    if crate::harness::screenshot_mode()
+        && matches!(
+            fixture.as_deref(),
+            Some("btw-normal" | "btw-clean" | "btw-clean-expanded")
+        )
+    {
         return side_question::inline::screenshot_fixture();
     }
     if crate::harness::screenshot_mode()
@@ -291,7 +301,11 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
                         })
                     })
                     .collect();
-                todos.push(item("prototype the bounded timeline".into(), "in_progress", "active".into()));
+                todos.push(item(
+                    "prototype the bounded timeline".into(),
+                    "in_progress",
+                    "active".into(),
+                ));
                 todos.push(item("compare five runs".into(), "pending", "active".into()));
                 todos
             });
@@ -543,21 +557,25 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
         ];
     }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("gallery-preload") {
-        return std::iter::once(Item::User("Browse images without submitting this draft.".into()))
-            .chain((0..crate::harness::GALLERY_FIXTURE_IMAGES).map(|index| {
-                let id = crate::harness::gallery_fixture_image_id(index);
-                let label = Some(format!("[#{id}]"));
-                let mut image = if index == 0 {
-                    let mut image = image_preview::fixture_image();
-                    image.label = label;
-                    image
-                } else {
-                    TranscriptImage::new("image/png".into(), format!("jcode-lazy:{id}"), label)
-                };
-                image.source = jcode_sdk::RenderedImageSource::ToolResult { tool_name: "read".into() };
-                Item::Image(image)
-            }))
-            .collect();
+        return std::iter::once(Item::User(
+            "Browse images without submitting this draft.".into(),
+        ))
+        .chain((0..crate::harness::GALLERY_FIXTURE_IMAGES).map(|index| {
+            let id = crate::harness::gallery_fixture_image_id(index);
+            let label = Some(format!("[#{id}]"));
+            let mut image = if index == 0 {
+                let mut image = image_preview::fixture_image();
+                image.label = label;
+                image
+            } else {
+                TranscriptImage::new("image/png".into(), format!("jcode-lazy:{id}"), label)
+            };
+            image.source = jcode_sdk::RenderedImageSource::ToolResult {
+                tool_name: "read".into(),
+            };
+            Item::Image(image)
+        }))
+        .collect();
     }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("image-prompt") {
         // Two pasted screenshots, the first followed directly by a

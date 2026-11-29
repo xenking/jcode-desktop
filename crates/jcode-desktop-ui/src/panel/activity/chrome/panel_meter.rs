@@ -153,7 +153,12 @@ pub(crate) fn meter_detail(detail: String, theme: &Palette) -> gpui::Div {
 }
 
 /// Shared meter track and fill for context, quota and cache cards.
-pub(crate) fn usage_bar(selector: String, percent: f32, ink: gpui::Rgba, theme: &Palette) -> gpui::Div {
+pub(crate) fn usage_bar(
+    selector: String,
+    percent: f32,
+    ink: gpui::Rgba,
+    theme: &Palette,
+) -> gpui::Div {
     div()
         .debug_selector(move || selector.clone())
         .w_full()
@@ -169,4 +174,3 @@ pub(crate) fn usage_bar(selector: String, percent: f32, ink: gpui::Rgba, theme: 
                 .bg(ink),
         )
 }
-

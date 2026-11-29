@@ -12,7 +12,6 @@ pub(crate) enum TurnOutcome {
     Error,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StopNotice {
     pub(super) title: String,
@@ -124,4 +123,3 @@ impl StopNotice {
         Some(Self::from_event(&reason, message, None))
     }
 }
-

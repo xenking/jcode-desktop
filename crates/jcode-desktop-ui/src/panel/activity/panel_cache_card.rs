@@ -1,8 +1,8 @@
 //! The composer pill's prompt-cache hover card.
+use super as cache_timer;
 use super::*;
 use crate::panel::live::Live;
 use crate::panel::{cache_miss::CacheMissNotice, meter};
-use super as cache_timer;
 use jcode_desktop_model::prompt_cache::{CacheFacts, Tokens, Usage};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -69,15 +69,25 @@ impl CacheTelemetry {
     }
 
     /// Whether the session runs on the route the figures were recorded on.
-    pub(in crate::panel) fn is_on_route(&self, provider: Option<&str>, model: Option<&str>) -> bool {
-        self.route.as_ref().is_some_and(|(recorded_provider, recorded_model)| {
-            provider == Some(recorded_provider.as_str()) && model == Some(recorded_model.as_str())
-        })
+    pub(in crate::panel) fn is_on_route(
+        &self,
+        provider: Option<&str>,
+        model: Option<&str>,
+    ) -> bool {
+        self.route
+            .as_ref()
+            .is_some_and(|(recorded_provider, recorded_model)| {
+                provider == Some(recorded_provider.as_str())
+                    && model == Some(recorded_model.as_str())
+            })
     }
 
     /// Retention for the recorded route. `live` is the in-flight response's
     /// own touch, when the session still runs on that route.
-    pub(in crate::panel) fn retention(&self, live: Option<(i64, Option<u64>)>) -> Option<CacheFacts> {
+    pub(in crate::panel) fn retention(
+        &self,
+        live: Option<(i64, Option<u64>)>,
+    ) -> Option<CacheFacts> {
         let route = self.route.as_ref()?;
         let (provider, model) = route;
         let completed = self
@@ -627,6 +637,8 @@ mod tests {
                 harness_caused: true,
                 documented_cause: (n != 4).then(|| "reload".into()),
                 missed_tokens: n * 1000,
+                expected_tokens: n * 1000,
+                read_tokens: 0,
                 message: String::new(),
             });
         }

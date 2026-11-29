@@ -489,7 +489,8 @@ fn composer_image_chip_never_disappears_at_wrap_boundary(cx: &mut TestAppContext
             input.attach_image(
                 crate::clipboard_image::ClipboardImage {
                     media_type: "image/png".into(),
-                    bytes: include_bytes!("../../../../../assets/previews/image-preview.png").to_vec(),
+                    bytes: include_bytes!("../../../../../assets/previews/image-preview.png")
+                        .to_vec(),
                     width: 640,
                     height: 480,
                 },

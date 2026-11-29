@@ -45,7 +45,9 @@ impl PokeCommand {
             "/poke on" => Some(Ok(PokeCommand::On)),
             "/poke off" => Some(Ok(PokeCommand::Off)),
             "/poke status" => Some(Ok(PokeCommand::Status)),
-            _ if trimmed.starts_with("/poke ") => Some(Err("Usage: `/poke [on|off|status]`".into())),
+            _ if trimmed.starts_with("/poke ") => {
+                Some(Err("Usage: `/poke [on|off|status]`".into()))
+            }
             _ => None,
         }
     }
@@ -95,7 +97,6 @@ impl PokeText {
             .unwrap_or_else(|| format!("👉 {}", message.trim()))
     }
 }
-
 
 impl AutoPoke {
     fn policy(&mut self) -> &mut FollowUpPolicy {
@@ -205,8 +206,6 @@ impl AutoPoke {
     }
 }
 
-
-
 impl Panel {
     fn auto_poke_blocked(&self) -> bool {
         self.prompt_queue.paused
@@ -223,7 +222,11 @@ impl Panel {
     pub(super) fn send_auto_poke(&mut self, _cx: &mut Context<Self>) {
         let blocked = self.auto_poke_blocked();
         let turn_done = self.turn_outcome == Some(turn::TurnOutcome::Done);
-        if !self.prompt_queue.auto_poke.request_state(blocked, turn_done) {
+        if !self
+            .prompt_queue
+            .auto_poke
+            .request_state(blocked, turn_done)
+        {
             return;
         }
         self.bridge.send(Command::TodoState {
@@ -241,31 +244,27 @@ impl Panel {
         // flight: their input goes first.
         let blocked = self.auto_poke_blocked();
         let items = &self.items;
-        let Some(decision) = self
-            .prompt_queue
-            .auto_poke
-            .answer(state, blocked, |start| {
-                PokeText::snapshot(
-                    items
-                        .get(start..)
-                        .unwrap_or_default()
-                        .iter()
-                        .rev()
-                        .find_map(|item| match item {
-                            Item::Todos(payload) => Some(payload.clone()),
-                            Item::Tool {
-                                name,
-                                output,
-                                done: true,
-                                error: None,
-                                ..
-                            } if name == "todo" => parse_todo_tool_output(output),
-                            _ => None,
-                        })
-                        .unwrap_or_default(),
-                )
-            })
-        else {
+        let Some(decision) = self.prompt_queue.auto_poke.answer(state, blocked, |start| {
+            PokeText::snapshot(
+                items
+                    .get(start..)
+                    .unwrap_or_default()
+                    .iter()
+                    .rev()
+                    .find_map(|item| match item {
+                        Item::Todos(payload) => Some(payload.clone()),
+                        Item::Tool {
+                            name,
+                            output,
+                            done: true,
+                            error: None,
+                            ..
+                        } if name == "todo" => parse_todo_tool_output(output),
+                        _ => None,
+                    })
+                    .unwrap_or_default(),
+            )
+        }) else {
             return;
         };
         if !decision.effects.is_empty() {

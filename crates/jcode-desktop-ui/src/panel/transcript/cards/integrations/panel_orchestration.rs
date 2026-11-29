@@ -6,9 +6,7 @@ use gpui::{
     Context, Entity, FontWeight, ScrollHandle, Subscription, Task, Window, div, prelude::*, px,
 };
 
-use super::{
-    Panel, SessionOpener, TodoCardPayload, TodoCardStyle, render_todo_card_with_style,
-};
+use super::{Panel, SessionOpener, TodoCardPayload, TodoCardStyle, render_todo_card_with_style};
 use crate::harness::{LiveSession, UnfinishedTodo};
 use crate::theme::Theme;
 

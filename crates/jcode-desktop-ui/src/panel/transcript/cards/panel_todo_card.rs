@@ -241,9 +241,9 @@ pub(super) fn todo_goal_gate_segments(goal: &jcode_base::todo::TodoGoal) -> Vec<
         segments.push(TodoGateSegment {
             label: "Delivery",
             state: state.as_str().into(),
-            tone: if state >= t::DeliveryState::WorkflowValidated {
+            tone: if state >= t::DeliveryState::Delivered {
                 TodoTone::Ok
-            } else if state == t::DeliveryState::Integrated {
+            } else if state == t::DeliveryState::PartiallyDelivered {
                 TodoTone::Warn
             } else {
                 TodoTone::Fail

@@ -50,8 +50,12 @@ fn is_open(mode: Mode, w: &Workspace, cx: &gpui::App) -> bool {
     match mode {
         Mode::Rename => w.active_modal::<super::rename::Rename>(cx).is_some(),
         Mode::FolderPicker => w.folder_picker(cx).is_some(),
-        Mode::UsageReset => w.active_modal::<super::usage_reset::UsageReset>(cx).is_some(),
-        Mode::BetaNotice => w.active_modal::<super::beta_notice::BetaNotice>(cx).is_some(),
+        Mode::UsageReset => w
+            .active_modal::<super::usage_reset::UsageReset>(cx)
+            .is_some(),
+        Mode::BetaNotice => w
+            .active_modal::<super::beta_notice::BetaNotice>(cx)
+            .is_some(),
     }
 }
 
@@ -98,9 +102,7 @@ fn behavior(mode: Mode) -> Behavior {
     }
 }
 
-fn setup(
-    cx: &mut gpui::TestAppContext,
-) -> (Entity<Workspace>, &mut gpui::VisualTestContext) {
+fn setup(cx: &mut gpui::TestAppContext) -> (Entity<Workspace>, &mut gpui::VisualTestContext) {
     cx.update(crate::bind_workspace_keys);
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut w = Workspace::for_test(learning::Coach::new(), cx);
@@ -117,11 +119,7 @@ fn setup(
     (workspace, vcx)
 }
 
-fn open_mode(
-    mode: Mode,
-    workspace: &Entity<Workspace>,
-    vcx: &mut gpui::VisualTestContext,
-) {
+fn open_mode(mode: Mode, workspace: &Entity<Workspace>, vcx: &mut gpui::VisualTestContext) {
     vcx.update(|window, cx| workspace.update(cx, |w, cx| open(mode, w, window, cx)));
     vcx.run_until_parked();
     assert!(
@@ -193,7 +191,10 @@ fn outside_click_dismisses_only_modes_that_allow_it(cx: &mut gpui::TestAppContex
         let outside = gpui::point(px(4.0), px(400.0));
         if !matches!(mode, Mode::FolderPicker) {
             // The folder picker names its full-window scrim.
-            assert!(!shown.contains(&outside), "{mode:?} dialog covers the click");
+            assert!(
+                !shown.contains(&outside),
+                "{mode:?} dialog covers the click"
+            );
         }
         vcx.simulate_click(outside, gpui::Modifiers::default());
         vcx.run_until_parked();

@@ -2,12 +2,21 @@
 //! pane mode replaces large inline previews with compact navigation links.
 use super::*;
 
-
 impl Panel {
-
     pub(super) fn observe_session_image_ids(&mut self, event: &ApiEvent, cx: &mut Context<Self>) {
-        let ApiEvent::UserImageIds { session_id, original_content, content, image_ids, image_ordinals } = event else { return };
-        if session_id != &self.session_id { return; }
+        let ApiEvent::UserImageIds {
+            session_id,
+            original_content,
+            content,
+            image_ids,
+            image_ordinals,
+        } = event
+        else {
+            return;
+        };
+        if session_id != &self.session_id {
+            return;
+        }
         self.note_session_image_ordinal(image_ordinals.iter().copied().max(), cx);
         self.session_image_gallery
             .note_live_ordinals(image_ids, image_ordinals);
@@ -38,7 +47,10 @@ impl Panel {
         messages: &[jcode_sdk::HistoryMessage],
         images: Vec<jcode_sdk::RenderedImage>,
     ) {
-        let prompts: Vec<_> = messages.iter().filter(|message| message.role == "user").collect();
+        let prompts: Vec<_> = messages
+            .iter()
+            .filter(|message| message.role == "user")
+            .collect();
         let mut next_slot = HashMap::<usize, usize>::new();
         for image in images {
             if !matches!(image.source, jcode_sdk::RenderedImageSource::UserInput) {
@@ -58,10 +70,15 @@ impl Panel {
                 let Item::User(text) = item else { return None };
                 (text == &prompt.content && classify::is_pinnable_prompt(item)).then_some(index)
             });
-            let Some(first) = matches.next() else { continue };
+            let Some(first) = matches.next() else {
+                continue;
+            };
             let owner = if let Some(second) = matches.next() {
                 let mut timed = [first, second].into_iter().chain(matches).filter(|index| {
-                    self.user_times.get(index).copied().is_some_and(|at| Some(at) == prompt.timestamp_ms)
+                    self.user_times
+                        .get(index)
+                        .copied()
+                        .is_some_and(|at| Some(at) == prompt.timestamp_ms)
                 });
                 let Some(owner) = timed.next() else { continue };
                 if timed.next().is_some() {
@@ -76,10 +93,14 @@ impl Panel {
             let index = range.start + *offset;
             *offset += 1;
             if index < range.end {
-                let Item::Image(existing) = &mut self.items[index] else { unreachable!() };
+                let Item::Image(existing) = &mut self.items[index] else {
+                    unreachable!()
+                };
                 let existing_lazy = existing.data.starts_with("jcode-lazy:");
                 let incoming_lazy = image.data.starts_with("jcode-lazy:");
-                if existing.data != image.data && !(incoming_lazy && !existing_lazy && existing.preview.is_some()) {
+                if existing.data != image.data
+                    && !(incoming_lazy && !existing_lazy && existing.preview.is_some())
+                {
                     *existing = TranscriptImage::from_rendered(image);
                 } else if let Some(reference) = image.session_image {
                     existing.session_image = Some(reference);
@@ -105,14 +126,25 @@ impl Panel {
         let Some(Item::User(text)) = self.items.get(user_index) else {
             return Vec::new();
         };
-        crate::image_chip::image_marker_ranges(text).into_iter().enumerate().filter_map(|(slot, range)| {
-            let marker = &text[range];
-            let index = self.prompt_image_index(user_index, slot, marker)?;
-            self.user_attachment_range(user_index).contains(&index).then(|| (index, marker.to_owned()))
-        }).collect()
+        crate::image_chip::image_marker_ranges(text)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(slot, range)| {
+                let marker = &text[range];
+                let index = self.prompt_image_index(user_index, slot, marker)?;
+                self.user_attachment_range(user_index)
+                    .contains(&index)
+                    .then(|| (index, marker.to_owned()))
+            })
+            .collect()
     }
 
-    pub(super) fn prompt_image_index(&self, user_index: usize, slot: usize, marker: &str) -> Option<usize> {
+    pub(super) fn prompt_image_index(
+        &self,
+        user_index: usize,
+        slot: usize,
+        marker: &str,
+    ) -> Option<usize> {
         let owned = self.user_attachment_range(user_index);
         let Some(id) = crate::image_chip::session_image_key(marker) else {
             return owned.into_iter().nth(slot);
@@ -123,7 +155,6 @@ impl Panel {
             .find(|index| matches(&self.items[*index]))
             .or_else(|| self.items.iter().position(matches))
     }
-
 
     pub(super) fn render_user_image_chip(
         &self,
@@ -166,8 +197,11 @@ impl Panel {
                     }))
                     .child(label)
                     .when(image.preview.is_none(), |chip| {
-                        chip.child(div().debug_selector(|| "image-chip-placeholder".into())
-                            .child("No preview"))
+                        chip.child(
+                            div()
+                                .debug_selector(|| "image-chip-placeholder".into())
+                                .child("No preview"),
+                        )
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_image_preview(preview.clone(), window, cx);
@@ -431,7 +465,11 @@ impl Panel {
             .border_color(theme.PANEL_BORDER)
             .bg(theme.PANEL_BG)
             .p_3()
-            .gap(if self.image_pane_stacked { px(4.) } else { px(8.) })
+            .gap(if self.image_pane_stacked {
+                px(4.)
+            } else {
+                px(8.)
+            })
             .overflow_hidden()
             // The workspace handles gestures in capture, before a scrolling Div.
             // Exclude its hitbox here even when the gallery is already at an edge.
@@ -499,34 +537,41 @@ impl Panel {
                         .flex()
                         .flex_col()
                         .gap_1()
-                        .children(gallery.rows().iter().cloned().enumerate().map(|(index, image)| {
-                            let id = image.image_id.clone();
-                            let label = image.row_label();
-                            div()
-                                .id(("session-gallery-image", index))
-                                .debug_selector(move || format!("session-gallery-image-{index}"))
-                                .flex_none()
-                                .when(index == 0, |row| {
-                                    row.relative().children(crate::fixture_control_targets::marker(
-                                        || "gallery-nav:history".into(),
-                                        || Some(self.session_id.clone()),
-                                    ))
-                                })
-                                .px_2()
-                                .py_1()
-                                .rounded_md()
-                                .truncate()
-                                .text_size(px(11.))
-                                .text_color(theme.TEXT_DIM)
-                                .cursor_pointer()
-                                .hover(|el| el.bg(theme.QUOTE_BG))
-                                .child(label)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    let image = image.transcript_image(format!("jcode-lazy:{id}"));
-                                    this.open_image_preview(image, window, cx);
-                                    cx.stop_propagation();
-                                }))
-                        })),
+                        .children(gallery.rows().iter().cloned().enumerate().map(
+                            |(index, image)| {
+                                let id = image.image_id.clone();
+                                let label = image.row_label();
+                                div()
+                                    .id(("session-gallery-image", index))
+                                    .debug_selector(move || {
+                                        format!("session-gallery-image-{index}")
+                                    })
+                                    .flex_none()
+                                    .when(index == 0, |row| {
+                                        row.relative().children(
+                                            crate::fixture_control_targets::marker(
+                                                || "gallery-nav:history".into(),
+                                                || Some(self.session_id.clone()),
+                                            ),
+                                        )
+                                    })
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .truncate()
+                                    .text_size(px(11.))
+                                    .text_color(theme.TEXT_DIM)
+                                    .cursor_pointer()
+                                    .hover(|el| el.bg(theme.QUOTE_BG))
+                                    .child(label)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let image =
+                                            image.transcript_image(format!("jcode-lazy:{id}"));
+                                        this.open_image_preview(image, window, cx);
+                                        cx.stop_propagation();
+                                    }))
+                            },
+                        )),
                 ),
                 Some(error) => el.child(
                     div()
@@ -560,7 +605,9 @@ impl Panel {
                             el.child(self.render_fitted_gallery_image(image, preview, cx))
                         })
                         .when(asset.is_none(), |el| {
-                            el.child(image_pane_placeholder(self.gallery_image_unavailable(image)))
+                            el.child(image_pane_placeholder(
+                                self.gallery_image_unavailable(image),
+                            ))
                         }),
                 )
                 .child(
@@ -630,81 +677,83 @@ impl Panel {
             })
             .when(!indices.is_empty(), |el| {
                 let strip = div()
-                        .id("session-image-thumbnails")
-                        .debug_selector(|| "session-image-thumbnails".into())
-                        .track_focus(&self.image_pane_focus)
-                        .key_context(crate::menu::CONTEXT)
-                        .on_action(cx.listener(|this, _: &crate::menu::Cancel, window, cx| {
-                            this.set_image_pane_open(false, cx);
-                            this.focus_input(window, cx);
-                        }))
-                        .on_key_down(cx.listener(Self::image_pane_key_down))
-                        .flex_none()
-                        .h(px(70.))
-                        .w_full()
-                        .p(px(2.))
-                        .rounded_md()
-                        .border_1()
-                        .border_color(theme.PANEL_BORDER)
-                        .focus(|style| style.border_color(Theme::global().ACCENT))
-                        .overflow_x_scroll()
-                        .track_scroll(&self.image_pane_scroll)
-                        .flex()
-                        .gap_2()
-                        .children(indices.into_iter().enumerate().map(|(number, index)| {
-                            let Item::Image(image) = &self.items[index] else {
-                                unreachable!()
-                            };
-                            let asset = self.gallery_image_asset(image);
-                            div()
-                                .id(("session-image-thumb", index))
-                                .debug_selector(move || format!("session-image-thumb-{index}"))
-                                .relative()
-                                .children(crate::fixture_control_targets::marker(
-                                    || format!("gallery:thumb:{number}"),
-                                    || Some(self.session_id.clone()),
-                                ))
-                                .flex_none()
-                                .w(px(80.))
-                                .h(px(64.))
-                                .rounded_md()
-                                .overflow_hidden()
-                                .border_1()
-                                .border_color(if selected == Some(index) {
-                                    theme.ACCENT
-                                } else {
-                                    theme.PANEL_BORDER
-                                })
-                                .bg(theme.USER_BG)
-                                .cursor_pointer()
-                                .hover(|el| el.bg(theme.QUOTE_BG))
-                                .children(self.gallery_image_preloader(image, cx))
-                                .when_some(asset.clone(), |el, preview| {
-                                    el.child(
-                                        img(crate::image_cache::source(preview))
-                                            .debug_selector(move || format!("session-image-thumb-ready-{index}"))
-                                            .size_full()
-                                            .object_fit(gpui::ObjectFit::Contain)
-                                            .with_fallback(|| image_pane_placeholder(true)),
-                                    )
-                                })
-                                .when(asset.is_none(), |el| {
-                                    el.flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .text_size(px(11.))
-                                        .text_color(theme.TEXT_DIM)
-                                        .child(if self.gallery_image_unavailable(image) {
-                                            "Unavailable".to_string()
-                                        } else {
-                                            format!("Image {}", number + 1)
+                    .id("session-image-thumbnails")
+                    .debug_selector(|| "session-image-thumbnails".into())
+                    .track_focus(&self.image_pane_focus)
+                    .key_context(crate::menu::CONTEXT)
+                    .on_action(cx.listener(|this, _: &crate::menu::Cancel, window, cx| {
+                        this.set_image_pane_open(false, cx);
+                        this.focus_input(window, cx);
+                    }))
+                    .on_key_down(cx.listener(Self::image_pane_key_down))
+                    .flex_none()
+                    .h(px(70.))
+                    .w_full()
+                    .p(px(2.))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme.PANEL_BORDER)
+                    .focus(|style| style.border_color(Theme::global().ACCENT))
+                    .overflow_x_scroll()
+                    .track_scroll(&self.image_pane_scroll)
+                    .flex()
+                    .gap_2()
+                    .children(indices.into_iter().enumerate().map(|(number, index)| {
+                        let Item::Image(image) = &self.items[index] else {
+                            unreachable!()
+                        };
+                        let asset = self.gallery_image_asset(image);
+                        div()
+                            .id(("session-image-thumb", index))
+                            .debug_selector(move || format!("session-image-thumb-{index}"))
+                            .relative()
+                            .children(crate::fixture_control_targets::marker(
+                                || format!("gallery:thumb:{number}"),
+                                || Some(self.session_id.clone()),
+                            ))
+                            .flex_none()
+                            .w(px(80.))
+                            .h(px(64.))
+                            .rounded_md()
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(if selected == Some(index) {
+                                theme.ACCENT
+                            } else {
+                                theme.PANEL_BORDER
+                            })
+                            .bg(theme.USER_BG)
+                            .cursor_pointer()
+                            .hover(|el| el.bg(theme.QUOTE_BG))
+                            .children(self.gallery_image_preloader(image, cx))
+                            .when_some(asset.clone(), |el, preview| {
+                                el.child(
+                                    img(crate::image_cache::source(preview))
+                                        .debug_selector(move || {
+                                            format!("session-image-thumb-ready-{index}")
                                         })
-                                })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.select_session_image(Some(index), cx);
-                                    cx.stop_propagation();
-                                }))
-                        }));
+                                        .size_full()
+                                        .object_fit(gpui::ObjectFit::Contain)
+                                        .with_fallback(|| image_pane_placeholder(true)),
+                                )
+                            })
+                            .when(asset.is_none(), |el| {
+                                el.flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(11.))
+                                    .text_color(theme.TEXT_DIM)
+                                    .child(if self.gallery_image_unavailable(image) {
+                                        "Unavailable".to_string()
+                                    } else {
+                                        format!("Image {}", number + 1)
+                                    })
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.select_session_image(Some(index), cx);
+                                cx.stop_propagation();
+                            }))
+                    }));
                 el.child(
                     div()
                         .relative()
@@ -761,6 +810,10 @@ fn image_pane_placeholder(unavailable: bool) -> gpui::AnyElement {
         .justify_center()
         .text_size(px(11.))
         .text_color(Theme::global().TEXT_DIM)
-        .child(if unavailable { "Unavailable" } else { "Loading image…" })
+        .child(if unavailable {
+            "Unavailable"
+        } else {
+            "Loading image…"
+        })
         .into_any_element()
 }

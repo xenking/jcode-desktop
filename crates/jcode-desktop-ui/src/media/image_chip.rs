@@ -247,11 +247,17 @@ pub(crate) fn chip_with_label(
                 .rounded_sm()
                 .object_fit(gpui::ObjectFit::Cover)
         }))
-        .when(missing, |chip| chip.child(
-            div().debug_selector(|| "image-chip-placeholder".into())
-                .flex_none().size(px(14.)).text_size(px(12.))
-                .text_color(Theme::global().TEXT_DIM).child("▧"),
-        ))
+        .when(missing, |chip| {
+            chip.child(
+                div()
+                    .debug_selector(|| "image-chip-placeholder".into())
+                    .flex_none()
+                    .size(px(14.))
+                    .text_size(px(12.))
+                    .text_color(Theme::global().TEXT_DIM)
+                    .child("▧"),
+            )
+        })
         .child(
             div()
                 .debug_selector(move || label_selector.into())
@@ -315,7 +321,11 @@ impl PositionedChips {
                 "transcript-image-label",
             ),
         );
-        positioned.actions = Some(ChipActions { leaf, keys, on_click });
+        positioned.actions = Some(ChipActions {
+            leaf,
+            keys,
+            on_click,
+        });
         positioned
     }
 
@@ -360,7 +370,9 @@ impl Element for PositionedChips {
     type RequestLayoutState = ();
     type PrepaintState = ();
     fn id(&self) -> Option<ElementId> {
-        self.actions.as_ref().map(|actions| actions.leaf.clone().into())
+        self.actions
+            .as_ref()
+            .map(|actions| actions.leaf.clone().into())
     }
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
         None
@@ -410,7 +422,8 @@ impl Element for PositionedChips {
                     self.layout.position_for_index(range.start + 2),
                     self.layout.position_for_index(range.start + 3),
                 )
-                && next.y == end.y && after.y == end.y
+                && next.y == end.y
+                && after.y == end.y
             {
                 start = gpui::point(next.x - (after.x - next.x), next.y);
             }

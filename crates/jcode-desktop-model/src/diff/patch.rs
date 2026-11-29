@@ -421,9 +421,10 @@ fn strip_side(path: &str, prefix: &str) -> String {
 
 fn header_path(header: &str) -> String {
     if header.starts_with('"')
-        && let Some((path, _)) = quoted_path(header) {
-            return path;
-        }
+        && let Some((path, _)) = quoted_path(header)
+    {
+        return path;
+    }
     // Unified timestamps are tab-delimited. Spaces belong to the filename.
     header.split('\t').next().unwrap_or_default().to_owned()
 }

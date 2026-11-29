@@ -85,14 +85,23 @@ impl FolderPicker {
         }
     }
 
-    pub(super) fn checkpoint(&self, cx: &App) -> (Option<String>, crate::input::PromptInputSnapshot) {
+    pub(super) fn checkpoint(
+        &self,
+        cx: &App,
+    ) -> (Option<String>, crate::input::PromptInputSnapshot) {
         (self.error.clone(), self.search.read(cx).snapshot())
     }
 
-    pub(super) fn restore_checkpoint(&mut self, error: Option<String>, search: Option<crate::input::PromptInputSnapshot>, cx: &mut Context<Self>) {
+    pub(super) fn restore_checkpoint(
+        &mut self,
+        error: Option<String>,
+        search: Option<crate::input::PromptInputSnapshot>,
+        cx: &mut Context<Self>,
+    ) {
         self.error = error;
         if let Some(snapshot) = search {
-            self.search.update(cx, |search, cx| search.restore(snapshot, cx));
+            self.search
+                .update(cx, |search, cx| search.restore(snapshot, cx));
         }
     }
 
@@ -270,20 +279,50 @@ impl Focusable for FolderPicker {
 }
 
 impl Workspace {
-    pub(super) fn new_folder_picker(workspace: gpui::WeakEntity<Self>, sets_default: bool, dir: PathBuf, source: Option<gpui::EntityId>, cx: &mut Context<FolderPicker>) -> FolderPicker {
+    pub(super) fn new_folder_picker(
+        workspace: gpui::WeakEntity<Self>,
+        sets_default: bool,
+        dir: PathBuf,
+        source: Option<gpui::EntityId>,
+        cx: &mut Context<FolderPicker>,
+    ) -> FolderPicker {
         let home = workspace.clone();
         let sessions = workspace.clone();
         let describe = workspace.clone();
         let pin = workspace.clone();
         let host = FolderHost {
-            home: Box::new(move |cx| home.read_with(cx, |w, _| w.default_working_dir()).ok().flatten().map(PathBuf::from)),
-            sessions: Box::new(move |cx| sessions.read_with(cx, |w, _| w.sessions.clone()).unwrap_or_default()),
-            describe: Box::new(move |dir, sets_default, cx| describe.read_with(cx, |w, _| (w.pinned_working_dir.clone(), sets_default.then(|| w.default_directory_description(dir)))).unwrap_or_default()),
-            pin: Box::new(move |directory, cx| { let _ = pin.update(cx, |w, _| w.pinned_working_dir = Some(directory)); }),
-            retain_focus: Box::new(move |sets_default, cx| { let _ = workspace.update(cx, |w, cx| {
-                if sets_default && let Some(index) = w.default_directory_panel_index(cx) { w.set_active(index, cx); }
-                w.focus_pending = false;
-            }); }),
+            home: Box::new(move |cx| {
+                home.read_with(cx, |w, _| w.default_working_dir())
+                    .ok()
+                    .flatten()
+                    .map(PathBuf::from)
+            }),
+            sessions: Box::new(move |cx| {
+                sessions
+                    .read_with(cx, |w, _| w.sessions.clone())
+                    .unwrap_or_default()
+            }),
+            describe: Box::new(move |dir, sets_default, cx| {
+                describe
+                    .read_with(cx, |w, _| {
+                        (
+                            w.pinned_working_dir.clone(),
+                            sets_default.then(|| w.default_directory_description(dir)),
+                        )
+                    })
+                    .unwrap_or_default()
+            }),
+            pin: Box::new(move |directory, cx| {
+                let _ = pin.update(cx, |w, _| w.pinned_working_dir = Some(directory));
+            }),
+            retain_focus: Box::new(move |sets_default, cx| {
+                let _ = workspace.update(cx, |w, cx| {
+                    if sets_default && let Some(index) = w.default_directory_panel_index(cx) {
+                        w.set_active(index, cx);
+                    }
+                    w.focus_pending = false;
+                });
+            }),
         };
         FolderPicker::new(host, sets_default, dir, source, cx)
     }
@@ -302,7 +341,6 @@ impl Workspace {
             .clone()
             .or_else(|| self.active_modal::<FolderPicker>(cx))
     }
-
 }
 
 impl Render for FolderPicker {
@@ -470,15 +508,13 @@ impl Render for FolderPicker {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(div().text_size(px(14.0)).child(
-                                if self.sets_default {
-                                    "Default directory"
-                                } else if self.source.is_some() {
-                                    "switch folder"
-                                } else {
-                                    "open folder"
-                                },
-                            ))
+                            .child(div().text_size(px(14.0)).child(if self.sets_default {
+                                "Default directory"
+                            } else if self.source.is_some() {
+                                "switch folder"
+                            } else {
+                                "open folder"
+                            }))
                             .child(
                                 div()
                                     .id("folder-picker-cancel")
@@ -623,7 +659,8 @@ impl Workspace {
     }
 
     pub(super) fn picker_dir(&self, cx: &App) -> Option<PathBuf> {
-        self.folder_picker(cx).map(|picker| picker.read(cx).dir.clone())
+        self.folder_picker(cx)
+            .map(|picker| picker.read(cx).dir.clone())
     }
 
     pub(super) fn picker_error(&self, cx: &App) -> Option<String> {
@@ -648,7 +685,8 @@ impl Workspace {
     }
 
     pub(super) fn picker_source(&self, cx: &App) -> Option<gpui::EntityId> {
-        self.folder_picker(cx).and_then(|picker| picker.read(cx).source)
+        self.folder_picker(cx)
+            .and_then(|picker| picker.read(cx).source)
     }
 }
 

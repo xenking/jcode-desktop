@@ -1,13 +1,17 @@
 //! Machine selection is a workspace preference, not a mutation of existing panels.
-use super::machines::{self, cloud_alpha, *};
 use super::folder_picker::{compact_path_in, spawn_shortcut};
+use super::machines::{self, cloud_alpha, *};
 use super::*;
 use crate::login_input::LoginInput;
 use crate::managed_cloud::{self, Destination, RegisteredMachine};
 use jcode_desktop_harness::paired;
 
 impl Workspace {
-    fn text_input(cx: &mut Context<Self>, placeholder: &'static str, content: &str) -> Entity<PromptInput> {
+    fn text_input(
+        cx: &mut Context<Self>,
+        placeholder: &'static str,
+        content: &str,
+    ) -> Entity<PromptInput> {
         let content = content.to_owned();
         cx.new(|cx| {
             let mut input = PromptInput::new(cx, placeholder, |_, _, _, _| {})
@@ -34,7 +38,13 @@ impl Workspace {
 
     /// Pair a machine again, keeping its id, label, address and project path.
     fn begin_repair(&mut self, host: &str, cx: &mut Context<Self>) {
-        let Some(machine) = self.remotes.paired.iter().find(|m| m.host() == host).cloned() else {
+        let Some(machine) = self
+            .remotes
+            .paired
+            .iter()
+            .find(|m| m.host() == host)
+            .cloned()
+        else {
             return;
         };
         self.remotes.row_notices.remove(host);
@@ -51,8 +61,15 @@ impl Workspace {
 
     /// Make sure every paired machine has an editable project path.
     fn ensure_path_inputs(&mut self, cx: &mut Context<Self>) {
-        let hosts: Vec<_> = self.remotes.paired.iter().map(|m| (m.host(), m.working_dir.clone())).collect();
-        self.remotes.path_inputs.retain(|host, _| hosts.iter().any(|(h, _)| h == host));
+        let hosts: Vec<_> = self
+            .remotes
+            .paired
+            .iter()
+            .map(|m| (m.host(), m.working_dir.clone()))
+            .collect();
+        self.remotes
+            .path_inputs
+            .retain(|host, _| hosts.iter().any(|(h, _)| h == host));
         for (host, dir) in hosts {
             if !self.remotes.path_inputs.contains_key(&host) {
                 let input = Self::text_input(cx, "Absolute remote project path", &dir);
@@ -82,7 +99,9 @@ impl Workspace {
 
     fn save_machine_path(&mut self, host: &str, cx: &mut Context<Self>) {
         let path = self.row_path(host, cx);
-        let Some(id) = crate::remote_targets::paired_id(host) else { return };
+        let Some(id) = crate::remote_targets::paired_id(host) else {
+            return;
+        };
         match paired::set_working_dir(id, &path) {
             Ok(updated) => {
                 if let Some(machine) = self.remotes.paired.iter_mut().find(|m| m.id == updated.id) {
@@ -91,7 +110,14 @@ impl Workspace {
                 self.remotes.row_notices.remove(host);
             }
             Err(error) => {
-                self.remotes.row_notices.insert(host.to_owned(), RowNotice { summary: error, action: None, detail: None });
+                self.remotes.row_notices.insert(
+                    host.to_owned(),
+                    RowNotice {
+                        summary: error,
+                        action: None,
+                        detail: None,
+                    },
+                );
             }
         }
         cx.notify();
@@ -104,11 +130,14 @@ impl Workspace {
         };
         let path = self.row_path(&host, cx);
         if !path.starts_with('/') || path.chars().any(char::is_control) {
-            self.remotes.row_notices.insert(host, RowNotice {
-                summary: "Enter an absolute remote project path".into(),
-                action: None,
-                detail: None,
-            });
+            self.remotes.row_notices.insert(
+                host,
+                RowNotice {
+                    summary: "Enter an absolute remote project path".into(),
+                    action: None,
+                    detail: None,
+                },
+            );
             cx.notify();
             return;
         }
@@ -209,7 +238,12 @@ impl Workspace {
                 match result {
                     Ok(destination) => {
                         let host = destination.host();
-                        match this.remotes.paired.iter_mut().find(|m| m.id == destination.id) {
+                        match this
+                            .remotes
+                            .paired
+                            .iter_mut()
+                            .find(|m| m.id == destination.id)
+                        {
                             Some(machine) => *machine = destination,
                             None => this.remotes.paired.push(destination),
                         }
@@ -270,7 +304,8 @@ impl Workspace {
     ) {
         if (self.overview
             || self.slots.get(self.active).is_none_or(|slot| {
-                slot.closing || slot.row != self.active_row
+                slot.closing
+                    || slot.row != self.active_row
                     || self.panel_metadata(slot, cx).session_id != Panel::MACHINES_SESSION_ID
             }))
             && self
@@ -517,7 +552,10 @@ impl Workspace {
         if let Some(host) = host {
             self.remotes.failed = false;
             self.remotes.notice = None;
-            if !managed_destination(&host) && crate::remote_targets::paired_id(&host).is_none() && !self.remotes.hosts.contains(&host) {
+            if !managed_destination(&host)
+                && crate::remote_targets::paired_id(&host).is_none()
+                && !self.remotes.hosts.contains(&host)
+            {
                 self.remotes.hosts.push(host.clone());
                 self.remotes.notice = crate::config::persist_remote_hosts(&self.remotes.hosts)
                     .err()
@@ -677,9 +715,11 @@ impl Workspace {
             || host == MANAGED_CLOUD_HOST
             || self.remotes.paired.iter().any(|m| m.host() == host)
             || self.remotes.hosts.iter().any(|h| h == host)
-            || self.remotes.registered.iter().any(|m| {
-                Destination::named(&m.name).is_some_and(|d| d.preference() == host)
-            })
+            || self
+                .remotes
+                .registered
+                .iter()
+                .any(|m| Destination::named(&m.name).is_some_and(|d| d.preference() == host))
     }
 
     pub(super) fn render_machines(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -748,7 +788,13 @@ impl Workspace {
             crate::remote_targets::paired_id(host).is_none()
                 && (!managed_destination(host) || host.as_str() == cloud_alpha::HOST)
         }) {
-            picker = picker.child(self.render_machine_row(Some(host.clone()), index + 1, None, false, cx));
+            picker = picker.child(self.render_machine_row(
+                Some(host.clone()),
+                index + 1,
+                None,
+                false,
+                cx,
+            ));
         }
         picker = picker.child(
             div()
@@ -763,7 +809,12 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, _, cx| this.open_pairing(cx)))
                 .child("Pair a machine"),
         );
-        if self.remotes.pairing.as_ref().is_some_and(|p| p.repair.is_none()) {
+        if self
+            .remotes
+            .pairing
+            .as_ref()
+            .is_some_and(|p| p.repair.is_none())
+        {
             picker = picker.child(self.render_pairing_form(cx));
         }
         picker = picker.child(div().mt_2().child("Connect another machine"));
@@ -844,7 +895,12 @@ impl Workspace {
         };
         let repair = input.repair.is_some();
         let field = |element: gpui::AnyElement| {
-            div().px_3().py_1().rounded_full().bg(theme.PANEL_BG).child(element)
+            div()
+                .px_3()
+                .py_1()
+                .rounded_full()
+                .bg(theme.PANEL_BG)
+                .child(element)
         };
         div()
             .debug_selector(|| "machine-pairing-form".into())
@@ -869,7 +925,11 @@ impl Workspace {
                             .cursor_pointer()
                             .bg(theme.ACCENT_DIM)
                             .on_click(cx.listener(|this, _, _, cx| this.submit_pairing(cx)))
-                            .child(if repair { "Pair again" } else { "Pair and save" }),
+                            .child(if repair {
+                                "Pair again"
+                            } else {
+                                "Pair and save"
+                            }),
                     )
                     .child(
                         div()
@@ -906,7 +966,10 @@ impl Workspace {
         const DEFAULT_W: f32 = 92.0;
         let theme = Theme::global();
         let is_default = self.remotes.default_host == host;
-        let key = host.clone().map(|h| new_session_host(&h).to_owned()).unwrap_or_default();
+        let key = host
+            .clone()
+            .map(|h| new_session_host(&h).to_owned())
+            .unwrap_or_default();
         let paired = host
             .as_deref()
             .and_then(|host| self.remotes.paired.iter().find(|m| m.host() == host));
@@ -979,7 +1042,10 @@ impl Workspace {
                 cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     window.prevent_default();
-                    if connect_host.as_deref().is_some_and(|h| crate::remote_targets::paired_id(h).is_some()) {
+                    if connect_host
+                        .as_deref()
+                        .is_some_and(|h| crate::remote_targets::paired_id(h).is_some())
+                    {
                         this.connect_row(connect_host.clone(), cx);
                     } else {
                         this.connect_machine(connect_host.clone(), cx);
@@ -1015,7 +1081,11 @@ impl Workspace {
             .id(("machine-default", index))
             .debug_selector(move || format!("machine-default-{index}"))
             .bg(theme.PANEL_BG)
-            .text_color(if is_default { theme.ACCENT } else { theme.TEXT_DIM })
+            .text_color(if is_default {
+                theme.ACCENT
+            } else {
+                theme.TEXT_DIM
+            })
             .hover(|el| el.bg(theme.ACCENT_DIM))
             .on_mouse_down(
                 gpui::MouseButton::Left,
@@ -1023,7 +1093,11 @@ impl Workspace {
                     this.set_default_machine(default_host.clone(), cx);
                 }),
             )
-            .child(if is_default { "✓ Default" } else { "Set default" });
+            .child(if is_default {
+                "✓ Default"
+            } else {
+                "Set default"
+            });
         let header = div()
             .flex()
             .flex_wrap()
@@ -1038,8 +1112,19 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap_0p5()
-                    .child(div().font_family(theme.FONT_MONO).truncate().child(label.clone()))
-                    .child(div().debug_selector(move || format!("machine-status-{index}")).truncate().text_color(status_color).child(status)),
+                    .child(
+                        div()
+                            .font_family(theme.FONT_MONO)
+                            .truncate()
+                            .child(label.clone()),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(move || format!("machine-status-{index}"))
+                            .truncate()
+                            .text_color(status_color)
+                            .child(status),
+                    ),
             )
             .child(
                 div()
@@ -1052,57 +1137,65 @@ impl Workspace {
                     .child(sessions)
                     .child(default),
             );
-        let path_line = paired.map(|machine| {
-            let host = machine.host();
-            let saved = machine.working_dir.clone();
-            let dirty = self.row_path(&host, cx) != saved;
-            let focus_host = host.clone();
-            let save_host = host.clone();
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().flex_none().text_color(theme.TEXT_DIM).child("Project"))
-                .child(
-                    div()
-                        .id(("machine-path", index))
-                        .debug_selector(move || format!("machine-path-{index}"))
-                        .flex_1()
-                        .min_w_0()
-                        .px_3()
-                        .py_1()
-                        .rounded_full()
-                        .bg(theme.PANEL_BG)
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(move |this, _, window, cx| {
-                                if let Some(input) = this.remotes.path_inputs.get(&focus_host) {
-                                    let focus = input.read(cx).editor_focus();
-                                    if let Some(i) = this.machines_panel_index(cx) {
-                                        this.set_active(i, cx);
+        let path_line =
+            paired.map(|machine| {
+                let host = machine.host();
+                let saved = machine.working_dir.clone();
+                let dirty = self.row_path(&host, cx) != saved;
+                let focus_host = host.clone();
+                let save_host = host.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(theme.TEXT_DIM)
+                            .child("Project"),
+                    )
+                    .child(
+                        div()
+                            .id(("machine-path", index))
+                            .debug_selector(move || format!("machine-path-{index}"))
+                            .flex_1()
+                            .min_w_0()
+                            .px_3()
+                            .py_1()
+                            .rounded_full()
+                            .bg(theme.PANEL_BG)
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(move |this, _, window, cx| {
+                                    if let Some(input) = this.remotes.path_inputs.get(&focus_host) {
+                                        let focus = input.read(cx).editor_focus();
+                                        if let Some(i) = this.machines_panel_index(cx) {
+                                            this.set_active(i, cx);
+                                        }
+                                        window.focus(&focus, cx);
+                                        this.focus_pending = false;
                                     }
-                                    window.focus(&focus, cx);
-                                    this.focus_pending = false;
-                                }
-                                cx.stop_propagation();
-                            }),
-                        )
-                        .children(self.remotes.path_inputs.get(&host).cloned()),
-                )
-                .children(dirty.then(|| {
-                    div()
-                        .id(("machine-path-save", index))
-                        .debug_selector(move || format!("machine-path-save-{index}"))
-                        .flex_none()
-                        .px_3()
-                        .py_1()
-                        .rounded_full()
-                        .cursor_pointer()
-                        .bg(theme.ACCENT_DIM)
-                        .on_click(cx.listener(move |this, _, _, cx| this.save_machine_path(&save_host, cx)))
-                        .child("Save")
-                }))
-        });
+                                    cx.stop_propagation();
+                                }),
+                            )
+                            .children(self.remotes.path_inputs.get(&host).cloned()),
+                    )
+                    .children(dirty.then(|| {
+                        div()
+                            .id(("machine-path-save", index))
+                            .debug_selector(move || format!("machine-path-save-{index}"))
+                            .flex_none()
+                            .px_3()
+                            .py_1()
+                            .rounded_full()
+                            .cursor_pointer()
+                            .bg(theme.ACCENT_DIM)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.save_machine_path(&save_host, cx)
+                            }))
+                            .child("Save")
+                    }))
+            });
         let notice_block = notice.map(|notice| {
             let retry_host = key.clone();
             let details_host = key.clone();
@@ -1133,58 +1226,73 @@ impl Workspace {
                         )
                         .child(
                             div()
-                        .flex_none()
-                        .ml_auto()
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .children(action_label.map(|label| {
-                            div()
-                                .id(("machine-notice-action", index))
-                                .debug_selector(move || format!("machine-notice-action-{index}"))
                                 .flex_none()
-                                .px_3()
-                                .py_1()
-                                .rounded_full()
-                                .cursor_pointer()
-                                .bg(theme.ACCENT_DIM)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if repair {
-                                        this.begin_repair(&retry_host, cx);
-                                    } else {
-                                        this.retry_machine(&retry_host, cx);
-                                    }
+                                .ml_auto()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .children(action_label.map(|label| {
+                                    div()
+                                        .id(("machine-notice-action", index))
+                                        .debug_selector(move || {
+                                            format!("machine-notice-action-{index}")
+                                        })
+                                        .flex_none()
+                                        .px_3()
+                                        .py_1()
+                                        .rounded_full()
+                                        .cursor_pointer()
+                                        .bg(theme.ACCENT_DIM)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if repair {
+                                                this.begin_repair(&retry_host, cx);
+                                            } else {
+                                                this.retry_machine(&retry_host, cx);
+                                            }
+                                        }))
+                                        .child(label)
                                 }))
-                                .child(label)
-                        }))
-                        .children(notice.detail.clone().map(|_| {
-                            div()
-                                .id(("machine-notice-details", index))
-                                .flex_none()
-                                .px_3()
-                                .py_1()
-                                .rounded_full()
-                                .cursor_pointer()
-                                .bg(theme.PANEL_BG)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if !this.remotes.details_open.remove(&details_host) {
-                                        this.remotes.details_open.insert(details_host.clone());
-                                    }
-                                    cx.notify();
-                                }))
-                                .child(if open { "Hide details" } else { "Details" })
-                        })),
+                                .children(notice.detail.clone().map(|_| {
+                                    div()
+                                        .id(("machine-notice-details", index))
+                                        .flex_none()
+                                        .px_3()
+                                        .py_1()
+                                        .rounded_full()
+                                        .cursor_pointer()
+                                        .bg(theme.PANEL_BG)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if !this.remotes.details_open.remove(&details_host) {
+                                                this.remotes
+                                                    .details_open
+                                                    .insert(details_host.clone());
+                                            }
+                                            cx.notify();
+                                        }))
+                                        .child(if open { "Hide details" } else { "Details" })
+                                })),
                         ),
                 )
                 .children(open.then(|| notice.detail.clone()).flatten().map(|detail| {
-                    div().text_color(theme.TEXT_DIM).font_family(theme.FONT_MONO).child(detail)
+                    div()
+                        .text_color(theme.TEXT_DIM)
+                        .font_family(theme.FONT_MONO)
+                        .child(detail)
                 }))
         });
         let repair_form = host
             .as_deref()
-            .filter(|h| self.remotes.pairing.as_ref().and_then(|p| p.repair.as_deref()) == Some(*h))
+            .filter(|h| {
+                self.remotes
+                    .pairing
+                    .as_ref()
+                    .and_then(|p| p.repair.as_deref())
+                    == Some(*h)
+            })
             .map(|_| self.render_pairing_form(cx));
-        let sessions_list = host.as_deref().and_then(|h| self.render_machine_sessions(h, cx));
+        let sessions_list = host
+            .as_deref()
+            .and_then(|h| self.render_machine_sessions(h, cx));
         div()
             .when(nested, |el| el.ml_3())
             .debug_selector(move || format!("machine-row-{index}"))
@@ -1283,7 +1391,11 @@ impl Workspace {
                 let project = self.paired_project(host);
                 (
                     include_bytes!("../../../../../assets/icons/computer.svg"),
-                    format!("{} · {}", machines::machine_label(host), path_tail(&project)),
+                    format!(
+                        "{} · {}",
+                        machines::machine_label(host),
+                        path_tail(&project)
+                    ),
                     format!("{} · {project}", machines::machine_label(host)),
                 )
             }
@@ -1316,7 +1428,8 @@ impl Workspace {
                 cx.new(|_| crate::panel::meter::RowsTooltip {
                     title: tooltip.title.clone(),
                     rows: tooltip.rows.clone(),
-                }).into()
+                })
+                .into()
             })
             .on_click(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();

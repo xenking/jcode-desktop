@@ -521,9 +521,9 @@ fn preset_ids_indices_and_cycle_cover_every_palette() {
         current = current.next();
     }
     assert_eq!(current, ThemePreset::WarmNeutral);
-    assert_eq!(ThemePreset::default(), ThemePreset::PureBlack);
-    assert_eq!(ThemePreset::from_id("unknown"), ThemePreset::PureBlack);
-    assert_eq!(ThemePreset::from_id(""), ThemePreset::PureBlack);
+    assert_eq!(ThemePreset::default(), ThemePreset::NeutralDark);
+    assert_eq!(ThemePreset::from_id("unknown"), ThemePreset::NeutralDark);
+    assert_eq!(ThemePreset::from_id(""), ThemePreset::NeutralDark);
 }
 
 #[test]
@@ -717,9 +717,10 @@ fn prompt_age_tints_stay_subtle_and_readable_in_every_palette() {
 #[test]
 fn every_preset_distinguishes_pane_focus_without_dimming_text() {
     for (preset, theme) in ThemePreset::ALL.into_iter().zip(themes()) {
-        assert_eq!(theme.panel_background(true), theme.PANEL_BG);
+        assert_eq!(theme.panel_background(true), theme.HEADER_BG);
+        assert_eq!(theme.panel_background(false), theme.PANEL_BG);
         assert_eq!(
-            theme.panel_background(false).a == 1.0,
+            theme.panel_background(true).a == 1.0,
             !theme.is_translucent()
         );
         let active = painted(theme, theme.panel_background(true));
@@ -735,10 +736,10 @@ fn every_preset_distinguishes_pane_focus_without_dimming_text() {
         );
         for foreground in [theme.TEXT, theme.TEXT_DIM, theme.REASONING] {
             assert!(
-                contrast(foreground, inactive) >= 4.5,
-                "{} inactive text contrast was {}",
+                contrast(foreground, active) >= 4.5,
+                "{} active text contrast was {}",
                 preset.id(),
-                contrast(foreground, inactive)
+                contrast(foreground, active)
             );
         }
     }

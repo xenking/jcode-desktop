@@ -62,11 +62,12 @@ impl Progress {
                 None
             };
             if let Some(next) = next
-                && self.phase.is_none_or(|current| next > current) {
-                    self.phase = Some(next);
-                    self.phase_started = Some(now);
-                    self.phase_elapsed = Duration::ZERO;
-                }
+                && self.phase.is_none_or(|current| next > current)
+            {
+                self.phase = Some(next);
+                self.phase_started = Some(now);
+                self.phase_elapsed = Duration::ZERO;
+            }
         }
         if failed {
             self.failed = true;

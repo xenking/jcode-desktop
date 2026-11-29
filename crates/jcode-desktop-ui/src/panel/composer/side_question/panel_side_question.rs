@@ -180,11 +180,8 @@ impl Panel {
         card.reasoning.clear();
         card.error = None;
         card.status = SideQuestionStatus::Working;
-        let existing_inline = items::inline_append_follow_up(
-            &mut self.items,
-            &card.child_session_id,
-            question,
-        );
+        let existing_inline =
+            items::inline_append_follow_up(&mut self.items, &card.child_session_id, question);
         card.tracked_in_transcript = clean_chat || existing_inline;
         card.scroll.set_offset(Default::default());
         let editor = card.editor.clone();

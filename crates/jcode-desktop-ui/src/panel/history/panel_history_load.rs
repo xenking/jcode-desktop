@@ -36,7 +36,11 @@ impl Panel {
             loader().map(|(messages, images)| {
                 let times = history_tool_times(&messages);
                 let codemode: Vec<_> = codemode_card::history_summaries(&messages).collect();
-                (crate::panel::history_items::build(messages, images), times, codemode)
+                (
+                    crate::panel::history_items::build(messages, images),
+                    times,
+                    codemode,
+                )
             })
         });
         self.provisional_task = Some(cx.spawn(async move |this, cx| {
@@ -145,7 +149,14 @@ impl Panel {
         if self.is_side_document() {
             return;
         }
-        self.note_session_image_ordinal(images.iter().filter_map(|image| image.session_image.as_ref()).map(|image| image.ordinal).max(), cx);
+        self.note_session_image_ordinal(
+            images
+                .iter()
+                .filter_map(|image| image.session_image.as_ref())
+                .map(|image| image.ordinal)
+                .max(),
+            cx,
+        );
         self.restore_tool_times(&messages);
         self.codemode_summaries
             .extend(codemode_card::history_summaries(&messages));
@@ -253,13 +264,19 @@ impl Panel {
             .enumerate()
             .rev()
             .take_while(|(_, item)| !matches!(item, Item::User(_)))
-            .find(|(_, item)| item.assistant_text().is_some_and(|text| !text.trim().is_empty()));
+            .find(|(_, item)| {
+                item.assistant_text()
+                    .is_some_and(|text| !text.trim().is_empty())
+            });
         if let Some((index, item)) = latest {
             if item.assistant_text() == Some(response) {
                 return;
             }
-            if let Item::Assistant(existing) | Item::AssistantOutput {
-                text: existing, stream_id: None, ..
+            if let Item::Assistant(existing)
+            | Item::AssistantOutput {
+                text: existing,
+                stream_id: None,
+                ..
             } = &mut self.items[index]
                 && response.starts_with(existing.as_str())
             {

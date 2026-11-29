@@ -104,10 +104,7 @@ pub(in crate::harness) fn next_reconnect_delay(
     current: Duration,
     error: &jcode_sdk::Error,
 ) -> Duration {
-    let unknown_session = matches!(
-        error.kind,
-        jcode_sdk::ErrorKind::Harness(jcode_sdk::api::ErrorCode::UnknownSession)
-    );
+    let unknown_session = is_unknown_session(error);
     let next = if unknown_session {
         current.saturating_mul(4)
     } else {
@@ -136,6 +133,13 @@ pub(super) fn runtime_owner_is_busy(error: &jcode_sdk::Error) -> bool {
         jcode_sdk::ErrorKind::Harness(jcode_sdk::api::ErrorCode::Internal)
     ) && error.message.contains("Failed to restore session:")
         && error.message.contains("still has a runtime owner")
+}
+
+fn is_unknown_session(error: &jcode_sdk::Error) -> bool {
+    matches!(
+        error.kind,
+        jcode_sdk::ErrorKind::Harness(jcode_sdk::api::ErrorCode::UnknownSession)
+    )
 }
 
 /// An attach failed as `unknown_session`. The bridge words every failed attach
@@ -291,6 +295,7 @@ pub(in crate::harness) fn session_worker_with_connector(
     let mut reported_attaching = false;
 
     let mut pending = VecDeque::new();
+    let mut pending_model: Option<String> = None;
     // Mode pins picked while a turn holds the session, replayed once it ends.
     let mut held_pins = VecDeque::new();
     let mut held_pins_retry_at = std::time::Instant::now();
@@ -360,8 +365,28 @@ pub(in crate::harness) fn session_worker_with_connector(
                     });
                     reported_attaching = true;
                 }
+            } else if address.host.is_none() && is_unknown_session(&error) {
+                let unaccepted_files = pending
+                    .drain(..)
+                    .filter_map(|command| match command {
+                        SessionCommand::Send {
+                            content,
+                            attachments,
+                            ..
+                        } if !attachments.is_empty() => Some((content, attachments)),
+                        _ => None,
+                    })
+                    .collect();
+                let _ = updates.send(Update::SessionMissing {
+                    unaccepted_files,
+                    session_id: session_id.clone(),
+                    reason: error.to_string(),
+                });
+                return;
             } else if address.host.is_some()
-                && connector(&address).is_ok_and(|probe| remote_session_is_gone(&probe, &error, real_id))
+                && is_unknown_session(&error)
+                && connector(&address)
+                    .is_ok_and(|probe| remote_session_is_gone(&probe, &error, real_id))
             {
                 // No retry can bring it back: say so once and let the panel go.
                 eprintln!("jcode desktop: session {session_id} no longer exists on its machine");
@@ -915,6 +940,14 @@ pub(in crate::harness) fn session_worker_with_connector(
                             // message: replace the connection and retry the
                             // original submission on the correctly attached
                             // session worker.
+                            if is_unknown_session(&error) {
+                                pending.push_front(SessionCommand::Send {
+                                    content: retry_content,
+                                    images: retry_images,
+                                    attachments: retry_attachments,
+                                });
+                                continue 'reconnect;
+                            }
                             if queue_wrong_session_retry(
                                 &error.to_string(),
                                 &mut pending,
@@ -1217,6 +1250,13 @@ pub(in crate::harness) fn session_worker_with_connector(
                         }
                     },
                     SessionCommand::SetModel(model) => {
+                        if !client.supports("queued_model_switch_v1")
+                            && (turn_active || !unaccepted_sends.is_empty())
+                        {
+                            pending_model = Some(model);
+                            continue;
+                        }
+                        pending_model = None;
                         if let Err(error) = client.set_model(real_id, &model) {
                             let _ = updates.send(Update::CommandFailed {
                                 session_id: session_id.clone(),
@@ -1225,6 +1265,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                         }
                     }
                     SessionCommand::CancelPendingModel => {
+                        pending_model = None;
                         if let Err(error) = client.cancel_pending_model(real_id) {
                             let _ = updates.send(Update::CommandFailed {
                                 session_id: session_id.clone(),
@@ -1239,7 +1280,8 @@ pub(in crate::harness) fn session_worker_with_connector(
                             held_pins_retry_at = std::time::Instant::now() + SKILLS_RETRY_INTERVAL;
                             continue;
                         }
-                        let held = is_pin.then(|| SessionCommand::RuntimeCommand(command, args.clone()));
+                        let held =
+                            is_pin.then(|| SessionCommand::RuntimeCommand(command, args.clone()));
                         // Route through the session's own client and native id,
                         // including remote transports, never the local runtime.
                         match client.runtime_command(real_id, command, args) {
@@ -1258,7 +1300,8 @@ pub(in crate::harness) fn session_worker_with_connector(
                             // Another client's turn can hold the session too.
                             Err(error) if held.is_some() && runtime_command_is_busy(&error) => {
                                 held_pins.extend(held);
-                                held_pins_retry_at = std::time::Instant::now() + SKILLS_RETRY_INTERVAL;
+                                held_pins_retry_at =
+                                    std::time::Instant::now() + SKILLS_RETRY_INTERVAL;
                             }
                             Err(error) => {
                                 let _ = updates.send(Update::CommandFailed {
@@ -1314,6 +1357,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                             mode,
                         } = operation
                         {
+                            pending_model = None;
                             let result = client
                                 .set_model_switch(real_id, model)
                                 .map_err(|error| format!("Failed to switch model: {error}"))
@@ -1468,6 +1512,17 @@ pub(in crate::harness) fn session_worker_with_connector(
                 retry_countdown = None;
             }
 
+            if !turn_active
+                && unaccepted_sends.is_empty()
+                && let Some(model) = pending_model.take()
+                && let Err(error) = client.set_model(real_id, &model)
+            {
+                let _ = updates.send(Update::CommandFailed {
+                    session_id: session_id.clone(),
+                    reason: format!("Failed to switch model: {error}"),
+                });
+            }
+
             // A transient turn failure scheduled an automatic continuation.
             // The failed prompt is already in the transcript, so resume the
             // session with a hidden reminder rather than resending it.
@@ -1532,6 +1587,18 @@ pub(in crate::harness) fn session_worker_with_connector(
                 reported_disconnected_events = false;
                 if recover_async_attachment_mismatch(&event, &mut unaccepted_sends, &mut pending) {
                     lost("session connection changed; reconnecting".into());
+                    continue 'reconnect;
+                }
+                if matches!(
+                    event,
+                    ApiEvent::Error {
+                        code: jcode_sdk::api::ErrorCode::UnknownSession,
+                        ..
+                    }
+                ) {
+                    while let Some(submission) = unaccepted_sends.pop_back() {
+                        pending.push_front(submission);
+                    }
                     continue 'reconnect;
                 }
                 // The API bridge emits this event immediately before closing its

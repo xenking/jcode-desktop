@@ -232,7 +232,8 @@ mod tests {
                 assert!(
                     w.slots[w.active]
                         .panel
-                        .surface().input_focus_handle(cx)
+                        .surface()
+                        .input_focus_handle(cx)
                         .is_focused(window)
                 );
                 let snapshot = w.snapshot(window, cx).unwrap();
@@ -346,11 +347,16 @@ mod tests {
             assert!(
                 w.slots[w.active]
                     .panel
-                    .surface().input_focus_handle(cx)
+                    .surface()
+                    .input_focus_handle(cx)
                     .is_focused(window),
                 "keyboard focus stays on the panel the user was on"
             );
-            assert!(w.slots.iter().any(|slot| slot.panel.profile().is_changelog()));
+            assert!(
+                w.slots
+                    .iter()
+                    .any(|slot| slot.panel.profile().is_changelog())
+            );
         });
         let after_bounds = vcx
             .debug_bounds("panel-3")
@@ -371,7 +377,8 @@ mod tests {
             assert!(
                 w.slots[w.active]
                     .panel
-                    .surface().input_focus_handle(cx)
+                    .surface()
+                    .input_focus_handle(cx)
                     .is_focused(window)
             );
         });

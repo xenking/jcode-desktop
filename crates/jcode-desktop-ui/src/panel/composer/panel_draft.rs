@@ -3,7 +3,6 @@
 use super::*;
 
 impl Panel {
-
     pub(super) fn seed_models(&mut self, cx: &mut Context<Self>) {
         if !self.session_deferred() {
             return;
@@ -35,7 +34,11 @@ impl Panel {
                 if !panel.session_deferred() {
                     return;
                 }
-                let current = panel.draft_config.model.clone().or_else(|| panel.model.clone());
+                let current = panel
+                    .draft_config
+                    .model
+                    .clone()
+                    .or_else(|| panel.model.clone());
                 panel.input.update(cx, |input, cx| {
                     input.set_model_routes(models, &routes, current, cx);
                 });
@@ -131,11 +134,11 @@ impl Panel {
         self.pending_await_refresh = None;
         self.pending_awaits.clear();
         self.refresh_local_pending_awaits(cx);
-        self.title = session
-            .title
-            .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| short_id(&self.session_id))
-            .into();
+        if let Some(title) = session.title.filter(|title| !title.trim().is_empty()) {
+            self.title = title.into();
+        } else if self.items.is_empty() && self.title.as_ref() == "New session" {
+            self.title = short_id(&self.session_id).into();
+        }
         // Older bridges report no directory for a session that has not
         // persisted yet. Keep the draft's requested directory in that case.
         if let Some(dir) = session.working_dir.filter(|dir| !dir.trim().is_empty()) {

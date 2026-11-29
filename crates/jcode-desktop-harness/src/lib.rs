@@ -16,6 +16,7 @@ pub mod remote_targets;
 pub mod routing;
 pub mod swarm_status;
 pub mod swarm_usage;
+pub mod todo_summary;
 
 static CLIENT_VERSION: OnceLock<&'static str> = OnceLock::new();
 

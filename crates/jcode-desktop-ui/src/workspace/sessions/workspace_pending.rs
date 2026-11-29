@@ -135,7 +135,13 @@ impl Workspace {
         );
         let panel = self.slots[self.active].panel.clone();
         panel.update_chat(cx, |panel, cx| {
-            panel.set_status(format!("Preparing connection to {}…", machines::machine_label(&host)), cx);
+            panel.set_status(
+                format!(
+                    "Preparing connection to {}…",
+                    machines::machine_label(&host)
+                ),
+                cx,
+            );
         });
         self.create_remote_draft_session(host, request_id, cx);
     }
@@ -282,7 +288,12 @@ impl Workspace {
         }
     }
 
-    pub(super) fn retry_pending_session(&mut self, index: usize, local: bool, cx: &mut Context<Self>) {
+    pub(super) fn retry_pending_session(
+        &mut self,
+        index: usize,
+        local: bool,
+        cx: &mut Context<Self>,
+    ) {
         let Some(panel) = self
             .slots
             .get(index)
@@ -569,8 +580,9 @@ impl Workspace {
                             .read_chat(cx)
                             .is_some_and(Panel::is_pending_session)
                     {
-                        slot.panel
-                            .update_chat(cx, |panel, cx| panel.adopt_request(managed_id.clone(), cx));
+                        slot.panel.update_chat(cx, |panel, cx| {
+                            panel.adopt_request(managed_id.clone(), cx)
+                        });
                     }
                 }
                 managed_id

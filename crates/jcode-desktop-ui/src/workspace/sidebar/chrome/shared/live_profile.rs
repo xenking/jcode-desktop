@@ -16,6 +16,8 @@ use std::{
 struct Request {
     capture_id: String,
     until_unix_ms: u64,
+    #[serde(default)]
+    frame_details: bool,
 }
 
 fn now_ms() -> u64 {
@@ -60,6 +62,10 @@ struct Sample {
     thermal_state: String,
     interval_ms: f64,
     ui_wake_lag_ms: f64,
+    /// Relative draw/present edges plus GPUI animation end-to-end interval, in nanoseconds.
+    /// A null entry breaks continuity; a null interval marks a non-animation presentation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frame_edges_ns: Option<Vec<Option<([u64; 4], Option<u64>)>>>,
     draw_count: u64,
     draw_mean_ms: Option<f64>,
     draw_p95_ms: Option<f64>,
@@ -67,6 +73,10 @@ struct Sample {
     animation_present_count: u64,
     animation_present_mean_ms: Option<f64>,
     animation_present_p95_ms: Option<f64>,
+    animation_present_max_ms: Option<f64>,
+    /// Estimated missed refresh opportunities between consecutive animation frames.
+    /// This is not a compositor-reported dropped-buffer counter.
+    animation_missed_120hz_slots: u64,
     input_frame_count: u64,
     input_p95_ms: Option<f64>,
     input_max_ms: Option<f64>,
@@ -105,6 +115,7 @@ fn delta(
         window_active: false,
         thermal_state: String::new(),
         interval_ms: interval.as_secs_f64() * 1000.0,
+        frame_edges_ns: None,
         ui_wake_lag_ms: wake_lag.as_secs_f64() * 1000.0,
         draw_count: draw.len(),
         draw_mean_ms: (!draw.is_empty()).then(|| draw.mean() / 1_000_000.0),
@@ -114,6 +125,14 @@ fn delta(
         animation_present_mean_ms: (!present.is_empty()).then(|| present.mean() / 1_000_000.0),
         animation_present_p95_ms: (!present.is_empty())
             .then(|| ms(present.value_at_quantile(0.95))),
+        animation_present_max_ms: (!present.is_empty()).then(|| ms(present.max())),
+        animation_missed_120hz_slots: present
+            .iter_recorded()
+            .map(|bin| {
+                let slots = (ms(bin.value_iterated_to()) * 0.12).round() as u64;
+                slots.saturating_sub(1) * bin.count_since_last_iteration()
+            })
+            .sum(),
         input_frame_count: input.len(),
         input_p95_ms: (!input.is_empty()).then(|| ms(input.value_at_quantile(0.95))),
         input_max_ms: (!input.is_empty()).then(|| ms(input.max())),
@@ -170,6 +189,8 @@ pub fn spawn(window: &Window, cx: &App) -> Task<()> {
         let mut previous_causes = Vec::new();
         let mut capture_id = String::new();
         let mut sampled_at = Instant::now();
+        let mut journal = None;
+        let mut origin = None;
         let mut active = false;
         loop {
             let delay = Duration::from_millis(if active { 100 } else { 1000 });
@@ -182,21 +203,63 @@ pub fn spawn(window: &Window, cx: &App) -> Task<()> {
                 .spawn(async move { read_request(&read_path) })
                 .await;
             let Some(request) = request else {
+                journal = None;
+                origin = None;
                 active = false;
                 previous = None;
                 continue;
             };
             active = true;
-            let Ok((current, window_active, thermal_state)) = handle.update(cx, |_, window, cx| {
-                (
+            if !request.frame_details || capture_id != request.capture_id {
+                journal = None;
+                origin = None;
+            }
+            let Ok((current, window_active, thermal_state, edges)) =
+                handle.update(cx, |_, window, cx| {
+                    let edges = request.frame_details.then(|| {
+                        use gpui::profiler::journal::{
+                            ForegroundJournalEntry as Entry, IntervalBoundary,
+                        };
+                        let collector =
+                            journal.get_or_insert_with(|| cx.foreground_journal().collector());
+                        collector
+                            .collect_unseen()
+                            .entries
+                            .into_iter()
+                            .filter_map(|entry| match entry {
+                                Entry::Discontinuity { .. } => Some(None),
+                                Entry::Boundary(IntervalBoundary::Presented(pair))
+                                    if pair.frame.window_id == handle.window_id() =>
+                                {
+                                    let base = *origin.get_or_insert(pair.frame.draw_start);
+                                    Some(Some((
+                                        [
+                                            pair.frame.draw_start,
+                                            pair.frame.draw_end,
+                                            pair.presentation.present_start,
+                                            pair.presentation.present_end,
+                                        ]
+                                        .map(|at| at.duration_since(base).as_nanos() as u64),
+                                        pair.presentation
+                                            .animation_interval
+                                            .map(|d| d.as_nanos() as u64),
+                                    )))
+                                }
+                                _ => None,
+                            })
+                            .collect()
+                    });
                     (
-                        window.frame_duration_snapshot(),
-                        window.input_latency_snapshot(),
-                    ),
-                    window.is_window_active(),
-                    format!("{:?}", cx.thermal_state()),
-                )
-            }) else {
+                        (
+                            window.frame_duration_snapshot(),
+                            window.input_latency_snapshot(),
+                        ),
+                        window.is_window_active(),
+                        format!("{:?}", cx.thermal_state()),
+                        edges,
+                    )
+                })
+            else {
                 return;
             };
             let now = Instant::now();
@@ -215,6 +278,7 @@ pub fn spawn(window: &Window, cx: &App) -> Task<()> {
                     before,
                     &current,
                 );
+                sample.frame_edges_ns = edges;
                 sample.sampler_id = sampler_id.clone();
                 sample.window_active = window_active;
                 sample.thermal_state = thermal_state.clone();
@@ -315,6 +379,8 @@ mod tests {
         assert!((sample.draw_mean_ms.unwrap() - 2.0).abs() < 0.01);
         assert!((sample.animation_present_mean_ms.unwrap() - 12.5).abs() < 0.01);
         assert_eq!(sample.animation_present_count, 2);
+        assert_eq!(sample.animation_missed_120hz_slots, 1);
+        assert!((sample.animation_present_max_ms.unwrap() - 16.667).abs() < 0.02);
         assert!(sample.input_max_ms.unwrap() < 8.01);
         assert_eq!(sample.mid_draw_inputs, 2);
         assert_eq!(sample.ui_wake_lag_ms, 3.0);
@@ -324,6 +390,7 @@ mod tests {
     fn control_is_bounded_and_rejects_paths_and_expiry() {
         let valid = Request {
             capture_id: "capture-1".into(),
+            frame_details: false,
             until_unix_ms: 2000,
         };
         assert!(valid_request(&valid, 1000));
@@ -331,6 +398,7 @@ mod tests {
         assert!(!valid_request(
             &Request {
                 capture_id: "../escape".into(),
+                frame_details: false,
                 until_unix_ms: 2000
             },
             1000
@@ -338,6 +406,7 @@ mod tests {
         assert!(!valid_request(
             &Request {
                 capture_id: "x".into(),
+                frame_details: false,
                 until_unix_ms: 122000
             },
             1000

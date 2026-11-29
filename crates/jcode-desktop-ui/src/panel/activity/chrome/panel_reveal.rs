@@ -76,7 +76,12 @@ impl Panel {
                 "index range must be within loaded_transcript_items",
             ));
         }
-        let position = self.transcript_derived(cx).rows.iter().position(|row| range.contains(&row.index)).ok_or(not_found)?;
+        let position = self
+            .transcript_derived(cx)
+            .rows
+            .iter()
+            .position(|row| range.contains(&row.index))
+            .ok_or(not_found)?;
         if !self.scroll_to_revealed_row(position) {
             return Err((
                 "transcript_not_ready",

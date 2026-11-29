@@ -86,14 +86,7 @@ fn f2_enter_renames_selected_session_without_consuming_composer(cx: &mut gpui::T
     });
     vcx.update(|window, cx| {
         workspace.read_with(cx, |w, cx| {
-            assert!(
-                w.slots[0]
-                    .panel
-                    .read(cx)
-                    .input
-                    .read(cx)
-                    .is_focused(window)
-            );
+            assert!(w.slots[0].panel.read(cx).input.read(cx).is_focused(window));
         })
     });
     assert!(commands.try_recv().is_err());
@@ -113,7 +106,11 @@ fn button_cancel_escape_and_blank_save_never_rename(cx: &mut gpui::TestAppContex
     vcx.simulate_keystrokes("backspace");
     click(vcx, "rename-session-save");
     assert!(workspace.read_with(vcx, |w, cx| {
-        w.active_modal::<Rename>(cx).unwrap().read(cx).error.is_some()
+        w.active_modal::<Rename>(cx)
+            .unwrap()
+            .read(cx)
+            .error
+            .is_some()
     }));
     assert!(commands.try_recv().is_err());
 }
@@ -196,7 +193,11 @@ fn enter_validates_blank_and_preserves_literal_slash_titles(cx: &mut gpui::TestA
     vcx.simulate_keystrokes("f2 backspace enter");
     vcx.run_until_parked();
     assert!(workspace.read_with(vcx, |w, cx| {
-        w.active_modal::<Rename>(cx).unwrap().read(cx).error.is_some()
+        w.active_modal::<Rename>(cx)
+            .unwrap()
+            .read(cx)
+            .error
+            .is_some()
     }));
     assert!(commands.try_recv().is_err());
     vcx.simulate_keystrokes("/ m o d e l space p l a n enter");

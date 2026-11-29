@@ -158,7 +158,12 @@ impl Workspace {
         }
     }
 
-    pub(super) fn toggle_overview(&mut self, _: &ToggleOverview, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_overview(
+        &mut self,
+        _: &ToggleOverview,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.tutorial_cue("O", "Toggle overview", "overview", cx);
         self.learned("overview", cx);
         self.overview = !self.overview;

@@ -32,11 +32,14 @@ impl Workspace {
                         return;
                     }
                 } else if let Some(handle) = handle.downcast::<panel_window::PanelWindow>() {
-                    if handle.read(cx).is_ok_and(|other| {
-                        other.is_chat(crate::panel::openrig::SESSION_ID, cx)
-                    }) {
+                    if handle
+                        .read(cx)
+                        .is_ok_and(|other| other.is_chat(crate::panel::openrig::SESSION_ID, cx))
+                    {
                         let _ = handle.update(cx, |other, window, cx| {
-                            if let Some(panel) = other.chat() { panel.update(cx, |panel, cx| panel.inspect_fleet_seat(action, cx)); }
+                            if let Some(panel) = other.chat() {
+                                panel.update(cx, |panel, cx| panel.inspect_fleet_seat(action, cx));
+                            }
                             window.activate_window();
                         });
                         return;

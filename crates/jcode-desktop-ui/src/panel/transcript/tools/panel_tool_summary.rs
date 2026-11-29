@@ -22,7 +22,6 @@ pub(super) fn tool_summary_full(input: &str) -> String {
     }
 }
 
-
 pub(super) fn tool_row_summary(name: &str, input: &str) -> String {
     if name.trim_start_matches("functions.") == "memory" {
         return memory_tool_summary(input);
@@ -101,7 +100,6 @@ pub(super) fn memory_tool_summary(input: &str) -> String {
         _ => tool_summary_full(input),
     }
 }
-
 
 /// Expanded tool detail: the invocation and complete ANSI-free output.
 pub(super) fn tool_detail(name: &str, input: &str, output: &str) -> String {

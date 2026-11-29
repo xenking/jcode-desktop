@@ -121,9 +121,7 @@ fn voice_report_retains_actual_answers_and_keeps_dictation_text(cx: &mut gpui::T
 }
 
 #[gpui::test]
-fn voice_report_failure_keeps_questions_without_fabricating_answers(
-    cx: &mut gpui::TestAppContext,
-) {
+fn voice_report_failure_keeps_questions_without_fabricating_answers(cx: &mut gpui::TestAppContext) {
     let panel = cx.new(|cx| Panel::new_preview(PreviewState::Empty, cx));
     panel.update(cx, |panel, cx| {
         panel.voice.set_phase(Phase::Routing);
@@ -244,9 +242,7 @@ fn voice_coding_agent_steers_while_busy(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
-fn voice_hold_repeat_and_early_release_cancel_only_owned_startup(
-    cx: &mut gpui::TestAppContext,
-) {
+fn voice_hold_repeat_and_early_release_cancel_only_owned_startup(cx: &mut gpui::TestAppContext) {
     let panel = cx.new(|cx| Panel::new_preview(PreviewState::Empty, cx));
     panel.update(cx, |panel, cx| {
         panel
@@ -340,9 +336,10 @@ fn voice_hold_send_mode_routes_final_transcription_without_touching_typed_draft(
             "the transcript shows the send"
         );
         assert!(
-            panel.items.iter().any(
-                |item| matches!(item, Item::User(text) if text == &tag::wrap("fix the bug"))
-            )
+            panel
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::User(text) if text == &tag::wrap("fix the bug")))
         );
         assert!(panel.voice.transcript().is_empty());
         assert!(!panel.voice_active());
@@ -361,13 +358,7 @@ fn voice_hold_rejects_unsupported_and_offline_panels(cx: &mut gpui::TestAppConte
         panel.begin_voice_hold(cx);
         assert!(!panel.voice_active());
         assert!(!panel.voice.is_hold());
-        assert!(
-            panel
-                .voice
-                .error()
-                .unwrap()
-                .contains("offline previews")
-        );
+        assert!(panel.voice.error().unwrap().contains("offline previews"));
         assert!(!panel.voice.has_pending_work());
         assert!(!panel.voice.has_pending_work());
     });
@@ -376,12 +367,18 @@ fn voice_hold_rejects_unsupported_and_offline_panels(cx: &mut gpui::TestAppConte
 #[gpui::test]
 fn voice_recording_indicator_clears_when_capture_stops(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
-    panel.update(vcx, |panel, cx| { panel.voice.set_phase(Phase::Recording); cx.notify(); });
+    panel.update(vcx, |panel, cx| {
+        panel.voice.set_phase(Phase::Recording);
+        cx.notify();
+    });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("voice-recording-indicator").is_some());
     assert!(vcx.debug_bounds("voice-stop-icon").is_some());
     assert!(vcx.debug_bounds("voice-microphone-icon").is_none());
-    panel.update(vcx, |panel, cx| { panel.voice.set_phase(Phase::Transcribing); cx.notify(); });
+    panel.update(vcx, |panel, cx| {
+        panel.voice.set_phase(Phase::Transcribing);
+        cx.notify();
+    });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("voice-recording-indicator").is_none());
     assert!(vcx.debug_bounds("voice-stop-icon").is_none());
@@ -511,7 +508,10 @@ fn voice_streaming_insert_revises_only_the_spoken_span(cx: &mut gpui::TestAppCon
     });
     panel.update(vcx, |panel, cx| {
         panel.apply_voice_event(NariEvent::Transcript("hello earth".into()), cx);
-        assert_eq!(panel.input.read(cx).content.as_ref(), "🙂 до hello earth после!");
+        assert_eq!(
+            panel.input.read(cx).content.as_ref(),
+            "🙂 до hello earth после!"
+        );
         panel.apply_voice_event(NariEvent::Finished(Ok("Hello earth.".into())), cx);
         let input = panel.input.read(cx);
         assert_eq!(input.content.as_ref(), "🙂 до Hello earth. после!");
@@ -539,7 +539,11 @@ fn voice_error_after_speech_keeps_the_words_and_says_why(cx: &mut gpui::TestAppC
             "до ninety seconds of words после",
             "words captured before the failure must stay in the draft"
         );
-        let note = panel.voice.error().map(str::to_owned).expect("the failure is reported");
+        let note = panel
+            .voice
+            .error()
+            .map(str::to_owned)
+            .expect("the failure is reported");
         assert!(note.contains("Soniox (stt-rt-v6)"), "{note}");
         assert!(note.contains("kept"), "{note}");
     });
@@ -680,13 +684,7 @@ fn voice_shortcut_toggles_focused_composer_without_sending(cx: &mut gpui::TestAp
     vcx.simulate_keystrokes("ctrl-shift-v");
     vcx.run_until_parked();
     panel.read_with(vcx, |panel, cx| {
-        assert!(
-            panel
-                .voice
-                .error()
-                .unwrap()
-                .contains("offline previews")
-        );
+        assert!(panel.voice.error().unwrap().contains("offline previews"));
         assert_eq!(panel.input.read(cx).content.as_ref(), "keep my draft");
         assert!(!panel.voice.has_pending_work());
     });
@@ -770,13 +768,7 @@ fn voice_controls_render_and_cancel_without_network(cx: &mut gpui::TestAppContex
     vcx.simulate_click(button.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     panel.read_with(vcx, |panel, _| {
-        assert!(
-            panel
-                .voice
-                .error()
-                .unwrap()
-                .contains("offline previews")
-        );
+        assert!(panel.voice.error().unwrap().contains("offline previews"));
         assert!(!panel.voice.has_pending_work());
     });
     let dismiss = vcx.debug_bounds("voice-cancel").expect("dismiss error");
@@ -904,38 +896,66 @@ fn voice_append_and_replace_modes_stay_in_the_draft(cx: &mut gpui::TestAppContex
 }
 
 #[gpui::test]
-fn focused_ask_comment_receives_shortcut_voice_and_recording_indicator(cx: &mut gpui::TestAppContext) {
+fn focused_ask_comment_receives_shortcut_voice_and_recording_indicator(
+    cx: &mut gpui::TestAppContext,
+) {
     cx.update(crate::bind_workspace_keys);
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
-        let mut workspace = crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
         workspace.push_test_panel("voice-ask", cx);
         workspace
     });
-    let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0)).unwrap();
+    let panel = workspace
+        .read_with(vcx, |workspace, _| workspace.test_panel(0))
+        .unwrap();
     let event: jcode_sdk::ApiEvent = serde_json::from_str(r#"{"ev":"ask_request","session_id":"voice-ask","request_id":"r","tool_call_id":"t","questions":[{"question":"Which?","options":[{"label":"A"},{"label":"B"}]}]}"#).unwrap();
-    panel.update(vcx, |panel, cx| { panel.test_settled_conversation(1, cx); panel.apply(&event, cx); });
+    panel.update(vcx, |panel, cx| {
+        panel.test_settled_conversation(1, cx);
+        panel.apply(&event, cx);
+    });
     vcx.run_until_parked();
     vcx.update(|window, cx| window.focus(&panel.read(cx).focus_handle.clone(), cx));
     vcx.simulate_keystrokes("2 n");
     vcx.run_until_parked();
     // The shortcut must pick the ask comment as the target without opening a real
     // microphone: its capture thread wakes the test scheduler from another thread.
-    panel.update(vcx, |panel, _| panel.preview_state = Some(PreviewState::Empty));
+    panel.update(vcx, |panel, _| {
+        panel.preview_state = Some(PreviewState::Empty)
+    });
     vcx.update(|window, cx| window.dispatch_action(Box::new(ToggleVoice), cx));
     panel.update(vcx, |panel, cx| {
-        assert!(panel.voice.error().is_some(), "the shortcut reached the panel");
+        assert!(
+            panel.voice.error().is_some(),
+            "the shortcut reached the panel"
+        );
         panel.voice.set_phase(Phase::Recording);
         panel.apply_voice_event(NariEvent::Transcript("partial".into()), cx);
         let card = panel.ask_card.as_ref().unwrap();
-        assert_eq!(card.comment_inputs[0][1].read(cx).voice_preview(), Some("partial"));
+        assert_eq!(
+            card.comment_inputs[0][1].read(cx).voice_preview(),
+            Some("partial")
+        );
     });
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("ask-voice-recording-indicator-0-2").is_some());
-    panel.update(vcx, |panel, cx| panel.finish_voice_with_mode(Ok("final words".into()), jcode_base::protocol::TranscriptMode::Insert, cx));
+    assert!(
+        vcx.debug_bounds("ask-voice-recording-indicator-0-2")
+            .is_some()
+    );
+    panel.update(vcx, |panel, cx| {
+        panel.finish_voice_with_mode(
+            Ok("final words".into()),
+            jcode_base::protocol::TranscriptMode::Insert,
+            cx,
+        )
+    });
     vcx.run_until_parked();
     panel.read_with(vcx, |panel, cx| {
         let card = panel.ask_card.as_ref().unwrap();
-        assert_eq!(card.comment_inputs[0][1].read(cx).snapshot().content, "final words");
+        assert_eq!(
+            card.comment_inputs[0][1].read(cx).snapshot().content,
+            "final words"
+        );
         assert!(card.other_inputs[0].read(cx).snapshot().content.is_empty());
     });
 }
@@ -943,34 +963,69 @@ fn focused_ask_comment_receives_shortcut_voice_and_recording_indicator(cx: &mut 
 #[gpui::test]
 fn global_voice_to_focused_free_answer_requires_permission(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
-        let mut workspace = crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
         workspace.push_test_panel("voice-ask", cx);
         workspace
     });
-    let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0)).unwrap();
+    let panel = workspace
+        .read_with(vcx, |workspace, _| workspace.test_panel(0))
+        .unwrap();
     let event: jcode_sdk::ApiEvent = serde_json::from_str(r#"{"ev":"ask_request","session_id":"voice-ask","request_id":"r","tool_call_id":"t","questions":[{"question":"Which?","options":[{"label":"A"}]}]}"#).unwrap();
-    panel.update(vcx, |panel, cx| { panel.test_settled_conversation(1, cx); panel.apply(&event, cx); });
+    panel.update(vcx, |panel, cx| {
+        panel.test_settled_conversation(1, cx);
+        panel.apply(&event, cx);
+    });
     vcx.run_until_parked();
     vcx.update(|window, cx| {
         let input = panel.read(cx).ask_card.as_ref().unwrap().other_inputs[0].clone();
         window.focus(&input.read(cx).editor_focus(), cx);
-        panel.update(cx, |panel, cx| assert!(panel.capture_focused_ask_voice_target(window, cx)));
+        panel.update(cx, |panel, cx| {
+            assert!(panel.capture_focused_ask_voice_target(window, cx))
+        });
     });
     panel.update(vcx, |panel, cx| {
         panel.voice.begin(true, false);
         panel.voice.set_global(true);
         panel.voice.set_phase(Phase::Transcribing);
         let attempt = panel.voice.attempt();
-        panel.finish_global_voice_text(&attempt, "denied".into(), None, false, jcode_base::protocol::TranscriptMode::Insert, cx);
-        assert!(panel.ask_voice_input().unwrap().read(cx).snapshot().content.is_empty());
+        panel.finish_global_voice_text(
+            &attempt,
+            "denied".into(),
+            None,
+            false,
+            jcode_base::protocol::TranscriptMode::Insert,
+            cx,
+        );
+        assert!(
+            panel
+                .ask_voice_input()
+                .unwrap()
+                .read(cx)
+                .snapshot()
+                .content
+                .is_empty()
+        );
         panel.voice.begin(true, false);
         panel.voice.set_global(true);
         panel.voice.set_phase(Phase::Transcribing);
         let attempt = panel.voice.attempt();
-        panel.finish_global_voice_text(&attempt, "answer".into(), None, true, jcode_base::protocol::TranscriptMode::Insert, cx);
+        panel.finish_global_voice_text(
+            &attempt,
+            "answer".into(),
+            None,
+            true,
+            jcode_base::protocol::TranscriptMode::Insert,
+            cx,
+        );
     });
     vcx.run_until_parked();
-    panel.read_with(vcx, |panel, cx| assert_eq!(panel.ask_voice_input().unwrap().read(cx).snapshot().content, "answer"));
+    panel.read_with(vcx, |panel, cx| {
+        assert_eq!(
+            panel.ask_voice_input().unwrap().read(cx).snapshot().content,
+            "answer"
+        )
+    });
 }
 
 #[gpui::test]
@@ -1082,13 +1137,7 @@ fn voice_preview_never_opens_microphone(cx: &mut gpui::TestAppContext) {
         assert!(panel.voice.phase() == Phase::Idle);
         assert!(!panel.voice.has_pending_work());
         assert!(!panel.voice.has_pending_work());
-        assert!(
-            panel
-                .voice
-                .error()
-                .unwrap()
-                .contains("offline previews")
-        );
+        assert!(panel.voice.error().unwrap().contains("offline previews"));
     });
 }
 

@@ -48,10 +48,10 @@ mod classify;
 #[path = "panel/activity/session/panel_turn.rs"]
 mod turn;
 use turn::{AutoRetry, StopNotice};
-#[path = "panel/activity/chrome/panel_meter.rs"]
-pub(crate) mod meter;
 #[path = "panel/activity/session/panel_facade.rs"]
 mod facade;
+#[path = "panel/activity/chrome/panel_meter.rs"]
+pub(crate) mod meter;
 pub(crate) use facade::SharedIdentity;
 #[path = "panel/transcript/render/state/panel_fixtures.rs"]
 mod fixtures;
@@ -62,48 +62,47 @@ mod labels;
 mod todo_card;
 #[path = "panel/transcript/tools/panel_tool_summary.rs"]
 mod tool_summary;
-pub(crate) use labels::tool_card_token_pill;
+pub(crate) use crate::accounts::pretty_provider_name;
 pub(crate) use crate::provider_mark::human_auth_method;
+pub(crate) use labels::tool_card_token_pill;
 use labels::*;
 use todo_card::*;
 use tool_summary::*;
-pub(crate) use crate::accounts::pretty_provider_name;
-#[path = "panel/transcript/cards/integrations/panel_todoist.rs"]
-mod todoist;
-#[path = "panel/transcript/render/panel_render.rs"]
-mod render;
 #[path = "panel/transcript/render/panel_items.rs"]
 mod items;
-pub use items::{AssistantOutputPhase, Item, TodoCardPayload, Transcript, TranscriptImage};
+#[path = "panel/transcript/render/panel_render.rs"]
+mod render;
+#[path = "panel/transcript/cards/integrations/panel_todoist.rs"]
+mod todoist;
 use items::*;
-#[path = "panel/commands/panel_slash.rs"]
-mod slash;
-#[path = "panel/activity/session/panel_events.rs"]
-mod events;
-#[path = "panel/transcript/render/panel_rows.rs"]
-mod rows;
+pub use items::{AssistantOutputPhase, Item, TodoCardPayload, Transcript, TranscriptImage};
 #[path = "panel/activity/session/panel_construct.rs"]
 mod construct;
-#[path = "panel/history/panel_history_load.rs"]
-mod history_load;
-#[path = "panel/scroll/panel_scroll.rs"]
-mod scroll;
 #[path = "panel/composer/panel_draft.rs"]
 mod draft;
-#[path = "panel/composer/panel_pickers.rs"]
-mod pickers;
-#[path = "panel/activity/session/panel_status.rs"]
-mod status;
+#[path = "panel/activity/session/panel_events.rs"]
+mod events;
 #[path = "panel/activity/chrome/panel_focus.rs"]
 mod focus;
+#[path = "panel/history/panel_history_load.rs"]
+mod history_load;
 #[path = "panel/activity/panel_live.rs"]
 pub(crate) mod live;
+#[path = "panel/composer/panel_pickers.rs"]
+mod pickers;
+#[path = "panel/transcript/render/panel_rows.rs"]
+mod rows;
+#[path = "panel/scroll/panel_scroll.rs"]
+mod scroll;
+#[path = "panel/commands/panel_slash.rs"]
+mod slash;
+#[path = "panel/activity/session/panel_status.rs"]
+mod status;
 use live::Live;
-#[path = "panel/activity/session/panel_clean_chat.rs"]
-mod clean_chat;
 #[path = "panel/transcript/render/panel_assistant_output.rs"]
 mod assistant_output;
-
+#[path = "panel/activity/session/panel_clean_chat.rs"]
+mod clean_chat;
 
 #[cfg(test)]
 #[path = "panel/commands/panel_command_workflow_tests.rs"]
@@ -116,7 +115,6 @@ mod slash_send_tests;
 #[cfg(test)]
 #[path = "panel/history/panel_rewind_tests.rs"]
 mod rewind_tests;
-
 
 #[path = "panel/activity/chrome/panel_menu.rs"]
 mod overlay_keys;
@@ -163,20 +161,20 @@ pub use snapshot::TranscriptSnapshot;
 #[path = "panel/transcript/cards/panel_background_task.rs"]
 mod background_task;
 
-#[path = "panel/transcript/tools/panel_tool_output.rs"]
-mod tool_output;
 #[path = "panel/transcript/cards/panel_codemode_card.rs"]
 mod codemode_card;
+#[path = "panel/transcript/tools/panel_tool_output.rs"]
+mod tool_output;
 
 #[path = "panel/history/panel_compaction.rs"]
 pub(crate) mod compaction;
 
 #[path = "panel/history/panel_compaction_render.rs"]
 mod compaction_render;
-#[path = "panel/history/panel_history_paging.rs"]
-mod history_paging;
 #[path = "panel/history/panel_history_items.rs"]
 mod history_items;
+#[path = "panel/history/panel_history_paging.rs"]
+mod history_paging;
 
 #[path = "panel/activity/panel_activity.rs"]
 mod activity;
@@ -189,14 +187,16 @@ mod steady_activity;
 #[path = "panel/scroll/panel_tail_glide.rs"]
 mod tail_glide;
 use scroll_motion::WheelGlide;
+#[path = "panel/activity/routing/panel_routing.rs"]
+mod account_routing;
 #[path = "panel/transcript/cards/panel_agent_message.rs"]
 mod agent_message;
 #[path = "panel/ask/panel_ask.rs"]
 mod ask;
-#[path = "panel/ask/panel_ask_images.rs"]
-mod ask_images;
 #[path = "panel/ask/panel_ask_fixtures.rs"]
 mod ask_fixtures;
+#[path = "panel/ask/panel_ask_images.rs"]
+mod ask_images;
 #[path = "panel/transcript/cards/panel_background_jobs.rs"]
 mod background_jobs;
 #[path = "panel/activity/panel_cache_miss.rs"]
@@ -216,12 +216,10 @@ mod decision_tests;
 mod fork_prompt;
 #[path = "panel/transcript/cards/integrations/panel_rig_hud.rs"]
 mod rig_hud;
-#[path = "panel/activity/routing/panel_routing.rs"]
-mod account_routing;
-#[path = "panel/composer/side_question/panel_side_question.rs"]
-mod side_question;
 #[path = "panel/activity/session/panel_session_status.rs"]
 mod session_status;
+#[path = "panel/composer/side_question/panel_side_question.rs"]
+mod side_question;
 #[path = "panel/transcript/cards/integrations/panel_swarm_card.rs"]
 mod swarm_card;
 #[path = "panel/transcript/cards/integrations/panel_swarm_indicator.rs"]
@@ -231,12 +229,12 @@ pub(crate) use swarm_indicator::OpenSwarmWorker;
 mod diff_review;
 #[path = "panel/composer/options/panel_effort.rs"]
 mod effort_switch;
+#[path = "panel/composer/options/panel_mode.rs"]
+mod mode_switch;
 #[path = "panel/composer/options/panel_model_switch.rs"]
 mod model_switch;
 #[path = "panel/composer/options/panel_speed.rs"]
 mod speed;
-#[path = "panel/composer/options/panel_mode.rs"]
-mod mode_switch;
 // One disclosure model for every truncated line: tool titles, errors, output,
 // prompts, notices, background tasks and swarm lines.
 #[path = "panel/transcript/tools/expandable.rs"]
@@ -308,12 +306,12 @@ pub(crate) use tab_outline::{TabRing, tab_corner_radius};
 mod tool_streaming;
 #[path = "panel/activity/usage/panel_usage.rs"]
 pub(crate) mod usage;
+#[path = "panel/voice/panel_voice.rs"]
+pub(crate) mod voice;
 #[path = "panel/voice/panel_voice_state.rs"]
 mod voice_state;
 #[path = "panel/voice/panel_voice_trace.rs"]
 mod voice_trace;
-#[path = "panel/voice/panel_voice.rs"]
-pub(crate) mod voice;
 pub use side_document::SideDocumentSnapshot;
 
 pub(crate) type SessionOpener =
@@ -605,6 +603,9 @@ pub struct Panel {
     /// Transcript-derived data reused while its inputs are unchanged.
     transcript_derived: Option<TranscriptDerived>,
     control_reveal: Option<reveal::ControlReveal>,
+    /// Shared by session navigation, tab rings, and minimap reads. None progress
+    /// is cached too, so navigation never walks an unchanged todo-free history.
+    todo_progress: std::cell::Cell<(u64, Option<(usize, usize)>)>,
     /// Live tool timing: start instants while running, final durations after.
     tool_started: HashMap<String, Instant>,
     tool_durations: HashMap<String, Duration>,
@@ -731,6 +732,11 @@ struct TranscriptMeasurements {
     /// `measured` has caught up with it.
     revision: u64,
     measured: u64,
+    /// Earliest changed tool row. Argument deltas cannot change rows before
+    /// this point, even when the tool itself grows or activity changes below it.
+    dirty_from: Option<usize>,
+    /// Tool item indices are resolved against the next row map, after batching.
+    dirty_tool: Option<usize>,
     item_count: usize,
     row_count: usize,
     streaming_lengths: (usize, usize),
@@ -752,6 +758,7 @@ impl TranscriptMeasurements {
         streaming_lengths: (usize, usize),
         fonts: (&'static str, &'static str, &'static str),
     ) -> Option<std::ops::Range<usize>> {
+        let dirty_from = self.dirty_from.take();
         let range = if self.revision != self.measured
             || self.item_count != item_count
             || self.row_count != row_count
@@ -761,9 +768,13 @@ impl TranscriptMeasurements {
         } else if self.streaming_lengths != streaming_lengths {
             // At most reasoning, assistant text, and activity occupy the live
             // suffix. Settling/merging reasoning explicitly dirties history.
-            Some(row_count.saturating_sub(3)..row_count)
+            Some(
+                dirty_from
+                    .unwrap_or(row_count)
+                    .min(row_count.saturating_sub(3))..row_count,
+            )
         } else {
-            None
+            dirty_from.map(|start| start.min(row_count)..row_count)
         };
         self.measured = self.revision;
         self.item_count = item_count;
@@ -937,13 +948,11 @@ impl Panel {
         Self::is_pending_session_id(&self.session_id)
     }
 
-
     pub(crate) fn listable_conversation(&self, cx: &App) -> bool {
         !self.is_pending_session()
             || self.has_queued_prompts()
             || self.input.read(cx).has_user_draft()
     }
-
 
     pub(crate) fn can_fork(&self) -> bool {
         self.preview_state.is_none()
@@ -958,12 +967,10 @@ impl Panel {
             && !self.is_pending_session()
     }
 
-
     #[cfg(test)]
     pub(crate) fn composer_identity_for_test(&self) -> (String, Option<String>) {
         self.composer_identity()
     }
-
 
     fn latest_todo_payload(&self) -> Option<TodoCardPayload> {
         self.items.iter().rev().find_map(|item| match item {
@@ -1015,7 +1022,10 @@ impl Panel {
         if crate::harness::is_remote_session(&self.session_id) {
             return None;
         }
-        self.working_dir.as_deref().map(std::path::Path::new).filter(|path| path.is_absolute())
+        self.working_dir
+            .as_deref()
+            .map(std::path::Path::new)
+            .filter(|path| path.is_absolute())
     }
 
     fn composer_popover_focus(&self, cx: &App) -> Option<FocusHandle> {
@@ -1139,11 +1149,9 @@ impl Panel {
         crate::sounds::play(crate::sounds::Cue::Sent, cx);
     }
 
-
     pub(crate) fn history_loaded(&self) -> bool {
         self.history_loaded
     }
-
 
     pub fn is_busy(&self) -> bool {
         self.status != "idle" || self.activity_active()
@@ -1171,6 +1179,17 @@ impl Panel {
     }
 
     pub(crate) fn latest_todo_progress(&self) -> Option<(usize, usize)> {
+        let revision = self.items.revision();
+        let (cached, progress) = self.todo_progress.get();
+        if cached == revision {
+            return progress;
+        }
+        let progress = self.compute_todo_progress();
+        self.todo_progress.set((revision, progress));
+        progress
+    }
+
+    fn compute_todo_progress(&self) -> Option<(usize, usize)> {
         self.latest_todo_card()
             .map(|payload| {
                 (
@@ -1188,7 +1207,6 @@ impl Panel {
             })
             .filter(|(_, total)| *total > 0)
     }
-
 
     /// Prefer meaningful activity over transport bookkeeping.
     fn status_line(&self) -> String {
@@ -1229,7 +1247,6 @@ impl Panel {
             .into_any_element()
     }
 
-
     pub fn focus_input(&self, window: &mut Window, cx: &mut App) {
         let handle = self.input_focus_handle(cx);
         window.focus(&handle, cx);
@@ -1249,14 +1266,27 @@ impl Panel {
 
     /// Whether keys typed now are delivered to this panel: its composer, its
     /// current primary surface, or its selectable transcript.
-    pub(crate) fn workspace_focus_handles(&self, cx: &App) -> ([Option<FocusHandle>; 4], FocusHandle) {
-        ([Some(self.input.read(cx).editor_focus()), Some(self.input_focus_handle(cx)),
-          self.image_pane_open.then(|| self.image_pane_focus.clone()),
-          Some(self.transcript_selection.read(cx).focus_handle().clone())], self.focus_handle.clone())
+    pub(crate) fn workspace_focus_handles(
+        &self,
+        cx: &App,
+    ) -> ([Option<FocusHandle>; 4], FocusHandle) {
+        (
+            [
+                Some(self.input.read(cx).editor_focus()),
+                Some(self.input_focus_handle(cx)),
+                self.image_pane_open.then(|| self.image_pane_focus.clone()),
+                Some(self.transcript_selection.read(cx).focus_handle().clone()),
+            ],
+            self.focus_handle.clone(),
+        )
     }
 
     pub(crate) fn workspace_surface_state(&self) -> (bool, bool, bool) {
-        (self.surface_focused, self.finished_unseen, self.openrig.is_some())
+        (
+            self.surface_focused,
+            self.finished_unseen,
+            self.openrig.is_some(),
+        )
     }
 
     pub(crate) fn owns_keyboard_focus(&self, window: &Window, cx: &App) -> bool {
@@ -1348,7 +1378,6 @@ fn append_reasoning(items: &mut Vec<Item>, text: String) {
     }
 }
 
-
 /// Session tabs and sidebar rows share one label, never an internal session ID.
 pub(crate) fn folder_session_title(session_id: &str, title: &str) -> SharedString {
     custom_session_title(session_id, title)
@@ -1426,8 +1455,6 @@ impl Panel {
         self.note_turn_transition(was_active, cx);
     }
 
-
-
     /// Settle partial output and stop activity without waiting for a later idle event.
     pub(super) fn finish_response(&mut self) {
         self.continuing_after_reload = false;
@@ -1441,9 +1468,6 @@ impl Panel {
         self.status = "idle".into();
         self.connection_phase.clear();
     }
-
-
-
 
     pub(super) fn insert_rendered_image(&mut self, image: jcode_sdk::RenderedImage) {
         self.insert_rendered(image)
@@ -1464,19 +1488,12 @@ impl Panel {
             self.streaming_reasoning.clear();
         }
     }
-
 }
 
 impl Panel {
-
-
-
-
-
     pub(super) fn transcript_render_rows(&self) -> Vec<TranscriptRenderRow> {
         self.transcript_render_rows_with_display(&crate::config::display())
     }
-
 
     /// Compact elapsed time: ticking while a tool runs, final duration after.
     pub(super) fn render_tool_clock(
@@ -1521,10 +1538,16 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        self.draw_item(index, item, display, _show_avatar, _response_viewport_height, window, cx)
+        self.draw_item(
+            index,
+            item,
+            display,
+            _show_avatar,
+            _response_viewport_height,
+            window,
+            cx,
+        )
     }
-
-
 
     pub(crate) fn toggle_line(&mut self, key: &str, cx: &mut Context<Self>) {
         if !self.expanded_regions.remove(key) {
@@ -1556,10 +1579,6 @@ impl Panel {
         self.capture(cx)
     }
 
-
-
-
-
     pub(crate) fn can_refresh_account_runtime(&self) -> bool {
         self.can_fork()
             && self.todoist.is_none()
@@ -1570,17 +1589,9 @@ impl Panel {
     pub(crate) fn is_accounts_panel(&self) -> bool {
         self.session_id.starts_with("accounts://")
     }
-
-
 }
 
-impl Panel {
-
-
-
-
-
-}
+impl Panel {}
 
 impl Panel {
     /// Hold the runtime session back until the user commits to this draft.
@@ -1703,7 +1714,6 @@ impl Panel {
 }
 
 impl Panel {
-
     /// Record when the user prompt at `index` was sent.
     pub(crate) fn stamp_user(&mut self, index: usize) {
         if let Some(at) = response_stats::now_ms() {
@@ -1728,10 +1738,6 @@ impl Panel {
             .collect();
     }
 
-
-
-
-
     pub fn load_history(
         &mut self,
         messages: Vec<jcode_sdk::HistoryMessage>,
@@ -1751,7 +1757,12 @@ impl Panel {
         self.glide_transcript_input(pixels, false, cx);
     }
 
-    pub(super) fn glide_transcript_input(&mut self, pixels: f32, precise: bool, cx: &mut Context<Self>) {
+    pub(super) fn glide_transcript_input(
+        &mut self,
+        pixels: f32,
+        precise: bool,
+        cx: &mut Context<Self>,
+    ) {
         if !pixels.is_finite() || pixels == 0.0 {
             return;
         }
@@ -1791,10 +1802,6 @@ impl Panel {
         self.transcript_wheel_glide.cancel();
         self.transcript_wheel_frame = None;
     }
-
-
-
-
 }
 
 impl Focusable for Panel {
@@ -1803,13 +1810,9 @@ impl Focusable for Panel {
     }
 }
 
-
 #[cfg(test)]
 #[path = "panel/transcript/tools/panel_expandable_tests.rs"]
 mod expandable_tests;
-#[cfg(test)]
-#[path = "panel/transcript/render/panel_row_state_tests.rs"]
-mod row_state_tests;
 #[cfg(test)]
 #[path = "panel/activity/session/panel_fresh_session_tests.rs"]
 mod fresh_session_tests;
@@ -1820,6 +1823,9 @@ mod image_flicker_tests;
 #[path = "panel/images/panel_image_transcript_tests.rs"]
 mod image_transcript_tests;
 #[cfg(test)]
+#[path = "panel/transcript/render/panel_row_state_tests.rs"]
+mod row_state_tests;
+#[cfg(test)]
 #[path = "panel/activity/session/panel_startup_lifecycle_tests.rs"]
 mod startup_lifecycle_tests;
 #[cfg(test)]
@@ -1829,7 +1835,6 @@ mod turn_completion_tests;
 #[cfg(test)]
 #[path = "panel/activity/session/panel_tests.rs"]
 mod tests;
-
 
 /// Transcript fixture for one screenshot panel. `JCODE_DESKTOP_SCREENSHOT_PANEL_TRANSCRIPTS`
 /// (comma-separated, by panel index) overrides `JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT` so

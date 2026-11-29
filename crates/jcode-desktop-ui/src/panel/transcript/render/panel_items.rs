@@ -384,9 +384,14 @@ impl TranscriptImage {
     }
 
     pub(super) fn has_image_id(&self, id: &str) -> bool {
-        self.session_image.as_ref().is_some_and(|image| image.image_id == id)
+        self.session_image
+            .as_ref()
+            .is_some_and(|image| image.image_id == id)
             || self.data.strip_prefix("jcode-lazy:") == Some(id)
-            || self.label.as_deref().is_some_and(|label| label.contains(&format!("[#{id}]")))
+            || self
+                .label
+                .as_deref()
+                .is_some_and(|label| label.contains(&format!("[#{id}]")))
     }
 
     pub(super) fn remember_image_id(&mut self, id: &str) {
@@ -401,7 +406,10 @@ impl TranscriptImage {
     }
 
     pub(super) fn image_ordinal(&self) -> Option<usize> {
-        self.session_image.as_ref().map(|image| image.ordinal).or(self.provisional_image_ordinal)
+        self.session_image
+            .as_ref()
+            .map(|image| image.ordinal)
+            .or(self.provisional_image_ordinal)
     }
 
     pub(super) fn display_label(&self, fallback: &str) -> String {
@@ -409,7 +417,10 @@ impl TranscriptImage {
             .map(|number| format!("Image #{number}"))
             .or_else(|| {
                 self.label.clone().and_then(|mut label| {
-                    for range in crate::image_chip::image_marker_ranges(&label).into_iter().rev() {
+                    for range in crate::image_chip::image_marker_ranges(&label)
+                        .into_iter()
+                        .rev()
+                    {
                         if crate::image_chip::session_image_key(&label[range.clone()]).is_some() {
                             label.replace_range(range, "");
                         }
@@ -495,7 +506,10 @@ impl InlineQuestion {
         std::iter::once(&self.first).chain(&self.follow_ups)
     }
 
-    pub(in crate::panel) fn selection_segments(&self, row: usize) -> Vec<(SharedString, SharedString)> {
+    pub(in crate::panel) fn selection_segments(
+        &self,
+        row: usize,
+    ) -> Vec<(SharedString, SharedString)> {
         self.turns()
             .enumerate()
             .flat_map(|(index, turn)| {
@@ -534,7 +548,11 @@ fn pending_turn<'a>(items: &'a mut Transcript, session_id: &str) -> Option<&'a m
     turn.outcome.is_none().then_some(turn)
 }
 
-pub(in crate::panel) fn inline_append_follow_up(items: &mut Transcript, child_id: &str, question: &str) -> bool {
+pub(in crate::panel) fn inline_append_follow_up(
+    items: &mut Transcript,
+    child_id: &str,
+    question: &str,
+) -> bool {
     let Some(thread) = find_thread(items, child_id) else {
         return false;
     };
@@ -542,7 +560,11 @@ pub(in crate::panel) fn inline_append_follow_up(items: &mut Transcript, child_id
     true
 }
 
-pub(in crate::panel) fn inline_apply_event(items: &mut Transcript, child_session_id: &str, event: &ApiEvent) {
+pub(in crate::panel) fn inline_apply_event(
+    items: &mut Transcript,
+    child_session_id: &str,
+    event: &ApiEvent,
+) {
     let outcome = match event {
         ApiEvent::TextDelta { .. } => None,
         ApiEvent::TurnDone { .. } => Some(Outcome::Done),

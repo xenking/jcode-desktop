@@ -79,7 +79,13 @@ impl Panel {
             .text_size(px(11.))
             .occlude()
             .when_some(full_status, |el, full| {
-                el.tooltip(move |_, cx| cx.new(|_| crate::components::Tooltip::header_text(full.clone()).debug_selector("voice-shortcut-tooltip")).into())
+                el.tooltip(move |_, cx| {
+                    cx.new(|_| {
+                        crate::components::Tooltip::header_text(full.clone())
+                            .debug_selector("voice-shortcut-tooltip")
+                    })
+                    .into()
+                })
             })
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
@@ -96,14 +102,19 @@ impl Panel {
                         .children(self.voice.levels().iter().map(|level| {
                             div()
                                 .w(px(2.))
-                                .h(px(jcode_desktop_voice::meter::bar_height(*level, METER_BAR_MAX)))
+                                .h(px(jcode_desktop_voice::meter::bar_height(
+                                    *level,
+                                    METER_BAR_MAX,
+                                )))
                                 .rounded_full()
                                 .bg(theme.wash(Ink::Accent, 0.9))
                         })),
                 )
             })
             .when(
-                phase == Phase::Idle && self.voice.error().is_none() && self.voice.decision().is_some(),
+                phase == Phase::Idle
+                    && self.voice.error().is_none()
+                    && self.voice.decision().is_some(),
                 |el| {
                     let decision = self.voice.decision().unwrap_or_default();
                     let (route, detail) = decision.split_once(" · ").unwrap_or((decision, ""));
@@ -177,8 +188,13 @@ impl Panel {
                         .bg(theme.wash(Ink::Accent, 0.15))
                         .hover(|el| el.bg(theme.wash(Ink::Accent, 0.3)))
                         .tooltip(|_, cx| {
-                            cx.new(|_| crate::components::Tooltip::header_text("Stop and send transcription").debug_selector("voice-shortcut-tooltip"))
-                                .into()
+                            cx.new(|_| {
+                                crate::components::Tooltip::header_text(
+                                    "Stop and send transcription",
+                                )
+                                .debug_selector("voice-shortcut-tooltip")
+                            })
+                            .into()
                         })
                         .on_click(cx.listener(|panel, _, _, cx| {
                             panel.stop_voice("stop button", cx);
@@ -202,8 +218,13 @@ impl Panel {
                         .text_color(theme.TEXT_DIM)
                         .hover(|el| el.bg(theme.ACCENT_DIM).text_color(theme.TEXT))
                         .tooltip(|_, cx| {
-                            cx.new(|_| crate::components::Tooltip::header_text("Dismiss or cancel voice request").debug_selector("voice-shortcut-tooltip"))
-                                .into()
+                            cx.new(|_| {
+                                crate::components::Tooltip::header_text(
+                                    "Dismiss or cancel voice request",
+                                )
+                                .debug_selector("voice-shortcut-tooltip")
+                            })
+                            .into()
                         })
                         .on_click(cx.listener(|panel, _, _, cx| {
                             panel.cancel_voice(true, "cancel button", cx);
@@ -735,7 +756,9 @@ mod tests {
             cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::VoiceRouting, cx));
         panel.update(vcx, |panel, cx| {
             panel.voice.set_phase(Phase::Idle);
-            panel.voice.set_error(Some("Jev request failed. Transcript kept in draft.".into()));
+            panel
+                .voice
+                .set_error(Some("Jev request failed. Transcript kept in draft.".into()));
             panel.voice.set_trace_expanded(true);
             cx.notify();
         });
@@ -860,10 +883,7 @@ mod tests {
         });
         vcx.run_until_parked();
         panel.read_with(vcx, |panel, cx| {
-            assert_eq!(
-                panel.voice.transcript(),
-                "Revised live words. ".repeat(100)
-            );
+            assert_eq!(panel.voice.transcript(), "Revised live words. ".repeat(100));
 
             assert_eq!(panel.input.read(cx).content.as_ref(), "Keep my draft");
             assert!(

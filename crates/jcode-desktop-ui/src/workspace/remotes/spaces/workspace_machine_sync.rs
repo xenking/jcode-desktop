@@ -7,13 +7,15 @@
 //! The crash-recovery snapshot stays the offline cache: it restores the window
 //! before a machine answers, and a machine that cannot sync (lost, or too old
 //! to know about Desktop state) leaves everything working as before.
+use super::workspace_machine_sync_store as store;
 use super::*;
 use jcode_desktop_harness::harness::{LinkStatus, MachineStateEvent};
-use jcode_desktop_model::machine_state::{self as shared, Entries, Facts, Fingerprints, PanelFacts};
-use super::workspace_machine_sync_store as store;
-use jcode_session_types::desktop_state::PanelKind;
+use jcode_desktop_model::machine_state::{
+    self as shared, Entries, Facts, Fingerprints, PanelFacts,
+};
 use jcode_sdk::api::DesktopStateChange;
 use jcode_sdk::desktop_state::{DesktopStateMirror, DesktopStatePut};
+use jcode_session_types::desktop_state::PanelKind;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How often a quiet connected machine is compared with what this Desktop shows.
@@ -127,7 +129,11 @@ impl Workspace {
     fn machine_space(&self, host: Option<&str>) -> Option<usize> {
         match host {
             None => Some(0),
-            Some(host) => self.space_hosts.iter().position(|known| known == host).map(|n| n + 1),
+            Some(host) => self
+                .space_hosts
+                .iter()
+                .position(|known| known == host)
+                .map(|n| n + 1),
         }
     }
 
@@ -244,9 +250,18 @@ impl Workspace {
         facts
     }
 
-    pub(super) fn machine_entries(&self, host: Option<&str>, held_focus: Option<&serde_json::Value>, cx: &App) -> Entries {
+    pub(super) fn machine_entries(
+        &self,
+        host: Option<&str>,
+        held_focus: Option<&serde_json::Value>,
+        cx: &App,
+    ) -> Entries {
         let mut facts = self.machine_facts(host, cx);
-        let dirs = self.machine_sync.machines.get(&host.map(str::to_owned)).is_none_or(|m| m.dirs);
+        let dirs = self
+            .machine_sync
+            .machines
+            .get(&host.map(str::to_owned))
+            .is_none_or(|m| m.dirs);
         if !dirs {
             for panel in &mut facts.panels {
                 panel.working_dir = None;
@@ -257,7 +272,11 @@ impl Workspace {
 
     /// What was agreed with a machine before this run, if anything is kept.
     fn agreed(&self, host: Option<&str>) -> (Fingerprints, BTreeSet<String>) {
-        self.machine_sync.store.as_ref().map(|store| store.kept(host)).unwrap_or_default()
+        self.machine_sync
+            .store
+            .as_ref()
+            .map(|store| store.kept(host))
+            .unwrap_or_default()
     }
 
     /// Notice what the user removed since the last look, connected or not, so a
@@ -271,8 +290,15 @@ impl Workspace {
             .machines
             .entry(host.map(str::to_owned))
             .or_insert_with(|| MachineSync::new(agreed));
-        let gone: Vec<String> = machine.seen.iter().filter(|k| !local.contains_key(*k)).cloned().collect();
-        machine.removed.extend(gone.into_iter().filter(|key| key != shared::FOCUS));
+        let gone: Vec<String> = machine
+            .seen
+            .iter()
+            .filter(|k| !local.contains_key(*k))
+            .cloned()
+            .collect();
+        machine
+            .removed
+            .extend(gone.into_iter().filter(|key| key != shared::FOCUS));
         machine.removed.retain(|key| !local.contains_key(key));
         machine.seen = local.keys().cloned().collect();
     }
@@ -285,7 +311,10 @@ impl Workspace {
             let rows = space * ROWS_PER_SPACE..(space + 1) * ROWS_PER_SPACE;
             let needed = space == 0
                 || rows.contains(&self.active_row)
-                || self.slots.iter().any(|slot| rows.contains(&slot.row) && !slot.closing);
+                || self
+                    .slots
+                    .iter()
+                    .any(|slot| rows.contains(&slot.row) && !slot.closing);
             if needed && self.machine_sync.requested.insert(host.clone()) {
                 self.bridge.send(Command::AttachMachine { host });
             }
@@ -304,24 +333,45 @@ impl Workspace {
         let unnamed: Vec<_> = self
             .slots
             .iter()
-            .filter(|slot| !slot.closing && self.machine_sync.shared_id(slot.panel.entity_id()).is_none())
+            .filter(|slot| {
+                !slot.closing
+                    && self
+                        .machine_sync
+                        .shared_id(slot.panel.entity_id())
+                        .is_none()
+            })
             .filter(|slot| {
                 slot.panel
                     .read_chat(cx)
                     .and_then(|panel| panel.shared_identity())
-                    .is_some_and(|identity| matches!(identity, crate::panel::SharedIdentity::Compose(_)))
+                    .is_some_and(|identity| {
+                        matches!(identity, crate::panel::SharedIdentity::Compose(_))
+                    })
             })
-            .filter_map(|slot| Some((slot.panel.entity_id(), self.shared_panel_id(slot, None, cx)?.0)))
+            .filter_map(|slot| {
+                Some((
+                    slot.panel.entity_id(),
+                    self.shared_panel_id(slot, None, cx)?.0,
+                ))
+            })
             .collect();
         for (panel, id) in unnamed {
             self.machine_sync.keep_shared_id(panel, id);
         }
         let mut typing = BTreeSet::new();
         for slot in &self.slots {
-            if slot.closing || !slot.panel.surface().input_focus_handle(cx).is_focused(window) {
+            if slot.closing
+                || !slot
+                    .panel
+                    .surface()
+                    .input_focus_handle(cx)
+                    .is_focused(window)
+            {
                 continue;
             }
-            for host in std::iter::once(None).chain(self.space_hosts.iter().map(|h| Some(h.as_str()))) {
+            for host in
+                std::iter::once(None).chain(self.space_hosts.iter().map(|h| Some(h.as_str())))
+            {
                 if let Some((id, _)) = self.shared_panel_id(slot, host, cx) {
                     typing.insert(format!("draft/{id}"));
                 }
@@ -329,10 +379,15 @@ impl Workspace {
         }
         self.machine_sync.typing = typing;
         // Removals are noticed while a machine is down too.
-        let hosts: Vec<Option<String>> =
-            std::iter::once(None).chain(self.space_hosts.iter().cloned().map(Some)).collect();
+        let hosts: Vec<Option<String>> = std::iter::once(None)
+            .chain(self.space_hosts.iter().cloned().map(Some))
+            .collect();
         for host in hosts {
-            let connected = self.machine_sync.machines.get(&host).is_some_and(|m| m.connected);
+            let connected = self
+                .machine_sync
+                .machines
+                .get(&host)
+                .is_some_and(|m| m.connected);
             if !connected {
                 let local = self.machine_entries(host.as_deref(), None, cx);
                 self.observe_machine(host.as_deref(), &local);
@@ -369,7 +424,12 @@ impl Workspace {
         .flatten()
     }
 
-    pub(super) fn apply_machine_link(&mut self, host: Option<String>, status: LinkStatus, cx: &mut Context<Self>) {
+    pub(super) fn apply_machine_link(
+        &mut self,
+        host: Option<String>,
+        status: LinkStatus,
+        cx: &mut Context<Self>,
+    ) {
         let shown = machines::MachineStatus::of(status);
         match &host {
             Some(host) => {
@@ -378,7 +438,11 @@ impl Workspace {
             None => self.remotes.local_link = Some(shown),
         }
         let agreed = self.agreed(host.as_deref());
-        let machine = self.machine_sync.machines.entry(host).or_insert_with(|| MachineSync::new(agreed));
+        let machine = self
+            .machine_sync
+            .machines
+            .entry(host)
+            .or_insert_with(|| MachineSync::new(agreed));
         if status != LinkStatus::Connected {
             machine.connected = false;
             machine.in_flight = None;
@@ -404,7 +468,11 @@ impl Workspace {
                 let open: std::collections::HashSet<String> = self
                     .slots
                     .iter()
-                    .filter_map(|slot| slot.panel.read_chat(cx).map(|panel| panel.session_id.clone()))
+                    .filter_map(|slot| {
+                        slot.panel
+                            .read_chat(cx)
+                            .map(|panel| panel.session_id.clone())
+                    })
                     .collect();
                 let listed = &self.remotes.machine_sessions[&host];
                 self.sessions.retain(|session| {
@@ -412,7 +480,11 @@ impl Workspace {
                         || open.contains(&session.session_id)
                 });
                 for session in listed {
-                    match self.sessions.iter_mut().find(|known| known.session_id == session.session_id) {
+                    match self
+                        .sessions
+                        .iter_mut()
+                        .find(|known| known.session_id == session.session_id)
+                    {
                         Some(known) => *known = session.clone(),
                         None => self.sessions.push(session.clone()),
                     }
@@ -425,9 +497,18 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn apply_machine_state(&mut self, host: Option<String>, event: MachineStateEvent, cx: &mut Context<Self>) {
+    pub(super) fn apply_machine_state(
+        &mut self,
+        host: Option<String>,
+        event: MachineStateEvent,
+        cx: &mut Context<Self>,
+    ) {
         let agreed = self.agreed(host.as_deref());
-        let machine = self.machine_sync.machines.entry(host.clone()).or_insert_with(|| MachineSync::new(agreed));
+        let machine = self
+            .machine_sync
+            .machines
+            .entry(host.clone())
+            .or_insert_with(|| MachineSync::new(agreed));
         match event {
             MachineStateEvent::Snapshot(snapshot) => {
                 machine.mirror.replace(&snapshot);
@@ -451,7 +532,11 @@ impl Workspace {
         let Some(machine) = self.machine_sync.machines.get_mut(&host) else {
             return;
         };
-        if machine.in_flight.as_ref().is_none_or(|flight| flight.token != token) {
+        if machine
+            .in_flight
+            .as_ref()
+            .is_none_or(|flight| flight.token != token)
+        {
             return;
         }
         let flight = machine.in_flight.take().expect("checked above");
@@ -465,7 +550,10 @@ impl Workspace {
             Ok(DesktopStatePut::Rejected { reason, message }) => {
                 eprintln!("desktop state rejected ({reason:?}): {message}");
                 let with_dir = flight.keys.iter().any(|(key, value)| {
-                    key.starts_with("panel/") && value.as_ref().is_some_and(|v| v.get("working_dir").is_some())
+                    key.starts_with("panel/")
+                        && value
+                            .as_ref()
+                            .is_some_and(|v| v.get("working_dir").is_some())
                 });
                 if with_dir && machine.dirs {
                     // A daemon from before compose directories refuses the
@@ -501,14 +589,30 @@ impl Workspace {
         let typing = self.machine_sync.typing.clone();
         let local = self.machine_entries(host, remote.get(shared::FOCUS), cx);
         self.observe_machine(host, &local);
-        let machine = self.machine_sync.machines.get_mut(&key).expect("present above");
+        let machine = self
+            .machine_sync
+            .machines
+            .get_mut(&key)
+            .expect("present above");
         // Where both already agree there is nothing to decide later.
-        for k in remote.keys().chain(local.keys()).cloned().collect::<BTreeSet<_>>() {
+        for k in remote
+            .keys()
+            .chain(local.keys())
+            .cloned()
+            .collect::<BTreeSet<_>>()
+        {
             if remote.get(&k) == local.get(&k) {
                 record(&mut machine.applied, k.clone(), remote.get(&k));
             }
         }
-        let plan = shared::reconcile(&machine.applied, &remote, &local, &typing, &machine.removed, first);
+        let plan = shared::reconcile(
+            &machine.applied,
+            &remote,
+            &local,
+            &typing,
+            &machine.removed,
+            first,
+        );
         // A removal the daemon no longer holds is done.
         machine.removed.retain(|key| remote.contains_key(key));
         machine.first = false;
@@ -520,18 +624,30 @@ impl Workspace {
         if !plan.adopt.is_empty() {
             self.adopt_machine_state(host, &remote, &plan.adopt, first, cx);
             let now = self.machine_entries(host, remote.get(shared::FOCUS), cx);
-            let machine = self.machine_sync.machines.get_mut(&key).expect("present above");
+            let machine = self
+                .machine_sync
+                .machines
+                .get_mut(&key)
+                .expect("present above");
             for k in &plan.adopt {
                 record(&mut machine.applied, k.clone(), now.get(k));
             }
         }
         for key in &plan.stash {
-            let Some(id) = key.strip_prefix("draft/") else { continue };
-            let Some(text) = remote.get(key).and_then(|doc| doc.get("text")).and_then(|t| t.as_str()) else {
+            let Some(id) = key.strip_prefix("draft/") else {
+                continue;
+            };
+            let Some(text) = remote
+                .get(key)
+                .and_then(|doc| doc.get("text"))
+                .and_then(|t| t.as_str())
+            else {
                 continue;
             };
             if let Some(&index) = self.shared_panels(host, cx).get(id) {
-                self.slots[index].panel.update_chat(cx, |panel, cx| panel.keep_in_history(text, cx));
+                self.slots[index]
+                    .panel
+                    .update_chat(cx, |panel, cx| panel.keep_in_history(text, cx));
             }
         }
         if let Some(store) = &mut self.machine_sync.store
@@ -540,7 +656,11 @@ impl Workspace {
             store.record(host, &machine.applied, &machine.removed);
         }
         if may_push && !plan.push.is_empty() {
-            let machine = self.machine_sync.machines.get_mut(&key).expect("present above");
+            let machine = self
+                .machine_sync
+                .machines
+                .get_mut(&key)
+                .expect("present above");
             let expected_rev = machine.mirror.rev();
             machine.in_flight = Some(InFlight {
                 token,
@@ -584,7 +704,9 @@ impl Workspace {
         let present = self.shared_panels(host, cx);
         for id in adopt.iter().filter_map(|key| key.strip_prefix("panel/")) {
             match (state.panels.get(id), present.get(id)) {
-                (Some(panel), None) => self.open_shared_panel(host, id, panel, base + row_of(id), cx),
+                (Some(panel), None) => {
+                    self.open_shared_panel(host, id, panel, base + row_of(id), cx)
+                }
                 (None, Some(&index)) => self.close_shared_panel(index, cx),
                 _ => {}
             }
@@ -614,9 +736,9 @@ impl Workspace {
                 ),
                 None => (String::new(), 0, Vec::new()),
             };
-            self.slots[index]
-                .panel
-                .update_chat(cx, |panel, cx| panel.apply_shared_draft(text, cursor, attachments, cx));
+            self.slots[index].panel.update_chat(cx, |panel, cx| {
+                panel.apply_shared_draft(text, cursor, attachments, cx)
+            });
         }
         if first && adopt.contains(shared::FOCUS) {
             self.restore_shared_focus(host, &state, base, cx);
@@ -661,7 +783,11 @@ impl Workspace {
 
     /// Close a panel another Desktop closed, the way the user closing it would.
     fn close_shared_panel(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(session_id) = self.slots[index].panel.read_chat(cx).map(|p| p.session_id.clone()) else {
+        let Some(session_id) = self.slots[index]
+            .panel
+            .read_chat(cx)
+            .map(|p| p.session_id.clone())
+        else {
             return;
         };
         self.sidebar_closed_sessions.insert(session_id.clone());
@@ -671,7 +797,13 @@ impl Workspace {
     }
 
     /// Put panels in the rows, widths and order the machine's layout names.
-    fn arrange_shared_panels(&mut self, host: Option<&str>, state: &shared::Remote, base: usize, cx: &mut Context<Self>) {
+    fn arrange_shared_panels(
+        &mut self,
+        host: Option<&str>,
+        state: &shared::Remote,
+        base: usize,
+        cx: &mut Context<Self>,
+    ) {
         let index = self.shared_panels(host, cx);
         let now = Instant::now();
         for (rel, row) in state.rows.iter().enumerate() {
@@ -707,9 +839,18 @@ impl Workspace {
             }
         }
         if order.iter().enumerate().any(|(to, from)| to != *from) {
-            let active = self.slots.get(self.active).map(|slot| slot.panel.entity_id());
-            let mut old: Vec<Option<Slot>> = std::mem::take(&mut self.slots).into_iter().map(Some).collect();
-            self.slots = order.iter().map(|&from| old[from].take().expect("each slot once")).collect();
+            let active = self
+                .slots
+                .get(self.active)
+                .map(|slot| slot.panel.entity_id());
+            let mut old: Vec<Option<Slot>> = std::mem::take(&mut self.slots)
+                .into_iter()
+                .map(Some)
+                .collect();
+            self.slots = order
+                .iter()
+                .map(|&from| old[from].take().expect("each slot once"))
+                .collect();
             if let Some(active) = active {
                 self.active = self
                     .slots
@@ -723,7 +864,13 @@ impl Workspace {
 
     /// Return to the panel the machine's state says the user last had, when the
     /// user is in that machine's space.
-    fn restore_shared_focus(&mut self, host: Option<&str>, state: &shared::Remote, base: usize, cx: &mut Context<Self>) {
+    fn restore_shared_focus(
+        &mut self,
+        host: Option<&str>,
+        state: &shared::Remote,
+        base: usize,
+        cx: &mut Context<Self>,
+    ) {
         let Some((row, panel)) = &state.focus else {
             return;
         };
@@ -742,7 +889,10 @@ impl Workspace {
 
     #[cfg(test)]
     pub(super) fn machine_state_applied(&self, host: Option<&str>) -> Option<Fingerprints> {
-        self.machine_sync.machines.get(&host.map(str::to_owned)).map(|m| m.applied.clone())
+        self.machine_sync
+            .machines
+            .get(&host.map(str::to_owned))
+            .map(|m| m.applied.clone())
     }
 }
 

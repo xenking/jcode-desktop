@@ -1,7 +1,7 @@
 //! Desktop workspace slash actions. No command is sent as a model prompt.
 use super::*;
-use crate::workspace_command_parse::{WorkspaceCommand, parse};
 use crate::ui_actions::{PromoteSideQuestion, WorkspaceSlashCommand};
+use crate::workspace_command_parse::{WorkspaceCommand, parse};
 
 #[cfg(test)]
 #[path = "workspace_command_tests.rs"]
@@ -259,9 +259,17 @@ impl Workspace {
     }
 
     pub(super) fn side_question_owner(&self, session_id: &str, cx: &App) -> Option<Entity<Panel>> {
-        self.slots.iter().find(|slot| {
-            !slot.closing && slot.panel.read_chat(cx).and_then(Panel::side_question_child) == Some(session_id)
-        }).and_then(|slot| slot.panel.chat().cloned())
+        self.slots
+            .iter()
+            .find(|slot| {
+                !slot.closing
+                    && slot
+                        .panel
+                        .read_chat(cx)
+                        .and_then(Panel::side_question_child)
+                        == Some(session_id)
+            })
+            .and_then(|slot| slot.panel.chat().cloned())
     }
 
     /// Feed a side question's events into its card. Only an open full chat for
@@ -276,7 +284,10 @@ impl Workspace {
             return false;
         };
         owner.update(cx, |panel, cx| panel.apply_side_question_event(event, cx));
-        !self.slots.iter().any(|slot| !slot.closing && slot.panel.session_id(cx) == session_id)
+        !self
+            .slots
+            .iter()
+            .any(|slot| !slot.closing && slot.panel.session_id(cx) == session_id)
     }
 
     /// Promote a `/btw` answer into a real chat. The hidden fork keeps its

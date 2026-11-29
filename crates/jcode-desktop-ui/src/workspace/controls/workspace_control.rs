@@ -243,9 +243,11 @@ impl Workspace {
         handle_window_request(
             request,
             |target, window, cx| workspace.read(cx).control_chat(target, window, cx),
-            |request, window, cx| workspace.update(cx, |workspace, cx| {
-                workspace.handle_desktop_request(request, window, cx)
-            }),
+            |request, window, cx| {
+                workspace.update(cx, |workspace, cx| {
+                    workspace.handle_desktop_request(request, window, cx)
+                })
+            },
             fixture_input_enabled,
             window,
             cx,
@@ -363,8 +365,10 @@ impl Workspace {
                         window_id: window_id(window),
                         session_id,
                     };
-                    match self.control_target(&target, window, cx)
-                        .and_then(|_| computer_control::require_local_session(&target)) {
+                    match self
+                        .control_target(&target, window, cx)
+                        .and_then(|_| computer_control::require_local_session(&target))
+                    {
                         Ok(()) => ok(json!(target)),
                         Err(response) => response,
                     }

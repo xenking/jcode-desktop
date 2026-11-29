@@ -556,9 +556,7 @@ fn working_directory_does_not_add_a_chat_header(cx: &mut gpui::TestAppContext) {
 /// window, and the footer element occupies space on screen. Without this,
 /// the tests above only prove the string is right, not that anyone sees it.
 #[gpui::test]
-fn the_identity_footer_paints_after_runtime_info_and_token_events(
-    cx: &mut gpui::TestAppContext,
-) {
+fn the_identity_footer_paints_after_runtime_info_and_token_events(cx: &mut gpui::TestAppContext) {
     cx.update(crate::bind_workspace_keys);
     let (workspace, vcx) = cx.add_window_view(|window, cx| {
         let mut workspace =
@@ -693,9 +691,7 @@ fn the_identity_footer_paints_after_runtime_info_and_token_events(
 }
 
 #[gpui::test]
-fn reconnect_history_recovers_a_response_missed_by_the_event_stream(
-    cx: &mut gpui::TestAppContext,
-) {
+fn reconnect_history_recovers_a_response_missed_by_the_event_stream(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace =
             crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
@@ -1141,17 +1137,13 @@ fn peer_prompt_is_visible_live_after_compaction(cx: &mut gpui::TestAppContext) {
             },
             cx,
         );
-        assert!(
-            matches!(panel.items.last(), Some(Item::User(text)) if text == "external prompt")
-        );
+        assert!(matches!(panel.items.last(), Some(Item::User(text)) if text == "external prompt"));
         assert_eq!(panel.streaming_text, "answer");
     });
 }
 
 #[gpui::test]
-fn keyboard_submission_reaches_the_bridge_and_streamed_text_paints(
-    cx: &mut gpui::TestAppContext,
-) {
+fn keyboard_submission_reaches_the_bridge_and_streamed_text_paints(cx: &mut gpui::TestAppContext) {
     cx.update(crate::input::bind_keys);
     let (bridge, commands) = crate::harness::spawn_recording();
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
@@ -1616,7 +1608,7 @@ Plan:
 {"user_intention":"Pinned todos stay open","understands_user_intent":"partial"}
 
 Goals:
-[{"group":"Desktop","closed_feedback_loop":"usable","feedback_loop_relevance":"representative","feedback_loop_coverage":"main_paths","feedback_loop_traceability":"partial","delivery_state":"integrated"}]"#;
+[{"group":"Desktop","closed_feedback_loop":"usable","feedback_loop_relevance":"representative","feedback_loop_coverage":"main_paths","feedback_loop_traceability":"partial","delivery_state":"partially_delivered"}]"#;
     let payload = parse_todo_tool_output(output).unwrap();
     assert_eq!(
         payload.plan.understands_user_intent,
@@ -1639,15 +1631,13 @@ Goals:
         labels,
         vec![
             ("Closed feedback loop", "usable".into(), TodoTone::Warn),
-            ("Delivery", "integrated".into(), TodoTone::Warn),
+            ("Delivery", "partially_delivered".into(), TodoTone::Warn),
         ]
     );
 
     let passing = jcode_base::todo::TodoGoal {
         closed_feedback_loop: Some(jcode_base::todo::FeedbackLoopState::Closed),
-        feedback_loop_relevance: Some(
-            jcode_base::todo::FeedbackLoopRelevance::AcceptanceAligned,
-        ),
+        feedback_loop_relevance: Some(jcode_base::todo::FeedbackLoopRelevance::AcceptanceAligned),
         feedback_loop_coverage: Some(
             jcode_base::todo::FeedbackLoopCoverage::EdgeAndIntegrationPaths,
         ),

@@ -37,9 +37,7 @@ fn opening_accounts_from_the_active_accounts_panel_reuses_it(cx: &mut gpui::Test
 }
 
 #[gpui::test]
-fn accounts_panel_preview_and_pending_sources_never_contact_runtime(
-    cx: &mut gpui::TestAppContext,
-) {
+fn accounts_panel_preview_and_pending_sources_never_contact_runtime(cx: &mut gpui::TestAppContext) {
     let (bridge, commands) = harness::spawn_recording();
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut w = Workspace::for_test(learning::Coach::new(), cx);
@@ -117,7 +115,11 @@ fn home_directory_labels_are_explicit_and_children_stay_compact() {
 #[gpui::test]
 fn context_file_chip_opens_the_markdown_preview(cx: &mut gpui::TestAppContext) {
     let directory = tempfile::tempdir().unwrap();
-    let report = directory.path().canonicalize().unwrap().join("file-report.md");
+    let report = directory
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("file-report.md");
     std::fs::write(&report, "# Opened through the composer\n").unwrap();
     cx.update(crate::bind_workspace_keys);
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
@@ -137,7 +139,9 @@ fn context_file_chip_opens_the_markdown_preview(cx: &mut gpui::TestAppContext) {
     vcx.simulate_input("Read @file-report");
     vcx.run_until_parked();
     vcx.simulate_keystrokes("enter");
-    let chip = vcx.debug_bounds("composer-image-chip").expect("file reference in prompt");
+    let chip = vcx
+        .debug_bounds("composer-image-chip")
+        .expect("file reference in prompt");
     vcx.simulate_click(chip.center(), Default::default());
     vcx.run_until_parked();
     workspace.update(vcx, |w, cx| {

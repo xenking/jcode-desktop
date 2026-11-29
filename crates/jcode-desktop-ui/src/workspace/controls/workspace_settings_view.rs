@@ -162,34 +162,39 @@ impl Workspace {
             // One compact pill per login with a redeemable reset. The pill only
             // opens a review. Nothing is spent until it is confirmed.
             let make_pill = |reset_index: usize,
-                                 reset: accounts::BankedReset,
-                                 label: String|
+                             reset: accounts::BankedReset,
+                             label: String|
              -> gpui::AnyElement {
                 div()
-                                .id(("account-reset", index * 100 + reset_index))
-                                .debug_selector({
-                                    let id = account.id.clone();
-                                    move || format!("account-{id}-reset-{reset_index}")
-                                })
-                                .flex_none()
-                                .max_w(px(148.0))
-                                .truncate()
-                                .px(px(8.0))
-                                .h(px(16.0))
-                                .flex()
-                                .items_center()
-                                .rounded_full()
-                                .cursor_pointer()
-                                .text_size(px(9.0))
-                                .bg(Theme::global().wash(Ink::Accent, 0.16))
-                                .text_color(Theme::global().ACCENT)
-                                .hover(|el| el.bg(Theme::global().wash(Ink::Accent, 0.26)))
-                                .tooltip(crate::components::Tooltip::text("Review a banked usage reset. Nothing is spent until you confirm.").builder())
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.open_usage_reset(&reset, window, cx);
-                                }))
-                                .child(label)
+                    .id(("account-reset", index * 100 + reset_index))
+                    .debug_selector({
+                        let id = account.id.clone();
+                        move || format!("account-{id}-reset-{reset_index}")
+                    })
+                    .flex_none()
+                    .max_w(px(148.0))
+                    .truncate()
+                    .px(px(8.0))
+                    .h(px(16.0))
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_size(px(9.0))
+                    .bg(Theme::global().wash(Ink::Accent, 0.16))
+                    .text_color(Theme::global().ACCENT)
+                    .hover(|el| el.bg(Theme::global().wash(Ink::Accent, 0.26)))
+                    .tooltip(
+                        crate::components::Tooltip::text(
+                            "Review a banked usage reset. Nothing is spent until you confirm.",
+                        )
+                        .builder(),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.open_usage_reset(&reset, window, cx);
+                    }))
+                    .child(label)
                     .into_any_element()
             };
             // Every saved login gets its own block: name, plan, windows, resets
@@ -295,9 +300,11 @@ impl Workspace {
                             .and_then(|report| report.identity.as_ref())
                             .map(|identity| (None, identity.display_name.clone()))
                     } else {
-                        reset.account_label.as_deref().filter(|_| many).map(|label| {
-                            (self.account_icon(&account.id, label), label.to_owned())
-                        })
+                        reset
+                            .account_label
+                            .as_deref()
+                            .filter(|_| many)
+                            .map(|label| (self.account_icon(&account.id, label), label.to_owned()))
                     };
                     let label = match owner {
                         // The login's icon leads the whole pill.
@@ -372,7 +379,9 @@ impl Workspace {
                     let tooltip = crate::panel::meter::RowsTooltip {
                         title: format!(
                             "{}{} · API estimate, not a bill",
-                            icon.as_deref().map(|icon| format!("{icon} ")).unwrap_or_default(),
+                            icon.as_deref()
+                                .map(|icon| format!("{icon} "))
+                                .unwrap_or_default(),
                             report.title()
                         ),
                         rows: ["Today", "Lifetime"]
@@ -404,7 +413,9 @@ impl Workspace {
                                 el.children(icon.clone().map(|icon| {
                                     div()
                                         .debug_selector(move || {
-                                            format!("account-openai-history-report-{report_index}-icon")
+                                            format!(
+                                                "account-openai-history-report-{report_index}-icon"
+                                            )
                                         })
                                         .flex_none()
                                         .child(icon)

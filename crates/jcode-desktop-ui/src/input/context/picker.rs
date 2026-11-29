@@ -119,7 +119,10 @@ impl PromptInput {
 
     /// The submenu: a way back, then one row per server with its tools.
     fn mcp_rows(&self, query: &str) -> Vec<CommandSuggestion> {
-        let servers = self.context_picker.as_ref().and_then(|picker| picker.mcp.as_ref());
+        let servers = self
+            .context_picker
+            .as_ref()
+            .and_then(|picker| picker.mcp.as_ref());
         let query = query.trim().to_lowercase();
         let mut rows = vec![row("Back".into(), String::new(), None, Action::McpBack)];
         let listed: Vec<_> = servers
@@ -141,7 +144,12 @@ impl PromptInput {
             } else {
                 "No MCP servers configured"
             };
-            rows.push(row(note.into(), String::new(), None, Action::McpServer(String::new())));
+            rows.push(row(
+                note.into(),
+                String::new(),
+                None,
+                Action::McpServer(String::new()),
+            ));
         }
         rows.extend(listed);
         rows
@@ -267,7 +275,10 @@ impl PromptInput {
                 tools.push(row("Files".into(), String::new(), None, Action::Browse));
             }
             // Only a machine whose MCP files name a server has anything to open.
-            if picker.mcp.as_ref().is_some_and(|servers| !servers.is_empty())
+            if picker
+                .mcp
+                .as_ref()
+                .is_some_and(|servers| !servers.is_empty())
                 && "mcp servers".contains(&query)
             {
                 tools.push(row("MCP".into(), String::new(), None, Action::Mcp));

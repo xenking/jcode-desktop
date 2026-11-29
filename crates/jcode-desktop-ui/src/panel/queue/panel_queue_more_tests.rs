@@ -249,7 +249,11 @@ fn multiple_queued_prompts_stack_without_squeezing_input(cx: &mut gpui::TestAppC
     vcx.simulate_click(recall.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     panel.read_with(vcx, |p, cx| {
-        assert_eq!(p.prompt_queue.prompts.len(), 12, "Edit keeps the message queued");
+        assert_eq!(
+            p.prompt_queue.prompts.len(),
+            12,
+            "Edit keeps the message queued"
+        );
         assert!(
             p.prompt_queue.prompts[0]
                 .content
@@ -614,9 +618,18 @@ pub(super) fn queue_edit_panel(
     (panel, vcx, commands)
 }
 
-pub(super) fn edit_input(panel: &Entity<Panel>, vcx: &mut gpui::VisualTestContext) -> Entity<PromptInput> {
+pub(super) fn edit_input(
+    panel: &Entity<Panel>,
+    vcx: &mut gpui::VisualTestContext,
+) -> Entity<PromptInput> {
     panel.read_with(vcx, |panel, _| {
-        panel.prompt_queue.queued_edit.as_ref().expect("an open queue editor").input.clone()
+        panel
+            .prompt_queue
+            .queued_edit
+            .as_ref()
+            .expect("an open queue editor")
+            .input
+            .clone()
     })
 }
 
@@ -630,44 +643,91 @@ fn daemon_row_edit_opens_in_place_and_leaves_the_composer_alone(cx: &mut gpui::T
             editing_test_prompt("p2", "second queued", QueuedPromptMode::AfterYield),
         ],
     );
-    panel.update(vcx, |p, cx| p.input.update(cx, |input, cx| input.set_content("my draft".into(), cx)));
-    let edit = vcx.debug_bounds("remote-queue-edit-1").expect("Edit on the second row").center();
+    panel.update(vcx, |p, cx| {
+        p.input
+            .update(cx, |input, cx| input.set_content("my draft".into(), cx))
+    });
+    let edit = vcx
+        .debug_bounds("remote-queue-edit-1")
+        .expect("Edit on the second row")
+        .center();
     vcx.simulate_click(edit, Default::default());
     vcx.run_until_parked();
-    let row = vcx.debug_bounds("remote-queue-row-1").expect("the edited row");
-    let editor = vcx.debug_bounds("queue-edit-input").expect("the editor is in the row");
-    assert!(row.left() <= editor.left() && row.right() >= editor.right(), "{row:?} {editor:?}");
-    assert!(row.top() <= editor.top() && row.bottom() >= editor.bottom(), "{row:?} {editor:?}");
+    let row = vcx
+        .debug_bounds("remote-queue-row-1")
+        .expect("the edited row");
+    let editor = vcx
+        .debug_bounds("queue-edit-input")
+        .expect("the editor is in the row");
+    assert!(
+        row.left() <= editor.left() && row.right() >= editor.right(),
+        "{row:?} {editor:?}"
+    );
+    assert!(
+        row.top() <= editor.top() && row.bottom() >= editor.bottom(),
+        "{row:?} {editor:?}"
+    );
     let composer = vcx.debug_bounds("composer").unwrap();
-    assert!(editor.bottom() <= composer.top(), "the editor is in the queue, above the composer");
+    assert!(
+        editor.bottom() <= composer.top(),
+        "the editor is in the queue, above the composer"
+    );
     let input = edit_input(&panel, vcx);
-    assert_eq!(input.read_with(vcx, |input, _| input.content.to_string()), "second queued");
+    assert_eq!(
+        input.read_with(vcx, |input, _| input.content.to_string()),
+        "second queued"
+    );
     assert!(vcx.update(|window, cx| input.read(cx).is_focused(window)));
     panel.read_with(vcx, |p, cx| {
-        assert_eq!(p.input.read(cx).content, "my draft", "the composer draft is untouched");
+        assert_eq!(
+            p.input.read(cx).content,
+            "my draft",
+            "the composer draft is untouched"
+        );
         assert_eq!(p.prompt_queue.remote.len(), 2);
     });
     let sent = drain_commands(&commands);
-    assert!(sent.iter().any(|command| matches!(
-        command,
-        Command::SetQueuedPromptEditing { prompt_id, editing: true, .. } if prompt_id == "p2"
-    )), "the daemon holds the message while it is edited");
-    assert!(!sent.iter().any(|command| matches!(command, Command::RemoveQueuedPrompt { .. })));
+    assert!(
+        sent.iter().any(|command| matches!(
+            command,
+            Command::SetQueuedPromptEditing { prompt_id, editing: true, .. } if prompt_id == "p2"
+        )),
+        "the daemon holds the message while it is edited"
+    );
+    assert!(
+        !sent
+            .iter()
+            .any(|command| matches!(command, Command::RemoveQueuedPrompt { .. }))
+    );
     vcx.simulate_input(" now");
     vcx.simulate_keystrokes("enter");
     let saved = drain_commands(&commands);
-    assert!(saved.iter().any(|command| matches!(
-        command,
-        Command::EditQueuedPrompt { prompt_id, content, .. }
-            if prompt_id == "p2" && content == "second queued now"
-    )), "Enter saves in place");
-    assert!(!saved.iter().any(|command| matches!(command, Command::QueuePrompt { .. } | Command::Send { .. })));
+    assert!(
+        saved.iter().any(|command| matches!(
+            command,
+            Command::EditQueuedPrompt { prompt_id, content, .. }
+                if prompt_id == "p2" && content == "second queued now"
+        )),
+        "Enter saves in place"
+    );
+    assert!(
+        !saved
+            .iter()
+            .any(|command| matches!(command, Command::QueuePrompt { .. } | Command::Send { .. }))
+    );
     panel.update(vcx, |p, cx| {
-        p.queued_prompt_edited("p2", Ok(jcode_sdk::api::QueuedPromptEditOutcome::Edited), cx)
+        p.queued_prompt_edited(
+            "p2",
+            Ok(jcode_sdk::api::QueuedPromptEditOutcome::Edited),
+            cx,
+        )
     });
     vcx.run_until_parked();
     panel.read_with(vcx, |p, cx| {
-        assert!(p.prompt_queue.queued_edit.is_none(), "a confirmed save closes the editor");
+        assert!(
+            p.prompt_queue.queued_edit.is_none(),
+            "a confirmed save closes the editor"
+        );
         assert_eq!(p.input.read(cx).content, "my draft");
     });
     assert!(vcx.debug_bounds("queue-edit-input").is_none());
@@ -677,10 +737,8 @@ fn daemon_row_edit_opens_in_place_and_leaves_the_composer_alone(cx: &mut gpui::T
 fn after_yield_edit_types_space_without_sending(cx: &mut gpui::TestAppContext) {
     use jcode_sdk::api::QueuedPromptMode::AfterYield;
     cx.update(crate::bind_workspace_keys);
-    let (panel, vcx, commands) = queue_edit_panel(
-        cx,
-        vec![editing_test_prompt("p1", "Проверь", AfterYield)],
-    );
+    let (panel, vcx, commands) =
+        queue_edit_panel(cx, vec![editing_test_prompt("p1", "Проверь", AfterYield)]);
     let click_edit = |vcx: &mut gpui::VisualTestContext| {
         let edit = vcx.debug_bounds("remote-queue-edit-0").expect("Edit");
         vcx.simulate_click(edit.center(), Default::default());
@@ -695,16 +753,20 @@ fn after_yield_edit_types_space_without_sending(cx: &mut gpui::TestAppContext) {
         input.read_with(vcx, |input, _| input.content.to_string()),
         "Проверь очередь",
     );
-    assert!(matches!(commands.try_recv(), Ok(Command::SetQueuedPromptEditing {
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::SetQueuedPromptEditing {
         prompt_id, editing: true, ..
-    }) if prompt_id == "p1"));
+    }) if prompt_id == "p1")
+    );
     assert!(commands.try_recv().is_err(), "typing must not send or save");
 
     vcx.simulate_keystrokes("escape");
     vcx.run_until_parked();
-    assert!(matches!(commands.try_recv(), Ok(Command::SetQueuedPromptEditing {
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::SetQueuedPromptEditing {
         prompt_id, editing: false, ..
-    }) if prompt_id == "p1"));
+    }) if prompt_id == "p1")
+    );
     vcx.simulate_input("Несохранённый черновик");
 
     click_edit(vcx);
@@ -712,15 +774,20 @@ fn after_yield_edit_types_space_without_sending(cx: &mut gpui::TestAppContext) {
     vcx.simulate_input("текст");
     vcx.simulate_keystrokes("shift-space");
     vcx.simulate_input("ещё");
-    assert!(matches!(commands.try_recv(), Ok(Command::SetQueuedPromptEditing {
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::SetQueuedPromptEditing {
         prompt_id, editing: true, ..
-    }) if prompt_id == "p1"));
+    }) if prompt_id == "p1")
+    );
     assert!(commands.try_recv().is_err(), "typing must not send or save");
     vcx.simulate_keystrokes("enter");
     assert!(matches!(commands.try_recv(), Ok(Command::EditQueuedPrompt {
         prompt_id, content, ..
     }) if prompt_id == "p1" && content == "Проверь текст ещё"));
-    assert!(commands.try_recv().is_err(), "Enter must only save in place");
+    assert!(
+        commands.try_recv().is_err(),
+        "Enter must only save in place"
+    );
     panel.read_with(vcx, |panel, cx| {
         assert_eq!(panel.input.read(cx).content, "Несохранённый черновик");
         assert_eq!(panel.prompt_queue.remote[0].mode, AfterYield);
@@ -740,7 +807,10 @@ fn up_in_an_empty_composer_edits_the_newest_row_in_place(cx: &mut gpui::TestAppC
     vcx.simulate_keystrokes("up");
     vcx.run_until_parked();
     let input = edit_input(&panel, vcx);
-    assert_eq!(input.read_with(vcx, |input, _| input.content.to_string()), "second queued");
+    assert_eq!(
+        input.read_with(vcx, |input, _| input.content.to_string()),
+        "second queued"
+    );
     assert!(vcx.debug_bounds("remote-queue-row-1").is_some());
     panel.read_with(vcx, |p, cx| assert!(p.input.read(cx).content.is_empty()));
     assert!(drain_commands(&commands).iter().any(|command| matches!(
@@ -768,24 +838,47 @@ fn local_row_edit_keeps_queue_order_and_never_merges_into_the_draft(cx: &mut gpu
     vcx.simulate_window_resize(handle, gpui::size(px(900.), px(700.)));
     vcx.update(|_, cx| Panel::connect_input(&panel, cx));
     vcx.run_until_parked();
-    panel.update(vcx, |p, cx| p.input.update(cx, |input, cx| input.set_content("my draft".into(), cx)));
+    panel.update(vcx, |p, cx| {
+        p.input
+            .update(cx, |input, cx| input.set_content("my draft".into(), cx))
+    });
     let edit = vcx.debug_bounds("recall-queued-prompt-1").unwrap().center();
     vcx.simulate_click(edit, Default::default());
     vcx.run_until_parked();
     let row = vcx.debug_bounds("queued-prompt-1").expect("the edited row");
-    let editor = vcx.debug_bounds("queue-edit-input").expect("editor in the row");
+    let editor = vcx
+        .debug_bounds("queue-edit-input")
+        .expect("editor in the row");
     assert!(row.top() <= editor.top() && row.bottom() >= editor.bottom());
     vcx.simulate_input(" edited");
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
     panel.read_with(vcx, |p, cx| {
-        let contents: Vec<_> = p.prompt_queue.prompts.iter().map(|prompt| prompt.content.as_str()).collect();
-        assert_eq!(contents, ["first queued message", "second queued message edited", "third queued message"]);
-        assert_eq!(p.input.read(cx).content, "my draft", "nothing merged into the draft");
+        let contents: Vec<_> = p
+            .prompt_queue
+            .prompts
+            .iter()
+            .map(|prompt| prompt.content.as_str())
+            .collect();
+        assert_eq!(
+            contents,
+            [
+                "first queued message",
+                "second queued message edited",
+                "third queued message"
+            ]
+        );
+        assert_eq!(
+            p.input.read(cx).content,
+            "my draft",
+            "nothing merged into the draft"
+        );
         assert!(p.prompt_queue.queued_edit.is_none());
     });
     assert!(
-        !drain_commands(&commands).iter().any(|command| matches!(command, Command::Send { .. } | Command::QueuePrompt { .. })),
+        !drain_commands(&commands)
+            .iter()
+            .any(|command| matches!(command, Command::Send { .. } | Command::QueuePrompt { .. })),
         "saving a local edit sends nothing by itself"
     );
 }
@@ -794,7 +887,11 @@ fn local_row_edit_keeps_queue_order_and_never_merges_into_the_draft(cx: &mut gpu
 fn queued_images_and_files_survive_a_save_byte_for_byte(cx: &mut gpui::TestAppContext) {
     use jcode_sdk::api::{Attachment, QueuedPromptMode};
     const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-    let mut prompt = editing_test_prompt("p1", "look at [#image 1] then the logs", QueuedPromptMode::AfterYield);
+    let mut prompt = editing_test_prompt(
+        "p1",
+        "look at [#image 1] then the logs",
+        QueuedPromptMode::AfterYield,
+    );
     prompt.images = vec![
         ("image/png".into(), PNG.into()),
         ("image/png".into(), format!("{PNG}AA")),
@@ -814,19 +911,28 @@ fn queued_images_and_files_survive_a_save_byte_for_byte(cx: &mut gpui::TestAppCo
             data: None,
             path: Some("/var/log/big.log".into()),
         },
-        Attachment::PastedText { text: "pasted\nblock".into() },
+        Attachment::PastedText {
+            text: "pasted\nblock".into(),
+        },
     ];
     let original = prompt.clone();
     let (panel, vcx, commands) = queue_edit_panel(cx, vec![prompt]);
     let edit = vcx.debug_bounds("remote-queue-edit-0").unwrap().center();
     vcx.simulate_click(edit, Default::default());
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("composer-image-thumbnail").is_some(), "queued screenshots show as thumbnails");
+    assert!(
+        vcx.debug_bounds("composer-image-thumbnail").is_some(),
+        "queued screenshots show as thumbnails"
+    );
     let input = edit_input(&panel, vcx);
     let shown = input.read_with(vcx, |input, _| input.content.to_string());
-    assert!(shown.contains("[#notes.txt, 3 B]") && shown.contains("[#big.log, 7000000 B]"), "{shown}");
+    assert!(
+        shown.contains("[#notes.txt, 3 B]") && shown.contains("[#big.log, 7000000 B]"),
+        "{shown}"
+    );
     // Untouched: the save carries exactly what was queued.
-    let (content, images, attachments) = input.read_with(vcx, |input, _| input.queued_edit_payload());
+    let (content, images, attachments) =
+        input.read_with(vcx, |input, _| input.queued_edit_payload());
     assert_eq!(content, original.content);
     assert_eq!(images, original.images);
     assert_eq!(attachments, original.attachments);
@@ -834,13 +940,24 @@ fn queued_images_and_files_survive_a_save_byte_for_byte(cx: &mut gpui::TestAppCo
     vcx.simulate_keystrokes("end");
     vcx.simulate_input("!");
     vcx.simulate_keystrokes("enter");
-    let saved = drain_commands(&commands).into_iter().find_map(|command| match command {
-        Command::EditQueuedPrompt { content, images, attachments, .. } => Some((content, images, attachments)),
-        _ => None,
-    }).expect("Enter saves");
+    let saved = drain_commands(&commands)
+        .into_iter()
+        .find_map(|command| match command {
+            Command::EditQueuedPrompt {
+                content,
+                images,
+                attachments,
+                ..
+            } => Some((content, images, attachments)),
+            _ => None,
+        })
+        .expect("Enter saves");
     assert_eq!(saved.0, format!("{}!", original.content));
     assert_eq!(saved.1, original.images, "images unchanged on the wire");
-    assert_eq!(saved.2, original.attachments, "path-based and inline files unchanged on the wire");
+    assert_eq!(
+        saved.2, original.attachments,
+        "path-based and inline files unchanged on the wire"
+    );
 }
 
 #[gpui::test]
@@ -848,8 +965,20 @@ fn removing_an_attachment_chip_drops_only_that_attachment(cx: &mut gpui::TestApp
     use jcode_sdk::api::{Attachment, QueuedPromptMode};
     let mut prompt = editing_test_prompt("p1", "read these", QueuedPromptMode::Steer);
     prompt.attachments = vec![
-        Attachment::File { name: "a.txt".into(), mime: "text/plain".into(), size: 1, data: Some("YQ==".into()), path: None },
-        Attachment::File { name: "b.txt".into(), mime: "text/plain".into(), size: 1, data: None, path: Some("/tmp/b.txt".into()) },
+        Attachment::File {
+            name: "a.txt".into(),
+            mime: "text/plain".into(),
+            size: 1,
+            data: Some("YQ==".into()),
+            path: None,
+        },
+        Attachment::File {
+            name: "b.txt".into(),
+            mime: "text/plain".into(),
+            size: 1,
+            data: None,
+            path: Some("/tmp/b.txt".into()),
+        },
     ];
     let (panel, vcx, commands) = queue_edit_panel(cx, vec![prompt]);
     vcx.simulate_keystrokes("up");
@@ -857,13 +986,20 @@ fn removing_an_attachment_chip_drops_only_that_attachment(cx: &mut gpui::TestApp
     // The caret sits after the last chip; Backspace removes that chip whole.
     vcx.simulate_keystrokes("end backspace enter");
     let _ = panel;
-    let attachments = drain_commands(&commands).into_iter().find_map(|command| match command {
-        Command::EditQueuedPrompt { content, attachments, .. } => {
-            assert_eq!(content.trim_end(), "read these");
-            Some(attachments)
-        }
-        _ => None,
-    }).expect("saved");
+    let attachments = drain_commands(&commands)
+        .into_iter()
+        .find_map(|command| match command {
+            Command::EditQueuedPrompt {
+                content,
+                attachments,
+                ..
+            } => {
+                assert_eq!(content.trim_end(), "read these");
+                Some(attachments)
+            }
+            _ => None,
+        })
+        .expect("saved");
     assert_eq!(attachments.len(), 1);
     assert!(matches!(&attachments[0], Attachment::File { name, .. } if name == "a.txt"));
 }
@@ -873,9 +1009,16 @@ fn escape_cancels_without_changes_and_releases_the_hold(cx: &mut gpui::TestAppCo
     use jcode_sdk::api::QueuedPromptMode;
     let (panel, vcx, commands) = queue_edit_panel(
         cx,
-        vec![editing_test_prompt("p1", "original queued text", QueuedPromptMode::Steer)],
+        vec![editing_test_prompt(
+            "p1",
+            "original queued text",
+            QueuedPromptMode::Steer,
+        )],
     );
-    panel.update(vcx, |p, cx| p.input.update(cx, |input, cx| input.set_content("my draft".into(), cx)));
+    panel.update(vcx, |p, cx| {
+        p.input
+            .update(cx, |input, cx| input.set_content("my draft".into(), cx))
+    });
     let edit = vcx.debug_bounds("remote-queue-edit-0").unwrap().center();
     vcx.simulate_click(edit, Default::default());
     vcx.run_until_parked();
@@ -884,11 +1027,19 @@ fn escape_cancels_without_changes_and_releases_the_hold(cx: &mut gpui::TestAppCo
     vcx.simulate_keystrokes("escape");
     vcx.run_until_parked();
     let released = drain_commands(&commands);
-    assert!(released.iter().any(|command| matches!(
-        command,
-        Command::SetQueuedPromptEditing { prompt_id, editing: false, .. } if prompt_id == "p1"
-    )), "Esc releases the daemon hold");
-    assert!(!released.iter().any(|command| matches!(command, Command::EditQueuedPrompt { .. })), "Esc saves nothing");
+    assert!(
+        released.iter().any(|command| matches!(
+            command,
+            Command::SetQueuedPromptEditing { prompt_id, editing: false, .. } if prompt_id == "p1"
+        )),
+        "Esc releases the daemon hold"
+    );
+    assert!(
+        !released
+            .iter()
+            .any(|command| matches!(command, Command::EditQueuedPrompt { .. })),
+        "Esc saves nothing"
+    );
     panel.read_with(vcx, |p, cx| {
         assert!(p.prompt_queue.queued_edit.is_none());
         assert_eq!(p.prompt_queue.remote[0].content, "original queued text");
@@ -907,23 +1058,35 @@ fn cancel_pill_and_panel_close_release_the_hold(cx: &mut gpui::TestAppContext) {
     );
     vcx.simulate_keystrokes("up");
     vcx.run_until_parked();
-    let cancel = vcx.debug_bounds("queue-edit-cancel").expect("Cancel pill").center();
+    let cancel = vcx
+        .debug_bounds("queue-edit-cancel")
+        .expect("Cancel pill")
+        .center();
     vcx.simulate_click(cancel, Default::default());
     vcx.run_until_parked();
-    assert!(drain_commands(&commands).iter().any(|command| matches!(command, Command::SetQueuedPromptEditing { editing: false, .. })));
+    assert!(drain_commands(&commands).iter().any(|command| matches!(
+        command,
+        Command::SetQueuedPromptEditing { editing: false, .. }
+    )));
     panel.read_with(vcx, |p, _| assert!(p.prompt_queue.queued_edit.is_none()));
     let edit = vcx.debug_bounds("remote-queue-edit-0").unwrap().center();
     vcx.simulate_click(edit, Default::default());
     vcx.run_until_parked();
     drain_commands(&commands);
     panel.update(vcx, |p, _| p.release_queue_edit_hold());
-    assert!(drain_commands(&commands).iter().any(|command| matches!(command, Command::SetQueuedPromptEditing { editing: false, .. })));
+    assert!(drain_commands(&commands).iter().any(|command| matches!(
+        command,
+        Command::SetQueuedPromptEditing { editing: false, .. }
+    )));
 }
 
 #[gpui::test]
 fn long_multiline_message_is_fully_visible_in_the_editor(cx: &mut gpui::TestAppContext) {
     use jcode_sdk::api::QueuedPromptMode;
-    let long = (1..=6).map(|n| format!("line {n} of a queued message")).collect::<Vec<_>>().join("\n");
+    let long = (1..=6)
+        .map(|n| format!("line {n} of a queued message"))
+        .collect::<Vec<_>>()
+        .join("\n");
     let (panel, vcx, _commands) = queue_edit_panel(
         cx,
         vec![editing_test_prompt("p1", &long, QueuedPromptMode::Steer)],
@@ -936,10 +1099,17 @@ fn long_multiline_message_is_fully_visible_in_the_editor(cx: &mut gpui::TestAppC
     assert_eq!(content, long, "the editor holds the whole message");
     let (lines, overflow) = input.read_with(vcx, |input, _| input.editor_layout());
     assert!(lines >= 6, "every line is laid out, got {lines}");
-    assert_eq!(overflow, px(0.), "six lines fit without scrolling the editor");
+    assert_eq!(
+        overflow,
+        px(0.),
+        "six lines fit without scrolling the editor"
+    );
     let field = vcx.debug_bounds("queue-edit-input").unwrap();
     let card = vcx.debug_bounds("prompt-queue-items").unwrap();
-    assert!(card.top() <= field.top() && card.bottom() >= field.bottom(), "the whole editor is in view: {card:?} {field:?}");
+    assert!(
+        card.top() <= field.top() && card.bottom() >= field.bottom(),
+        "the whole editor is in view: {card:?} {field:?}"
+    );
 }
 
 #[gpui::test]
@@ -953,7 +1123,11 @@ fn rejected_save_keeps_the_edited_text_with_a_note(cx: &mut gpui::TestAppContext
     vcx.run_until_parked();
     vcx.simulate_input(" with my edits");
     vcx.simulate_keystrokes("enter");
-    assert!(drain_commands(&commands).iter().any(|command| matches!(command, Command::EditQueuedPrompt { .. })));
+    assert!(
+        drain_commands(&commands)
+            .iter()
+            .any(|command| matches!(command, Command::EditQueuedPrompt { .. }))
+    );
     // The daemon delivered the message before the save reached it.
     panel.update(vcx, |p, cx| {
         p.prompt_queue.remote.clear();
@@ -961,16 +1135,32 @@ fn rejected_save_keeps_the_edited_text_with_a_note(cx: &mut gpui::TestAppContext
     });
     vcx.run_until_parked();
     let input = edit_input(&panel, vcx);
-    assert_eq!(input.read_with(vcx, |input, _| input.content.to_string()), "queued with my edits");
-    assert!(vcx.debug_bounds("queue-edit-input").is_some(), "the editor stays visible");
-    assert!(vcx.debug_bounds("queue-edit-note").is_some(), "with a neutral note");
+    assert_eq!(
+        input.read_with(vcx, |input, _| input.content.to_string()),
+        "queued with my edits"
+    );
+    assert!(
+        vcx.debug_bounds("queue-edit-input").is_some(),
+        "the editor stays visible"
+    );
+    assert!(
+        vcx.debug_bounds("queue-edit-note").is_some(),
+        "with a neutral note"
+    );
     panel.read_with(vcx, |p, _| {
-        assert!(!p.items.iter().any(|item| matches!(item, Item::Error(_))), "no red error for a race");
+        assert!(
+            !p.items.iter().any(|item| matches!(item, Item::Error(_))),
+            "no red error for a race"
+        );
     });
     // Esc dismisses it; nothing is sent again by itself.
     vcx.update(|window, cx| window.focus(&input.read(cx).editor_focus(), cx));
     vcx.simulate_keystrokes("escape");
-    assert!(!drain_commands(&commands).iter().any(|command| matches!(command, Command::QueuePrompt { .. })));
+    assert!(
+        !drain_commands(&commands)
+            .iter()
+            .any(|command| matches!(command, Command::QueuePrompt { .. }))
+    );
 }
 
 #[gpui::test]
@@ -988,6 +1178,9 @@ fn a_message_delivered_mid_edit_keeps_the_edited_text(cx: &mut gpui::TestAppCont
     });
     vcx.run_until_parked();
     let input = edit_input(&panel, vcx);
-    assert_eq!(input.read_with(vcx, |input, _| input.content.to_string()), "queued typed");
+    assert_eq!(
+        input.read_with(vcx, |input, _| input.content.to_string()),
+        "queued typed"
+    );
     assert!(vcx.debug_bounds("queue-edit-note").is_some());
 }

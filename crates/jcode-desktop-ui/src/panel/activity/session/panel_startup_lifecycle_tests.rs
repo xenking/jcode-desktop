@@ -417,7 +417,10 @@ fn started_and_docked_composers_share_one_bottom_inset(cx: &mut gpui::TestAppCon
     assert!(docked.read_with(dvcx, |panel, _| panel.startup_layout.is_none()));
     let docked = pill_row_bottom_inset(dvcx);
 
-    assert!(docked > px(0.), "a docked composer keeps a bottom margin: {docked:?}");
+    assert!(
+        docked > px(0.),
+        "a docked composer keeps a bottom margin: {docked:?}"
+    );
     assert!(
         (started - docked).abs() < px(1.),
         "started {started:?} vs docked {docked:?}: the pill row must not drop to the edge"

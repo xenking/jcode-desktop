@@ -64,7 +64,10 @@ impl<K: Hash + Eq + Clone, V: PartialEq> ProbeCache<K, V> {
     }
 
     /// Keys to probe now. Each is returned once until it is filled.
-    #[allow(clippy::drain_collect, reason = "Keep queue capacity for the next render pass")]
+    #[allow(
+        clippy::drain_collect,
+        reason = "Keep queue capacity for the next render pass"
+    )]
     pub fn take_queued(&mut self) -> Vec<K> {
         self.queued.drain(..).collect()
     }

@@ -59,8 +59,9 @@ impl Workspace {
             .display()
             .to_string();
         if let Some(slot) = self.slots.get(self.active) {
-            slot.panel
-                .update_chat(cx, |panel, cx| panel.set_working_dir(Some(checkout.clone()), cx));
+            slot.panel.update_chat(cx, |panel, cx| {
+                panel.set_working_dir(Some(checkout.clone()), cx)
+            });
         }
         let mut session = self.sessions[0].clone();
         session.session_id = "screenshot-publish".into();

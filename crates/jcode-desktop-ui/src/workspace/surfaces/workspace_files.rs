@@ -669,7 +669,11 @@ impl Workspace {
             .unwrap_or_else(|| self.file_tree.borrow().fallback.clone())
     }
 
-    pub(super) fn file_entries(&self, directory: &Path, cx: &mut Context<Self>) -> std::sync::Arc<[FileRow]> {
+    pub(super) fn file_entries(
+        &self,
+        directory: &Path,
+        cx: &mut Context<Self>,
+    ) -> std::sync::Arc<[FileRow]> {
         let mut tree = self.file_tree.borrow_mut();
         let cached = tree.rows.get(directory);
         let rows = cached.map(|(_, rows)| rows.clone()).unwrap_or_default();
@@ -703,7 +707,11 @@ impl Workspace {
                     && (root.as_ref() == Some(&directory)
                         || workspace.expanded_directories.contains(&directory))
                 {
-                    if tree.rows.get(&directory).is_none_or(|(_, old)| old != &rows) {
+                    if tree
+                        .rows
+                        .get(&directory)
+                        .is_none_or(|(_, old)| old != &rows)
+                    {
                         tree.revision += 1;
                         redraw = true;
                     }
@@ -736,7 +744,8 @@ impl Workspace {
         if !self.expanded_directories.remove(path) {
             self.expanded_directories.insert(path.to_path_buf());
         } else {
-            tree.rows.retain(|directory, _| !directory.starts_with(path));
+            tree.rows
+                .retain(|directory, _| !directory.starts_with(path));
             tree.dirty.retain(|directory| !directory.starts_with(path));
         }
     }
@@ -749,7 +758,12 @@ impl Workspace {
     ) -> Vec<gpui::AnyElement> {
         let entries = self.file_entries(directory, cx);
         let mut rows = Vec::new();
-        for FileRow { path, label, is_dir } in entries.iter().take(500) {
+        for FileRow {
+            path,
+            label,
+            is_dir,
+        } in entries.iter().take(500)
+        {
             let is_dir = *is_dir;
             let expanded = is_dir && self.expanded_directories.contains(path);
             let row_path = path.clone();

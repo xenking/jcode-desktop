@@ -75,11 +75,14 @@ fn paired_machine_creates_sessions_in_multiple_remote_projects(cx: &mut gpui::Te
     let (workspace, vcx, commands) = paired_workspace(cx);
     for path in ["/work/one", "/work/two"] {
         workspace.update(vcx, |w, cx| {
-            w.remotes.path_inputs[WORK_HOST].update(cx, |input, cx| input.set_content(path.into(), cx));
+            w.remotes.path_inputs[WORK_HOST]
+                .update(cx, |input, cx| input.set_content(path.into(), cx));
         });
         click(vcx, "machine-connect-2");
-        assert!(matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, working_dir: Some(dir), .. })
-            if host == WORK_HOST && dir == path));
+        assert!(
+            matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, working_dir: Some(dir), .. })
+            if host == WORK_HOST && dir == path)
+        );
     }
 }
 
@@ -95,14 +98,21 @@ fn machine_rows_keep_their_actions_inside_the_row_at_narrow_and_wide_widths(
         vcx.run_until_parked();
         let row = vcx.debug_bounds("machine-row-2").unwrap();
         let mut previous_right = None;
-        for selector in ["machine-connect-2", "machine-sessions-2", "machine-default-2"] {
+        for selector in [
+            "machine-connect-2",
+            "machine-sessions-2",
+            "machine-default-2",
+        ] {
             let pill = vcx.debug_bounds(selector).unwrap();
             assert!(
                 pill.left() >= row.left() && pill.right() <= row.right(),
                 "{selector} escapes its row at {width}: {pill:?} vs {row:?}"
             );
             if let Some(right) = previous_right {
-                assert!(pill.left() >= right, "{selector} overlaps its neighbour at {width}");
+                assert!(
+                    pill.left() >= right,
+                    "{selector} overlaps its neighbour at {width}"
+                );
             }
             previous_right = Some(pill.right());
         }
@@ -121,7 +131,8 @@ fn paired_machine_path_is_editable_and_must_be_absolute(cx: &mut gpui::TestAppCo
     let (workspace, vcx, commands) = paired_workspace(cx);
     assert!(vcx.debug_bounds("machine-path-save-2").is_none());
     workspace.update(vcx, |w, cx| {
-        w.remotes.path_inputs[WORK_HOST].update(cx, |input, cx| input.set_content("relative".into(), cx));
+        w.remotes.path_inputs[WORK_HOST]
+            .update(cx, |input, cx| input.set_content("relative".into(), cx));
     });
     click(vcx, "machine-connect-2");
     assert!(commands.try_recv().is_err());
@@ -146,7 +157,9 @@ fn unreachable_paired_machine_shows_its_cause_inside_its_row_and_retry_reconnect
     assert!(vcx.debug_bounds("machine-notice-2").is_some());
     assert!(vcx.debug_bounds("machine-connection-status").is_none());
     click(vcx, "machine-notice-action-2");
-    assert!(matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, .. }) if host == WORK_HOST));
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, .. }) if host == WORK_HOST)
+    );
     assert!(vcx.debug_bounds("machines-picker").is_some());
     // The next attempt's progress clears the old error from the row.
     workspace.update(vcx, |w, cx| {
@@ -173,14 +186,20 @@ fn revoked_paired_machine_offers_repair_inside_its_row(cx: &mut gpui::TestAppCon
     let (workspace, vcx, commands) = paired_workspace(cx);
     fail(&workspace, vcx, jcode_sdk::PairedFailure::Revoked);
     workspace.read_with(vcx, |w, _| {
-        assert_eq!(w.remotes.row_notices[WORK_HOST].summary, "WORK no longer accepts this device. Pair it again.");
+        assert_eq!(
+            w.remotes.row_notices[WORK_HOST].summary,
+            "WORK no longer accepts this device. Pair it again."
+        );
     });
     click(vcx, "machine-notice-action-2");
     assert!(commands.try_recv().is_err());
     workspace.read_with(vcx, |w, cx| {
         let form = w.remotes.pairing.as_ref().unwrap();
         assert_eq!(form.repair.as_deref(), Some(WORK_HOST));
-        assert_eq!(form.endpoint.read(cx).snapshot().content, "https://work.example");
+        assert_eq!(
+            form.endpoint.read(cx).snapshot().content,
+            "https://work.example"
+        );
         assert_eq!(form.label.read(cx).snapshot().content, "WORK");
     });
     assert!(vcx.debug_bounds("machine-pairing-form").is_some());
@@ -224,16 +243,12 @@ fn machines_picker_routes_named_cloud_connect_default_and_session_open(
     assert!(commands.try_recv().is_err());
     click(vcx, "machine-sessions-2");
     let first = match commands.try_recv().unwrap() {
-        Command::ListRemoteSessions { host, request_id } if host == "cloud:ai-core" => {
-            request_id
-        }
+        Command::ListRemoteSessions { host, request_id } if host == "cloud:ai-core" => request_id,
         _ => panic!("expected ai-core catalog request"),
     };
     click(vcx, "machine-sessions-3");
     let second = match commands.try_recv().unwrap() {
-        Command::ListRemoteSessions { host, request_id } if host == "cloud:studio" => {
-            request_id
-        }
+        Command::ListRemoteSessions { host, request_id } if host == "cloud:studio" => request_id,
         _ => panic!("expected studio catalog request"),
     };
     workspace.update(vcx, |w, cx| {
@@ -289,9 +304,7 @@ fn cloud_active_detector_requires_connected_nonclosing_exact_namespace() {
 }
 
 #[gpui::test]
-fn managed_and_legacy_cloud_defaults_connect_only_to_managed_cloud(
-    cx: &mut gpui::TestAppContext,
-) {
+fn managed_and_legacy_cloud_defaults_connect_only_to_managed_cloud(cx: &mut gpui::TestAppContext) {
     let (bridge, commands) = harness::spawn_recording();
     let workspace = cx.new(|cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);

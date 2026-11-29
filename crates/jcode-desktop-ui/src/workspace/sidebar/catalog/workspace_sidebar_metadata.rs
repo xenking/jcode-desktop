@@ -258,9 +258,11 @@ impl Workspace {
                 PanelItem::File(file) => App::observe(cx, file, move |file, cx| {
                     refresh(PanelItem::File(file), cx);
                 }),
-                PanelItem::Changelog(changelog) => App::observe(cx, changelog, move |changelog, cx| {
-                    refresh(PanelItem::Changelog(changelog), cx);
-                }),
+                PanelItem::Changelog(changelog) => {
+                    App::observe(cx, changelog, move |changelog, cx| {
+                        refresh(PanelItem::Changelog(changelog), cx);
+                    })
+                }
             };
             self.panel_metadata_observers.insert(id, observer);
         }

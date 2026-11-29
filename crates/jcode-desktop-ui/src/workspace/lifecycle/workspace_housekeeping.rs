@@ -62,7 +62,10 @@ mod tests {
         eprintln!("catalog requests per hidden minute: {hidden_requests}");
         assert_eq!(hidden_requests, 0, "catalog requests per hidden minute");
         assert!(schedule.due(seconds(61), true, true, false));
-        assert!(!schedule.due(seconds(62), true, true, false), "focus bouncing");
+        assert!(
+            !schedule.due(seconds(62), true, true, false),
+            "focus bouncing"
+        );
         assert!(!schedule.due(seconds(65), true, false, false));
         assert!(schedule.due(seconds(66), true, false, false));
     }

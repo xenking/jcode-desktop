@@ -1267,7 +1267,10 @@ mod tests {
             assert_eq!(worker_panel.model.as_deref(), Some("gpt-6.2-sol"));
             assert_eq!(worker_panel.reasoning_effort.as_deref(), Some("high"));
             let (footer_model, footer_effort) = worker_panel.test_composer_identity();
-            assert!(footer_model.to_lowercase().contains("sol"), "{footer_model}");
+            assert!(
+                footer_model.to_lowercase().contains("sol"),
+                "{footer_model}"
+            );
             assert_eq!(footer_effort.as_deref(), Some("high"));
             assert_eq!(
                 w.sessions

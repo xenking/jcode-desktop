@@ -89,6 +89,12 @@ fn long_answered_question_wraps_inside_card(cx: &mut gpui::TestAppContext) {
     vcx.run_until_parked();
     let bounds = vcx.debug_bounds("decision-question-Which database should we use for the long term project and how should we migrate all existing records safely without interrupting users or losing any important data?").unwrap();
     let card = vcx.debug_bounds("decision-card").unwrap();
-    assert!(bounds.size.height > px(25.), "question did not wrap: {bounds:?}");
-    assert!(bounds.right() <= card.right(), "question escapes card: {bounds:?} {card:?}");
+    assert!(
+        bounds.size.height > px(25.),
+        "question did not wrap: {bounds:?}"
+    );
+    assert!(
+        bounds.right() <= card.right(),
+        "question escapes card: {bounds:?} {card:?}"
+    );
 }

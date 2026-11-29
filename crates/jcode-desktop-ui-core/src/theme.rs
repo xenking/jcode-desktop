@@ -28,7 +28,7 @@ pub struct Theme;
 // Publish palette and transition status together, so stable readers cannot
 // observe a new target before its fade is installed. No extra cache is needed.
 const TRANSITIONING: usize = 1 << (usize::BITS - 1);
-static ACTIVE_THEME: AtomicUsize = AtomicUsize::new(ThemePreset::PureBlack.index());
+static ACTIVE_THEME: AtomicUsize = AtomicUsize::new(ThemePreset::NeutralDark.index());
 
 impl Theme {
     /// The palette to paint with right now, including a fade in progress.
@@ -109,7 +109,6 @@ impl Theme {
         ACTIVE_THEME.load(Ordering::Acquire) & TRANSITIONING != 0
     }
 }
-
 fn select_theme(target: usize, animate: bool) {
     let _ = themes();
     let mut transition = transition_state().lock().unwrap();

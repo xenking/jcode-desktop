@@ -67,7 +67,10 @@ fn classify(host: &str) -> Result<(), ConnectFailure> {
 }
 
 #[test]
-#[cfg_attr(not(debug_assertions), ignore = "fixture gateways need the debug-only loopback pairing")]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "fixture gateways need the debug-only loopback pairing"
+)]
 fn paired_gateways_report_why_they_fail_and_recover_on_retry() {
     crate::paired::with_home(|_| {
         // The fixture gateways speak plain HTTP on loopback.

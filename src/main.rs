@@ -11,12 +11,15 @@ mod host {
     pub mod reload;
     pub mod reload_config;
     pub mod resources;
+    pub mod startup_policy;
     pub mod window_controls;
     pub mod window_placement;
 }
 mod diagnostics;
 #[cfg(target_os = "macos")]
 mod main_watchdog;
+#[cfg(test)]
+mod startup_frame_tests;
 #[cfg(test)]
 mod voice_command_tests;
 #[cfg(test)]
@@ -34,8 +37,8 @@ use std::{
 };
 
 use gpui::{
-    App, Bounds, KeyBinding, Point, Render, TitlebarOptions, Window, WindowBounds, WindowOptions,
-    actions, div, prelude::*, px, size,
+    Animation, AnimationExt, App, Bounds, KeyBinding, Point, Render, TitlebarOptions, Window,
+    WindowBounds, WindowOptions, actions, div, prelude::*, px, size,
 };
 use gpui_platform::application;
 use jcode_desktop_api::LaunchMode;
@@ -173,15 +176,48 @@ impl RebuildState {
     }
 }
 
+fn is_host_incompatible_reload_error(error: &anyhow::Error) -> bool {
+    format!("{error:#}").contains("incompatible UI plugin:")
+}
+
+fn spawn_host_restart_worker() -> anyhow::Result<()> {
+    // Rebuilds replace the executable inode. Linux current_exe then ends in
+    // " (deleted)", so use the shared relaunch-safe path to the rebuilt host.
+    let executable = jcode_desktop_harness::platform::self_executable()?;
+    let mut command = std::process::Command::new(&executable);
+    command.args(["--restart-all-worker", "--no-server"]);
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setsid is async-signal-safe and only affects the child.
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+    }
+    command.spawn()?;
+    Ok(())
+}
+
 fn rebuild_and_reload(
     manager: Rc<RefCell<ReloadManager>>,
     rebuild_state: Rc<RebuildState>,
     force: bool,
     source: &'static str,
+    completion: Option<instance::ReloadReply>,
     cx: &mut App,
 ) {
     if !rebuild_state.try_start() {
         eprintln!("UI rebuild already in progress; ignoring {source} request");
+        if let Some(reply) = completion {
+            reply.send(Err("UI rebuild already in progress".into()));
+        }
         return;
     }
 
@@ -190,17 +226,63 @@ fn rebuild_and_reload(
             .background_executor()
             .spawn(async move { rebuild_ui(force) })
             .await;
-        rebuild_state.finish();
-        match result {
-            Ok(()) => {
-                if let Err(error) = cx.update(|cx| manager.borrow_mut().reload(cx)) {
-                    eprintln!("{source} UI reload failed after rebuild: {error:#}");
+        let outcome = match result {
+            Ok(()) => match cx.update(|cx| manager.borrow_mut().reload(cx)) {
+                Ok(()) => Ok(()),
+                Err(error) if is_host_incompatible_reload_error(&error) => {
+                    eprintln!(
+                        "{source} UI reload hit host ABI mismatch ({error:#}); rebuilding host and restarting Jcode Desktop"
+                    );
+                    let host_build = cx
+                        .background_executor()
+                        .spawn(async move { rebuild_ui(false) })
+                        .await;
+                    match host_build {
+                        Ok(()) => match spawn_host_restart_worker() {
+                            Ok(()) => Ok(()),
+                            Err(restart_error) => {
+                                eprintln!(
+                                    "{source} host restart failed after ABI mismatch: {restart_error:#}"
+                                );
+                                Err(format!(
+                                    "{source} host restart failed after ABI mismatch: {restart_error:#}"
+                                ))
+                            }
+                        },
+                        Err(build_error) => {
+                            eprintln!(
+                                "{source} host rebuild failed after ABI mismatch: {build_error:#}"
+                            );
+                            Err(format!(
+                                "{source} host rebuild failed after ABI mismatch: {build_error:#}"
+                            ))
+                        }
+                    }
                 }
+                Err(error) => {
+                    eprintln!("{source} UI reload failed after rebuild: {error:#}");
+                    Err(format!("{source} UI reload failed after rebuild: {error:#}"))
+                }
+            },
+            Err(error) => {
+                eprintln!("{source} UI rebuild failed: {error:#}");
+                Err(format!("{source} UI rebuild failed: {error:#}"))
             }
-            Err(error) => eprintln!("{source} UI rebuild failed: {error:#}"),
+        };
+        rebuild_state.finish();
+        if let Some(reply) = completion {
+            reply.send(outcome);
         }
     })
     .detach();
+}
+
+/// Give the native shell one presentation opportunity before replacing its root.
+/// No fixed delay is imposed, and a closed window drops the pending callbacks.
+fn after_loading_frame(window: &Window, activate: impl FnOnce(&mut App) + 'static) {
+    window.on_next_frame(move |window, _| {
+        window.on_next_frame(move |_, cx| cx.defer(activate));
+    });
 }
 
 struct HostFallback;
@@ -210,11 +292,35 @@ impl Render for HostFallback {
         div()
             .size_full()
             .flex()
+            .flex_col()
+            .gap_4()
             .items_center()
             .justify_center()
             .bg(gpui::rgb(0x111318))
-            .text_color(gpui::rgb(0xe5e7eb))
-            .child("Starting Jcode Desktop…")
+            .child(
+                div()
+                    .relative()
+                    .w(px(120.0))
+                    .h(px(4.0))
+                    .rounded_full()
+                    .overflow_hidden()
+                    .bg(gpui::rgb(0x292c32))
+                    .child(
+                        div()
+                            .absolute()
+                            .h_full()
+                            .w(px(42.0))
+                            .rounded_full()
+                            .bg(gpui::rgb(0x969aa4))
+                            .with_animation(
+                                "desktop-startup-progress",
+                                Animation::new(std::time::Duration::from_millis(900))
+                                    .repeat()
+                                    .with_max_fps(30.0),
+                                |segment, phase| segment.left(px(-42.0 + 162.0 * phase)),
+                            ),
+                    ),
+            )
     }
 }
 
@@ -318,9 +424,9 @@ fn restore_window(
                 cx.activate(true);
             })
             .is_ok()
-        {
-            return Ok(());
-        }
+    {
+        return Ok(());
+    }
 
     let mode = LaunchMode::from_args(env::args_os());
     let replacement = open_host_window(
@@ -440,9 +546,10 @@ fn dispatch_instance_command(
         restore_window(manager, current_window, cx)?;
     }
     if let Some(action) = voice_action(command.clone())
-        && let Some(window) = *current_window.borrow() {
-            dispatch_ui_action(window, action, cx)?;
-        }
+        && let Some(window) = *current_window.borrow()
+    {
+        dispatch_ui_action(window, action, cx)?;
+    }
     Ok(())
 }
 
@@ -598,7 +705,18 @@ unsafe extern "C" {
 }
 
 fn main() {
+    host::startup_policy::configure();
     attach_parent_console();
+    let startup = std::time::Instant::now();
+    let trace_startup = env::var_os("JCODE_DESKTOP_TRACE_STARTUP").is_some();
+    let checkpoint = move |stage: &str| {
+        if trace_startup {
+            eprintln!(
+                "desktop startup: {stage} {:.3}ms",
+                startup.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    };
     if let Some(code) = jcode_desktop_ui::run_restart_worker_if_requested() {
         std::process::exit(code);
     }
@@ -628,7 +746,9 @@ fn main() {
     }
     #[cfg(target_os = "macos")]
     // The host owns these hooks for the entire process, including UI reloads.
-    unsafe { jcode_ime_log_start() };
+    unsafe {
+        jcode_ime_log_start()
+    };
     // Single-panel windows share one host unless `--new-process` isolates them.
     let shared_single_panel = LaunchMode::shared_single_panel(env::args_os());
     let instance_name =
@@ -673,6 +793,7 @@ fn main() {
     let control_fixture =
         screenshot && env::var("JCODE_DESKTOP_CONTROL_TEST").as_deref() == Ok("1");
     let plugin_path = host::reload_config::plugin_path();
+    checkpoint("instance-ready");
     let app = application().with_quit_mode(launch_quit_mode(
         launch_mode,
         screenshot,
@@ -691,16 +812,19 @@ fn main() {
         move |cx| {
             let state = reopen_state.borrow().clone();
             if let Some((manager, current_window)) = state
-                && let Err(error) = restore_window(&manager, &current_window, cx) {
-                    eprintln!("failed to reopen desktop window from the Dock: {error:#}");
-                }
+                && let Err(error) = restore_window(&manager, &current_window, cx)
+            {
+                eprintln!("failed to reopen desktop window from the Dock: {error:#}");
+            }
         }
     });
     #[cfg(target_os = "macos")]
     if let Err(error) = main_watchdog::start() {
         log::warn!("Could not start Desktop main-thread watchdog: {error}");
     }
+    checkpoint("platform-ready");
     app.run(move |cx: &mut App| {
+        checkpoint("app-run");
         #[cfg(target_os = "macos")]
         if control_fixture
             && env::var_os("JCODE_TEST_SESSION").is_some_and(|v| v == "1")
@@ -746,6 +870,7 @@ fn main() {
         )
         .expect("failed to open native Jcode Desktop window");
 
+        checkpoint("window-open");
         let host = Rc::new(HostState::default());
         let manager = Rc::new(RefCell::new(
             ReloadManager::new(
@@ -850,17 +975,34 @@ fn main() {
                     commands = receiver;
                     let Ok(command) = command else { return };
 
-                    if command == InstanceCommand::Reload {
-                        cx.update(|cx| {
-                            rebuild_and_reload(
-                                manager.clone(),
-                                rebuild_state.clone(),
-                                true,
-                                "remote",
-                                cx,
-                            );
-                        });
-                        continue;
+                    match command {
+                        InstanceCommand::Reload => {
+                            cx.update(|cx| {
+                                rebuild_and_reload(
+                                    manager.clone(),
+                                    rebuild_state.clone(),
+                                    true,
+                                    "remote",
+                                    None,
+                                    cx,
+                                );
+                            });
+                            continue;
+                        }
+                        InstanceCommand::ReloadAndWait(reply) => {
+                            cx.update(|cx| {
+                                rebuild_and_reload(
+                                    manager.clone(),
+                                    rebuild_state.clone(),
+                                    true,
+                                    "remote",
+                                    Some(reply),
+                                    cx,
+                                );
+                            });
+                            continue;
+                        }
+                        _ => {}
                     }
 
                     let result = cx.update(|cx| {
@@ -896,6 +1038,7 @@ fn main() {
                     rebuild_state.clone(),
                     true,
                     "interactive",
+                    None,
                     cx,
                 );
             }
@@ -912,10 +1055,23 @@ fn main() {
             }
         });
 
-        manager
-            .borrow_mut()
-            .activate_initial(cx)
-            .expect("activate linked Jcode Desktop UI");
+        if env::var_os("JCODE_DESKTOP_EARLY_WINDOW").as_deref() == Some(std::ffi::OsStr::new("1")) {
+            // Two frame callbacks leave one complete presentation opportunity for
+            // the font-free host shell before constructing the workspace. No
+            // artificial timer holds back content once that frame is submitted.
+            let manager = manager.clone();
+            window.update(cx, |_, window, _| {
+                after_loading_frame(window, move |cx| {
+                    manager.borrow_mut().activate_initial(cx)
+                        .expect("activate linked Jcode Desktop UI");
+                    checkpoint("ui-activated");
+                });
+            }).expect("schedule initial workspace activation");
+        } else {
+            manager.borrow_mut().activate_initial(cx)
+                .expect("activate linked Jcode Desktop UI");
+            checkpoint("ui-activated");
+        }
         if let Some(path) = plugin_path.as_ref() {
             eprintln!(
                 "Jcode Desktop hot reload enabled: Ctrl+R rebuilds and reloads the latest UI from {}; Ctrl+Shift+R does the same; F6 rolls back",
@@ -932,6 +1088,7 @@ fn main() {
                     rebuild_state.clone(),
                     false,
                     "startup",
+                    None,
                     cx,
                 );
             }

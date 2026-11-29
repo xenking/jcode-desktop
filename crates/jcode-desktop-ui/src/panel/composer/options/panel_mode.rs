@@ -19,8 +19,14 @@ impl Panel {
             ]}), message: String::new(),
         }, cx);
         self.mcp_servers = Some(vec![
-            crate::input::mcp_servers::Server { name: "docs".into(), summary: "3 tools: search, fetch, read".into() },
-            crate::input::mcp_servers::Server { name: "tracker".into(), summary: "disabled · local server".into() },
+            crate::input::mcp_servers::Server {
+                name: "docs".into(),
+                summary: "3 tools: search, fetch, read".into(),
+            },
+            crate::input::mcp_servers::Server {
+                name: "tracker".into(),
+                summary: "disabled · local server".into(),
+            },
         ]);
     }
 
@@ -36,10 +42,13 @@ impl Panel {
                     let mut catalog = crate::mode_catalog::ModeCatalog::new();
                     for skill in registry.list() {
                         skills.push((skill.name.clone(), skill.description.clone()));
-                        catalog.insert(skill.name.clone(), crate::mode_catalog::ModeMetadata {
-                            icon: skill.icon.clone(),
-                            mode: skill.mode,
-                        });
+                        catalog.insert(
+                            skill.name.clone(),
+                            crate::mode_catalog::ModeMetadata {
+                                icon: skill.icon.clone(),
+                                mode: skill.mode,
+                            },
+                        );
                     }
                     (skills, catalog)
                 })
@@ -72,7 +81,9 @@ impl Panel {
         if cfg!(test) || crate::harness::screenshot_mode() {
             return;
         }
-        let root = self.composer_context_root().map(std::path::Path::to_path_buf);
+        let root = self
+            .composer_context_root()
+            .map(std::path::Path::to_path_buf);
         let servers = cx
             .background_executor()
             .spawn(async move { crate::input::mcp_servers::load(root.as_deref()) });
@@ -171,7 +182,6 @@ impl Panel {
             &self.pinned_modes
         }
     }
-
 }
 
 #[cfg(test)]
@@ -182,10 +192,15 @@ mod tests {
     fn context_picker_does_not_scan_local_paths_for_remote_sessions(cx: &mut gpui::TestAppContext) {
         let directory = tempfile::tempdir().unwrap();
         for id in ["ssh://host/session", "cloud://account/session"] {
-            let panel = cx.new(|cx| Panel::new(
-                id.into(), None, Some(directory.path().display().to_string()),
-                crate::harness::spawn_inert(), cx,
-            ));
+            let panel = cx.new(|cx| {
+                Panel::new(
+                    id.into(),
+                    None,
+                    Some(directory.path().display().to_string()),
+                    crate::harness::spawn_inert(),
+                    cx,
+                )
+            });
             panel.update(cx, |panel, cx| {
                 assert!(panel.composer_context_root().is_none());
                 panel.open_picker_search(PickerKind::Context, cx);
@@ -200,7 +215,8 @@ mod tests {
     fn context_plus_uses_a_skill_for_one_submission(cx: &mut gpui::TestAppContext) {
         cx.update(crate::input::bind_keys);
         let (bridge, commands) = crate::harness::spawn_recording();
-        let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new("skill-picker".into(), None, None, bridge, cx));
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new("skill-picker".into(), None, None, bridge, cx));
         vcx.update(|_, app| Panel::connect_input(&panel, app));
         panel.update(vcx, |panel, cx| {
             panel.load_history(vec![], vec![], cx);
@@ -229,7 +245,10 @@ mod tests {
                 None
             }
         });
-        assert_eq!(sent, Some(("verify-jcode".into(), "Check the preview".into())));
+        assert_eq!(
+            sent,
+            Some(("verify-jcode".into(), "Check the preview".into()))
+        );
         assert!(vcx.debug_bounds("composer-image-chip").is_none());
         assert!(!panel.read_with(vcx, |panel, _| {
             panel.mode_names().iter().any(|mode| mode == "verify-jcode")
@@ -302,7 +321,8 @@ mod tests {
     ) {
         cx.update(crate::input::bind_keys);
         let (bridge, commands) = crate::harness::spawn_recording();
-        let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new("context-picker".into(), None, None, bridge, cx));
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new("context-picker".into(), None, None, bridge, cx));
         panel.update(vcx, |panel, cx| panel.seed_mode_picker_fixture(cx));
         vcx.run_until_parked();
         let open = |vcx: &mut gpui::VisualTestContext| {
@@ -316,7 +336,11 @@ mod tests {
         assert!(vcx.did_prompt_for_paths());
         let directory = tempfile::tempdir().unwrap();
         let photo = directory.path().join("screenshot.png");
-        std::fs::write(&photo, include_bytes!("../../../../../../assets/previews/image-preview.png")).unwrap();
+        std::fs::write(
+            &photo,
+            include_bytes!("../../../../../../assets/previews/image-preview.png"),
+        )
+        .unwrap();
         vcx.simulate_path_prompt_response(|options| {
             assert!(options.files && options.multiple);
             Some(vec![photo])
@@ -334,15 +358,17 @@ mod tests {
         assert!(panel.read_with(vcx, |panel, cx| {
             panel.input.read(cx).content.contains("Skill: verify-jcode")
         }));
-        assert!(!std::iter::from_fn(|| commands.try_recv().ok()).any(|command| {
-            matches!(
-                command,
-                Command::RuntimeCommand {
-                    command: jcode_sdk::api::RuntimeCommand::Mode,
-                    ..
-                }
-            )
-        }));
+        assert!(
+            !std::iter::from_fn(|| commands.try_recv().ok()).any(|command| {
+                matches!(
+                    command,
+                    Command::RuntimeCommand {
+                        command: jcode_sdk::api::RuntimeCommand::Mode,
+                        ..
+                    }
+                )
+            })
+        );
     }
 
     #[gpui::test]
@@ -370,7 +396,9 @@ mod tests {
         };
         panel.update(vcx, install);
         vcx.run_until_parked();
-        panel.update(vcx, |panel, cx| panel.open_picker_search(PickerKind::Mode, cx));
+        panel.update(vcx, |panel, cx| {
+            panel.open_picker_search(PickerKind::Mode, cx)
+        });
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("mode-picker-active-0").is_some());
         let swarm = vcx.debug_bounds("slash-command-row-2").unwrap();
@@ -395,7 +423,9 @@ mod tests {
         );
         vcx.simulate_keystrokes("enter");
         assert!(panel.read_with(vcx, |panel, _| panel.picker_search.is_none()));
-        panel.update(vcx, |panel, cx| panel.open_picker_search(PickerKind::Mode, cx));
+        panel.update(vcx, |panel, cx| {
+            panel.open_picker_search(PickerKind::Mode, cx)
+        });
         vcx.run_until_parked();
         vcx.simulate_keystrokes("escape");
         assert!(panel.read_with(vcx, |panel, _| panel.picker_search.is_none()));
@@ -408,7 +438,8 @@ mod tests {
         use jcode_sdk::api::RuntimeCommand;
         cx.update(crate::input::bind_keys);
         let (bridge, commands) = crate::harness::spawn_recording();
-        let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new("alt-picker".into(), None, None, bridge, cx));
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new("alt-picker".into(), None, None, bridge, cx));
         panel.update(vcx, |panel, cx| panel.seed_mode_picker_fixture(cx));
         vcx.run_until_parked();
         let pick = |vcx: &mut gpui::VisualTestContext, name: &str, key: &str| {
@@ -428,7 +459,10 @@ mod tests {
         ));
         assert!(vcx.debug_bounds("composer-image-chip").is_none());
         pick(vcx, "quiet", "alt-enter");
-        assert!(commands.try_recv().is_err(), "a mode used once is a chip, not a pin");
+        assert!(
+            commands.try_recv().is_err(),
+            "a mode used once is a chip, not a pin"
+        );
         assert!(vcx.debug_bounds("composer-image-chip").is_some());
     }
 
@@ -439,7 +473,8 @@ mod tests {
         use jcode_sdk::api::RuntimeCommand;
         cx.update(crate::input::bind_keys);
         let (bridge, commands) = crate::harness::spawn_recording();
-        let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new("busy-picker".into(), None, None, bridge, cx));
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new("busy-picker".into(), None, None, bridge, cx));
         panel.update(vcx, |panel, cx| {
             panel.seed_mode_picker_fixture(cx);
             panel.status = "running".into();
@@ -456,23 +491,38 @@ mod tests {
         };
         pick(vcx, "quiet");
         let pins = |panel: &Panel| panel.pinned_modes.iter().any(|mode| mode == "quiet");
-        assert!(panel.read_with(vcx, |panel, _| pins(panel)), "the pin shows before the daemon answers");
+        assert!(
+            panel.read_with(vcx, |panel, _| pins(panel)),
+            "the pin shows before the daemon answers"
+        );
         let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
-        assert!(matches!(
-            sent.as_slice(),
-            [Command::RuntimeCommand { command: RuntimeCommand::Mode, args, .. }] if *args == ["toggle", "quiet"]
-        ), "{} commands", sent.len());
+        assert!(
+            matches!(
+                sent.as_slice(),
+                [Command::RuntimeCommand { command: RuntimeCommand::Mode, args, .. }] if *args == ["toggle", "quiet"]
+            ),
+            "{} commands",
+            sent.len()
+        );
         pick(vcx, "quiet");
-        assert!(!panel.read_with(vcx, |panel, _| pins(panel)), "a second pick unpins it");
+        assert!(
+            !panel.read_with(vcx, |panel, _| pins(panel)),
+            "a second pick unpins it"
+        );
         pick(vcx, "verify-jcode");
         assert!(vcx.debug_bounds("composer-image-chip").is_some());
         assert!(panel.read_with(vcx, |panel, _| {
-            !panel.items.iter().any(|item| matches!(item, Item::Error(_)))
+            !panel
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Error(_)))
         }));
     }
 
     #[gpui::test]
-    fn plus_menu_puts_search_first_then_modes_then_tools_then_skills(cx: &mut gpui::TestAppContext) {
+    fn plus_menu_puts_search_first_then_modes_then_tools_then_skills(
+        cx: &mut gpui::TestAppContext,
+    ) {
         cx.update(crate::input::bind_keys);
         let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
         vcx.run_until_parked();
@@ -487,7 +537,9 @@ mod tests {
             cx.notify();
         });
         vcx.run_until_parked();
-        panel.update(vcx, |panel, cx| panel.open_picker_search(PickerKind::Context, cx));
+        panel.update(vcx, |panel, cx| {
+            panel.open_picker_search(PickerKind::Context, cx)
+        });
         vcx.run_until_parked();
         let values = panel.read_with(vcx, |panel, cx| {
             let (_, search) = panel.picker_search.as_ref().expect("menu open");
@@ -495,24 +547,40 @@ mod tests {
         });
         assert_eq!(
             values,
-            ["/mode selfdev", "/mode swarm", "/mode off", "Attach…", "/mode verify-jcode"],
+            [
+                "/mode selfdev",
+                "/mode swarm",
+                "/mode off",
+                "Attach…",
+                "/mode verify-jcode"
+            ],
             "active and other modes, a separator, the tools, then the long skill list"
         );
-        let field = vcx.debug_bounds("picker-search-field").expect("search sits in the menu");
+        let field = vcx
+            .debug_bounds("picker-search-field")
+            .expect("search sits in the menu");
         let menu = vcx.debug_bounds("slash-command-overlay").expect("menu");
         let first = vcx.debug_bounds("slash-command-row-0").expect("first row");
         let attach = vcx.debug_bounds("slash-command-row-3").expect("attach row");
-        let divider = vcx.debug_bounds("picker-separator-3").expect("a separator before the tools");
-        assert!(field.top() >= menu.top() && field.bottom() <= first.top(), "{field:?} {first:?}");
+        let divider = vcx
+            .debug_bounds("picker-separator-3")
+            .expect("a separator before the tools");
+        assert!(
+            field.top() >= menu.top() && field.bottom() <= first.top(),
+            "{field:?} {first:?}"
+        );
         assert!(divider.bottom() <= attach.top() && divider.top() >= first.bottom());
         assert!(
-            vcx.debug_bounds("picker-search").is_some_and(|bar| bar.size.height < px(8.)),
+            vcx.debug_bounds("picker-search")
+                .is_some_and(|bar| bar.size.height < px(8.)),
             "no second search box under the menu"
         );
     }
 
     #[gpui::test]
-    fn plus_keeps_the_pinned_skill_icon_and_opens_the_context_picker(cx: &mut gpui::TestAppContext) {
+    fn plus_keeps_the_pinned_skill_icon_and_opens_the_context_picker(
+        cx: &mut gpui::TestAppContext,
+    ) {
         cx.update(crate::input::bind_keys);
         let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
         vcx.run_until_parked();
@@ -557,7 +625,10 @@ mod tests {
             let (kind, search) = panel.picker_search.as_ref().expect("menu open");
             assert_eq!(*kind, PickerKind::Context);
             let rows = search.read(cx).command_suggestion_values();
-            assert_eq!(rows, ["/mode poteto-mode", "/mode selfdev", "/mode off", "Attach…"]);
+            assert_eq!(
+                rows,
+                ["/mode poteto-mode", "/mode selfdev", "/mode off", "Attach…"]
+            );
             assert_eq!(
                 search.read(cx).selected_command_value().as_deref(),
                 Some("/mode poteto-mode")

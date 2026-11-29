@@ -28,7 +28,9 @@ pub(super) fn new_session_host(host: &str) -> &str {
 /// generic machine rather than leaking the id.
 pub(crate) fn machine_label(host: &str) -> String {
     paired::label(host).unwrap_or_else(|| {
-        Destination::parse(new_session_host(host)).map_or(host, Destination::label).to_owned()
+        Destination::parse(new_session_host(host))
+            .map_or(host, Destination::label)
+            .to_owned()
     })
 }
 
@@ -39,9 +41,10 @@ pub(crate) fn named_destination(host: &str) -> bool {
 
 /// The last component of a remote project path, for a compact chip.
 pub(crate) fn path_tail(path: &str) -> String {
-    std::path::Path::new(path)
-        .file_name()
-        .map_or_else(|| path.to_owned(), |name| name.to_string_lossy().into_owned())
+    std::path::Path::new(path).file_name().map_or_else(
+        || path.to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 /// A failed connect or a rejected edit, shown inside the machine's own row.

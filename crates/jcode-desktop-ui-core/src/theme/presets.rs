@@ -14,7 +14,7 @@ pub(super) fn builtin() -> [Palette; ThemePreset::ALL.len()] {
     let mut studio = warm.clone();
     studio.BG = rgb_c(0x211914);
     studio.PANEL_BG = rgb_c(0x2d231d);
-    studio.HEADER_BG = rgb_c(0x392b23);
+    studio.HEADER_BG = rgb_c(0x211914);
     studio.ACCENT = rgb_c(0xd29a6a);
     studio.ACCENT_DIM = rgba_c(0xd29a6a24);
     studio.USER_ACCENT = rgb_c(0xe0ad7f);
@@ -23,8 +23,8 @@ pub(super) fn builtin() -> [Palette; ThemePreset::ALL.len()] {
     studio.SELECTION = rgba_c(0xb66f4380);
     let mut dark = warm.clone();
     dark.BG = rgb_c(0x151719);
-    dark.PANEL_BG = rgb_c(0x1d2023);
-    dark.HEADER_BG = rgb_c(0x262a2e);
+    dark.PANEL_BG = rgb_c(0x202428);
+    dark.HEADER_BG = rgb_c(0x151719);
     dark.PANEL_BORDER = rgb_c(0x353a40);
     dark.PANEL_BORDER_FOCUS = rgb_c(0x76818c);
     dark.TEXT = rgb_c(0xe2e5e9);
@@ -128,6 +128,11 @@ struct Seed {
 impl Seed {
     fn palette(&self) -> Palette {
         let alpha = |color: u32, opacity: u32| rgba_c((color << 8) | opacity);
+        let header_bg = if self.bg < self.panel && self.panel < self.raised {
+            self.bg
+        } else {
+            self.raised
+        };
         Palette {
             BG: rgb_c(self.bg),
             CANVAS_DOT: alpha(self.text, 0x0a),
@@ -135,7 +140,7 @@ impl Seed {
             PANEL_BORDER: rgb_c(self.border),
             PANEL_BORDER_FOCUS: rgb_c(self.accent),
             PANEL_BORDER_IDLE: rgba_c(0),
-            HEADER_BG: rgb_c(self.raised),
+            HEADER_BG: rgb_c(header_bg),
             TEXT: rgb_c(self.text),
             TEXT_DIM: rgb_c(self.muted),
             TEXT_USER: rgb_c(self.text),

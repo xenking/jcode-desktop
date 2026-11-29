@@ -248,9 +248,7 @@ fn advertised_keys_match_the_real_keymap(cx: &mut gpui::TestAppContext) {
 /// path. This clicks the real panel element in a real rendered frame, rather
 /// than testing the classification helper in isolation.
 #[gpui::test]
-fn clicking_a_neighbouring_panel_is_recorded_as_a_missed_shortcut(
-    cx: &mut gpui::TestAppContext,
-) {
+fn clicking_a_neighbouring_panel_is_recorded_as_a_missed_shortcut(cx: &mut gpui::TestAppContext) {
     cx.update(crate::bind_workspace_keys);
     let (workspace, cx) = cx.add_window_view(|window, cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
@@ -415,7 +413,6 @@ fn sidebar_navigation_scrolls_with_wheel_and_track(cx: &mut gpui::TestAppContext
         px(0.0)
     );
 }
-
 
 #[gpui::test]
 fn inbox_button_lives_in_the_sidebar_and_opens_gmail(cx: &mut gpui::TestAppContext) {
@@ -757,9 +754,7 @@ fn moving_to_a_populated_strip_is_credited(cx: &mut gpui::TestAppContext) {
 /// while still granting no mastery and showing no hint. Asserted at the
 /// rendered surface: the chip's completion checkmark must appear.
 #[gpui::test]
-fn pressing_into_empty_strips_clears_the_lesson_without_teaching(
-    cx: &mut gpui::TestAppContext,
-) {
+fn pressing_into_empty_strips_clears_the_lesson_without_teaching(cx: &mut gpui::TestAppContext) {
     cx.update(crate::bind_workspace_keys);
     let (workspace, vcx) = cx.add_window_view(|window, cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
@@ -1186,9 +1181,7 @@ fn horizontal_panel_moves_animate_both_swapped_panels(cx: &mut gpui::TestAppCont
 }
 
 #[gpui::test]
-fn moving_a_panel_between_strips_animates_and_stops_at_boundaries(
-    cx: &mut gpui::TestAppContext,
-) {
+fn moving_a_panel_between_strips_animates_and_stops_at_boundaries(cx: &mut gpui::TestAppContext) {
     cx.update(crate::bind_workspace_keys);
     let (workspace, vcx) = cx.add_window_view(|window, cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);

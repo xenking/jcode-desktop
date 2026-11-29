@@ -6,7 +6,8 @@ use crate::terminal::TerminalPanel;
 fn terminal_at(workspace: &Workspace, index: usize) -> Entity<TerminalPanel> {
     workspace.slots[index]
         .panel
-        .profile().terminal()
+        .profile()
+        .terminal()
         .cloned()
         .expect("slot holds a terminal")
 }
@@ -56,11 +57,17 @@ fn terminal_slot_opens_focused_and_paints(cx: &mut gpui::TestAppContext) {
         assert_eq!(w.slots.len(), 2);
         assert_eq!(w.active, 1, "the terminal opens right of the active panel");
         let state = w.navigation_state(window, cx);
-        assert_eq!(state["keyboard_panel"], 1, "the terminal owns keyboard focus");
+        assert_eq!(
+            state["keyboard_panel"], 1,
+            "the terminal owns keyboard focus"
+        );
         let panels = &state["rows"][0]["panels"];
         assert_eq!(panels[1]["session"], "terminal");
         assert_eq!(panels[0]["terminal"], serde_json::Value::Null);
-        assert!(panels[1]["terminal"].is_object(), "terminal diagnostics exist");
+        assert!(
+            panels[1]["terminal"].is_object(),
+            "terminal diagnostics exist"
+        );
         let terminal = terminal_at(w, 1);
         assert!(terminal.read(cx).focus_handle(cx).is_focused(window));
         assert!(terminal.read(cx).surface_focused());
@@ -113,7 +120,8 @@ fn terminal_surface_focus_follows_the_active_slot(cx: &mut gpui::TestAppContext)
 fn terminal_slot_survives_snapshot_and_restore(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx, _commands) = open_with_terminal(cx);
     draw(vcx);
-    let snapshot = vcx.update(|window, cx| workspace.read(cx).snapshot_for_reload(window, cx).unwrap());
+    let snapshot =
+        vcx.update(|window, cx| workspace.read(cx).snapshot_for_reload(window, cx).unwrap());
     let saved = &snapshot.slots[1].panel;
     assert_eq!(saved.session_id, "terminal");
     assert_eq!(saved.title, "terminal");
@@ -121,7 +129,10 @@ fn terminal_slot_survives_snapshot_and_restore(cx: &mut gpui::TestAppContext) {
         saved.working_dir,
         workspace.read_with(vcx, |w, _| w.default_working_dir())
     );
-    assert_eq!(saved.terminal_resource_id, None, "the inert host never creates a PTY");
+    assert_eq!(
+        saved.terminal_resource_id, None,
+        "the inert host never creates a PTY"
+    );
     assert_eq!(saved.terminal_output_cursor, Some(0));
     assert_eq!(snapshot.focus, FocusSnapshot::Panel(1));
     assert_eq!(snapshot.active, 1);
@@ -151,7 +162,10 @@ fn terminal_slot_survives_snapshot_and_restore(cx: &mut gpui::TestAppContext) {
         assert!(terminal.read(cx).focus_handle(cx).is_focused(window));
         let resaved = w.snapshot(window, cx).unwrap();
         assert_eq!(resaved.slots[1].panel.session_id, "terminal");
-        assert_eq!(resaved.slots[1].panel.working_dir, snapshot.slots[1].panel.working_dir);
+        assert_eq!(
+            resaved.slots[1].panel.working_dir,
+            snapshot.slots[1].panel.working_dir
+        );
     });
     assert!(rcx.debug_bounds("plain-terminal").is_some());
 }
@@ -161,7 +175,9 @@ fn closing_a_terminal_slot_never_unwatches_a_session(cx: &mut gpui::TestAppConte
     let (workspace, vcx, commands) = open_with_terminal(cx);
     draw(vcx);
     vcx.update(|window, cx| {
-        workspace.update(cx, |workspace, cx| workspace.close_panel(&ClosePanel, window, cx));
+        workspace.update(cx, |workspace, cx| {
+            workspace.close_panel(&ClosePanel, window, cx)
+        });
     });
     vcx.run_until_parked();
     while let Ok(command) = commands.try_recv() {
@@ -177,6 +193,9 @@ fn closing_a_terminal_slot_never_unwatches_a_session(cx: &mut gpui::TestAppConte
         let w = workspace.read(cx);
         assert!(!w.sidebar_closed_sessions.contains("terminal"));
         assert_eq!(w.slots.len(), 1, "the closed terminal slot is removed");
-        assert_eq!(w.navigation_state(window, cx)["rows"][0]["panels"][0]["session"], "chat-session");
+        assert_eq!(
+            w.navigation_state(window, cx)["rows"][0]["panels"][0]["session"],
+            "chat-session"
+        );
     });
 }

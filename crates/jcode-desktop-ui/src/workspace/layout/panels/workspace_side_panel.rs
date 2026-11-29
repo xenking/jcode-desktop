@@ -113,10 +113,9 @@ impl Workspace {
         self.slots.retain(|slot| {
             slot.panel.read_chat(cx).is_none_or(|panel| {
                 panel.side_document_owner() != Some(owner)
-                    || snapshot
-                        .pages
-                        .iter()
-                        .any(|page| panel.side_document_page_id() == Some(page.id.as_str()))
+                    || panel
+                        .side_document_page_id()
+                        .is_some_and(|id| routing.pages.contains_key(id))
             })
         });
         let mut newly_opened = HashSet::new();
@@ -132,28 +131,17 @@ impl Workspace {
                 .is_some_and(|old| old.pages.get(&page.id) == routing.pages.get(&page.id));
             let explicitly_focused =
                 focus_changed && snapshot.focused_page_id.as_deref() == Some(&page.id);
-            let absent_or_closing = !self.slots.iter().any(|slot| {
-                !slot.closing
-                    && slot
-                        .panel
-                        .read_chat(cx)
-                        .and_then(Panel::side_document_owner)
-                        == Some(owner)
-                    && slot
-                        .panel
-                        .read_chat(cx)
-                        .and_then(Panel::side_document_page_id)
-                        == Some(&page.id)
-            });
-            if unchanged && absent_or_closing && !explicitly_focused {
-                continue;
-            }
-            if let Some(slot) = self.slots.iter_mut().find(|slot| {
+            let existing = self.slots.iter_mut().find(|slot| {
                 slot.panel.read_chat(cx).is_some_and(|panel| {
                     panel.side_document_owner() == Some(owner)
                         && panel.side_document_page_id() == Some(page.id.as_str())
                 })
-            }) {
+            });
+            if unchanged && !explicitly_focused && existing.as_ref().is_none_or(|slot| slot.closing)
+            {
+                continue;
+            }
+            if let Some(slot) = existing {
                 slot.panel
                     .update_chat(cx, |panel, cx| panel.update_side_document(page, cx));
                 if slot.closing {
@@ -314,7 +302,7 @@ impl Workspace {
             let Some(id) = panel.read(cx).side_document_page_id().map(str::to_owned) else {
                 continue;
             };
-            if snapshot.pages.iter().any(|page| page.id == id) {
+            if routing.pages.contains_key(&id) {
                 documents.insert(id, (handle, panel));
             } else {
                 let _ = handle.update(cx, |root, window, _| root.remove_document(window));
@@ -603,6 +591,47 @@ mod tests {
                 w.active, 0,
                 "focus=false updates remain nonfocusing when reopening a document"
             );
+        });
+    }
+
+    #[gpui::test]
+    fn side_panel_batch_prunes_missing_ids_without_replacing_survivors(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut w = Workspace::for_test(learning::Coach::new(), cx);
+            w.push_test_panel("owner", cx);
+            w
+        });
+        workspace.update(vcx, |w, cx| {
+            let mut state = snapshot("body", false);
+            state.pages = (0..16)
+                .map(|i| SidePanelPage {
+                    id: format!("page-{i}"),
+                    ..state.pages[0].clone()
+                })
+                .collect();
+            w.apply(event("owner", state.clone()), cx);
+            let survivors: Vec<_> = w
+                .slots
+                .iter()
+                .skip(1)
+                .step_by(2)
+                .map(|s| s.panel.entity_id())
+                .collect();
+            state.pages = state.pages.into_iter().step_by(2).rev().collect();
+            state.pages.push(state.pages[0].clone());
+            w.apply(event("owner", state), cx);
+            assert_eq!(survivors.len(), 8);
+            assert_eq!(
+                w.slots
+                    .iter()
+                    .skip(1)
+                    .map(|s| s.panel.entity_id())
+                    .collect::<Vec<_>>(),
+                survivors
+            );
+            assert_eq!(w.active, 0);
         });
     }
 

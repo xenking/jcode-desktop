@@ -196,8 +196,6 @@ fn clicking_a_minimap_track_switches_strips(cx: &mut gpui::TestAppContext) {
     });
 }
 
-
-
 #[gpui::test]
 fn enter_opens_a_session_directly_right_of_the_focused_panel(cx: &mut gpui::TestAppContext) {
     let (workspace, cx) = focused_workspace(cx);
@@ -501,9 +499,7 @@ fn onboarding_is_not_painted_over_the_workspace(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
-fn showcase_is_on_by_default_and_paints_motions_with_tutorial_open(
-    cx: &mut gpui::TestAppContext,
-) {
+fn showcase_is_on_by_default_and_paints_motions_with_tutorial_open(cx: &mut gpui::TestAppContext) {
     let (workspace, cx) = focused_workspace(cx);
     workspace.update(cx, |workspace, cx| {
         workspace.sidebar_view = SidebarView::Learn;
@@ -547,8 +543,7 @@ fn showcase_is_on_by_default_and_paints_motions_with_tutorial_open(
         "all navigation, session, and width lessons should be listed together"
     );
     assert!(
-        cx.debug_bounds("showcase-key").is_some()
-            && cx.debug_bounds("showcase-action").is_some(),
+        cx.debug_bounds("showcase-key").is_some() && cx.debug_bounds("showcase-action").is_some(),
         "showcase feedback must include both the shortcut and its action"
     );
 
@@ -804,8 +799,7 @@ fn settings_default_send_mode_controls_active_panel(cx: &mut gpui::TestAppContex
     assert!(workspace.read_with(vcx, |w, cx| {
         w.slots[w.active].panel.read(cx).default_send_after_yield()
     }));
-    let input =
-        workspace.read_with(vcx, |w, cx| w.slots[w.active].panel.read(cx).input.clone());
+    let input = workspace.read_with(vcx, |w, cx| w.slots[w.active].panel.read(cx).input.clone());
     workspace.update(vcx, |w, cx| {
         w.slots[w.active]
             .panel
@@ -836,9 +830,7 @@ fn settings_default_send_mode_controls_active_panel(cx: &mut gpui::TestAppContex
 }
 
 #[gpui::test]
-fn settings_tab_toggles_window_preferences_and_preserves_theme_tab(
-    cx: &mut gpui::TestAppContext,
-) {
+fn settings_tab_toggles_window_preferences_and_preserves_theme_tab(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
         workspace.push_test_panel("settings-test", cx);

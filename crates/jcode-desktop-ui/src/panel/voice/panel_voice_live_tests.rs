@@ -104,10 +104,7 @@ fn live_voice_transcript_to_jev_to_panel(cx: &mut gpui::TestAppContext) {
             );
             assert!(panel.voice.phase() == Phase::Routing);
             assert!(panel.voice.has_pending_work());
-            let trace = panel
-                .voice
-                .trace_card()
-                .expect("production request trace");
+            let trace = panel.voice.trace_card().expect("production request trace");
             assert_eq!(trace.transcript, transcript);
             assert!(trace.answers.is_empty(), "network has not completed yet");
         });

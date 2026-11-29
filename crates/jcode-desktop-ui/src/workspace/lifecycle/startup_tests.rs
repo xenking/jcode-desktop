@@ -130,7 +130,11 @@ fn startup_draft_accepts_typing_before_connection_and_promotes_in_place(
     let sent: Vec<_> = commands
         .try_iter()
         .filter_map(|command| match command {
-            Command::Send { session_id, content, .. } => Some((session_id, content)),
+            Command::Send {
+                session_id,
+                content,
+                ..
+            } => Some((session_id, content)),
             Command::ReadTodoSnapshot { .. } | Command::ReadContextBreakdown { .. } => None,
             other => panic!(
                 "unexpected command after startup attachment: {:?}",

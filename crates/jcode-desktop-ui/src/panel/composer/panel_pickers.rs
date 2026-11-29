@@ -2,7 +2,6 @@
 use super::*;
 
 impl Panel {
-
     pub(super) fn open_search(&mut self, kind: PickerKind, cx: &mut Context<Self>) {
         self.swarm_list_open = false;
         self.routing_popover = None;
@@ -86,14 +85,19 @@ impl Panel {
             if kind == PickerKind::Context {
                 input.set_skills(self.skills.clone(), cx);
                 input.set_current_modes(self.mode_names().to_vec(), self.mode_catalog.clone(), cx);
-                input.start_context_picker(self.composer_context_root(), draft, move |app| {
-                    let _ = accepted.update(app, |panel, cx| {
-                        panel.picker_search = None;
-                        panel.composer_popover_trigger = None;
-                        panel.focus_pending = true;
-                        cx.notify();
-                    });
-                }, cx);
+                input.start_context_picker(
+                    self.composer_context_root(),
+                    draft,
+                    move |app| {
+                        let _ = accepted.update(app, |panel, cx| {
+                            panel.picker_search = None;
+                            panel.composer_popover_trigger = None;
+                            panel.focus_pending = true;
+                            cx.notify();
+                        });
+                    },
+                    cx,
+                );
                 input.set_mcp_servers(self.mcp_servers.clone(), cx);
             }
             input
