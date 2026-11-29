@@ -31,6 +31,7 @@ pub(super) struct LoginState {
     client: AuthClient,
     providers: Vec<LoginProvider>,
     provider: Option<LoginProvider>,
+    api_key_label: Option<String>,
     flow: Option<AuthFlow>,
     prompt: Option<AuthPrompt>,
     input: Entity<LoginInput>,
@@ -376,6 +377,7 @@ impl Panel {
             client,
             providers,
             provider: None,
+            api_key_label: None,
             flow: None,
             prompt: None,
             input: cx.new(|cx| LoginInput::new(cx, "Paste the code or callback URL")),
@@ -442,31 +444,50 @@ impl Panel {
         let Some(state) = self.login.as_mut() else {
             return;
         };
+        if offline {
+            state.statuses = Some(ConnectionStatuses::from([
+                ("openai".into(), ConnectionStatus::Connected),
+                ("openai-api".into(), ConnectionStatus::NotConnected),
+                ("claude".into(), ConnectionStatus::Expired),
+                ("gemini".into(), ConnectionStatus::Unverified),
+                ("copilot".into(), ConnectionStatus::Failed),
+            ]));
+            state.accounts = accounts::offline_data();
+            cx.notify();
+            return;
+        }
         if state.status_loading {
             return;
         }
         state.status_loading = true;
         state.statuses = None;
         let accounts_task = cx.background_executor().spawn(async move {
-            if offline {
-                accounts::offline_data()
-            } else {
-                // A default chosen elsewhere (model picker, /account, CLI
-                // login) before this sync existed still reorders the list.
-                let default_route = jcode_base::config::Config::load().provider.default_provider;
-                if let Some(route) = default_route.as_deref()
-                    && let Err(error) =
-                        jcode_base::auth::account_pool::sync_order_with_default_route(route)
-                {
-                    eprintln!("[accounts] could not sync order with default: {error}");
-                }
-                accounts::AccountsData {
-                    accounts: crate::accounts::fetch(),
-                    logins: jcode_base::auth::account_pool::oauth_logins(),
-                    pool: jcode_base::auth::account_pool::AccountPool::load(),
-                    default_route,
-                    default_key: None,
-                }
+            use jcode_base::auth::account_pool::{labelled_key_logins, oauth_logins};
+
+            // A default chosen elsewhere (model picker, /account, CLI
+            // login) before this sync existed still reorders the list.
+            let default_route = jcode_base::config::Config::load().provider.default_provider;
+            if let Some(route) = default_route.as_deref()
+                && let Err(error) =
+                    jcode_base::auth::account_pool::sync_order_with_default_route(route)
+            {
+                eprintln!("[accounts] could not sync order with default: {error}");
+            }
+            let labelled_keys = labelled_key_logins();
+            let mut default_api_keys: std::collections::HashSet<_> =
+                labelled_keys.iter().map(|login| login.provider).collect();
+            default_api_keys.retain(|provider| {
+                jcode_base::provider_catalog::api_key_accounts(provider)
+                    .iter()
+                    .any(|account| account.label.is_none())
+            });
+            accounts::AccountsData {
+                accounts: crate::accounts::fetch(),
+                logins: oauth_logins().into_iter().chain(labelled_keys).collect(),
+                default_api_keys,
+                pool: jcode_base::auth::account_pool::AccountPool::load(),
+                default_route,
+                default_key: None,
             }
         });
         state.accounts_task = Some(cx.spawn(async move |this, cx| {
@@ -480,30 +501,11 @@ impl Panel {
                 }
             });
         }));
-        let provider_ids: Vec<_> = state
-            .providers
-            .iter()
-            .map(|provider| provider.id.to_owned())
-            .collect();
-        let task = cx.background_executor().spawn(async move {
-            if offline {
-                let mut statuses = ConnectionStatuses::from([
-                    ("openai".into(), ConnectionStatus::Connected),
-                    ("openai-api".into(), ConnectionStatus::NotConnected),
-                    ("claude".into(), ConnectionStatus::Expired),
-                    ("gemini".into(), ConnectionStatus::Unverified),
-                    ("copilot".into(), ConnectionStatus::Failed),
-                ]);
-                for id in provider_ids {
-                    statuses.entry(id).or_insert(ConnectionStatus::NotConnected);
-                }
-                (Some(statuses), None)
-            } else {
-                (
-                    connection::fetch_connection_statuses(),
-                    jcode_base::model_usage::method_usage_counts().ok(),
-                )
-            }
+        let task = cx.background_executor().spawn(async {
+            (
+                connection::fetch_connection_statuses(),
+                jcode_base::model_usage::method_usage_counts().ok(),
+            )
         });
         state.status_task = Some(cx.spawn(async move |this, cx| {
             let (statuses, usage) = task.await;
@@ -640,8 +642,8 @@ impl Panel {
         self.select_login_provider_for(provider, None, cx)
     }
 
-    /// Sign in to `provider`. `account` names an OAuth login to refresh, or an
-    /// unknown label to add another login next to the existing ones.
+    /// Sign in to `provider`. `account` identifies the credential to refresh
+    /// or the label for a new OAuth login.
     fn select_login_provider_for(
         &mut self,
         provider: LoginProvider,
@@ -670,6 +672,11 @@ impl Panel {
         state.focus_pending = true;
         state.scroll.set_offset(point(px(0.), px(0.)));
         state.input = cx.new(|cx| LoginInput::new(cx, "Paste the code or callback URL"));
+        state.api_key_label = if provider.method == LoginMethod::ApiKey {
+            account.clone()
+        } else {
+            None
+        };
         if self.preview_state.is_some() {
             if provider.method == LoginMethod::ApiKey {
                 state.input = cx.new(|cx| LoginInput::new(cx, "Paste your API key"));
@@ -915,6 +922,7 @@ impl Panel {
                 cx.notify();
                 return;
             }
+            let label = state.api_key_label.clone();
             self.run_login_task(
                 move || {
                     let client = jcode_sdk::JcodeClient::connect(jcode_sdk::ConnectOptions {
@@ -926,11 +934,22 @@ impl Panel {
                         "Could not connect to Jcode. Try again when the connection is restored."
                             .to_string()
                     })?;
-                    client
-                        .set_api_key(provider.id, secret.trim())
-                        .map_err(|_| {
-                            "Could not save this API key. Check the key and try again.".to_string()
+                    let save_error = "Could not save this API key. Check the key and try again.";
+                    if let Some(label) = label {
+                        jcode_base::provider_catalog::save_labelled_api_key(
+                            provider.id,
+                            &label,
+                            secret.trim(),
+                        )
+                        .map_err(|_| save_error)?;
+                        client.notify_auth_changed(provider.id).map_err(|_| {
+                            "The API key was saved, but Jcode could not reload it.".to_string()
                         })?;
+                    } else {
+                        client
+                            .set_api_key(provider.id, secret.trim())
+                            .map_err(|_| save_error)?;
+                    }
                     Ok(LoginUpdate::Complete {
                         validation_warning: false,
                     })

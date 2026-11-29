@@ -6,6 +6,7 @@ use super::connection::{ConnectionStatus, ConnectionStatuses, status_for};
 use super::*;
 use crate::accounts::{Account, BankedReset, ResetProvider, UsageLimit, UsageReport};
 use jcode_base::auth::account_pool::{AccountPool, OAuthLogin, account_key};
+use std::collections::HashSet;
 
 /// Providers that store several named OAuth logins.
 const MULTI_ACCOUNT: [&str; 2] = ["openai", "claude"];
@@ -16,6 +17,8 @@ pub(super) const NEW_ACCOUNT_LABEL: &str = "new";
 pub(super) struct AccountsData {
     pub accounts: Option<Vec<Account>>,
     pub logins: Vec<OAuthLogin>,
+    /// Providers with both labelled keys and a configured unlabelled key.
+    pub default_api_keys: HashSet<&'static str>,
     pub pool: AccountPool,
     /// Saved `default_provider`, the source of truth for the Default chip.
     pub default_route: Option<String>,
@@ -40,7 +43,13 @@ impl AccountsData {
             logins
                 .iter()
                 .find(|login| login.provider == provider && login.active)
-                .or_else(|| logins.iter().find(|login| login.provider == provider))
+                .or_else(|| {
+                    if self.default_api_keys.contains(provider) {
+                        None
+                    } else {
+                        logins.iter().find(|login| login.provider == provider)
+                    }
+                })
                 .map(|login| login.label.clone())
         };
         self.default_key = jcode_base::auth::account_pool::account_for_route(
@@ -63,6 +72,7 @@ pub(super) struct AccountRow {
     pub name: Option<String>,
     pub active: bool,
     pub status: ConnectionStatus,
+    pub has_labelled_keys: bool,
     pub limits: Vec<UsageLimit>,
     pub usage: Option<String>,
     pub plan: Option<String>,
@@ -100,7 +110,11 @@ impl AccountRow {
     }
 
     pub(super) fn subtitle(&self) -> Option<String> {
-        let who = self.name.as_deref().or(self.label.as_deref());
+        let who = if self.provider.method == LoginMethod::ApiKey {
+            self.label.as_deref().or(self.name.as_deref())
+        } else {
+            self.name.as_deref().or(self.label.as_deref())
+        };
         // A name that already carries the email would repeat it.
         let email = self.email.as_deref().filter(|email| {
             self.name
@@ -142,6 +156,13 @@ fn report_for<'a>(
         return (logins == 1 && reports.len() == 1).then(|| &reports[0]);
     }
     (reports.len() == 1).then(|| &reports[0])
+}
+
+fn key_report_label(report: &UsageReport) -> Option<&str> {
+    report.account_label.as_deref().or_else(|| {
+        let (_, suffix) = report.provider_name.rsplit_once(" (API key) [")?;
+        suffix.strip_suffix(']')
+    })
 }
 
 /// First `$1.23` amount in a usage line, trimmed to cents.
@@ -213,21 +234,14 @@ pub(super) fn build_rows(
         {
             status = ConnectionStatus::Unverified;
         }
-        // A fresh, successful quota fetch is an authenticated provider call,
-        // so a logged-in subscription with live usage is not "untested".
-        if status == ConnectionStatus::Unverified && account.is_some_and(proven_by_usage) {
-            status = ConnectionStatus::Connected;
-        }
-        // A rejected credential is a failure we already know without spending
-        // a model request, so the row says "Needs attention" instead of
-        // "Untested" and carries the provider's reason.
-        if status == ConnectionStatus::Unverified && account.is_some_and(rejected_by_usage) {
-            status = ConnectionStatus::Failed;
+        if status == ConnectionStatus::Unverified {
+            status = usage_connection_status(account.and_then(Account::active_report));
         }
         if status != ConnectionStatus::NotConnected && testing(provider.id) {
             status = ConnectionStatus::Testing;
         }
-        let logins: Vec<&OAuthLogin> = if MULTI_ACCOUNT.contains(&provider.id) {
+        let api_key = provider.method == LoginMethod::ApiKey;
+        let logins: Vec<&OAuthLogin> = if api_key || MULTI_ACCOUNT.contains(&provider.id) {
             data.logins
                 .iter()
                 .filter(|login| login.provider == provider.id)
@@ -235,15 +249,30 @@ pub(super) fn build_rows(
         } else {
             Vec::new()
         };
+        let split_keys = api_key && !logins.is_empty();
+        let has_default_key = split_keys && data.default_api_keys.contains(provider.id);
         let row = |label: Option<&str>, email: Option<String>, active: bool, first: bool| {
-            let report = account.and_then(|a| report_for(a, label, logins.len()));
+            let report = account.and_then(|account| {
+                if split_keys {
+                    account
+                        .usage_reports
+                        .iter()
+                        .find(|report| key_report_label(report) == label)
+                } else {
+                    report_for(account, label, logins.len())
+                }
+            });
             let limits = match (report, account) {
                 (Some(report), _) => report.limits.clone(),
-                (None, Some(account)) if label.is_none() => account.limits.clone(),
+                (None, Some(account)) if label.is_none() && !split_keys => account.limits.clone(),
                 _ => Vec::new(),
             };
             let (usage, plan) = report.map(usage_summary).unwrap_or_default();
-            let error = report.and_then(|report| report.usage_error());
+            let error = if split_keys {
+                None
+            } else {
+                report.and_then(UsageReport::usage_error)
+            };
             // A confirmed zero is useful information. Only missing provider
             // data is unknown, not an empty reset bank.
             let banked = report.and_then(|r| r.banked_reset.clone());
@@ -256,12 +285,17 @@ pub(super) fn build_rows(
                     .and_then(|report| report.identity.as_ref())
                     .map(|identity| identity.display_name.clone()),
                 active,
-                status,
+                status: if split_keys {
+                    usage_connection_status(report)
+                } else {
+                    status
+                },
+                has_labelled_keys: split_keys,
                 limits,
                 usage,
                 plan,
                 banked,
-                configured: account.is_some_and(|a| a.status != "not_configured"),
+                configured: split_keys || account.is_some_and(|a| a.status != "not_configured"),
                 error,
                 first_of_provider: first,
             }
@@ -269,12 +303,16 @@ pub(super) fn build_rows(
         if logins.is_empty() {
             rows.push(row(None, None, false, true));
         } else {
+            if has_default_key {
+                let active = !logins.iter().any(|login| login.active);
+                rows.push(row(None, None, active, true));
+            }
             for (index, login) in logins.iter().enumerate() {
                 rows.push(row(
                     Some(&login.label),
                     login.email.as_deref().map(mask_email),
-                    login.active && logins.len() > 1,
-                    index == 0,
+                    login.active && (has_default_key || logins.len() > 1),
+                    index == 0 && !has_default_key,
                 ));
             }
         }
@@ -282,35 +320,41 @@ pub(super) fn build_rows(
     rows
 }
 
-/// The account's active usage report came back from the provider just now
-/// (not a cached copy, no fetch error) with real quota numbers.
-fn proven_by_usage(account: &Account) -> bool {
-    let Some(report) = account.active_report() else {
-        return false;
+/// Use a fresh provider response as evidence, without spending a model request.
+fn usage_connection_status(report: Option<&UsageReport>) -> ConnectionStatus {
+    let Some(report) = report else {
+        return ConnectionStatus::Unverified;
     };
-    let cached = report
+    if report
         .extra_info
         .iter()
-        .any(|(key, value)| key == "Last updated" && value.contains("cached"));
-    !cached
-        && report.usage_error().is_none()
-        && report
-            .limits
-            .iter()
-            .any(|limit| limit.usage_percent.is_finite())
-}
-
-/// The provider answered a fresh usage probe by rejecting the credential. That
-/// is proof the key does not work, without spending a model request.
-fn rejected_by_usage(account: &Account) -> bool {
-    let Some(report) = account.active_report() else {
-        return false;
-    };
-    let cached = report
+        .any(|(key, value)| key == "Last updated" && value.contains("cached"))
+    {
+        return ConnectionStatus::Unverified;
+    }
+    let key_status = report
         .extra_info
         .iter()
-        .any(|(key, value)| key == "Last updated" && value.contains("cached"));
-    !cached && report.auth_failure()
+        .find(|(key, _)| key == "Key status")
+        .map(|(_, value)| value.as_str());
+    if report.auth_failure()
+        || matches!(
+            key_status,
+            Some("invalid or unauthorized (401)" | "invalid or unauthorized (403)")
+        )
+    {
+        ConnectionStatus::Failed
+    } else if key_status == Some("valid")
+        || (report.usage_error().is_none()
+            && report
+                .limits
+                .iter()
+                .any(|limit| limit.usage_percent.is_finite()))
+    {
+        ConnectionStatus::Connected
+    } else {
+        ConnectionStatus::Unverified
+    }
 }
 
 /// Providers offered only once configured. The Jcode subscription is sold
@@ -322,8 +366,23 @@ const HIDDEN_UNTIL_CONFIGURED: [&str; 1] = ["jcode"];
 /// providers can I switch to" has one answer.
 pub(super) fn picker_rows(rows: Vec<AccountRow>, query: &str) -> Vec<AccountRow> {
     let query = query.trim().to_lowercase();
+    // The composer changes providers, not credentials. Show the representative
+    // key for a split API-key provider rather than several identical actions.
+    let with_active_key: HashSet<_> = rows
+        .iter()
+        .filter(|row| row.has_labelled_keys && row.active)
+        .map(|row| row.provider.id)
+        .collect();
     rows.into_iter()
         .filter(AccountRow::connected)
+        .filter(|row| {
+            !row.has_labelled_keys
+                || if with_active_key.contains(row.provider.id) {
+                    row.active
+                } else {
+                    row.first_of_provider
+                }
+        })
         .filter(|row| {
             format!(
                 "{} {} {} {} {}",
@@ -358,7 +417,8 @@ pub(super) fn group_rows(rows: Vec<AccountRow>, pool: &AccountPool) -> Groups {
     };
     let mut addable = Vec::new();
     for row in &connected {
-        if MULTI_ACCOUNT.contains(&row.provider.id)
+        if row.provider.method == LoginMethod::OAuth
+            && MULTI_ACCOUNT.contains(&row.provider.id)
             && !addable
                 .iter()
                 .any(|p: &LoginProvider| p.id == row.provider.id)
@@ -446,6 +506,13 @@ pub(super) fn offline_data() -> AccountsData {
         email: Some(email.into()),
         active,
     };
+    let go_keys = [("xenking", 38., 15., 7.), ("oliviadilan", 72., 43., 21.)];
+    let key_logins = go_keys.map(|(label, ..)| OAuthLogin {
+        provider: "opencode-go",
+        label: label.into(),
+        email: None,
+        active: label == "xenking",
+    });
     AccountsData {
         accounts: Some(vec![
             account(
@@ -499,19 +566,22 @@ pub(super) fn offline_data() -> AccountsData {
                 auth_kind: "API key".into(),
                 method: "API key (`OPENCODE_GO_API_KEY`)".into(),
                 limits: Vec::new(),
-                usage_reports: vec![UsageReport {
-                    identity: None,
-                    credits: None,
-                    provider_name: "OpenCode Go (API key)".into(),
-                    account_label: None,
-                    limits: vec![
-                        limit("Rolling window", 38., "2h 56m"),
-                        limit("Weekly window", 15., "15h 48m"),
-                        limit("Monthly window", 7., "29d 21h"),
-                    ],
-                    banked_reset: None,
-                    extra_info: vec![("Key status".into(), "valid".into())],
-                }],
+                usage_reports: go_keys
+                    .iter()
+                    .map(|(label, rolling, weekly, monthly)| UsageReport {
+                        identity: None,
+                        credits: None,
+                        provider_name: format!("OpenCode Go (API key) [{label}]"),
+                        account_label: None,
+                        limits: vec![
+                            limit("Rolling window", *rolling, "2h 56m"),
+                            limit("Weekly window", *weekly, "15h 48m"),
+                            limit("Monthly window", *monthly, "29d 21h"),
+                        ],
+                        banked_reset: None,
+                        extra_info: Vec::new(),
+                    })
+                    .collect(),
             },
             Account {
                 id: "openai-api".into(),
@@ -534,19 +604,34 @@ pub(super) fn offline_data() -> AccountsData {
                 }],
             },
         ]),
-        logins: vec![
+        logins: [
             login("openai", "openai-otter", "jeremy@personal.dev", true),
             login("openai", "openai-fox", "jeremy@work.dev", false),
             login("claude", "claude-otter", "jeremy@personal.dev", true),
-        ],
+        ]
+        .into_iter()
+        .chain(key_logins)
+        .collect(),
+        default_api_keys: HashSet::new(),
         // Fixture labels can also exist in the real credential store. Pin their
         // priorities so previews and tests never depend on local plan metadata.
         pool: AccountPool {
+            members: [
+                "openai:openai-otter",
+                "openai:openai-fox",
+                "claude:claude-otter",
+                "opencode-go:xenking",
+                "opencode-go:oliviadilan",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
             priorities: [
                 "openai:openai-otter",
                 "openai:openai-fox",
                 "claude:claude-otter",
                 "openai-api",
+                "opencode-go:xenking",
+                "opencode-go:oliviadilan",
             ]
             .into_iter()
             .map(|key| (key.to_owned(), 1))
@@ -662,6 +747,84 @@ mod tests {
             detail: "",
             method,
         }
+    }
+
+    #[test]
+    fn labelled_api_keys_have_their_own_rows_quota_health_and_pool_order() {
+        let providers = [provider("opencode-go", LoginMethod::ApiKey)];
+        let mut accounts = crate::accounts::parse(
+            r#"{"providers":[{"id":"opencode-go","display_name":"OpenCode Go",
+                "status":"available","auth_kind":"API key"}]}"#,
+        )
+        .unwrap();
+        crate::accounts::merge_usage_for_tests(
+            &mut accounts,
+            r#"{"providers":[
+                {"provider_name":"OpenCode Go (API key) [work-backup]","limits":[
+                    {"name":"Rolling window","usage_percent":100.0}
+                ]},
+                {"provider_name":"OpenCode Go (API key) [work]","limits":[
+                    {"name":"Rolling window","usage_percent":25.0}
+                ]},
+                {"provider_name":"OpenCode Go (API key)","error":"401 Unauthorized"}
+            ]}"#,
+        );
+        let mut data = AccountsData {
+            accounts: Some(accounts),
+            logins: ["work", "work-backup"]
+                .into_iter()
+                .map(|label| OAuthLogin {
+                    provider: "opencode-go",
+                    label: label.into(),
+                    email: None,
+                    active: false,
+                })
+                .collect(),
+            pool: AccountPool {
+                members: vec!["opencode-go:work-backup".into(), "opencode-go:work".into()],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let statuses = ConnectionStatuses::from([("opencode-go".into(), ConnectionStatus::Failed)]);
+        let build =
+            |data: &AccountsData| build_rows(&providers, Some(&statuses), false, &|_| false, data);
+        let rows = build(&data);
+        assert_eq!(rows.len(), 2, "a report alone does not imply a default key");
+        let groups = group_rows(rows, &data.pool);
+        assert!(groups.manual.is_empty());
+        assert!(groups.available.is_empty());
+        assert!(groups.addable.is_empty(), "add another login is OAuth-only");
+        let visible: Vec<_> = groups.pooled.iter().map(|row| row.key.as_str()).collect();
+        assert_eq!(visible, ["opencode-go:work-backup", "opencode-go:work"]);
+        for (row, label, used) in [
+            (&groups.pooled[0], "work-backup", 100.),
+            (&groups.pooled[1], "work", 25.),
+        ] {
+            assert_eq!(row.subtitle().as_deref(), Some(label));
+            assert_eq!(row.limits[0].usage_percent, used);
+            assert_eq!(row.status, ConnectionStatus::Connected);
+        }
+
+        data.pool.place("opencode-go:work", true, 0, &visible);
+        let reordered = group_rows(build(&data), &data.pool);
+        assert_eq!(reordered.pooled[0].key, "opencode-go:work");
+        assert_eq!(reordered.pooled[1].key, "opencode-go:work-backup");
+
+        data.default_api_keys.insert("opencode-go");
+        data.default_route = Some("opencode-go".into());
+        data.resolve_default(&providers);
+        assert_eq!(data.default_key.as_deref(), Some("opencode-go"));
+        let with_default = group_rows(build(&data), &data.pool);
+        assert_eq!(with_default.pooled.len(), 2);
+        assert_eq!(with_default.manual.len(), 1);
+        let default_key = &with_default.manual[0];
+        assert_eq!(default_key.key, "opencode-go");
+        assert_eq!(default_key.status, ConnectionStatus::Failed);
+        assert!(
+            default_key.limits.is_empty(),
+            "no quota is borrowed from other keys"
+        );
     }
 
     #[test]
