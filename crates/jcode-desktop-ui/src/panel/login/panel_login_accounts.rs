@@ -364,10 +364,22 @@ const HIDDEN_UNTIL_CONFIGURED: [&str; 1] = ["jcode"];
 /// Rows the composer's provider picker lists: connected credentials only,
 /// narrowed by the search box. Shared by the picker and its tests so "which
 /// providers can I switch to" has one answer.
-pub(super) fn picker_rows(rows: Vec<AccountRow>, query: &str) -> Vec<AccountRow> {
+pub(super) fn picker_rows(
+    rows: Vec<AccountRow>,
+    query: &str,
+    serving_key: Option<(&str, Option<&str>)>,
+) -> Vec<AccountRow> {
     let query = query.trim().to_lowercase();
-    // The composer changes providers, not credentials. Show the representative
-    // key for a split API-key provider rather than several identical actions.
+    // An older or not yet resolved runtime may report no label while no
+    // unlabelled key exists. Keep the provider-level choice in that case.
+    let serving_key = serving_key.filter(|(provider, label)| {
+        label.is_some()
+            || rows
+                .iter()
+                .any(|row| row.provider.id == *provider && row.label.is_none())
+    });
+    // Other providers show one representative key: the switch does not
+    // select a credential.
     let with_active_key: HashSet<_> = rows
         .iter()
         .filter(|row| row.has_labelled_keys && row.active)
@@ -376,12 +388,19 @@ pub(super) fn picker_rows(rows: Vec<AccountRow>, query: &str) -> Vec<AccountRow>
     rows.into_iter()
         .filter(AccountRow::connected)
         .filter(|row| {
-            !row.has_labelled_keys
-                || if with_active_key.contains(row.provider.id) {
-                    row.active
-                } else {
-                    row.first_of_provider
-                }
+            if !row.has_labelled_keys {
+                return true;
+            }
+            if let Some((provider, label)) = serving_key
+                && provider == row.provider.id
+            {
+                return row.label.as_deref() == label;
+            }
+            if with_active_key.contains(row.provider.id) {
+                row.active
+            } else {
+                row.first_of_provider
+            }
         })
         .filter(|row| {
             format!(
@@ -931,7 +950,7 @@ mod tests {
             ..Default::default()
         };
         let rows = build_rows(&providers, None, false, &|_| false, &data);
-        let listed = picker_rows(rows, "");
+        let listed = picker_rows(rows, "", None);
         assert_eq!(listed.len(), 1);
         assert!(listed[0].connected());
         assert_eq!(listed[0].provider.id, "opencode-go");
@@ -944,7 +963,7 @@ mod tests {
         let providers = [providers[0]];
         for query in ["opencode", "OPENCODE-GO", "api key"] {
             let rows = build_rows(&providers, None, false, &|_| false, &data);
-            assert_eq!(picker_rows(rows, query).len(), 1, "query {query}");
+            assert_eq!(picker_rows(rows, query, None).len(), 1, "query {query}");
         }
     }
 
