@@ -142,6 +142,11 @@ impl Usage {
     pub fn last_hit_rate(&self) -> Option<f32> {
         self.last?.percent()
     }
+
+    /// How much of the session's prompts the cache served.
+    pub fn session_hit_rate(&self) -> Option<f32> {
+        self.session?.percent()
+    }
 }
 
 #[cfg(test)]

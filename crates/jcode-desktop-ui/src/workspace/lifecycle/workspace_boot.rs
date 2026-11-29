@@ -631,6 +631,10 @@ impl Workspace {
                             match std::env::var("JCODE_DESKTOP_SCREENSHOT_CACHE_CARD").as_deref() {
                                 Ok("1") => panel.apply_cache_card_fixture(false, cx),
                                 Ok("warning") => panel.apply_cache_card_fixture(true, cx),
+                                Ok("rewrite") => {
+                                    panel.apply_cache_card_fixture(false, cx);
+                                    panel.apply_cache_rewrite_fixture(cx);
+                                }
                                 _ => {}
                             }
                             // Builds on the fixture above, so the cache card

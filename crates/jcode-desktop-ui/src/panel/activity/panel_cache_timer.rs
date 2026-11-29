@@ -17,6 +17,8 @@ pub(crate) struct CachePillValue {
     short_countdown: bool,
     retention: Option<CacheFacts>,
     hit_rate: Option<f32>,
+    /// The rate is carried over: the latest request was an expected rewrite.
+    rewritten: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -162,6 +164,7 @@ impl Panel {
             short_countdown: known_ttl.is_some_and(|ttl| ttl <= SHORT_COUNTDOWN_MAX_SECS),
             retention,
             hit_rate: self.cache_telemetry.last_hit_rate(),
+            rewritten: self.cache_telemetry.last_was_rewrite(),
         })
     }
 
@@ -280,8 +283,12 @@ impl CachePill {
     }
 
     pub(super) fn caption(&self, now: Instant) -> &'static str {
-        match self.live(now).metric() {
+        let value = self.live(now);
+        match value.metric() {
             CacheMetric::Countdown(_) => "Footer: time left before cache expiry",
+            CacheMetric::HitRate(_) if value.rewritten => {
+                "Footer: % read before the latest rewrite"
+            }
             CacheMetric::HitRate(_) => "Footer: % of last prompt read from cache",
         }
     }
@@ -334,6 +341,9 @@ impl Render for CachePill {
                 },
                 tone(&facts, theme),
             ),
+            // A carried-over rate (the latest request was an expected rewrite)
+            // wears the faint ink of the other readings that are not measurements.
+            CacheMetric::HitRate(Some(_)) if value.rewritten => (Icon::Timer, theme.TEXT_FAINT),
             CacheMetric::HitRate(Some(_)) => (Icon::Timer, theme.TEXT_DIM),
             _ => (Icon::Timer, theme.TEXT_FAINT),
         };
@@ -490,6 +500,7 @@ mod tests {
                         None,
                     )),
                     hit_rate: Some(98.0),
+                    rewritten: false,
                 };
                 CachePill::new(value, Panel::cache_source(&panel), cx)
             });

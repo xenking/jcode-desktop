@@ -51,6 +51,21 @@ impl CacheMissNotice {
         })
     }
 
+    /// A rewrite the harness or provider causes by design (compaction, daily
+    /// rollover), not a cache loss: the daemon's `MissReason::is_expected_rewrite`.
+    pub(super) fn is_expected_rewrite(&self) -> bool {
+        jcode_base::kv_cache_monitor::MissReason::id_is_expected_rewrite(&self.reason)
+    }
+
+    /// What the cache card says of the request this rewrite explains.
+    pub(super) fn rewrite_phrase(&self) -> &'static str {
+        if self.reason == "daily_rollover" {
+            "rewritten · daily rollover"
+        } else {
+            "rewritten after compaction"
+        }
+    }
+
     /// Unexplained harness mutation of the cached prefix.
     pub(super) fn alarming(&self) -> bool {
         self.harness_caused && self.documented_cause.is_none()

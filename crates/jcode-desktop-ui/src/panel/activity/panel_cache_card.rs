@@ -13,6 +13,11 @@ pub(in crate::panel) struct CacheTelemetry {
     route: Option<(String, String)>,
     touches: BTreeMap<(String, String), (i64, u64)>,
     misses: Misses,
+    /// The request before the latest one: what the footer keeps showing while
+    /// the latest is an expected rewrite.
+    before_last: Option<Tokens>,
+    /// Why the latest request rewrote the cache by design, when it did.
+    last_rewrite: Option<&'static str>,
 }
 
 impl CacheTelemetry {
@@ -40,11 +45,16 @@ impl CacheTelemetry {
             cache_creation_input,
             ..
         } = event
-            && self.usage.record(
+        {
+            let before = self.usage.last;
+            if !self.usage.record(
                 request_id,
                 tokens(provider, *input, *cache_read_input, *cache_creation_input),
-            )
-        {
+            ) {
+                return;
+            }
+            self.before_last = before;
+            self.last_rewrite = None;
             let route = (provider.clone(), model.clone());
             if let Some(tokens) = cache_read_input
                 .filter(|read| *read > 0)
@@ -56,15 +66,58 @@ impl CacheTelemetry {
         }
     }
 
+    fn render_misses(&self, theme: &Palette) -> gpui::Div {
+        render_misses(&self.misses, theme)
+    }
+
+    fn session_tokens(&self) -> Option<Tokens> {
+        self.usage.session
+    }
+
+    fn last_tokens(&self) -> Option<Tokens> {
+        self.usage.last
+    }
+
+    fn request_count(&self) -> usize {
+        self.usage.count()
+    }
+
+    fn keepalive_text(&self) -> Option<String> {
+        keepalive_label(&self.keepalive)
+    }
+
+    /// Pretend the route's cache was last touched `by_ms` ago (fixtures).
+    fn age_touch(&mut self, route: &(String, String), by_ms: i64) {
+        if let Some(touch) = self.touches.get_mut(route) {
+            touch.0 = cache_timer::now_ms() - by_ms;
+        }
+    }
+
     pub(in crate::panel) fn has_requests(&self) -> bool {
         self.usage.count() != 0
     }
 
     pub(in crate::panel) fn last_hit_rate(&self) -> Option<f32> {
+        if self.last_rewrite.is_some() {
+            // Not the 0% of a rewrite: the request before it, else the session.
+            return self
+                .before_last
+                .and_then(Tokens::percent)
+                .or_else(|| self.usage.session_hit_rate());
+        }
         self.usage.last_hit_rate()
     }
 
+    /// The latest request rewrote the cache by design: the footer reading is a
+    /// carried-over rate, not a measurement of that request.
+    pub(in crate::panel) fn last_was_rewrite(&self) -> bool {
+        self.last_rewrite.is_some()
+    }
+
     pub(in crate::panel) fn miss(&mut self, notice: &CacheMissNotice) {
+        if notice.is_expected_rewrite() {
+            self.last_rewrite = Some(notice.rewrite_phrase());
+        }
         self.misses.record(notice);
     }
 
@@ -202,9 +255,46 @@ impl Panel {
                 );
             }
         }
-        if let Some(touch) = self.cache_telemetry.touches.get_mut(&(provider, model)) {
-            touch.0 = cache_timer::now_ms() - if warning { 48 } else { 12 } * 60_000;
-        }
+        self.cache_telemetry
+            .age_touch(&(provider, model), if warning { 48 } else { 12 } * 60_000);
+    }
+}
+
+impl Panel {
+    /// The request right after a compaction: everything written, nothing read,
+    /// and the daemon's expected-rewrite notice for it.
+    pub(crate) fn apply_cache_rewrite_fixture(&mut self, cx: &mut Context<Self>) {
+        let provider = self.provider.clone().unwrap_or_else(|| "anthropic".into());
+        let model = self
+            .model
+            .clone()
+            .unwrap_or_else(|| "claude-opus-5-5".into());
+        self.apply(
+            &ApiEvent::RequestUsage {
+                session_id: self.session_id.clone(),
+                request_id: "cache-fixture-rewrite".into(),
+                provider,
+                model,
+                input: Some(4),
+                output: Some(95),
+                cache_read_input: Some(0),
+                cache_creation_input: Some(130_000),
+            },
+            cx,
+        );
+        self.apply(
+            &ApiEvent::KvCacheMiss {
+                session_id: self.session_id.clone(),
+                reason: "compaction".into(),
+                harness_caused: false,
+                missed_tokens: 130_000,
+                read_tokens: 0,
+                expected_tokens: 404_000,
+                documented_cause: Some("session_compaction".into()),
+                message: "KV cache refresh [session_compaction]".into(),
+            },
+            cx,
+        );
     }
 }
 
@@ -213,10 +303,19 @@ struct Misses {
     count: u64,
     tokens: u64,
     recent: VecDeque<CacheMissNotice>,
+    /// Expected rewrites (compaction, daily rollover) are counted on their own:
+    /// never as misses, so they neither alarm nor inflate the re-billed total.
+    rewrites: u64,
+    rewritten: u64,
 }
 
 impl Misses {
     fn record(&mut self, notice: &CacheMissNotice) {
+        if notice.is_expected_rewrite() {
+            self.rewrites = self.rewrites.saturating_add(1);
+            self.rewritten = self.rewritten.saturating_add(notice.missed_tokens);
+            return;
+        }
         self.count = self.count.saturating_add(1);
         self.tokens = self.tokens.saturating_add(notice.missed_tokens);
         self.recent.push_front(notice.clone());
@@ -319,26 +418,28 @@ impl Render for CacheTooltip {
             .child(usage_row(
                 "session",
                 "Session",
-                telemetry.usage.session,
-                telemetry.usage.count(),
+                telemetry.session_tokens(),
+                telemetry.request_count(),
+                None,
                 theme,
             ))
             .child(usage_row(
                 "last-request",
                 "Last request",
-                telemetry.usage.last,
+                telemetry.last_tokens(),
                 usize::from(telemetry.has_requests()),
+                telemetry.last_rewrite,
                 theme,
             ))
             .child(retention_row(
                 pill.map_or(view.facts, |pill| pill.facts),
                 theme,
             ))
-            .children(keepalive_label(&telemetry.keepalive).map(|text| {
+            .children(telemetry.keepalive_text().map(|text| {
                 meter::meter_detail(text.into(), theme)
                     .debug_selector(|| "panel-cache-keepalive".into())
             }))
-            .child(render_misses(&telemetry.misses, theme))
+            .child(telemetry.render_misses(theme))
             .child(meter::meter_detail(
                 "Requests and misses observed in this panel".into(),
                 theme,
@@ -390,10 +491,15 @@ fn usage_row(
     name: &str,
     tokens: Option<Tokens>,
     count: usize,
+    rewrite: Option<&'static str>,
     theme: &Palette,
 ) -> gpui::Div {
     let pct = tokens.and_then(Tokens::percent);
-    let value = pct.map_or_else(|| NOT_REPORTED.into(), |pct| format!("{pct:.0}% cached"));
+    // An expected rewrite is no 0% to alarm over: say what it was, in a neutral tone.
+    let value = match rewrite {
+        Some(phrase) => phrase.into(),
+        None => pct.map_or_else(|| NOT_REPORTED.into(), |pct| format!("{pct:.0}% cached")),
+    };
     let details = tokens.map(|tokens| {
         let (remainder, label) = tokens.remainder();
         format!(
@@ -408,7 +514,14 @@ fn usage_row(
         meter_ids(id, &value),
         name.into(),
         value,
-        pct.map(|pct| (pct, cache_color(pct, theme))),
+        pct.map(|pct| {
+            let color = if rewrite.is_some() {
+                theme.TEXT_FAINT
+            } else {
+                cache_color(pct, theme)
+            };
+            (pct, color)
+        }),
         details,
         theme,
     )
@@ -523,6 +636,23 @@ fn render_misses(misses: &Misses, theme: &Palette) -> gpui::Div {
                         .child(summary),
                 ),
         )
+        .children((misses.rewrites > 0).then(|| {
+            let noun = if misses.rewrites == 1 {
+                "expected rewrite"
+            } else {
+                "expected rewrites"
+            };
+            meter::meter_detail(
+                format!(
+                    "{} {noun} · {} written",
+                    misses.rewrites,
+                    amount(Some(misses.rewritten))
+                )
+                .into(),
+                theme,
+            )
+            .debug_selector(|| "panel-cache-rewrites".into())
+        }))
         .children(misses.recent.iter().enumerate().map(|(index, miss)| {
             let reason = miss.reason_label();
             meter::meter_detail(
@@ -721,5 +851,121 @@ mod tests {
         ] {
             assert!(vcx.debug_bounds(selector).is_some(), "missing {selector}");
         }
+    }
+
+    fn compaction_notice(missed_tokens: u64) -> CacheMissNotice {
+        CacheMissNotice {
+            reason: "compaction".into(),
+            harness_caused: false,
+            documented_cause: Some("session_compaction".into()),
+            missed_tokens,
+            expected_tokens: 404_000,
+            read_tokens: 0,
+            message: "KV cache refresh [session_compaction]".into(),
+        }
+    }
+
+    fn usage(id: &str, read: u64, written: u64, uncached: u64) -> ApiEvent {
+        ApiEvent::RequestUsage {
+            session_id: "s".into(),
+            request_id: id.into(),
+            provider: "anthropic".into(),
+            model: "claude-fable-5-2".into(),
+            input: Some(uncached),
+            output: Some(10),
+            cache_read_input: Some(read),
+            cache_creation_input: Some(written),
+        }
+    }
+
+    #[test]
+    fn an_expected_rewrite_is_never_a_miss_and_is_counted_on_its_own() {
+        let mut misses = Misses::default();
+        misses.record(&compaction_notice(130_000));
+        misses.record(&compaction_notice(90_000));
+        assert_eq!(
+            (misses.count, misses.tokens, misses.recent.len()),
+            (0, 0, 0)
+        );
+        assert_eq!((misses.rewrites, misses.rewritten), (2, 220_000));
+    }
+
+    #[test]
+    fn after_a_rewrite_the_footer_keeps_the_rate_before_it_until_the_next_request() {
+        let mut telemetry = CacheTelemetry::default();
+        telemetry.observe(&usage("warm", 9_800, 100, 100));
+        telemetry.observe(&usage("rewrite", 0, 130_000, 4));
+        assert_eq!(
+            telemetry.last_hit_rate(),
+            Some(0.0),
+            "unclassified it is a plain 0%"
+        );
+
+        telemetry.miss(&compaction_notice(130_000));
+        assert!(telemetry.last_was_rewrite());
+        assert_eq!(telemetry.last_hit_rate().map(f32::round), Some(98.0));
+        // No earlier request to carry: the session's rate stands in.
+        let mut first = CacheTelemetry::default();
+        first.observe(&usage("only", 0, 130_000, 4));
+        first.miss(&compaction_notice(130_000));
+        assert_eq!(first.last_hit_rate(), Some(0.0));
+
+        telemetry.observe(&usage("next", 130_000, 200, 100));
+        assert!(!telemetry.last_was_rewrite());
+        assert_eq!(telemetry.last_hit_rate().map(f32::round), Some(100.0));
+    }
+
+    #[gpui::test]
+    fn the_cache_card_says_rewritten_instead_of_a_zero_percent_miss(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut workspace =
+                crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+            workspace.push_test_panel("cache-rewrite", cx);
+            workspace
+        });
+        let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0).unwrap());
+        panel.update(vcx, |panel, cx| {
+            panel.apply_cache_card_fixture(false, cx);
+            panel.apply(&usage("compacted", 0, 130_000, 4), cx);
+            panel.apply(
+                &ApiEvent::KvCacheMiss {
+                    session_id: panel.session_id.clone(),
+                    reason: "compaction".into(),
+                    harness_caused: false,
+                    missed_tokens: 130_000,
+                    read_tokens: 0,
+                    expected_tokens: 404_000,
+                    documented_cause: Some("session_compaction".into()),
+                    message: "KV cache refresh [session_compaction]".into(),
+                },
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        assert!(
+            vcx.debug_bounds("panel-cache-label-83%").is_some(),
+            "the footer keeps the rate before the rewrite"
+        );
+        assert!(vcx.debug_bounds("panel-cache-label-0%").is_none());
+        let position = vcx
+            .debug_bounds("panel-cache")
+            .expect("cache pill")
+            .center();
+        vcx.simulate_mouse_move(position, None, Default::default());
+        vcx.run_until_parked();
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        vcx.run_until_parked();
+        for selector in [
+            "panel-cache-last-request-value-rewritten after compaction",
+            "panel-cache-rewrites",
+            "panel-cache-miss-2",
+        ] {
+            assert!(vcx.debug_bounds(selector).is_some(), "missing {selector}");
+        }
+        assert!(
+            vcx.debug_bounds("panel-cache-miss-3").is_none(),
+            "the rewrite is not listed as a miss"
+        );
     }
 }
