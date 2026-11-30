@@ -408,6 +408,7 @@ fn workspace_snapshot_round_trips_layout_focus_drafts_scroll_and_terminal_id() {
         hints_overlay: true,
         folder_picker_sets_default: false,
         folder_picker_dir: Some(PathBuf::from("/workspace/src")),
+        folder_picker_remote_host: None,
         folder_picker_error: Some("example".into()),
         folder_search: None,
         focus: FocusSnapshot::Panel(0),
@@ -538,6 +539,125 @@ fn sidebar_prefers_the_sdk_title_and_uses_the_session_animal_icon() {
         sidebar_session_title(&session),
         ("🐅", "Release planning".into())
     );
+}
+
+#[test]
+fn remote_sidebar_uses_source_session_animal_icon() {
+    let session = session_info(
+        &harness::remote_session_id(
+            "paired:0123456789abcdef0123456789abcdef",
+            "session_tigress_1234567890_deadbeef",
+        ),
+        Some("Release planning"),
+    );
+    assert_eq!(
+        sidebar_session_title(&session),
+        ("🐅", "Release planning".into())
+    );
+}
+
+#[test]
+fn remote_sidebar_limit_counts_roots_not_workers() {
+    let mut root = session_info("root", None);
+    root.updated_at_ms = Some(1);
+    let mut sessions = vec![root];
+    for n in 0..30 {
+        let mut worker = session_info(&format!("worker-{n}"), None);
+        worker.parent_session_id = Some("root".into());
+        worker.updated_at_ms = Some(n + 2);
+        sessions.push(worker);
+    }
+    assert_eq!(machine_sidebar_roots(&sessions), ["root"]);
+}
+
+#[gpui::test]
+fn remote_checklists_survive_local_catalog_refresh(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx) =
+        cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx));
+    let id = "paired://0123456789abcdef0123456789abcdef/session_fox_123_deadbeef";
+    workspace.update(vcx, |workspace, cx| {
+        workspace.apply(
+            Update::RemoteCatalogTodo {
+                session_id: id.into(),
+                rows: vec![
+                    ("one".into(), "completed".into()),
+                    ("two".into(), "pending".into()),
+                ],
+                unfinished: Some(crate::harness::UnfinishedSession {
+                    session_id: id.into(), title: "Remote".into(), working_dir: Some("/work".into()),
+                    todos: vec![crate::harness::UnfinishedTodo { content: "two".into(), status: "pending".into(), group: Some("lane".into()) }],
+                }),
+            },
+            cx,
+        );
+        workspace.apply(
+            Update::CatalogTodos(crate::harness::CatalogTodos::default()),
+            cx,
+        );
+        assert_eq!(workspace.sidebar_todo_progress.get(id), Some(&(1, 2)));
+        assert_eq!(workspace.catalog_tasks.rows.get(id).unwrap().len(), 2);
+        assert_eq!(workspace.unfinished_sessions.len(), 1);
+        assert_eq!(workspace.unfinished_sessions[0].session_id, id);
+        assert_eq!(workspace.unfinished_sessions[0].todos[0].group.as_deref(), Some("lane"));
+        workspace.apply(
+            Update::RemoteCatalogTodo {
+                session_id: id.into(),
+                rows: vec![],
+                unfinished: None,
+            },
+            cx,
+        );
+        assert!(!workspace.sidebar_todo_progress.contains_key(id));
+        workspace.apply(
+            Update::CatalogTodos(crate::harness::CatalogTodos::default()),
+            cx,
+        );
+        assert!(!workspace.sidebar_todo_progress.contains_key(id));
+        assert!(workspace.catalog_tasks.rows.get(id).unwrap().is_empty());
+        assert!(workspace.unfinished_sessions.is_empty());
+    });
+}
+
+#[gpui::test]
+fn remote_worker_facts_survive_local_refresh_and_replace_by_host(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx) =
+        cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx));
+    let host = "paired:0123456789abcdef0123456789abcdef";
+    let id = harness::remote_session_id(host, "session_fox_123_deadbeef");
+    workspace.update(vcx, |workspace, cx| {
+        let meta = jcode_sdk::WorkerMeta {
+            model: Some("remote-model".into()),
+            ..Default::default()
+        };
+        workspace.apply(
+            Update::MachineWorkerFacts {
+                host: host.into(),
+                workers: [(id.clone(), meta)].into(),
+            },
+            cx,
+        );
+        workspace.apply(
+            Update::WorkerFacts {
+                workers: Default::default(),
+            },
+            cx,
+        );
+        assert_eq!(
+            workspace
+                .worker_meta
+                .get(&id)
+                .and_then(|meta| meta.model.as_deref()),
+            Some("remote-model")
+        );
+        workspace.apply(
+            Update::MachineWorkerFacts {
+                host: host.into(),
+                workers: Default::default(),
+            },
+            cx,
+        );
+        assert!(!workspace.worker_meta.contains_key(&id));
+    });
 }
 
 #[gpui::test]
@@ -706,6 +826,7 @@ fn session_catalog_refresh_keeps_a_restored_open_session_in_the_sidebar(
                 hints_overlay: false,
                 folder_picker_sets_default: false,
                 folder_picker_dir: None,
+                folder_picker_remote_host: None,
                 folder_picker_error: None,
                 folder_search: None,
                 focus: FocusSnapshot::Workspace,

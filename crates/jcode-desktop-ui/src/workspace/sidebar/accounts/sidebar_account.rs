@@ -147,6 +147,17 @@ impl Workspace {
                                 )
                             }),
                     )
+                    .when_some(self.row_host(self.active_row), |el, host| {
+                        el.child(
+                            div()
+                                .debug_selector(|| "sidebar-account-machine".into())
+                                .max_w(px(80.0))
+                                .truncate()
+                                .text_size(px(11.0))
+                                .text_color(theme.TEXT)
+                                .child(machines::machine_label(host)),
+                        )
+                    })
                     // The avatar plus one icon and figure per provider. The
                     // account identity lives in the hover, so the block is
                     // usage at a glance instead of repeated identity.
@@ -154,13 +165,14 @@ impl Workspace {
                     // a long label or a narrow sidebar never stretches the pill.
                     .child(
                         div()
+                            .id("sidebar-quota-scroll")
                             .debug_selector(|| "sidebar-quota-strip".into())
                             .flex()
                             .flex_1()
                             .min_w_0()
                             .items_center()
                             .gap_1()
-                            .overflow_hidden()
+                            .overflow_x_scroll()
                             .whitespace_nowrap()
                             .children(self.render_sidebar_quota(cx)),
                     )
@@ -176,10 +188,11 @@ impl Workspace {
     /// configured credential, red at exhaustion, each with the same hover card
     /// it had in the composer bar. Clicking one opens the account picker.
     fn render_sidebar_quota(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        let Some(accounts) = cx.try_global::<crate::account_status::StatusAccounts>() else {
+        let host = self.row_host(self.active_row);
+        let Some(accounts) = crate::account_status::accounts_for_host(cx, host) else {
             return Vec::new();
         };
-        let chips = crate::panel::usage::quota_chips(&accounts.0);
+        let chips = crate::panel::usage::quota_chips(accounts);
         if chips.is_empty() {
             return Vec::new();
         }
@@ -193,19 +206,28 @@ impl Workspace {
             chips
                 .into_iter()
                 .map(|chip| {
-                    let id = format!("sidebar-quota-{}", chip.logo);
-                    let selector = id.clone();
+                    let id = format!(
+                        "sidebar-quota-{}-{}",
+                        chip.logo,
+                        chip.report_index.unwrap_or(0)
+                    );
+                    let selector = match chip.report_index {
+                        Some(index) if index > 0 => format!("sidebar-quota-{}-{index}", chip.logo),
+                        _ => format!("sidebar-quota-{}", chip.logo),
+                    };
                     let account = accounts
-                        .0
                         .iter()
                         .find(|account| account.id == chip.logo && account.status == "available")
                         .expect("quota chip has a matching account");
                     let mut tooltip = crate::panel::usage::quota_card(account, &chip);
                     // The daemon's icon for the login wins over the default.
-                    let icon = chip
-                        .account
-                        .as_deref()
-                        .and_then(|label| self.account_icon(&account.id, label));
+                    let reported_icon = chip.report_index
+                        .and_then(|i| account.usage_reports.get(i))
+                        .and_then(|report| report.identity.as_ref())
+                        .and_then(|identity| identity.icon.clone());
+                    let icon = reported_icon.or_else(|| chip.account.as_deref()
+                        .filter(|_| host.is_none())
+                        .and_then(|label| self.account_icon(&account.id, label)));
                     tooltip.icon.clone_from(&icon);
                     let color = match chip.percent {
                         Some(percent) if percent >= 70. => {
@@ -215,7 +237,7 @@ impl Workspace {
                     };
                     // A provider without a vendored mark gets its lettermark, as in
                     // every other list, never a blank or a box.
-                    let logo = match crate::accounts::logo(chip.logo) {
+                    let logo = match crate::accounts::logo(&chip.logo) {
                         Some(bytes) => gpui::svg()
                             .data(bytes)
                             .size(px(12.))
@@ -232,13 +254,8 @@ impl Workspace {
                         .id(gpui::SharedString::from(id))
                         .debug_selector(move || selector.clone())
                         .flex()
-                        // A percentage is short and always shown whole; only a
-                        // long money figure gives way (with an ellipsis), and
-                        // the strip clips what still does not fit.
-                        .when(chip.percent.is_some(), |el| el.flex_none())
-                        .when(chip.percent.is_none(), |el| {
-                            el.flex_shrink_1().min_w_0().overflow_hidden()
-                        })
+                        // Keep every chip whole and scroll the strip when needed.
+                        .flex_none()
                         .items_center()
                         .gap_1()
                         .h(px(22.))
@@ -269,7 +286,12 @@ impl Workspace {
                             }
                         }))
                         .children(icon.map(|icon| {
-                            let selector = format!("sidebar-quota-{}-icon", chip.logo);
+                            let selector = match chip.report_index {
+                                Some(index) if index > 0 => {
+                                    format!("sidebar-quota-{}-{index}-icon", chip.logo)
+                                }
+                                _ => format!("sidebar-quota-{}-icon", chip.logo),
+                            };
                             div()
                                 .debug_selector(move || selector.clone())
                                 .flex_none()
@@ -552,8 +574,8 @@ mod tests {
         for id in [
             "sidebar-quota-claude",
             "sidebar-quota-openai",
-            "sidebar-quota-opencode-go",
             "sidebar-quota-openrouter",
+            "sidebar-quota-opencode-go",
         ] {
             if let Some(chip) = vcx.debug_bounds(id) {
                 assert!(
@@ -589,10 +611,8 @@ mod tests {
             r#"{"providers":[{"id":"opencode-go","display_name":"OpenCode Go","status":"available"}]}"#,
         )
         .unwrap();
-        assert!(
-            crate::panel::usage::quota_chips(&accounts).is_empty(),
-            "a login with no reading"
-        );
+        let chips = crate::panel::usage::quota_chips(&accounts);
+        assert_eq!(chips[0].label(), "—", "a login with no reading is unknown");
         crate::accounts::merge_usage_for_tests(&mut accounts, usage);
         assert_eq!(crate::panel::usage::quota_chips(&accounts).len(), 1);
     }
@@ -636,6 +656,42 @@ mod tests {
             vcx.debug_bounds("panel-limits-tooltip-icon").is_some(),
             "the hover card names the login with its icon first"
         );
+    }
+
+    #[gpui::test]
+    fn multiple_logins_and_cursor_render_as_separate_chips(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"claude","status":"available","auth_kind":"OAuth"},{"id":"cursor","status":"available","display_name":"Cursor"}]}"#).unwrap();
+            crate::accounts::merge_usage_for_tests(&mut accounts, r#"{"providers":[
+                {"provider_name":"Anthropic (Claude)","limits":[{"name":"Weekly","usage_percent":41.0}],"extra_info":[["Account label","claude-otter"]]},
+                {"provider_name":"Anthropic (Claude)","limits":[],"extra_info":[["Account label","claude-fox"]],"credits":{"state":"known","summary":"$194.13 left"}},
+                {"provider_name":"Cursor Team","limits":[{"name":"Included","usage_percent":38.0}]}
+            ]}"#);
+            cx.set_global(crate::account_status::StatusAccounts(accounts));
+        });
+        let (_workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut w = crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+            w.sidebar_custom_width = 400.0;
+            w.set_test_routing_view(claude_view(&["claude-otter", "claude-fox"]));
+            w
+        });
+        vcx.run_until_parked();
+        let first = vcx
+            .debug_bounds("sidebar-quota-claude")
+            .expect("subscription chip");
+        let second = vcx
+            .debug_bounds("sidebar-quota-claude-1")
+            .expect("credits chip");
+        assert!(second.left() >= first.right());
+        assert!(vcx.debug_bounds("sidebar-quota-claude-icon").is_some());
+        assert!(vcx.debug_bounds("sidebar-quota-claude-1-icon").is_some());
+        assert!(vcx.debug_bounds("sidebar-quota-cursor").is_some());
+        vcx.update(|window, cx| window.simulate_mouse_move(second.center(), cx));
+        vcx.run_until_parked();
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("panel-limits-tooltip-icon").is_some());
     }
 
     #[test]

@@ -14,7 +14,11 @@ use gpui::{App, Global};
 
 /// Environment forwarded from a launching process to its window. Only
 /// window-scoped settings belong here, never credentials or process config.
-pub const FORWARDED_ENV: &[&str] = &["JCODE_DESKTOP_WORKING_DIR", "JCODE_DESKTOP_STATE"];
+pub const FORWARDED_ENV: &[&str] = &[
+    "JCODE_DESKTOP_WORKING_DIR",
+    "JCODE_DESKTOP_STATE",
+    "JCODE_DESKTOP_NEW_SESSION_HOST",
+];
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WindowLaunch {
@@ -170,5 +174,17 @@ mod tests {
         assert_eq!(decoded.var("JCODE_DESKTOP_WORKING_DIR"), Some("/tmp/a=b"));
         assert_eq!(WindowLaunch::decode(b"x:bad\0"), None);
         assert_eq!(WindowLaunch::decode(b""), Some(WindowLaunch::default()));
+    }
+
+    #[test]
+    fn new_session_destination_is_scoped_to_each_launch() {
+        for host in ["", "paired:0123456789abcdef0123456789abcdef"] {
+            let launch = WindowLaunch::from_parts(
+                ["--single-panel"],
+                [("JCODE_DESKTOP_NEW_SESSION_HOST".into(), host.into())],
+            );
+            let decoded = WindowLaunch::decode(&launch.encode()).unwrap();
+            assert_eq!(decoded.var("JCODE_DESKTOP_NEW_SESSION_HOST"), Some(host));
+        }
     }
 }

@@ -523,13 +523,14 @@ pub(crate) struct QuotaWindow {
 pub(crate) struct RouteQuota {
     pub windows: Vec<QuotaWindow>,
     pub banked_resets: u64,
-    /// `$12.34` balance or spend, only when no window is reported.
+    /// Credit summary, balance or spend, only when no window is reported.
     pub money: Option<String>,
+    pub billing_reset: Option<String>,
 }
 
 impl RouteQuota {
     pub(crate) fn is_empty(&self) -> bool {
-        self.windows.is_empty() && self.banked_resets == 0 && self.money.is_none()
+        self.windows.is_empty() && self.banked_resets == 0 && self.money.is_none() && self.billing_reset.is_none()
     }
 }
 
@@ -556,12 +557,26 @@ fn first_usd(text: &str) -> Option<String> {
 
 /// The quota of the credential `provider`/`api_method` bills against. A route
 /// pinned to one OAuth login shows that login's report, never another's.
-pub(crate) fn route_quota(
+pub(crate) fn route_quota_for_account(
     accounts: &[crate::accounts::Account],
     provider: &str,
     api_method: &str,
+    route_account: Option<&str>,
 ) -> RouteQuota {
-    let (id, login) = route_credential(provider, api_method);
+    let (mut id, mut login) = route_credential(provider, api_method);
+    if let Some(account) = route_account {
+        let (provider, label) = account.split_once(':').map_or((account, None), |(provider, label)| (provider, Some(label)));
+        if provider.is_empty() || label == Some("") {
+            return RouteQuota::default();
+        }
+        let same_provider = id == provider;
+        id = provider.to_owned();
+        if let Some(label) = label {
+            login = Some(label.to_owned());
+        } else if !same_provider {
+            login = None;
+        }
+    }
     let Some(account) = accounts
         .iter()
         .find(|account| account.id == id && account.available())
@@ -572,10 +587,16 @@ pub(crate) fn route_quota(
         Some(login) => account
             .usage_reports
             .iter()
-            .find(|report| report.account_label.as_deref() == Some(login.as_str())),
+            .find(|report| report.account_label.as_deref() == Some(login.as_str())
+                || report.provider_name.rsplit_once(" (API key) [").and_then(|(_, suffix)| suffix.strip_suffix(']')) == Some(login.as_str())),
         None => account.active_report(),
     };
+    let credit_billed = report.is_some_and(|report| {
+        report.identity.as_ref().is_some_and(|identity| identity.kind == crate::accounts::LoginKind::Credits)
+            || (id == "cursor" && report.credits.is_some())
+    });
     let limits = match (&login, report) {
+        (_, Some(_)) if credit_billed => &[],
         (_, Some(report)) => report.limits.as_slice(),
         (None, None) => account.active_limits().unwrap_or_default(),
         (Some(_), None) => &[],
@@ -591,24 +612,40 @@ pub(crate) fn route_quota(
         .collect();
     let banked_resets = report
         .and_then(|report| report.banked_reset.as_ref())
+        .filter(|_| !credit_billed)
         .map_or(0, |reset| reset.available_count);
     let money = if windows.is_empty() {
         let info = report.map_or(&[][..], |report| report.extra_info.as_slice());
-        ["Balance", "Local spend (this machine)", "Today"]
-            .iter()
-            .find_map(|key| {
-                info.iter()
-                    .find(|(name, _)| name == key)
-                    .and_then(|(_, value)| first_usd(value))
-            })
+        report
+            .and_then(|report| report.credits.as_ref())
+            .filter(|credits| credits.known && credits.summary != "unknown")
+            .map(|credits| credits.cycle_summary().unwrap_or_else(|| credits.summary.clone()))
+            .or_else(|| (!credit_billed).then(|| {
+                ["Balance", "Local spend (this machine)", "Today"]
+                    .iter()
+                    .find_map(|key| {
+                        info.iter()
+                            .find(|(name, _)| name == key)
+                            .and_then(|(_, value)| first_usd(value))
+                    })
+            }).flatten())
     } else {
         None
     };
+    let billing_reset = if credit_billed {
+        report.and_then(|report| report.credits.as_ref()).and_then(|credits| credits.resets_at.clone())
+    } else { None };
     RouteQuota {
         windows,
         banked_resets,
         money,
+        billing_reset,
     }
+}
+
+#[cfg(test)]
+fn route_quota(accounts: &[crate::accounts::Account], provider: &str, api_method: &str) -> RouteQuota {
+    route_quota_for_account(accounts, provider, api_method, None)
 }
 
 pub(super) fn header_parts(model: &str, details: &HashMap<String, ModelDetails>) -> HeaderParts {
@@ -956,6 +993,78 @@ mod tests {
                 .collect(),
             banked_reset: None,
         }
+    }
+
+    #[test]
+    fn cursor_and_enterprise_credit_only_quotas_are_visible() {
+        let mut cursor = report("Cursor Team", None, &[], &[]);
+        cursor.credits = Some(crate::accounts::Credits {
+            known: true,
+            summary: "on-demand $12.00 of $50.00".into(),
+            used_fraction: None,
+            resets_at: None,
+            used: None,
+            limit: None,
+            balance: None,
+            unit: None,
+        });
+        let mut chatgpt = report("OpenAI (ChatGPT)", None, &[], &[]);
+        chatgpt.credits = Some(crate::accounts::Credits {
+            known: true,
+            summary: "450 credits left".into(),
+            used_fraction: None,
+            resets_at: None,
+            used: None,
+            limit: None,
+            balance: None,
+            unit: None,
+        });
+        let accounts = [
+            account("cursor", vec![cursor]),
+            account("openai", vec![chatgpt]),
+        ];
+        assert_eq!(
+            route_quota(&accounts, "Cursor", "cursor").money.as_deref(),
+            Some("on-demand $12.00 of $50.00")
+        );
+        assert_eq!(
+            route_quota(&accounts, "OpenAI", "openai-oauth")
+                .money
+                .as_deref(),
+            Some("450 credits left")
+        );
+        let cursor = account(
+            "cursor",
+            vec![report("Cursor Team", None, &[("Included", 40., "20d")], &[])],
+        );
+        let quota = route_quota(&[cursor], "Cursor", "cursor");
+        assert_eq!(quota.windows[0].name, "Included");
+        assert_eq!(quota.windows[0].used, 40.);
+    }
+
+    #[test]
+    fn route_account_selects_business_cycle_not_active_personal_windows() {
+        let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"openai","status":"available"},{"id":"cursor","status":"available"}]}"#).unwrap();
+        crate::accounts::merge_usage_for_tests(&mut accounts, r#"{"providers":[
+            {"provider_name":"OpenAI (ChatGPT)","account":{"label":"personal","display_name":"Personal","kind":"subscription","active":true},"limits":[{"name":"7-day window","usage_percent":53}]},
+            {"provider_name":"OpenAI (ChatGPT)","account":{"label":"business","display_name":"Business","kind":"credits","active":false},"limits":[{"name":"7-day window","usage_percent":53}],"credits":{"state":"known","unit":"credits","balance":0,"used":125.5,"limit":2500,"summary":"0 credits left · 125.5 of 2500 credits used","resets_at":"2026-12-01T00:00:00Z"}},
+            {"provider_name":"Cursor Team","account":{"label":"work","display_name":"Team","kind":"subscription","active":true},"limits":[{"name":"Included","usage_percent":0.6}],"credits":{"state":"known","unit":"usd","used":2.25,"limit":90,"summary":"$2.25 of $90.00 used","resets_at":"2026-12-01T00:00:00Z"}}
+        ]}"#);
+        let business = route_quota_for_account(&accounts, "OpenAI", "openai-oauth", Some("openai:business"));
+        assert!(business.windows.is_empty());
+        assert_eq!(business.money.as_deref(), Some("125.50 of 2500.00 credits used"));
+        assert_eq!(business.billing_reset.as_deref(), Some("2026-12-01T00:00:00Z"));
+        let personal = route_quota_for_account(&accounts, "OpenAI", "openai-oauth", Some("openai:personal"));
+        assert_eq!(personal.windows[0].used, 53.);
+        assert!(personal.billing_reset.is_none());
+        assert_eq!(route_quota_for_account(&accounts, "OpenAI", "openai-oauth@business", Some("openai")), business);
+        assert!(route_quota_for_account(&accounts, "OpenAI", "openai-oauth", Some("openai:missing")).is_empty());
+        let cursor = route_quota_for_account(&accounts, "Cursor", "cursor", Some("cursor:work"));
+        assert!(cursor.windows.is_empty());
+        assert_eq!(cursor.money.as_deref(), Some("$2.25 of $90.00 used"));
+        assert_eq!(cursor.billing_reset.as_deref(), Some("2026-12-01T00:00:00Z"));
+        assert_eq!(route_quota_for_account(&accounts, "Cursor", "cursor", Some("cursor")), cursor);
+        assert!(route_quota_for_account(&accounts, "Cursor", "cursor", Some("other")).is_empty());
     }
 
     #[test]

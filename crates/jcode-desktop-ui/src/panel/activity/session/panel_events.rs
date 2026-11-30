@@ -1,6 +1,7 @@
 //! Applying the runtime's events to a panel: the one place a streamed event
 //! becomes transcript rows, footer state and follow-up work.
 use super::*;
+use jcode_sdk::api::ContextOccupancySource;
 
 impl Panel {
     pub(crate) fn apply_event(&mut self, event: &ApiEvent, cx: &mut Context<Self>) {
@@ -470,7 +471,6 @@ impl Panel {
                     // transcript until the next provider report; adopt the
                     // daemon's measured post-compaction size now.
                     if let Some(post_tokens) = post_tokens {
-                        self.context_tokens = Some(*post_tokens);
                         self.set_compacted_context_estimate(*post_tokens);
                     }
                     if matches!(trigger.as_deref(), None | Some("manual")) {
@@ -559,7 +559,6 @@ impl Panel {
                 }
             }
             ApiEvent::TurnDone { .. } => {
-                self.refresh_context_usage(cx);
                 self.reconcile_reconnect_response();
                 self.flush_reasoning();
                 self.flush_streaming();
@@ -800,24 +799,28 @@ impl Panel {
             }
             ApiEvent::TokenUsage {
                 input,
+                output,
                 cache_read_input,
                 cache_creation_input,
                 ..
             } => {
-                self.context_tokens =
-                    Some(jcode_base::compaction::effective_context_tokens_from_usage(
-                        self.provider.as_deref().unwrap_or_default(),
-                        *input,
-                        *cache_read_input,
-                        *cache_creation_input,
-                    ));
+                let tokens = jcode_base::compaction::effective_context_tokens_from_usage(
+                    self.provider.as_deref().unwrap_or_default(),
+                    *input,
+                    *cache_read_input,
+                    *cache_creation_input,
+                );
+                self.note_context_usage(tokens, *output);
             }
             // The daemon replays the persisted prompt occupancy when a session
             // attaches. It describes a request that completed before this
             // attachment, so it is context state only: no turn stats, no cost,
             // and no effect on the live stream counters.
             ApiEvent::ContextOccupancy { prompt_tokens, .. } => {
-                self.context_tokens = Some(*prompt_tokens);
+                self.note_context_occupancy(
+                    *prompt_tokens,
+                    ContextOccupancySource::HistoricalReport,
+                );
             }
             ApiEvent::ContextCapChanged { .. } => self.refresh_context_usage(cx),
             ApiEvent::RequestUsage { .. } | ApiEvent::CacheKeepalive { .. } => {

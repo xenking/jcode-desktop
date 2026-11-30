@@ -171,6 +171,21 @@ pub(super) fn run_with_transports(
                     let _ = updates.send(Update::RemoteSessions { request_id, result });
                 });
             }
+            Command::ListRemoteProjectDirectories {
+                host,
+                directory,
+                request_id,
+            } => {
+                let transports = transports.clone();
+                let updates = updates.clone();
+                std::thread::spawn(move || {
+                    let result = transports
+                        .connect(&host)
+                        .and_then(|client| client.list_project_directories(&directory))
+                        .map_err(|error| error.to_string());
+                    let _ = updates.send(Update::RemoteProjectDirectories { request_id, result });
+                });
+            }
             Command::CreateRemoteSession {
                 host,
                 working_dir,
@@ -633,6 +648,99 @@ pub(super) fn run_with_transports(
                             client.todo_state(&address.session_id).ok()
                         });
                         let _ = reply.try_send(snapshot);
+                    });
+            }
+            Command::ListDirectory {
+                session_id,
+                expected_root,
+                path,
+                reply,
+            } => {
+                let transports = transports.clone();
+                let _ = std::thread::Builder::new()
+                    .name("jcode-bridge-list-directory".into())
+                    .spawn(move || {
+                        let result = (|| {
+                            let address = remote::SessionAddress::parse(&session_id)?;
+                            let client = match &address.host {
+                                Some(host) => transports.connect(host),
+                                None => connect("file-list"),
+                            }
+                            .map_err(|error| error.to_string())?;
+                            let attached = client
+                                .attach_session(&address.session_id)
+                                .map_err(|error| error.to_string())?;
+                            if attached.working_dir.as_deref() != Some(expected_root.as_str()) {
+                                let _ = client.detach_session(&address.session_id);
+                                return Err("The session working directory changed; reopen the file browser".to_owned());
+                            }
+                            let result = client
+                                .request(jcode_sdk::api::ApiRequest::ListDirectory {
+                                    session_id: address.session_id.clone(),
+                                    path,
+                                })
+                                .map_err(|error| error.to_string())
+                                .and_then(|frame| match frame.event {
+                                    jcode_sdk::ApiEvent::DirectoryEntries {
+                                        truncated: true,
+                                        ..
+                                    } => {
+                                        Err("Directory contains too many entries to display"
+                                            .to_owned())
+                                    }
+                                    jcode_sdk::ApiEvent::DirectoryEntries { entries, .. } => {
+                                        Ok(entries)
+                                    }
+                                    jcode_sdk::ApiEvent::Error { message, .. } => Err(message),
+                                    _ => Err("Unexpected directory listing response".to_owned()),
+                                });
+                            let _ = client.detach_session(&address.session_id);
+                            result
+                        })();
+                        let _ = reply.try_send(result);
+                    });
+            }
+            Command::ReadFile {
+                session_id,
+                expected_root,
+                path,
+                reply,
+            } => {
+                let transports = transports.clone();
+                let _ = std::thread::Builder::new()
+                    .name("jcode-bridge-read-file".into())
+                    .spawn(move || {
+                        let result = (|| {
+                            let address = remote::SessionAddress::parse(&session_id)?;
+                            let client = match &address.host {
+                                Some(host) => transports.connect(host),
+                                None => connect("file-read"),
+                            }
+                            .map_err(|error| error.to_string())?;
+                            let attached = client
+                                .attach_session(&address.session_id)
+                                .map_err(|error| error.to_string())?;
+                            if attached.working_dir.as_deref() != Some(expected_root.as_str()) {
+                                let _ = client.detach_session(&address.session_id);
+                                return Err(
+                                    "The session working directory changed; reopen the file"
+                                        .to_owned(),
+                                );
+                            }
+                            let result = client
+                                .read_file(&address.session_id, &path, Some(2 * 1024 * 1024))
+                                .map_err(|error| error.to_string())
+                                .and_then(|file| {
+                                    if file.truncated {
+                                        Err("File exceeds the preview size limit".to_owned())
+                                    } else {
+                                        Ok(file.content)
+                                    }
+                                });
+                            let _ = client.detach_session(&address.session_id);
+                            result
+                        })();
+                        let _ = reply.try_send(result);
                     });
             }
             Command::ReadContextBreakdown { target, reply } => {

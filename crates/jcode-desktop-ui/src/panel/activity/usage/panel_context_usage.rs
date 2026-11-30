@@ -14,6 +14,7 @@ pub(super) struct State {
     refresh_queued: bool,
     primed: bool,
     meter: Option<ContextMeter>,
+    occupancy: Option<(u64, ContextOccupancySource)>,
     breakdown: Option<ContextBreakdown>,
     action: ActionState,
     shake_supported: Option<bool>,
@@ -63,6 +64,11 @@ impl ContextDisplay {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn occupied_tokens(&self) -> Option<u64> {
+        self.meter.occupied_tokens
+    }
+
     fn scale(&self) -> Option<u64> {
         self.threshold().or_else(|| {
             self.meter
@@ -74,6 +80,14 @@ impl ContextDisplay {
 }
 
 impl State {
+    pub(super) fn new(historical_tokens: Option<u64>) -> Self {
+        Self {
+            occupancy: historical_tokens
+                .map(|tokens| (tokens, ContextOccupancySource::HistoricalReport)),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn is_open(&self) -> bool {
         self.open
     }
@@ -220,7 +234,7 @@ fn action_forecast_label(action: Action, forecast: ContextActionForecast) -> Opt
                 (Action::Shake, ContextActionStatus::NoEligible) => "No eligible outputs",
                 (_, ContextActionStatus::NoEligible) => "Nothing eligible",
                 (_, ContextActionStatus::Unsupported) => "Unsupported",
-                (_, ContextActionStatus::Busy) => "Busy",
+                (_, ContextActionStatus::Busy) => "Runtime busy",
                 (_, ContextActionStatus::SavingsUnknown) => "Savings unknown",
                 (_, ContextActionStatus::Unknown) => "Not inspected",
             }
@@ -287,7 +301,7 @@ mod action_forecast_tests {
         for (status, label) in [
             (ContextActionStatus::NoEligible, "Nothing eligible"),
             (ContextActionStatus::Unsupported, "Unsupported"),
-            (ContextActionStatus::Busy, "Busy"),
+            (ContextActionStatus::Busy, "Runtime busy"),
             (ContextActionStatus::SavingsUnknown, "Savings unknown"),
             (ContextActionStatus::Unknown, "Not inspected"),
         ] {
@@ -404,6 +418,7 @@ impl Panel {
 
     fn context_action_enabled(&self, action: Action) -> bool {
         self.context_can_mutate()
+            && !self.context_runtime_busy(action)
             && !matches!(
                 self.context_usage.action,
                 ActionState::WaitingForBreakdown(_)
@@ -413,6 +428,20 @@ impl Panel {
                     | ActionState::ConfirmShake(_)
             )
             && (action == Action::Compact || self.context_usage.shake_supported != Some(false))
+    }
+
+    fn context_runtime_busy(&self, action: Action) -> bool {
+        self.context_usage
+            .breakdown
+            .as_ref()
+            .and_then(|snapshot| snapshot.action_forecast)
+            .is_some_and(|forecast| {
+                let status = match action {
+                    Action::Compact => forecast.compact_status,
+                    Action::Shake => forecast.shake_status,
+                };
+                status == Some(ContextActionStatus::Busy)
+            })
     }
 
     fn context_can_mutate(&self) -> bool {
@@ -585,6 +614,8 @@ impl Panel {
         let bridge = self.bridge.clone();
         let session_id = self.session_id.clone();
         let model = self.model.clone();
+        let started_active = self.activity_active();
+        let occupancy_at_start = self.context_usage.occupancy;
         self.context_usage.read = Some(cx.spawn(async move |panel, cx| {
             let inspection = bridge.read_context_breakdown(target).await;
             let _ = panel.update(cx, |panel, cx| {
@@ -607,6 +638,16 @@ impl Panel {
                         && (meter.state != ContextMeterState::Unavailable
                             || panel.context_usage.meter.is_none())
                     {
+                        // A disk fallback or a read that overlaps a turn can
+                        // still provide policy, but must not replace live usage.
+                        if meter.state == ContextMeterState::Live
+                            && meter.occupied_tokens.is_some()
+                            && !started_active
+                            && !panel.activity_active()
+                            && panel.context_usage.occupancy == occupancy_at_start
+                        {
+                            panel.context_usage.occupancy = None;
+                        }
                         panel.context_usage.meter = Some(meter.clone());
                     }
                     if panel.context_usage.is_open() && !summary_only {
@@ -616,7 +657,10 @@ impl Panel {
                 panel.context_usage.shake_supported = Some(inspection.shake_supported);
                 if let ActionState::WaitingForBreakdown(action) = panel.context_usage.action {
                     panel.context_usage.action = ActionState::Idle;
-                    if panel.context_usage.open && panel.context_can_mutate() {
+                    if panel.context_usage.open
+                        && panel.context_can_mutate()
+                        && !panel.context_runtime_busy(action)
+                    {
                         if action == Action::Shake && !inspection.shake_supported {
                             panel.context_usage.action = ActionState::Finished {
                                 label: "This runtime does not support manual Shake tools.".into(),
@@ -645,26 +689,38 @@ impl Panel {
         self.context_usage.breakdown = None;
         self.context_usage.read = None;
         self.context_usage.refresh_queued = false;
-        self.context_tokens = None;
+        self.context_usage.occupancy = None;
+    }
+
+    pub(super) fn note_context_usage(&mut self, tokens: u64, output: u64) {
+        // Compaction also emits a synthetic input-only usage report for older clients.
+        if tokens > 0
+            && (output != 0
+                || self.context_usage.occupancy
+                    != Some((tokens, ContextOccupancySource::CompactionEstimate)))
+        {
+            self.note_context_occupancy(tokens, ContextOccupancySource::ProviderReported);
+        }
+    }
+
+    pub(super) fn note_context_occupancy(&mut self, tokens: u64, source: ContextOccupancySource) {
+        self.context_usage.occupancy = Some((tokens, source));
     }
 
     pub(super) fn set_compacted_context_estimate(&mut self, post_tokens: u64) {
         self.context_usage.breakdown = None;
         self.context_usage.read = None;
         self.context_usage.refresh_queued = false;
-        if let Some(meter) = &mut self.context_usage.meter {
-            meter.occupied_tokens = Some(post_tokens);
-            meter.source = ContextOccupancySource::CompactionEstimate;
-            meter.measured_at_ms = None;
-            meter.route = None;
-        }
+        self.note_context_occupancy(post_tokens, ContextOccupancySource::CompactionEstimate);
     }
 
     pub(super) fn context_display(&self) -> ContextDisplay {
-        let meter = self.context_usage.meter.clone().unwrap_or_else(|| {
+        let mut meter = self.context_usage.meter.clone().unwrap_or_else(|| {
             let occupied = self
-                .context_tokens
-                .or_else(|| self.context_usage.breakdown.as_ref()?.total_tokens);
+                .context_usage
+                .breakdown
+                .as_ref()
+                .and_then(|snapshot| snapshot.total_tokens);
             ContextMeter {
                 occupied_tokens: occupied,
                 source: if occupied.is_some() {
@@ -676,6 +732,12 @@ impl Panel {
                 ..ContextMeter::default()
             }
         });
+        if let Some((tokens, source)) = self.context_usage.occupancy {
+            meter.occupied_tokens = Some(tokens);
+            meter.source = source;
+            meter.measured_at_ms = None;
+            meter.route = None;
+        }
         ContextDisplay { meter }
     }
 
@@ -1020,7 +1082,13 @@ impl Panel {
     }
 
     fn context_action_forecast(&self, action: Action) -> Option<String> {
-        if self.context_usage.read.is_some() {
+        if self.context_usage.compacting {
+            return Some("Compaction in progress".into());
+        }
+        if self.activity_active() {
+            return Some("Turn in progress".into());
+        }
+        if self.context_usage.read.is_some() && !self.context_runtime_busy(action) {
             return None;
         }
         let forecast = self

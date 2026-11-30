@@ -109,9 +109,9 @@ impl Panel {
             .as_deref()
             .filter(|dir| !screenshot_mode && !dir.is_empty())
             .map(|dir| (location_label(dir), dir.to_owned()));
-        let can_switch_location = remote_machine.is_none() && self.offers_directory_switch();
+        let can_switch_location = self.offers_directory_switch() || remote_machine.is_some();
         let location = location.or_else(|| {
-            (can_switch_location && self.session_deferred() && !screenshot_mode)
+            (can_switch_location && (self.session_deferred() || remote_machine.is_some()) && !screenshot_mode)
                 .then(|| ("Choose folder".into(), "Choose a working folder".into()))
         });
         let workers_pill = self.render_swarm_indicator(cx);
@@ -286,8 +286,6 @@ impl Panel {
                             .tooltip(move |_, cx| {
                                 cx.new(|_| LocationTooltip(full_path.clone())).into()
                             })
-                            // The folder browser reads this computer's disk,
-                            // so only local sessions offer the switch.
                             .when(can_switch_location, |el| {
                                 el.cursor_pointer()
                                     .hover(|el| el.bg(theme.chip_active_background()))
@@ -334,6 +332,7 @@ impl Panel {
         let picker_open = self.picker_search.is_some();
         let hide_voice = picker_open && !self.input.read(cx).has_user_draft();
         self.input.update(cx, |input, cx| {
+            input.account_session_id.clone_from(&self.session_id);
             input.set_external_picker_open(picker_open, cx)
         });
         div()

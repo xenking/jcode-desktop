@@ -67,6 +67,20 @@ pub enum Update {
         host: String,
         result: Result<Vec<SessionInfo>, String>,
     },
+    /// A paired session's durable checklist, addressed in the machine namespace.
+    RemoteCatalogTodo {
+        session_id: String,
+        rows: Vec<(String, String)>,
+        unfinished: Option<UnfinishedSession>,
+    },
+    MachineWorkerFacts {
+        host: String,
+        workers: HashMap<String, jcode_sdk::WorkerMeta>,
+    },
+    MachineAccounts {
+        host: String,
+        accounts: Option<Vec<crate::accounts::Account>>,
+    },
     MachineState {
         host: Option<String>,
         event: MachineStateEvent,
@@ -96,6 +110,10 @@ pub enum Update {
     RemoteSessions {
         request_id: u64,
         result: Result<Vec<SessionInfo>, String>,
+    },
+    RemoteProjectDirectories {
+        request_id: u64,
+        result: Result<Vec<String>, String>,
     },
     /// The runtime is up and reachable.
     Connected,
@@ -369,6 +387,11 @@ pub enum Command {
         host: String,
         request_id: u64,
     },
+    ListRemoteProjectDirectories {
+        host: String,
+        directory: String,
+        request_id: u64,
+    },
     /// Open a dedicated connection for this session (attach + stream).
     Watch {
         session_id: String,
@@ -536,6 +559,18 @@ pub enum Command {
     ReadTodoSnapshot {
         session_id: String,
         reply: async_channel::Sender<Option<jcode_sdk::todo::TodoSnapshot>>,
+    },
+    ListDirectory {
+        session_id: String,
+        expected_root: String,
+        path: String,
+        reply: async_channel::Sender<Result<Vec<jcode_sdk::api::DirectoryEntry>, String>>,
+    },
+    ReadFile {
+        session_id: String,
+        expected_root: String,
+        path: String,
+        reply: async_channel::Sender<Result<String, String>>,
     },
     ReadContextBreakdown {
         target: ContextBreakdownTarget,

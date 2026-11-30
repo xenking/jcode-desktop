@@ -497,11 +497,17 @@ impl Render for Panel {
             let response_viewport_height = (self.transcript_list.viewport_bounds().size.height
                 - px(dock_pad + prompt::PROMPT_TOP_PADDING))
             .max(px(1.));
-            let file_links = self
-                .working_dir
-                .as_deref()
-                .filter(|_| !crate::harness::is_remote_session(&self.session_id))
-                .map(|base| markdown::FileLinkHandler::for_transcript(PathBuf::from(base)));
+            let file_links = self.working_dir.as_deref().map(|base| {
+                markdown::FileLinkHandler::for_transcript(
+                    PathBuf::from(base),
+                    crate::harness::is_remote_session(&self.session_id).then(|| {
+                        crate::ui_actions::RemoteFileSource {
+                            session_id: self.session_id.clone(),
+                            root: PathBuf::from(base),
+                        }
+                    }),
+                )
+            });
             transcript_shell
                 .child(
                     list(

@@ -11,6 +11,27 @@ use crate::theme::Palette;
 pub(crate) struct StatusAccounts(pub Vec<Account>);
 impl gpui::Global for StatusAccounts {}
 
+/// Account snapshots from paired machines, keyed by their transport host id.
+#[derive(Clone, Default)]
+pub(crate) struct RemoteStatusAccounts(pub std::collections::HashMap<String, Vec<Account>>);
+impl gpui::Global for RemoteStatusAccounts {}
+
+pub(crate) fn accounts_for_host<'a>(
+    cx: &'a gpui::App,
+    host: Option<&str>,
+) -> Option<&'a [Account]> {
+    match host {
+        None => cx
+            .try_global::<StatusAccounts>()
+            .map(|accounts| accounts.0.as_slice()),
+        Some(host) => cx
+            .try_global::<RemoteStatusAccounts>()?
+            .0
+            .get(host)
+            .map(Vec::as_slice),
+    }
+}
+
 /// Green until 70% used, amber from 70%, red from 90%: the info widget's
 /// ramp (amber at 30% left, red at 10% left), rounded on the used side first.
 pub(crate) fn usage_color(used: f32, theme: &Palette) -> gpui::Rgba {
@@ -45,6 +66,29 @@ pub(crate) fn configured_usage_reading(used: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn remote_hosts_never_fall_back_to_local_accounts(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let local =
+                crate::accounts::parse(r#"{"providers":[{"id":"local","status":"available"}]}"#)
+                    .unwrap();
+            let work =
+                crate::accounts::parse(r#"{"providers":[{"id":"work","status":"available"}]}"#)
+                    .unwrap();
+            cx.set_global(StatusAccounts(local));
+            cx.set_global(RemoteStatusAccounts(std::collections::HashMap::from([(
+                "paired:work".into(),
+                work,
+            )])));
+            assert_eq!(accounts_for_host(cx, None).unwrap()[0].id, "local");
+            assert_eq!(
+                accounts_for_host(cx, Some("paired:work")).unwrap()[0].id,
+                "work"
+            );
+            assert!(accounts_for_host(cx, Some("paired:missing")).is_none());
+        });
+    }
 
     #[test]
     fn a_ten_percent_reading_says_what_the_info_widget_says() {

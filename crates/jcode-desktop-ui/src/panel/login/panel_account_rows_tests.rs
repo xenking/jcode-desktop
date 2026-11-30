@@ -98,7 +98,7 @@ fn each_login_shows_its_own_balance_and_leaves_out_what_the_provider_cannot_pric
     // The credits seat shows its balance, not "today n/a · lifetime n/a".
     assert_eq!(
         usage("claude-panda").as_deref(),
-        Some("$194.13 left · $105.87 of $300.00 used · today $0.00 · lifetime $0.00 (est.)")
+        Some("$194.13 left · $105.87 of $300.00 used")
     );
     assert_eq!(
         usage("openai-otter").as_deref(),
@@ -109,6 +109,18 @@ fn each_login_shows_its_own_balance_and_leaves_out_what_the_provider_cannot_pric
         usage("claude-fox").as_deref(),
         Some("today $6.28 · lifetime $16.38 (est.)")
     );
+}
+
+#[test]
+fn credit_only_enterprise_login_and_chatgpt_have_connected_badges() {
+    let rows = rows();
+    for label in ["claude-panda", "openai-otter"] {
+        let row = rows
+            .iter()
+            .find(|row| row.label.as_deref() == Some(label))
+            .unwrap();
+        assert_eq!(row.status, super::connection::ConnectionStatus::Connected, "{label}");
+    }
 }
 
 #[test]

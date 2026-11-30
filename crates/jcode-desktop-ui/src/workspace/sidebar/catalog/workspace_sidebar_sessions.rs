@@ -88,7 +88,8 @@ pub(super) fn sidebar_session_title_with_open_title(
     session: &jcode_sdk::SessionInfo,
     open_title: Option<&str>,
 ) -> (&'static str, String) {
-    let animal = jcode_core::id::extract_session_name(&session.session_id);
+    let id = harness::display_session_id(&session.session_id);
+    let animal = jcode_core::id::extract_session_name(&id);
     let icon = animal.map(jcode_core::id::session_icon).unwrap_or("💫");
     // An open panel owns the tab title, including provisional first-prompt titles
     // that have not reached the session catalog yet.
@@ -120,15 +121,25 @@ impl Workspace {
     /// own, which are listed once opened here, a paired machine's work happens
     /// elsewhere, so its heading has to show it.
     pub(super) fn machine_sidebar_sessions(&self) -> impl Iterator<Item = String> + '_ {
-        self.remotes.machine_sessions.values().flat_map(|listed| {
-            let mut newest: Vec<_> = listed.iter().collect();
-            newest.sort_by_key(|session| sidebar_session_sort_key(session));
-            newest
-                .into_iter()
-                .take(MACHINE_SIDEBAR_SESSIONS)
-                .map(|session| session.session_id.clone())
-        })
+        self.remotes
+            .machine_sessions
+            .values()
+            .flat_map(|listed| machine_sidebar_roots(listed).into_iter())
     }
+}
+
+pub(super) fn machine_sidebar_roots(listed: &[jcode_sdk::SessionInfo]) -> Vec<String> {
+    let nested = sidebar_swarm::groups(listed).nested;
+    let mut roots: Vec<_> = listed
+        .iter()
+        .filter(|session| !nested.contains(&session.session_id))
+        .collect();
+    roots.sort_by_key(|session| sidebar_session_sort_key(session));
+    roots
+        .into_iter()
+        .take(MACHINE_SIDEBAR_SESSIONS)
+        .map(|session| session.session_id.clone())
+        .collect()
 }
 
 pub(super) fn sort_sidebar_sessions(

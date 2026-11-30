@@ -353,6 +353,54 @@ fn headers_show_quota_and_the_highlighted_row_offers_effort(cx: &mut gpui::TestA
     input.read_with(vcx, |input, _| {
         assert_eq!(input.row_effort("openai-oauth:gpt-5.6-sol"), Some("medium"));
     });
+
+    input.update(vcx, |input, cx| {
+        input.account_session_id = "paired://0123456789abcdef0123456789abcdef/session".into();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("model-picker-quota-0").is_none(),
+        "local quota is not shown for a remote session"
+    );
+    vcx.update(|_, cx| {
+        let accounts = cx
+            .global::<crate::account_status::StatusAccounts>()
+            .0
+            .clone();
+        cx.set_global(crate::account_status::RemoteStatusAccounts(
+            std::collections::HashMap::from([(
+                "paired:0123456789abcdef0123456789abcdef".into(),
+                accounts,
+            )]),
+        ));
+    });
+    input.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("model-picker-quota-0").is_some(),
+        "the paired host's quota is shown once received"
+    );
+    input.update(vcx, |input, cx| {
+        input.account_session_id =
+            "startup://draft/remote/paired:0123456789abcdef0123456789abcdef/request".into();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("model-picker-quota-0").is_some(),
+        "remote draft uses its destination's quota"
+    );
+    input.update(vcx, |input, cx| {
+        input.account_session_id =
+            "startup://draft/remote/paired:ffffffffffffffffffffffffffffffff/request".into();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("model-picker-quota-0").is_none(),
+        "unknown remote draft never uses local quota"
+    );
 }
 
 fn account_routes() -> Vec<jcode_sdk::ModelRouteInfo> {

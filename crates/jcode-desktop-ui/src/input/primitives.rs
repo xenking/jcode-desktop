@@ -397,6 +397,7 @@ impl PromptInput {
             model_stage: Default::default(),
             current_model: None,
             current_account: None,
+            account_session_id: String::new(),
             effort_ladder: crate::effort::ladder(None, None),
             current_effort: None,
             speed_picker: None,

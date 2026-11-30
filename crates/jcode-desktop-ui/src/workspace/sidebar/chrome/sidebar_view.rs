@@ -87,15 +87,28 @@ impl Workspace {
     }
 
     pub(super) fn render_files_sidebar(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if self.pending_remote_files(cx) {
+            return div()
+                .p_3()
+                .text_size(px(11.0))
+                .text_color(Theme::global().TEXT_DIM)
+                .child("Files will be available when the remote session connects.")
+                .into_any_element();
+        }
         if self.slots.get(self.active).is_some_and(|slot| {
-            harness::is_remote_session(&self.panel_metadata(slot, cx).session_id)
+            harness::is_remote_session(slot.panel.session_id(cx))
+                && self.remote_files_source(cx).is_none()
         }) {
-            return div().debug_selector(|| "remote-file-browser-notice".into()).p_3().text_size(px(11.0)).text_color(Theme::global().TEXT_DIM)
-                .child("This panel runs on a remote machine. Ask Jcode to inspect its files in chat. The local file browser is available on local panels.")
+            return div()
+                .p_3()
+                .text_size(px(11.0))
+                .text_color(Theme::global().TEXT_DIM)
+                .child("The remote session has no working directory.")
                 .into_any_element();
         }
         let root = self.file_browser_root(cx);
-        self.set_file_tree_root(&root);
+        self.set_file_tree_root(&root, cx);
+        let error = self.file_tree.borrow().error.clone();
         div()
             .id("sidebar-file-list")
             .debug_selector(|| "sidebar-file-list".into())
@@ -115,6 +128,16 @@ impl Workspace {
                     .text_ellipsis()
                     .child(root.display().to_string()),
             )
+            .when_some(error, |list, error| {
+                list.child(
+                    div()
+                        .px_3()
+                        .py_2()
+                        .text_size(px(11.0))
+                        .text_color(Theme::global().TEXT_DIM)
+                        .child(error),
+                )
+            })
             .children(self.render_file_entries(&root, 0, cx))
             .into_any_element()
     }

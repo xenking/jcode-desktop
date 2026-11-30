@@ -28,6 +28,8 @@ struct MarkdownFilePreview {
 
 pub(crate) struct FilePanel {
     path: PathBuf,
+    remote: Option<crate::ui_actions::RemoteFileSource>,
+    remote_bridge: Option<crate::harness::Bridge>,
     session_id: String,
     title: SharedString,
     working_dir: Option<String>,
@@ -43,11 +45,52 @@ pub(crate) struct FilePanel {
 }
 
 impl FilePanel {
+    pub(crate) fn normalize_remote_path(root: &Path, path: &Path) -> Option<PathBuf> {
+        let mut relative = PathBuf::new();
+        for component in path.strip_prefix(root).ok()?.components() {
+            match component {
+                std::path::Component::Normal(name) => relative.push(name),
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir if relative.pop() => {}
+                _ => return None,
+            }
+        }
+        Some(root.join(relative))
+    }
     pub(crate) fn session_id_for(path: &Path) -> String {
         format!("file://{}", path.display())
     }
 
     pub(crate) fn new(path: PathBuf, cx: &mut Context<Self>) -> Self {
+        Self::new_inner(path, None, cx)
+    }
+
+    pub(crate) fn remote_id(path: &Path, remote: &crate::ui_actions::RemoteFileSource) -> String {
+        format!("remote-file://{}", serde_json::json!([remote, path]))
+    }
+
+    pub(crate) fn parse_remote_id(
+        id: &str,
+    ) -> Option<(PathBuf, crate::ui_actions::RemoteFileSource)> {
+        let (remote, path): (crate::ui_actions::RemoteFileSource, PathBuf) =
+            serde_json::from_str(id.strip_prefix("remote-file://")?).ok()?;
+        Some((path, remote))
+    }
+
+    pub(crate) fn new_remote(
+        path: PathBuf,
+        remote: crate::ui_actions::RemoteFileSource,
+        bridge: crate::harness::Bridge,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::new_inner(path, Some((remote, bridge)), cx)
+    }
+
+    fn new_inner(
+        path: PathBuf,
+        remote: Option<(crate::ui_actions::RemoteFileSource, crate::harness::Bridge)>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let title: SharedString = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -71,43 +114,102 @@ impl FilePanel {
         let selection = cx.new(TextSelection::new_scoped);
         cx.observe(&selection, |_, _, cx| cx.notify()).detach();
         let requested = path.clone();
-        cx.spawn(async move |file, cx| {
-            let (loaded, document) = cx
-                .background_executor()
-                .spawn(async move {
-                    let loaded = jcode_desktop_model::text_buffer::load(&requested);
-                    let document =
-                        loaded
-                            .as_ref()
-                            .ok()
-                            .filter(|_| supports_preview)
-                            .and_then(|file| {
-                                let snapshot = file.buffer.snapshot();
-                                (snapshot.byte_len() <= MAX_MARKDOWN_PREVIEW_BYTES)
-                                    .then(|| markdown::FileDocument::parse(&snapshot.text()))
-                            });
-                    (loaded, document)
-                })
-                .await;
-            let _ = file.update(cx, |file, cx| {
-                file.editor
-                    .update(cx, |editor, cx| editor.set_loaded(loaded, cx));
-                file.loaded = true;
-                file.markdown = document.map(|document| MarkdownFilePreview {
-                    visible: is_markdown,
-                    scroll: ScrollHandle::new(),
-                    document,
-                    revision: 0,
+        if let Some((source, bridge)) = remote.clone() {
+            let relative = requested
+                .strip_prefix(&source.root)
+                .ok()
+                .and_then(|path| path.to_str())
+                .map(str::to_owned);
+            cx.spawn(async move |file, cx| {
+                let content = match relative {
+                    Some(path) => {
+                        bridge
+                            .read_file(
+                                source.session_id,
+                                source.root.to_string_lossy().into_owned(),
+                                path,
+                            )
+                            .await
+                    }
+                    None => Err("File is outside the session working directory".to_owned()),
+                };
+                let document = cx
+                    .background_executor()
+                    .spawn(async move {
+                        match content {
+                            Ok(content) if is_markdown => markdown::FileDocument::parse(&content),
+                            Ok(content) => {
+                                let mut source = String::with_capacity(content.len());
+                                for line in content.split_inclusive('\n') {
+                                    source.push_str("    ");
+                                    source.push_str(line);
+                                }
+                                markdown::FileDocument::parse(&source)
+                            }
+                            Err(error) => markdown::FileDocument::parse(&format!(
+                                "Could not open remote file: {error}"
+                            )),
+                        }
+                    })
+                    .await;
+                let _ = file.update(cx, |file, cx| {
+                    file.loaded = true;
+                    file.markdown = Some(MarkdownFilePreview {
+                        visible: true,
+                        scroll: ScrollHandle::new(),
+                        document,
+                        revision: 0,
+                    });
+                    if let Some(fragment) = file.pending_heading.take() {
+                        file.show_heading(&fragment, cx);
+                    }
+                    cx.notify();
                 });
-                if let Some(fragment) = file.pending_heading.take() {
-                    file.show_heading(&fragment, cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+            })
+            .detach();
+        } else {
+            cx.spawn(async move |file, cx| {
+                let (loaded, document) =
+                    cx.background_executor()
+                        .spawn(async move {
+                            let loaded = jcode_desktop_model::text_buffer::load(&requested);
+                            let document = loaded
+                                .as_ref()
+                                .ok()
+                                .filter(|_| supports_preview)
+                                .and_then(|file| {
+                                    let snapshot = file.buffer.snapshot();
+                                    (snapshot.byte_len() <= MAX_MARKDOWN_PREVIEW_BYTES)
+                                        .then(|| markdown::FileDocument::parse(&snapshot.text()))
+                                });
+                            (loaded, document)
+                        })
+                        .await;
+                let _ = file.update(cx, |file, cx| {
+                    file.editor
+                        .update(cx, |editor, cx| editor.set_loaded(loaded, cx));
+                    file.loaded = true;
+                    file.markdown = document.map(|document| MarkdownFilePreview {
+                        visible: is_markdown,
+                        scroll: ScrollHandle::new(),
+                        document,
+                        revision: 0,
+                    });
+                    if let Some(fragment) = file.pending_heading.take() {
+                        file.show_heading(&fragment, cx);
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
         Self {
-            session_id: Self::session_id_for(&path),
+            session_id: remote
+                .as_ref()
+                .map(|(source, _)| Self::remote_id(&path, source))
+                .unwrap_or_else(|| Self::session_id_for(&path)),
+            remote_bridge: remote.as_ref().map(|(_, bridge)| bridge.clone()),
+            remote: remote.map(|(source, _)| source),
             path,
             title,
             working_dir,
@@ -125,6 +227,10 @@ impl FilePanel {
 
     pub(crate) fn session_id(&self) -> &str {
         &self.session_id
+    }
+
+    pub(crate) fn remote_bridge(&self) -> Option<crate::harness::Bridge> {
+        self.remote_bridge.clone()
     }
 
     pub(crate) fn title(&self) -> &SharedString {
@@ -162,10 +268,11 @@ impl FilePanel {
     /// Where keys typed into this panel go: the editor while the source shows,
     /// the panel itself while the rendered preview does.
     pub(crate) fn input_focus_handle(&self, cx: &App) -> FocusHandle {
-        if self
-            .markdown
-            .as_ref()
-            .is_some_and(|preview| preview.visible)
+        if self.remote.is_some()
+            || self
+                .markdown
+                .as_ref()
+                .is_some_and(|preview| preview.visible)
         {
             self.focus_handle.clone()
         } else {
@@ -192,6 +299,9 @@ impl FilePanel {
 
     /// Unsaved edits may veto closing.
     pub(crate) fn confirm_close(&self, cx: &mut App) -> bool {
+        if self.remote.is_some() {
+            return true;
+        }
         self.editor
             .update(cx, |editor, cx| editor.confirm_close(cx))
     }
@@ -208,11 +318,16 @@ impl FilePanel {
         let on_link = markdown::FileLinkHandler::for_document(
             base.clone(),
             self.path.clone(),
+            self.remote.clone(),
             move |heading, cx| {
                 let _ = owner.update(cx, |panel, cx| panel.show_heading(heading, cx));
             },
         );
+        let remote = self.remote.is_some();
         let resolve_image = Rc::new(move |destination: &str| {
+            if remote {
+                return None;
+            }
             let LinkTarget::Local { path, .. } = markdown_file::resolve(&base, destination)? else {
                 return None;
             };
@@ -322,6 +437,11 @@ impl Render for FilePanel {
         let preview = self.markdown.as_ref().filter(|preview| preview.visible);
         let body = if let Some(preview) = preview {
             self.render_markdown(preview, window, cx)
+        } else if self.remote.is_some() {
+            div()
+                .flex_1()
+                .child("Loading remote file…")
+                .into_any_element()
         } else {
             div()
                 .id("code-file-contents")
@@ -374,7 +494,7 @@ impl Render for FilePanel {
                                 .child(badge),
                         )
                     })
-                    .when(self.markdown.is_some(), |header| {
+                    .when(self.markdown.is_some() && self.remote.is_none(), |header| {
                         header.child(
                             div()
                                 .id("toggle-file-preview")
@@ -405,6 +525,10 @@ impl Render for FilePanel {
             .track_focus(&self.focus_handle)
             .key_context("FileDocument")
             .on_action(cx.listener(|panel, _: &crate::code_editor::Save, _, cx| {
+                if panel.remote.is_some() {
+                    cx.stop_propagation();
+                    return;
+                }
                 panel
                     .editor
                     .update(cx, |editor, cx| editor.save_to_disk(cx));
@@ -412,5 +536,37 @@ impl Render for FilePanel {
             }))
             .child(TextSelection::focus_scope(contents, &self.selection, cx))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod remote_tests {
+    use super::*;
+
+    #[test]
+    fn remote_identity_round_trips_and_paths_stay_under_root() {
+        let source = crate::ui_actions::RemoteFileSource {
+            session_id: "ssh://work/session%2Fone".into(),
+            root: PathBuf::from("/work/project"),
+        };
+        let path = PathBuf::from("/work/project/docs/note.md");
+        let (restored_path, restored_source) =
+            FilePanel::parse_remote_id(&FilePanel::remote_id(&path, &source)).unwrap();
+        assert!(restored_source == source);
+        assert_eq!(restored_path, path);
+        assert_eq!(
+            FilePanel::normalize_remote_path(
+                &source.root,
+                Path::new("/work/project/docs/../note.md")
+            ),
+            Some(PathBuf::from("/work/project/note.md"))
+        );
+        assert!(
+            FilePanel::normalize_remote_path(
+                &source.root,
+                Path::new("/work/project/../outside.md")
+            )
+            .is_none()
+        );
     }
 }

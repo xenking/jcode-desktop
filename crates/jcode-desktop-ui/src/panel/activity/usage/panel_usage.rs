@@ -105,24 +105,15 @@ fn limit_row(index: usize, limit: &UsageLimit, theme: &Palette) -> gpui::AnyElem
     .into_any_element()
 }
 
-/// Footer pill order. Every credential with a reported figure gets one, and a
-/// credential with nothing to report gets none: a bare logo pill would read as
-/// a broken meter.
-const FOOTER_QUOTA_PROVIDERS: [(&str, &str); 5] = [
-    ("claude", "claude"),
-    ("openai", "openai"),
-    ("opencode-go", "opencode-go"),
-    ("opencode", "opencode"),
-    ("openrouter", "openrouter"),
-];
-
 /// One compact footer chip per credential: its logo and the figure the
 /// provider actually reports. Quota windows give a percentage; a key without a
 /// quota API falls back to its real balance or the spend Jcode recorded.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct QuotaChip {
     /// Logo id for `accounts::logo`.
-    pub(crate) logo: &'static str,
+    pub(crate) logo: String,
+    /// Index of the report within this provider, or none when none was reported.
+    pub(crate) report_index: Option<usize>,
     /// `77% left` (or `23% used`) for a quota window, `$12.34` for a balance or spend figure.
     pub(crate) value: String,
     /// Tightest reported window, for the colour ramp. `None` on money chips.
@@ -185,22 +176,40 @@ pub(crate) fn banked_reset_label(reset: &crate::accounts::BankedReset) -> String
 }
 
 pub(crate) fn quota_card(account: &Account, chip: &QuotaChip) -> LimitsTooltip {
-    let report = account.active_report();
+    let report = chip
+        .report_index
+        .and_then(|index| account.usage_reports.get(index));
     let method = serving_account_label(
         Some(&account.id),
         Some(&account.auth_kind),
-        report.and_then(|r| r.account_label.as_deref()),
+        chip.account.as_deref(),
     );
-    let limits = account.active_limits().unwrap_or_default();
-    let summary = if limits.iter().any(|limit| limit.usage_percent.is_finite()) {
+    let credit_billed = report.is_some_and(|report| {
+        report.identity.as_ref().is_some_and(|identity| identity.kind == crate::accounts::LoginKind::Credits)
+            || (account.id == "cursor" && report.credits.is_some())
+    });
+    let limits = report
+        .map(|report| report.limits.as_slice())
+        .unwrap_or(account.limits.as_slice());
+    let summary = if !credit_billed && limits.iter().any(|limit| limit.usage_percent.is_finite()) {
         LimitsSummary::Limits(limits.to_vec())
     } else {
         LimitsSummary::Details(chip.detail.clone())
     };
     let mut notes = Vec::new();
+    if credit_billed && let Some(reset) = report.and_then(|r| r.credits.as_ref()).and_then(|c| c.resets_at.as_deref()) {
+        notes.push(format!("Billing period resets {reset}"));
+    }
+    if !credit_billed && !limits.is_empty()
+        && let Some(credits) = report
+            .and_then(|r| r.credits.as_ref())
+            .filter(|credits| credits.known)
+    {
+        notes.push(credits.summary.clone());
+    }
     if let Some(reset) = report
         .and_then(|r| r.banked_reset.as_ref())
-        .filter(|r| r.available_count > 0)
+        .filter(|r| !credit_billed && r.available_count > 0)
     {
         notes.push(banked_reset_label(reset));
     }
@@ -220,6 +229,11 @@ impl QuotaChip {
     /// The figure alone (`74%`): the chip is a glyph and a number. The word that
     /// says whether it is what is left or what is used lives in the hover card.
     pub(crate) fn label(&self) -> String {
+        if self.percent.is_none()
+            && let Some(amount) = first_usd(&self.value)
+        {
+            return amount;
+        }
         match self.value.split_once(' ') {
             Some((figure, _)) => figure.to_owned(),
             None => self.value.clone(),
@@ -247,89 +261,118 @@ pub(crate) fn quota_chips(accounts: &[Account]) -> Vec<QuotaChip> {
 
 fn quota_chips_with(accounts: &[Account], show_used: bool) -> Vec<QuotaChip> {
     let mut chips = Vec::new();
-    for (id, logo) in FOOTER_QUOTA_PROVIDERS {
-        let Some(account) = accounts
-            .iter()
-            .find(|account| account.id == id && account.status == "available")
-        else {
-            continue;
+    for account in accounts.iter().filter(|account| account.available()) {
+        let reports: Vec<_> = if account.usage_reports.is_empty() {
+            vec![(None, None)]
+        } else {
+            account
+                .usage_reports
+                .iter()
+                .enumerate()
+                .map(|(i, report)| (Some(i), Some(report)))
+                .collect()
         };
-        let report = account.active_report();
-        let cached = report.is_some_and(|report| {
-            report
-                .extra_info
+        for (report_index, report) in reports {
+            let credit_billed = report.is_some_and(|report| {
+                report.identity.as_ref().is_some_and(|identity| identity.kind == crate::accounts::LoginKind::Credits)
+                    || (account.id == "cursor" && report.credits.is_some())
+            });
+            let label = report.and_then(|report| {
+                report.account_label.clone().or_else(|| {
+                    report
+                        .provider_name
+                        .rsplit_once(" (API key) [")
+                        .and_then(|(_, suffix)| suffix.strip_suffix(']'))
+                        .map(str::to_owned)
+                })
+            });
+            let cached = report.is_some_and(|report| {
+                report
+                    .extra_info
+                    .iter()
+                    .any(|(key, value)| key == "Last updated" && value.contains("cached;"))
+            });
+            let windows: Vec<(String, f32, Option<String>)> = report
+                .map(|report| report.limits.as_slice())
+                .unwrap_or(account.limits.as_slice())
                 .iter()
-                .any(|(key, value)| key == "Last updated" && value.contains("cached;"))
-        });
-        let windows: Vec<(String, f32, Option<String>)> = account
-            .active_limits()
-            .unwrap_or_default()
-            .iter()
-            .filter(|limit| limit.usage_percent.is_finite())
-            .map(|limit| {
-                (
-                    limit.name.clone(),
-                    limit.usage_percent.clamp(0., 100.),
-                    limit.reset_in.clone(),
-                )
-            })
-            .collect();
-        if let Some(percent) = windows
-            .iter()
-            .map(|(_, percent, _)| *percent)
-            .reduce(f32::max)
-        {
-            let detail = windows
-                .iter()
-                .map(|(window, percent, reset)| {
-                    let reset = reset
-                        .as_deref()
-                        .map(|reset| format!(", resets in {reset}"))
-                        .unwrap_or_default();
-                    format!("{window}: {}{reset}", usage_reading(*percent, show_used))
+                .filter(|_| !credit_billed)
+                .filter(|limit| limit.usage_percent.is_finite())
+                .map(|limit| {
+                    (
+                        limit.name.clone(),
+                        limit.usage_percent.clamp(0., 100.),
+                        limit.reset_in.clone(),
+                    )
                 })
                 .collect();
+            if let Some(percent) = windows
+                .iter()
+                .map(|(_, percent, _)| *percent)
+                .reduce(f32::max)
+            {
+                let detail = windows
+                    .iter()
+                    .map(|(window, percent, reset)| {
+                        let reset = reset
+                            .as_deref()
+                            .map(|reset| format!(", resets in {reset}"))
+                            .unwrap_or_default();
+                        format!("{window}: {}{reset}", usage_reading(*percent, show_used))
+                    })
+                    .collect();
+                chips.push(QuotaChip {
+                    logo: account.id.clone(),
+                    report_index,
+                    value: usage_reading(percent, show_used),
+                    percent: Some(percent),
+                    cached,
+                    detail,
+                    account: label,
+                });
+                continue;
+            }
+            let info = report
+                .map(|report| report.extra_info.as_slice())
+                .unwrap_or(&[]);
+            let field = |key: &str| {
+                info.iter()
+                    .find(|(name, _)| name == key)
+                    .map(|(_, value)| value.as_str())
+            };
+            let (value, detail) = if let Some(credits) = report
+                .and_then(|report| report.credits.as_ref())
+                .filter(|credits| credits.known && credits.summary != "unknown")
+            {
+                let summary = credits.cycle_summary().unwrap_or_else(|| credits.summary.clone());
+                (summary.clone(), vec![summary])
+            } else if credit_billed {
+                ("—".into(), vec!["Credit balance unavailable".into()])
+            } else if let Some(balance) = field("Balance").and_then(first_usd) {
+                (
+                    balance,
+                    vec![format!("Balance: {}", field("Balance").unwrap_or(""))],
+                )
+            } else if let Some(spend) = field("Local spend (this machine)").and_then(first_usd) {
+                (
+                    spend.clone(),
+                    vec![format!("Spend today: {spend} (Jcode's own accounting)")],
+                )
+            } else if let Some(today) = field("Today").and_then(first_usd) {
+                (today.clone(), vec![format!("Spend today: {today}")])
+            } else {
+                ("—".into(), vec!["Usage unavailable".into()])
+            };
             chips.push(QuotaChip {
-                logo,
-                value: usage_reading(percent, show_used),
-                percent: Some(percent),
+                logo: account.id.clone(),
+                report_index,
+                value,
+                percent: None,
                 cached,
                 detail,
-                account: report.and_then(|report| report.account_label.clone()),
+                account: label,
             });
-            continue;
         }
-        let info = report
-            .map(|report| report.extra_info.as_slice())
-            .unwrap_or(&[]);
-        let field = |key: &str| {
-            info.iter()
-                .find(|(name, _)| name == key)
-                .map(|(_, value)| value.as_str())
-        };
-        let (value, detail) = if let Some(balance) = field("Balance").and_then(first_usd) {
-            (
-                balance,
-                vec![format!("Balance: {}", field("Balance").unwrap_or(""))],
-            )
-        } else if let Some(spend) = field("Local spend (this machine)").and_then(first_usd) {
-            (
-                spend.clone(),
-                vec![format!("Spend today: {spend} (Jcode's own accounting)")],
-            )
-        } else if let Some(today) = field("Today").and_then(first_usd) {
-            (today.clone(), vec![format!("Spend today: {today}")])
-        } else {
-            continue;
-        };
-        chips.push(QuotaChip {
-            logo,
-            value,
-            percent: None,
-            cached,
-            detail,
-            account: report.and_then(|report| report.account_label.clone()),
-        });
     }
     chips
 }
@@ -357,7 +400,11 @@ impl Panel {
                 .text_size(px(10.5))
                 .font_family(theme.FONT_MONO)
                 .children(chips.into_iter().map(|chip| {
-                    let id = format!("panel-quota-{}", chip.logo);
+                    let id = format!(
+                        "panel-quota-{}-{}",
+                        chip.logo,
+                        chip.report_index.unwrap_or(0)
+                    );
                     let selector = id.clone();
                     let account = accounts
                         .iter()
@@ -380,7 +427,7 @@ impl Panel {
                         .text_color(color)
                         .when(chip.cached, |el| el.opacity(0.6))
                         .tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
-                        .children(crate::accounts::logo(chip.logo).map(|bytes| {
+                        .children(crate::accounts::logo(&chip.logo).map(|bytes| {
                             gpui::svg()
                                 .data(bytes)
                                 .size(px(11.))
@@ -810,6 +857,51 @@ mod tests {
     }
 
     #[test]
+    fn each_login_uses_its_own_quota_and_credit_tooltip() {
+        let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"claude","status":"available","auth_kind":"OAuth"},{"id":"cursor","status":"available"}]}"#).unwrap();
+        crate::accounts::merge_usage_for_tests(
+            &mut accounts,
+            r#"{"providers":[
+            {"provider_name":"Anthropic (Claude)","limits":[{"name":"Weekly","usage_percent":41}],"extra_info":[["Account label","work"]]},
+            {"provider_name":"Anthropic (Claude)","limits":[],"extra_info":[["Account label","enterprise"]],"credits":{"state":"known","summary":"$194.13 left"}},
+            {"provider_name":"Cursor Team","limits":[],"credits":{"state":"known","summary":"on-demand $12.00 of $50.00"}}
+        ]}"#,
+        );
+        let chips = quota_chips_with(&accounts, false);
+        assert_eq!(chips.len(), 3);
+        assert_eq!(chips[0].label(), "59%");
+        assert_eq!(chips[1].label(), "$194.13");
+        assert_eq!(chips[2].label(), "$12.00");
+        let first = quota_card(&accounts[0], &chips[0]);
+        let second = quota_card(&accounts[0], &chips[1]);
+        assert!(first.method.contains("work"));
+        assert!(second.method.contains("enterprise"));
+        assert_eq!(
+            second.summary,
+            LimitsSummary::Details(vec!["$194.13 left".into()])
+        );
+    }
+
+    #[test]
+    fn business_and_cursor_chips_use_billing_cycle_not_rolling_windows() {
+        let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"openai","status":"available"},{"id":"cursor","status":"available"}]}"#).unwrap();
+        crate::accounts::merge_usage_for_tests(&mut accounts, r#"{"providers":[
+            {"provider_name":"OpenAI (ChatGPT)","account":{"label":"personal","display_name":"Personal","kind":"subscription","active":true},"limits":[{"name":"Weekly","usage_percent":53}]},
+            {"provider_name":"OpenAI (ChatGPT)","account":{"label":"business","display_name":"Business","kind":"credits","active":false},"limits":[{"name":"Weekly","usage_percent":53}],"credits":{"state":"known","unit":"credits","balance":0,"used":125.5,"limit":2500,"summary":"0 credits left","resets_at":"2026-12-01T00:00:00Z"}},
+            {"provider_name":"Cursor Team","limits":[{"name":"Included","usage_percent":0.6}],"credits":{"state":"known","unit":"usd","used":2.25,"limit":90,"summary":"$2.25 used","resets_at":"2026-12-01T00:00:00Z"}}
+        ]}"#);
+        let chips = quota_chips_with(&accounts, false);
+        assert_eq!(chips[0].label(), "47%");
+        assert_eq!(chips[1].label(), "125.50");
+        assert_eq!(chips[2].label(), "$2.25");
+        let card = quota_card(&accounts[0], &chips[1]);
+        assert_eq!(card.summary, LimitsSummary::Details(vec!["125.50 of 2500.00 credits used".into()]));
+        assert!(card.notes.iter().any(|note| note.contains("2026-12-01T00:00:00Z")));
+        let cursor = quota_card(&accounts[1], &chips[2]);
+        assert!(cursor.notes.iter().any(|note| note.contains("2026-12-01T00:00:00Z")));
+    }
+
+    #[test]
     fn footer_chips_show_tightest_window_and_tooltip_lists_all() {
         let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"claude","status":"available"},{"id":"openai","status":"available"}]}"#).unwrap();
         accounts[0].limits = vec![
@@ -830,7 +922,7 @@ mod tests {
             reset_in: Some("7h".into()),
         });
         let chips = quota_chips_with(&accounts, false);
-        let labels: Vec<_> = chips.iter().map(|c| (c.logo, c.label())).collect();
+        let labels: Vec<_> = chips.iter().map(|c| (c.logo.as_str(), c.label())).collect();
         assert_eq!(
             labels,
             vec![("claude", "72%".into()), ("openai", "1%".into())]
@@ -845,7 +937,7 @@ mod tests {
         assert_eq!(windows[1].reset_in.as_deref(), Some("1d 18h"));
         // Unreported windows are never fabricated.
         accounts[1].limits[0].usage_percent = f32::NAN;
-        assert_eq!(quota_chips(&accounts).len(), 1);
+        assert_eq!(quota_chips(&accounts)[1].label(), "—");
     }
 
     #[gpui::test]
@@ -911,6 +1003,140 @@ mod tests {
                 assert!(overlay.bottom() < composer.top());
             }
         }
+    }
+
+    #[gpui::test]
+    fn remote_context_meter_tracks_usage_and_unlocks_actions_on_idle(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use crate::harness::{ContextBreakdownTarget, ContextInspection};
+        use jcode_sdk::api::{
+            ContextActionForecast, ContextActionStatus, ContextBreakdown, ContextMeter,
+            ContextMeterState, ContextOccupancySource, ShakeToolsAction,
+        };
+
+        let session_id = crate::harness::remote_session_id("work", "session-context");
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new(session_id.clone(), None, None, bridge, cx));
+        vcx.update(|_, cx| Panel::connect_input(&panel, cx));
+        panel.update(vcx, |panel, cx| {
+            panel.provider = Some("anthropic".into());
+            panel.prime_context_meter(cx);
+        });
+        vcx.run_until_parked();
+
+        let inspection = |tokens, state, status: Option<ContextActionStatus>| ContextInspection {
+            breakdown: Some(ContextBreakdown {
+                session_id: Some("session-context".into()),
+                model: None,
+                total_tokens: Some(tokens),
+                limit_tokens: Some(500_000),
+                estimated: true,
+                categories: Vec::new(),
+                meter: Some(ContextMeter {
+                    state,
+                    occupied_tokens: Some(tokens),
+                    compaction_threshold_tokens: Some(400_000),
+                    source: ContextOccupancySource::ProviderReported,
+                    ..Default::default()
+                }),
+                residual_tokens: None,
+                action_forecast: status.map(ContextActionForecast::unavailable),
+            }),
+            shake_supported: true,
+        };
+        let Ok(Command::ReadContextBreakdown { target, reply }) = commands.try_recv() else {
+            panic!("attached remote ring did not request its policy");
+        };
+        assert!(matches!(target, ContextBreakdownTarget::SessionMeter(id) if id == session_id));
+        reply
+            .try_send(inspection(300_000, ContextMeterState::Live, None))
+            .unwrap();
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("context-pill-value-75%").is_some());
+
+        let status = |status: &str| ApiEvent::SessionStatus {
+            session_id: session_id.clone(),
+            status: status.into(),
+            pending_soft_interrupts: None,
+        };
+        panel.update(vcx, |panel, cx| {
+            panel.apply(&status("running"), cx);
+            for output in [0, 4_000] {
+                panel.apply(
+                    &ApiEvent::TokenUsage {
+                        session_id: session_id.clone(),
+                        input: 7_600,
+                        output,
+                        cache_read_input: Some(370_000),
+                        cache_creation_input: Some(5_000),
+                        effective_budget: Some(500_000),
+                    },
+                    cx,
+                );
+            }
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("context-usage").is_none());
+        assert!(vcx.debug_bounds("context-pill-value-96%").is_some());
+        assert!(commands.try_recv().is_err(), "usage pushes must not poll");
+
+        let meter = vcx.debug_bounds("panel-context-meter").unwrap();
+        vcx.simulate_click(meter.center(), Default::default());
+        vcx.run_until_parked();
+        let Ok(Command::ReadContextBreakdown { target, reply }) = commands.try_recv() else {
+            panic!("opened remote Context Usage did not request a breakdown");
+        };
+        assert!(matches!(target, ContextBreakdownTarget::Session(id) if id == session_id));
+        reply
+            .try_send(inspection(
+                300_000,
+                ContextMeterState::Saved,
+                Some(ContextActionStatus::Busy),
+            ))
+            .unwrap();
+        vcx.run_until_parked();
+        assert!(
+            vcx.debug_bounds("context-usage-value-382.6k / 400k")
+                .is_some()
+        );
+        for action in ["context-usage-compact", "context-usage-shake"] {
+            let button = vcx.debug_bounds(action).unwrap();
+            vcx.simulate_click(button.center(), Default::default());
+        }
+        vcx.run_until_parked();
+        assert!(
+            commands.try_recv().is_err(),
+            "active context cannot be mutated"
+        );
+
+        // A remote idle snapshot can settle activity without a TurnDone.
+        panel.update(vcx, |panel, cx| panel.apply(&status("idle"), cx));
+        vcx.run_until_parked();
+        let Ok(Command::ReadContextBreakdown { target, reply }) = commands.try_recv() else {
+            panic!("idle did not replace the Busy breakdown without reopening it");
+        };
+        assert!(matches!(target, ContextBreakdownTarget::Session(id) if id == session_id));
+        for action in ["context-usage-compact", "context-usage-shake"] {
+            let button = vcx.debug_bounds(action).unwrap();
+            vcx.simulate_click(button.center(), Default::default());
+        }
+        vcx.run_until_parked();
+        assert!(commands.try_recv().is_err(), "runtime still reported Busy");
+        reply
+            .try_send(inspection(382_600, ContextMeterState::Live, None))
+            .unwrap();
+        vcx.run_until_parked();
+        assert!(commands.try_recv().is_err(), "Busy clicks must not queue");
+        let shake = vcx.debug_bounds("context-usage-shake").unwrap();
+        vcx.simulate_click(shake.center(), Default::default());
+        vcx.run_until_parked();
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::ShakeTools { session_id: target, action: ShakeToolsAction::Preview, .. })
+                if target == session_id
+        ));
     }
 
     #[gpui::test]
@@ -1389,7 +1615,7 @@ mod tests {
                         },
                         cx,
                     );
-                    assert_eq!(panel.context_tokens, Some(expected));
+                    assert_eq!(panel.context_display().occupied_tokens(), Some(expected));
                 }
             });
             workspace
@@ -1416,7 +1642,7 @@ mod tests {
                     },
                     cx,
                 );
-                assert_eq!(panel.context_tokens, Some(41_000));
+                assert_eq!(panel.context_display().occupied_tokens(), Some(41_000));
                 assert!(
                     panel.response_stats.finish().is_none(),
                     "a replayed snapshot must not claim a turn's usage"
@@ -1450,13 +1676,16 @@ mod tests {
             ]}"#,
         );
         let chips = quota_chips_with(&accounts, false);
-        let labels: Vec<(&'static str, String)> =
-            chips.iter().map(|chip| (chip.logo, chip.label())).collect();
+        let labels: Vec<(&str, String)> = chips
+            .iter()
+            .map(|chip| (chip.logo.as_str(), chip.label()))
+            .collect();
         assert_eq!(
             labels,
             vec![
                 ("opencode-go", "77%".to_string()),
-                ("openrouter", "$12.34".to_string())
+                ("openrouter", "$12.34".to_string()),
+                ("deepseek", "—".to_string())
             ]
         );
         let LimitsSummary::Limits(windows) = quota_card(&accounts[0], &chips[0]).summary else {
@@ -1466,8 +1695,7 @@ mod tests {
         assert_eq!(windows[0].usage_percent, 23.0);
         assert_eq!(windows[2].name, "Monthly window");
         assert_eq!(windows[2].reset_in.as_deref(), Some("30d"));
-        // A provider whose usage was never reported paints no bare logo pill.
-        assert!(chips.iter().all(|chip| chip.logo != "deepseek"));
+        assert_eq!(chips[2].detail, ["Usage unavailable"]);
     }
 
     /// The strip lists a key provider only for a reading it really has: an
@@ -1496,8 +1724,18 @@ mod tests {
             ]}"#,
         );
         let chips = quota_chips_with(&accounts, false);
-        let listed: Vec<_> = chips.iter().map(|chip| (chip.logo, chip.label())).collect();
-        assert_eq!(listed, vec![("opencode-go", "0%".to_string())]);
+        let listed: Vec<_> = chips
+            .iter()
+            .map(|chip| (chip.logo.as_str(), chip.label()))
+            .collect();
+        assert_eq!(
+            listed,
+            vec![
+                ("opencode", "—".to_string()),
+                ("opencode-go", "0%".to_string()),
+                ("openrouter", "—".to_string())
+            ]
+        );
     }
 
     #[gpui::test]
@@ -1637,7 +1875,10 @@ mod tests {
                 panel.provider = Some("openai".into());
                 panel.auth_method = Some("oauth".into());
                 panel.model = Some("gpt-5.6-sol".into());
-                panel.context_tokens = Some(100_000);
+                panel.note_context_occupancy(
+                    100_000,
+                    jcode_sdk::api::ContextOccupancySource::HistoricalReport,
+                );
             });
             workspace
         });

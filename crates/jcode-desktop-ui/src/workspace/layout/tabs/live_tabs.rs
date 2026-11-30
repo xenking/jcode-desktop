@@ -1214,9 +1214,11 @@ impl Workspace {
                     let panel = self.panel_metadata(&self.slots[index], cx);
                     (
                         folder_session_title(&panel.session_id, panel.title.as_ref()),
-                        jcode_core::id::extract_session_name(&panel.session_id)
-                            .map(jcode_core::id::session_icon)
-                            .unwrap_or("💫"),
+                        jcode_core::id::extract_session_name(&harness::display_session_id(
+                            &panel.session_id,
+                        ))
+                        .map(jcode_core::id::session_icon)
+                        .unwrap_or("💫"),
                         panel.tab_ring,
                         panel.tab_outline.clone(),
                     )

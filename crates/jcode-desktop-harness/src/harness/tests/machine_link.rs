@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
@@ -34,6 +34,9 @@ pub(super) struct FakeDaemon {
     store: Arc<Mutex<Store>>,
     modern: Arc<AtomicBool>,
     refusing: Arc<AtomicBool>,
+    todo_enabled: Arc<AtomicBool>,
+    todo_reads: Arc<AtomicUsize>,
+    session_version: Arc<AtomicUsize>,
     /// What `list_sessions` answers; `None` cuts the connection instead, as a
     /// daemon whose list request dies does.
     sessions: Arc<Mutex<Option<Vec<String>>>>,
@@ -69,6 +72,9 @@ impl FakeDaemon {
             store: Arc::default(),
             modern: Arc::new(AtomicBool::new(modern)),
             refusing: Arc::default(),
+            todo_enabled: Arc::default(),
+            todo_reads: Arc::default(),
+            session_version: Arc::default(),
             sessions: Arc::new(Mutex::new(Some(Vec::new()))),
         }
     }
@@ -149,10 +155,15 @@ impl FakeDaemon {
                     version: API_VERSION_MAJOR,
                     server: "fake".into(),
                     runtime_identity: None,
-                    capabilities: if self.modern.load(Ordering::Acquire) {
-                        vec!["desktop_state_v1".into()]
-                    } else {
-                        Vec::new()
+                    capabilities: {
+                        let mut caps = Vec::new();
+                        if self.modern.load(Ordering::Acquire) {
+                            caps.push("desktop_state_v1".into());
+                        }
+                        if self.todo_enabled.load(Ordering::Acquire) {
+                            caps.push("todo_state".into());
+                        }
+                        caps
                     },
                 }),
                 ApiRequest::DesktopStateGet { space }
@@ -216,17 +227,29 @@ impl FakeDaemon {
                         sessions: ids
                             .into_iter()
                             .map(|id| {
-                                serde_json::from_value(json!({"session_id": id, "status": "idle"}))
+                                serde_json::from_value(json!({"session_id": id, "status": "idle", "updated_at_ms": self.session_version.load(Ordering::Acquire)}))
                                     .expect("a minimal session")
                             })
                             .collect(),
-                        workers: Default::default(),
+                        workers: if self.todo_enabled.load(Ordering::Acquire) {
+                            [("session_fox_123_deadbeef".into(), jcode_sdk::WorkerMeta {
+                                model: Some("remote-model".into()), ..Default::default()
+                            })].into()
+                        } else { Default::default() },
                     }),
                     None => {
                         let _ = writer.lock().unwrap().shutdown(std::net::Shutdown::Both);
                         return;
                     }
                 },
+                ApiRequest::GetTodoState { session_id } => {
+                    self.todo_reads.fetch_add(1, Ordering::AcqRel);
+                    let state = serde_json::from_value(json!({
+                        "session_id": session_id,
+                        "todos": [{"id": "1", "content": "remote task", "status": "pending", "priority": "high"}]
+                    })).unwrap();
+                    reply(ApiEvent::TodoState { session_id, state });
+                }
                 _ => {}
             }
         }
@@ -448,6 +471,73 @@ fn only_the_attached_machine_connects() {
 }
 
 const PAIRED: &str = "paired:eae8d012243d4dc59adf08618e8439a6";
+
+#[test]
+fn machine_discovery_delivers_namespaced_worker_facts_and_checklists() {
+    let daemon = FakeDaemon::new(true);
+    daemon.todo_enabled.store(true, Ordering::Release);
+    daemon.set_sessions(Some(vec!["session_fox_123_deadbeef"]));
+    let (links, updates) = links();
+    let mut links = links.discovering_every(Duration::from_millis(40));
+    attach(&mut links, Some(PAIRED), &daemon);
+    let id = "paired://eae8d012243d4dc59adf08618e8439a6/session_fox_123_deadbeef";
+    let Update::MachineWorkerFacts { host, workers } = next(&updates, "worker facts", |update| {
+        matches!(update, Update::MachineWorkerFacts { .. }).then_some(update)
+    }) else {
+        unreachable!()
+    };
+    assert_eq!(host, PAIRED);
+    assert_eq!(workers[id].model.as_deref(), Some("remote-model"));
+    let Update::RemoteCatalogTodo { session_id, rows, unfinished } =
+        next(&updates, "remote checklist", |update| {
+            matches!(update, Update::RemoteCatalogTodo { .. }).then_some(update)
+        })
+    else {
+        unreachable!()
+    };
+    assert_eq!(session_id, id);
+    assert_eq!(rows, [("remote task".into(), "pending".into())]);
+    let unfinished = unfinished.expect("idle session has unfinished work");
+    assert_eq!(unfinished.session_id, id);
+    assert_eq!(unfinished.todos[0].content, "remote task");
+    for _ in 0..2 {
+        next(&updates, "repeated listing", |update| {
+            matches!(update, Update::MachineSessions { result: Ok(_), .. }).then_some(update)
+        });
+    }
+    assert_eq!(daemon.todo_reads.load(Ordering::Acquire), 1);
+    daemon.session_version.store(1, Ordering::Release);
+    next(&updates, "checklist after session changes", |update| {
+        matches!(update, Update::RemoteCatalogTodo { .. }).then_some(update)
+    });
+    assert_eq!(daemon.todo_reads.load(Ordering::Acquire), 2);
+    let before_reconnect = daemon.todo_reads.load(Ordering::Acquire);
+    daemon.drop_connections();
+    let mut connected = false;
+    let mut refreshed = false;
+    next(&updates, "link reconnect and checklist refresh", |update| {
+        match &update {
+            Update::MachineLink {
+                status: LinkStatus::Connected,
+                ..
+            } => connected = true,
+            Update::RemoteCatalogTodo { .. } => refreshed = true,
+            _ => {}
+        }
+        (connected && refreshed).then_some(update)
+    });
+    assert!(daemon.todo_reads.load(Ordering::Acquire) > before_reconnect);
+    let before_failure = daemon.todo_reads.load(Ordering::Acquire);
+    daemon.set_refusing(true);
+    next(&updates, "failed listing", |update| {
+        matches!(update, Update::MachineSessions { result: Err(_), .. }).then_some(update)
+    });
+    daemon.set_refusing(false);
+    next(&updates, "checklist after reconnect", |update| {
+        matches!(update, Update::RemoteCatalogTodo { .. }).then_some(update)
+    });
+    assert!(daemon.todo_reads.load(Ordering::Acquire) > before_failure);
+}
 
 #[test]
 fn a_paired_machine_lists_its_own_sessions_addressed_as_its_own() {

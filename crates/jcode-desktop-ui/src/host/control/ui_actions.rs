@@ -16,6 +16,13 @@ use std::sync::Arc;
 pub(crate) struct OpenDocumentFile {
     pub path: std::path::PathBuf,
     pub fragment: Option<String>,
+    pub remote: Option<RemoteFileSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct RemoteFileSource {
+    pub session_id: String,
+    pub root: std::path::PathBuf,
 }
 
 /// Route Desktop-local slash commands to the workspace containing the source.

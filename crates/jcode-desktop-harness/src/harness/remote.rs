@@ -35,6 +35,16 @@ pub fn session_address(session_id: &str) -> Option<(Option<String>, String)> {
     Some((address.host, address.session_id))
 }
 
+/// The source daemon's session ID, for presentation rather than routing.
+pub fn display_session_id(session_id: &str) -> std::borrow::Cow<'_, str> {
+    if is_remote(session_id) {
+        if let Ok(address) = SessionAddress::parse(session_id) {
+            return std::borrow::Cow::Owned(address.session_id);
+        }
+    }
+    std::borrow::Cow::Borrowed(session_id)
+}
+
 enum Kind {
     Ssh,
     Cloud,
@@ -195,6 +205,20 @@ mod tests {
         }))
         .unwrap();
         assert!(!legacy.user_connected);
+    }
+
+    #[test]
+    fn display_id_decodes_remote_names_without_changing_local_ids() {
+        let id = "session_fox_123_abcdef";
+        for host in [
+            "server",
+            "paired:0123456789abcdef0123456789abcdef",
+            "cloud:studio",
+        ] {
+            assert_eq!(display_session_id(&namespace(host, id)), id);
+        }
+        assert_eq!(display_session_id(id), id);
+        assert_eq!(display_session_id("ssh://bad"), "ssh://bad");
     }
 
     #[test]

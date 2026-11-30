@@ -462,6 +462,7 @@ impl Workspace {
         match result {
             Ok(listed) => {
                 self.remotes.listing_failed.remove(&host);
+                self.refresh_open_panel_profiles(&listed, cx);
                 self.remotes.machine_sessions.insert(host.clone(), listed);
                 // Replace the machine's rows, keeping sessions open as panels
                 // that the (bounded) listing did not name.

@@ -323,10 +323,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let remote = self.remote_files_source(cx);
         self.open_document_file(
             &crate::ui_actions::OpenDocumentFile {
                 path,
                 fragment: None,
+                remote,
             },
             window,
             cx,
@@ -339,15 +341,24 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let requested = action.path.clone();
+        let requested = action
+            .remote
+            .as_ref()
+            .and_then(|source| FilePanel::normalize_remote_path(&source.root, &action.path))
+            .unwrap_or_else(|| action.path.clone());
         let fragment = action.fragment.clone();
+        let remote = action.remote.clone();
+        if remote.is_some() {
+            self.open_resolved_document_file(requested, fragment, remote, window, cx);
+            return;
+        }
         cx.spawn_in(window, async move |this, cx| {
             let path = cx
                 .background_executor()
                 .spawn(async move { requested.canonicalize().unwrap_or(requested) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.open_resolved_document_file(path, fragment, window, cx);
+                this.open_resolved_document_file(path, fragment, None, window, cx);
             });
         })
         .detach();
@@ -357,6 +368,7 @@ impl Workspace {
         &mut self,
         path: PathBuf,
         fragment: Option<String>,
+        remote: Option<crate::ui_actions::RemoteFileSource>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -365,7 +377,10 @@ impl Workspace {
                 file.update(cx, |file, cx| file.show_heading(fragment, cx));
             }
         };
-        let session_id = FilePanel::session_id_for(&path);
+        let session_id = remote
+            .as_ref()
+            .map(|source| FilePanel::remote_id(&path, source))
+            .unwrap_or_else(|| FilePanel::session_id_for(&path));
         if let Some(index) = self
             .slots
             .iter()
@@ -380,7 +395,10 @@ impl Workspace {
         }
 
         let width_fraction = spawned_panel_width(self.slots.len());
-        let file = cx.new(|cx| FilePanel::new(path, cx));
+        let file = cx.new(|cx| match remote {
+            Some(source) => FilePanel::new_remote(path, source, self.bridge.clone(), cx),
+            None => FilePanel::new(path, cx),
+        });
         if self.single_panel {
             match panel_window::open_file_window(file, window, cx) {
                 Ok(file) => show_heading(&file, cx),

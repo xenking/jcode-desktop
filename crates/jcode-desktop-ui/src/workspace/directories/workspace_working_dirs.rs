@@ -158,6 +158,8 @@ pub(super) fn filesystem_root() -> PathBuf {
 pub(super) struct FileTree {
     pub(super) fallback: PathBuf,
     pub(super) root: Option<PathBuf>,
+    pub(super) remote_session: Option<String>,
+    pub(super) error: Option<String>,
     pub(super) rows: HashMap<PathBuf, (Instant, std::sync::Arc<[FileRow]>)>,
     pub(super) dirty: HashSet<PathBuf>,
     pub(super) revision: u64,
@@ -170,6 +172,8 @@ impl Default for FileTree {
         Self {
             fallback: std::env::current_dir().unwrap_or_else(|_| filesystem_root()),
             root: None,
+            remote_session: None,
+            error: None,
             rows: HashMap::new(),
             dirty: HashSet::new(),
             revision: 0,

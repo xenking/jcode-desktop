@@ -52,7 +52,9 @@ impl Workspace {
         row: usize,
         cx: &mut Context<Self>,
     ) -> usize {
-        let row = self.bound_row(crate::harness::remote_host(&session_id).as_deref(), row);
+        let host = crate::harness::remote_host(&session_id)
+            .or_else(|| pending::remote_draft_host(&session_id).map(str::to_owned));
+        let row = self.bound_row(host.as_deref(), row);
         debug_assert!(row < self.row_count());
         let width_fraction = spawned_panel_width(
             self.row_indices(row)

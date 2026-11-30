@@ -886,13 +886,28 @@ impl PromptInput {
                 .model_details
                 .get(model)
                 .and_then(|detail| {
-                    cx.try_global::<crate::account_status::StatusAccounts>()
+                    let host = crate::harness::remote_host(&self.account_session_id);
+                    let draft = self
+                        .account_session_id
+                        .strip_prefix("startup://draft/remote/");
+                    let draft_host =
+                        draft
+                            .and_then(|rest| rest.split_once('/'))
+                            .and_then(|(host, request)| {
+                                (!request.is_empty()
+                                    && crate::remote_targets::validate_destination(host).is_ok())
+                                .then_some(host)
+                            });
+                    if host.is_none()
+                        && draft_host.is_none()
+                        && (draft.is_some()
+                            || crate::harness::is_remote_session(&self.account_session_id))
+                    {
+                        return None;
+                    }
+                    crate::account_status::accounts_for_host(cx, host.as_deref().or(draft_host))
                         .map(|accounts| {
-                            model_menu::route_quota(
-                                &accounts.0,
-                                &detail.provider,
-                                &detail.api_method,
-                            )
+                            model_menu::route_quota_for_account(accounts, &detail.provider, &detail.api_method, detail.account.as_deref())
                         })
                 })
                 .filter(|quota| !quota.is_empty());
@@ -904,8 +919,7 @@ impl PromptInput {
             let in_use = detail.is_some_and(|detail| {
                 detail.account.is_some() && detail.account == self.current_account
             });
-            base.whitespace_nowrap()
-                .overflow_hidden()
+            base.flex_wrap()
                 .children(icon.map(|icon| {
                     div()
                         .debug_selector(move || format!("model-picker-account-icon-{index}"))
@@ -1458,11 +1472,10 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
         .debug_selector(move || format!("model-picker-quota-{index}"))
         .ml_1()
         .flex()
+        .flex_wrap()
         .items_center()
         .gap_3()
         .min_w_0()
-        .overflow_hidden()
-        .whitespace_nowrap()
         .font_weight(gpui::FontWeight::NORMAL)
         .font_family(theme.FONT_MONO)
         .text_size(px(10.5))
@@ -1481,4 +1494,5 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
                 .clone()
                 .map(|money| div().text_color(theme.TEXT_DIM).child(money)),
         )
+        .children(quota.billing_reset.as_ref().map(|reset| div().text_color(theme.TEXT_FAINT).child(format!("Billing cycle ends {reset}"))))
 }

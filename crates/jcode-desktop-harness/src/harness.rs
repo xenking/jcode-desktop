@@ -41,7 +41,9 @@ pub use catalog::{
 pub(crate) use local_runtime::connect;
 pub use local_runtime::controlled_runtime_socket;
 pub use protocol::*;
-pub use remote::{is_remote_session, remote_host, remote_session_id, session_address};
+pub use remote::{
+    display_session_id, is_remote_session, remote_host, remote_session_id, session_address,
+};
 pub use screenshot::{
     GALLERY_FIXTURE_IMAGES, api_key_picker_fixture_runtime, composer_picker_fixture_runtime,
     gallery_fixture_image_id, routing_fixture_decision, routing_fixture_runtime,
@@ -85,6 +87,44 @@ impl Bridge {
         let (reply, result) = async_channel::bounded(1);
         self.send(Command::ReadTodoSnapshot { session_id, reply });
         result.recv().await.ok().flatten()
+    }
+
+    pub async fn list_directory(
+        &self,
+        session_id: String,
+        expected_root: String,
+        path: String,
+    ) -> Result<Vec<jcode_sdk::api::DirectoryEntry>, String> {
+        let (reply, result) = async_channel::bounded(1);
+        self.send(Command::ListDirectory {
+            session_id,
+            expected_root,
+            path,
+            reply,
+        });
+        result
+            .recv()
+            .await
+            .map_err(|_| "The bridge disconnected".to_owned())?
+    }
+
+    pub async fn read_file(
+        &self,
+        session_id: String,
+        expected_root: String,
+        path: String,
+    ) -> Result<String, String> {
+        let (reply, result) = async_channel::bounded(1);
+        self.send(Command::ReadFile {
+            session_id,
+            expected_root,
+            path,
+            reply,
+        });
+        result
+            .recv()
+            .await
+            .map_err(|_| "The bridge disconnected".to_owned())?
     }
 
     pub async fn read_context_breakdown(

@@ -86,6 +86,7 @@ pub struct LoginIdentity {
     pub label: String,
     /// The user's name, else organization or email, plus the plan.
     pub display_name: String,
+    pub icon: Option<String>,
     pub kind: LoginKind,
     pub active: bool,
 }
@@ -96,6 +97,7 @@ impl LoginIdentity {
         Some(Self {
             label: text("label")?,
             display_name: text("display_name").filter(|name| !name.is_empty())?,
+            icon: text("icon"),
             kind: text("kind").as_deref().and_then(LoginKind::parse)?,
             active: value
                 .get("active")
@@ -115,11 +117,28 @@ pub struct Credits {
     pub summary: String,
     /// Used over limit, 0 to 1, when both are known.
     pub used_fraction: Option<f32>,
+    pub balance: Option<f64>,
+    pub used: Option<f64>,
+    pub limit: Option<f64>,
+    pub unit: Option<jcode_base::usage::CreditUnit>,
+    /// Provider-reported billing-period end in RFC3339, if known.
+    pub resets_at: Option<String>,
 }
 
 impl Credits {
+    pub fn cycle_summary(&self) -> Option<String> {
+        let (used, limit) = self.used.zip(self.limit)?;
+        if !self.known || !used.is_finite() || !limit.is_finite() || limit <= 0.0 { return None; }
+        Some(match self.unit? {
+            jcode_base::usage::CreditUnit::Usd => format!("${used:.2} of ${limit:.2} used"),
+            jcode_base::usage::CreditUnit::Credits => format!("{used:.2} of {limit:.2} credits used"),
+        })
+    }
+
     fn parse(value: &serde_json::Value) -> Option<Self> {
-        let known = value.get("state").and_then(|v| v.as_str()) == Some("known");
+        let summary = value.get("summary")?.as_str()?.to_owned();
+        let known = value.get("state").and_then(|v| v.as_str()) == Some("known")
+            && summary != "unknown";
         let number = |key: &str| value.get(key).and_then(|v| v.as_f64());
         let used_fraction = number("used")
             .zip(number("limit"))
@@ -127,8 +146,20 @@ impl Credits {
             .map(|(used, limit)| (used / limit).clamp(0.0, 1.0) as f32);
         Some(Self {
             known,
-            summary: value.get("summary")?.as_str()?.to_owned(),
+            summary,
             used_fraction: used_fraction.filter(|_| known),
+            balance: number("balance"),
+            used: number("used"),
+            limit: number("limit"),
+            unit: match value.get("unit").and_then(|v| v.as_str()) {
+                Some("usd") => Some(jcode_base::usage::CreditUnit::Usd),
+                Some("credits") => Some(jcode_base::usage::CreditUnit::Credits),
+                _ => None,
+            },
+            resets_at: value
+                .get("resets_at")
+                .and_then(|value| value.as_str())
+                .map(str::to_owned),
         })
     }
 }
@@ -369,7 +400,13 @@ impl Account {
         let active: Vec<_> = self
             .usage_reports
             .iter()
-            .filter(|report| report.provider_name.trim_end().ends_with('✦'))
+            .filter(|report| {
+                report
+                    .identity
+                    .as_ref()
+                    .is_some_and(|identity| identity.active)
+                    || report.provider_name.trim_end().ends_with('✦')
+            })
             .collect();
         match active.as_slice() {
             [report] => Some(report),
@@ -527,6 +564,7 @@ pub fn spawn() -> Feed {
                     Some(LoginIdentity {
                         label: label.into(),
                         display_name: name.into(),
+                        icon: None,
                         kind,
                         active,
                     })
@@ -585,6 +623,11 @@ pub fn spawn() -> Feed {
                             known: false,
                             summary: "unknown".into(),
                             used_fraction: None,
+                            balance: None,
+                            used: None,
+                            limit: None,
+                            unit: None,
+                            resets_at: None,
                         }),
                         provider_name: "Anthropic - ent · Enterprise".into(),
                         account_label: Some("claude-panda".into()),
@@ -728,6 +771,228 @@ pub fn fetch() -> Option<Vec<Account>> {
     Some(accounts)
 }
 
+/// Convert the daemon's OAuth-only usage report without consulting local credentials.
+pub fn from_remote_usage(
+    anthropic: Vec<jcode_sdk::api::AccountUsageSnapshot>,
+    openai: Vec<jcode_sdk::api::AccountUsageSnapshot>,
+    providers: Option<Vec<jcode_sdk::api::RemoteProviderUsage>>,
+) -> Vec<Account> {
+    let mut accounts: Vec<Account> = [
+        (
+            "claude",
+            "Anthropic (Claude)",
+            ResetProvider::Claude,
+            anthropic,
+        ),
+        ("openai", "OpenAI (ChatGPT)", ResetProvider::OpenAi, openai),
+    ]
+    .into_iter()
+    .filter(|(_, _, _, snapshots)| !snapshots.is_empty())
+    .map(|(id, name, provider, snapshots)| {
+        let mut account = Account {
+            id: id.into(),
+            display_name: name.into(),
+            status: "available".into(),
+            auth_kind: "OAuth".into(),
+            method: String::new(),
+            limits: Vec::new(),
+            usage_reports: Vec::new(),
+        };
+        for snapshot in snapshots {
+            let mut limits = Vec::new();
+            for (label, ratio, reset) in [
+                (
+                    snapshot.primary_label.as_deref().unwrap_or("5-hour window"),
+                    snapshot.five_hour_ratio,
+                    snapshot.resets_at.clone(),
+                ),
+                (
+                    snapshot
+                        .secondary_label
+                        .as_deref()
+                        .unwrap_or("7-day window"),
+                    snapshot.seven_day_ratio,
+                    None,
+                ),
+            ] {
+                if let Some(ratio) = ratio {
+                    limits.push(UsageLimit {
+                        name: label.into(),
+                        usage_percent: ratio * 100.0,
+                        reset_in: reset.as_deref().and_then(remote_reset_in),
+                    });
+                }
+            }
+            limits.extend(snapshot.additional_windows.iter().map(|window| UsageLimit {
+                name: window.label.clone(),
+                usage_percent: window.usage_ratio * 100.0,
+                reset_in: window.resets_at.as_deref().and_then(remote_reset_in),
+            }));
+            account.limits.extend(limits.clone());
+            let banked_reset = snapshot.banked_resets.map(|available_count| BankedReset {
+                provider,
+                account_label: Some(snapshot.label.clone()),
+                available_count,
+                usable_count: snapshot.banked_usable,
+                expires_at: snapshot.banked_expires_at.clone(),
+                cached_source: snapshot.banked_cached_source.clone(),
+                session_reset_available: None,
+                limit_reached: snapshot.exhausted,
+                next_available_at: snapshot.banked_next_at.clone(),
+            });
+            let extra_info = snapshot
+                .error
+                .map(|error| vec![(USAGE_ERROR_KEY.into(), error)])
+                .unwrap_or_default();
+            account.usage_reports.push(UsageReport {
+                provider_name: snapshot
+                    .email
+                    .map_or_else(|| name.to_owned(), |email| format!("{name} ({email})")),
+                account_label: Some(snapshot.label),
+                limits,
+                extra_info,
+                banked_reset,
+                identity: None,
+                credits: None,
+            });
+        }
+        account
+    })
+    .collect();
+    if let Some(providers) = providers {
+        for provider in providers {
+            let provider_id = provider
+                .account
+                .as_ref()
+                .map(|identity| identity.provider.as_str());
+            let existing = accounts.iter().position(|account| match provider_id {
+                Some(id) => account.id == id,
+                None => usage_provider_matches(account, &provider.provider_name),
+            });
+            let index = if let Some(index) = existing {
+                index
+            } else {
+                let descriptor = jcode_base::provider_catalog::auth_status_login_providers()
+                    .into_iter()
+                    .filter(|descriptor| {
+                        let candidate = Account {
+                            id: descriptor.id.into(),
+                            display_name: descriptor.display_name.into(),
+                            status: String::new(),
+                            auth_kind: String::new(),
+                            method: String::new(),
+                            limits: Vec::new(),
+                            usage_reports: Vec::new(),
+                        };
+                        match provider_id {
+                            Some(id) => descriptor.id == id,
+                            None => usage_provider_matches(&candidate, &provider.provider_name),
+                        }
+                    })
+                    .max_by_key(|descriptor| descriptor.display_name.len());
+                let Some(descriptor) = descriptor else {
+                    continue;
+                };
+                accounts.push(Account {
+                    id: descriptor.id.into(),
+                    display_name: descriptor.display_name.into(),
+                    status: "available".into(),
+                    auth_kind: descriptor.auth_kind.label().into(),
+                    method: String::new(),
+                    limits: Vec::new(),
+                    usage_reports: Vec::new(),
+                });
+                accounts.len() - 1
+            };
+            let account = &mut accounts[index];
+            let identity = provider.account.map(|identity| LoginIdentity {
+                label: identity.label,
+                display_name: identity.display_name,
+                icon: identity.icon,
+                kind: match identity.kind.as_str() {
+                    "credits" => LoginKind::Credits,
+                    "metered" => LoginKind::Metered,
+                    _ => LoginKind::Subscription,
+                },
+                active: identity.active,
+            });
+            let label = identity
+                .as_ref()
+                .map(|identity| identity.label.clone())
+                .filter(|label| !label.is_empty());
+            let limits: Vec<_> = provider
+                .limits
+                .into_iter()
+                .map(|limit| UsageLimit {
+                    name: limit.name,
+                    usage_percent: limit.usage_percent,
+                    reset_in: limit.resets_at.as_deref().and_then(remote_reset_in),
+                })
+                .collect();
+            let credits = provider.credits.map(|credits| Credits {
+                known: matches!(credits.state, jcode_base::usage::CreditsState::Known),
+                summary: jcode_base::usage::credits_line(&credits),
+                used_fraction: credits
+                    .used
+                    .zip(credits.limit)
+                    .filter(|(_, limit)| *limit > 0.0)
+                    .map(|(used, limit)| (used / limit).clamp(0.0, 1.0) as f32),
+                balance: credits.balance,
+                used: credits.used,
+                limit: credits.limit,
+                unit: Some(credits.unit),
+                resets_at: credits.resets_at,
+            });
+            let existing = label.as_ref().and_then(|label| {
+                account
+                    .usage_reports
+                    .iter()
+                    .position(|report| report.account_label.as_ref() == Some(label))
+            });
+            let report = UsageReport {
+                provider_name: provider.provider_name,
+                account_label: label,
+                limits,
+                extra_info: if provider.error {
+                    vec![(USAGE_ERROR_KEY.into(), "Usage unavailable".into())]
+                } else {
+                    Vec::new()
+                },
+                banked_reset: existing.and_then(|i| account.usage_reports[i].banked_reset.clone()),
+                identity,
+                credits,
+            };
+            if let Some(index) = existing {
+                account.usage_reports[index] = report;
+            } else {
+                account.usage_reports.push(report);
+            }
+        }
+    }
+    for account in &mut accounts {
+        account.limits = match account.usage_reports.as_slice() {
+            [report] => report.limits.clone(),
+            _ => Vec::new(),
+        };
+    }
+    accounts
+}
+
+fn remote_reset_in(timestamp: &str) -> Option<String> {
+    let at = chrono::DateTime::parse_from_rfc3339(timestamp).ok()?;
+    let minutes = (at.timestamp() - chrono::Utc::now().timestamp()).max(0) / 60;
+    let days = minutes / 1440;
+    let hours = minutes % 1440 / 60;
+    let minutes = minutes % 60;
+    Some(if days > 0 {
+        format!("{days}d {hours}h")
+    } else if hours > 0 {
+        format!("{hours}h {minutes}m")
+    } else {
+        format!("{minutes}m")
+    })
+}
+
 /// An RFC3339 timestamp `days` from now, for offline fixtures that must keep
 /// reading as a near-term expiry.
 fn fixture_expiry(days: u64) -> String {
@@ -836,10 +1101,12 @@ fn merge_usage(accounts: &mut [Account], json: &str) {
                 ))
             })
             .collect();
+        let identity = provider.get("account").and_then(LoginIdentity::parse);
         let account_label = extra_info
             .iter()
             .find(|(key, _)| key == "Account label")
-            .map(|(_, value)| value.clone());
+            .map(|(_, value)| value.clone())
+            .or_else(|| identity.as_ref().map(|identity| identity.label.clone()));
         let mut extra_info: Vec<_> = extra_info
             .into_iter()
             .filter(|(key, _)| key != "Account label")
@@ -849,7 +1116,7 @@ fn merge_usage(accounts: &mut [Account], json: &str) {
             extra_info.push((USAGE_ERROR_KEY.into(), error.trim().to_owned()));
         }
         account.usage_reports.push(UsageReport {
-            identity: provider.get("account").and_then(LoginIdentity::parse),
+            identity,
             credits: provider.get("credits").and_then(Credits::parse),
             provider_name: provider_name.to_owned(),
             account_label,
@@ -992,6 +1259,353 @@ pub fn lettermark(display_name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreadable_credit_summary_is_unknown_even_if_provider_marks_it_known() {
+        let value = serde_json::json!({"state":"known", "summary":"unknown", "used":0, "limit":100});
+        let credits = Credits::parse(&value).unwrap();
+        assert!(!credits.known);
+        assert_eq!(credits.used_fraction, None);
+    }
+
+    #[test]
+    fn cursor_team_report_keeps_windows_and_credit_summary() {
+        let mut accounts = parse(r#"{"providers":[{"id":"cursor","display_name":"Cursor","status":"available"}]}"#).unwrap();
+        merge_usage(&mut accounts, r#"{"providers":[{"provider_name":"Cursor Team","limits":[{"name":"Included","usage_percent":38.0,"reset_in":"20d"}],"credits":{"state":"known","summary":"$12.00 of $50.00 used","used":12.0,"limit":50.0}}]}"#);
+        let report = accounts[0].active_report().unwrap();
+        assert_eq!(report.limits[0].usage_percent, 38.0);
+        assert_eq!(report.limits[0].reset_in.as_deref(), Some("20d"));
+        assert_eq!(report.credits.as_ref().unwrap().summary, "$12.00 of $50.00 used");
+    }
+
+    #[test]
+    fn structured_identity_selects_active_login_without_legacy_labels() {
+        let mut accounts = parse(
+            r#"{"providers":[{"id":"openai","display_name":"OpenAI","status":"available"}]}"#,
+        )
+        .unwrap();
+        merge_usage(
+            &mut accounts,
+            r#"{"providers":[
+            {"provider_name":"OpenAI (ChatGPT)","account":{"label":"work","display_name":"Work","kind":"credits","active":true},"limits":[]},
+            {"provider_name":"OpenAI (ChatGPT)","account":{"label":"personal","display_name":"Personal","kind":"subscription","active":false},"limits":[]}
+        ]}"#,
+        );
+        assert_eq!(
+            accounts[0]
+                .active_report()
+                .unwrap()
+                .account_label
+                .as_deref(),
+            Some("work")
+        );
+    }
+
+    #[test]
+    fn remote_usage_keeps_logins_separate_and_unknown_windows_absent() {
+        let sample = |label: &str, ratio: Option<f32>| jcode_sdk::api::AccountUsageSnapshot {
+            label: label.into(),
+            email: None,
+            exhausted: false,
+            primary_label: None,
+            five_hour_ratio: ratio,
+            secondary_label: None,
+            seven_day_ratio: None,
+            resets_at: None,
+            error: None,
+            additional_windows: Vec::new(),
+            banked_resets: None,
+            banked_usable: None,
+            banked_cached_source: None,
+            banked_expires_at: None,
+            banked_next_at: None,
+        };
+        let accounts = from_remote_usage(
+            vec![sample("work", Some(0.4)), sample("other", None)],
+            vec![],
+            None,
+        );
+        assert_eq!(accounts.len(), 1);
+        let reports = &accounts[0].usage_reports;
+        assert_eq!(reports[0].account_label.as_deref(), Some("work"));
+        assert_eq!(reports[0].limits[0].usage_percent, 40.0);
+        assert_eq!(reports[1].account_label.as_deref(), Some("other"));
+        assert!(reports[1].limits.is_empty());
+    }
+
+    #[test]
+    fn remote_provider_usage_preserves_cursor_and_labelled_enterprise_credits() {
+        let provider =
+            |name: &str, id: &str, label: &str, balance: f64| jcode_sdk::api::RemoteProviderUsage {
+                provider_name: name.into(),
+                limits: vec![jcode_sdk::api::RemoteUsageLimit {
+                    name: "monthly".into(),
+                    usage_percent: 20.0,
+                    resets_at: None,
+                }],
+                account: Some(jcode_base::usage::AccountIdentity {
+                    provider: id.into(),
+                    label: label.into(),
+                    display_name: label.into(),
+                    kind: jcode_base::usage::CredentialKind::Credits,
+                    ..Default::default()
+                }),
+                credits: Some(jcode_base::usage::CreditsReport {
+                    state: jcode_base::usage::CreditsState::Known,
+                    balance: Some(balance),
+                    ..Default::default()
+                }),
+                error: false,
+            };
+        let accounts = from_remote_usage(
+            vec![],
+            vec![],
+            Some(vec![
+                provider("Cursor", "cursor", "work", 12.0),
+                provider("Anthropic (Claude)", "claude", "enterprise", 75.0),
+            ]),
+        );
+        let cursor = accounts
+            .iter()
+            .find(|account| account.id == "cursor")
+            .expect("cursor");
+        assert_eq!(cursor.usage_reports.len(), 1);
+        assert_eq!(
+            cursor.usage_reports[0].identity.as_ref().unwrap().label,
+            "work"
+        );
+        assert!(
+            cursor.usage_reports[0]
+                .credits
+                .as_ref()
+                .unwrap()
+                .summary
+                .contains("12")
+        );
+        let enterprise = accounts
+            .iter()
+            .find(|account| account.id == "claude")
+            .unwrap();
+        assert_eq!(
+            enterprise.usage_reports[0].identity.as_ref().unwrap().label,
+            "enterprise"
+        );
+        assert!(
+            enterprise.usage_reports[0]
+                .credits
+                .as_ref()
+                .unwrap()
+                .summary
+                .contains("75")
+        );
+    }
+
+    #[test]
+    fn remote_business_credits_never_take_personal_windows_or_other_provider_balances() {
+        let oauth: jcode_sdk::api::AccountUsageSnapshot =
+            serde_json::from_value(serde_json::json!({
+                "label":"personal", "email":null, "exhausted":false,
+                "primary_label":null,"five_hour_ratio":null,
+                "secondary_label":"7-day window","seven_day_ratio":0.47,
+                "resets_at":null,"error":null
+            }))
+            .unwrap();
+        let report = |provider: &str, label: &str, balance: f64, resets_at: &str, limits| {
+            jcode_sdk::api::RemoteProviderUsage {
+                provider_name: "OpenAI (ChatGPT)".into(),
+                limits,
+                account: Some(jcode_base::usage::AccountIdentity {
+                    provider: provider.into(),
+                    label: label.into(),
+                    display_name: label.into(),
+                    kind: jcode_base::usage::CredentialKind::Credits,
+                    ..Default::default()
+                }),
+                credits: Some(jcode_base::usage::CreditsReport {
+                    state: jcode_base::usage::CreditsState::Known,
+                    balance: Some(balance),
+                    resets_at: Some(resets_at.into()),
+                    ..Default::default()
+                }),
+                error: false,
+            }
+        };
+        let accounts = from_remote_usage(
+            vec![],
+            vec![oauth],
+            Some(vec![
+                report(
+                    "openai",
+                    "personal",
+                    5.0,
+                    "2027-01-01T00:00:00Z",
+                    vec![jcode_sdk::api::RemoteUsageLimit {
+                        name: "7-day window".into(),
+                        usage_percent: 47.0,
+                        resets_at: None,
+                    }],
+                ),
+                report("openai", "business", 75.0, "2027-02-01T00:00:00Z", vec![]),
+                report("cursor", "business", 12.0, "2027-03-01T00:00:00Z", vec![]),
+            ]),
+        );
+        let openai = accounts
+            .iter()
+            .find(|account| account.id == "openai")
+            .unwrap();
+        let personal = openai
+            .usage_reports
+            .iter()
+            .find(|report| report.account_label.as_deref() == Some("personal"))
+            .unwrap();
+        let business = openai
+            .usage_reports
+            .iter()
+            .find(|report| report.account_label.as_deref() == Some("business"))
+            .unwrap();
+        assert_eq!(personal.limits[0].usage_percent, 47.0);
+        assert!(business.limits.is_empty());
+        assert!(
+            openai.limits.is_empty(),
+            "multiple login windows cannot be flattened into one account"
+        );
+        assert_eq!(
+            personal.credits.as_ref().unwrap().resets_at.as_deref(),
+            Some("2027-01-01T00:00:00Z")
+        );
+        assert_eq!(
+            business.credits.as_ref().unwrap().resets_at.as_deref(),
+            Some("2027-02-01T00:00:00Z")
+        );
+        assert!(business.credits.as_ref().unwrap().summary.contains("75"));
+        let cursor = accounts
+            .iter()
+            .find(|account| account.id == "cursor")
+            .unwrap();
+        assert_eq!(
+            cursor.usage_reports[0]
+                .credits
+                .as_ref()
+                .unwrap()
+                .resets_at
+                .as_deref(),
+            Some("2027-03-01T00:00:00Z")
+        );
+        assert!(
+            cursor.usage_reports[0]
+                .credits
+                .as_ref()
+                .unwrap()
+                .summary
+                .contains("12")
+        );
+    }
+
+    #[test]
+    fn local_credits_preserve_billing_period_end() {
+        let credits = Credits::parse(&serde_json::json!({
+            "state":"known", "unit":"credits", "summary":"$40", "balance":0.0, "used":20.0, "limit":60.0,
+            "resets_at":"2027-04-01T00:00:00Z"
+        }))
+        .unwrap();
+        assert_eq!(credits.resets_at.as_deref(), Some("2027-04-01T00:00:00Z"));
+        assert_eq!(
+            (credits.balance, credits.used, credits.limit),
+            (Some(0.0), Some(20.0), Some(60.0))
+        );
+        assert_eq!(credits.unit, Some(jcode_base::usage::CreditUnit::Credits));
+    }
+
+    #[test]
+    fn remote_subscription_cursor_and_business_keep_separate_billing_caps() {
+        let provider = |id: &str,
+                        label: &str,
+                        kind: jcode_base::usage::CredentialKind,
+                        unit: jcode_base::usage::CreditUnit,
+                        balance,
+                        used,
+                        limit,
+                        windows| {
+            jcode_sdk::api::RemoteProviderUsage {
+                provider_name: id.into(),
+                limits: windows,
+                account: Some(jcode_base::usage::AccountIdentity {
+                    provider: id.into(),
+                    label: label.into(),
+                    display_name: label.into(),
+                    kind,
+                    ..Default::default()
+                }),
+                credits: Some(jcode_base::usage::CreditsReport {
+                    state: jcode_base::usage::CreditsState::Known,
+                    unit,
+                    balance,
+                    used,
+                    limit,
+                    resets_at: Some("2026-12-01T00:00:00Z".into()),
+                    ..Default::default()
+                }),
+                error: false,
+            }
+        };
+        let accounts = from_remote_usage(
+            vec![],
+            vec![],
+            Some(vec![
+                provider(
+                    "openai",
+                    "business",
+                    jcode_base::usage::CredentialKind::Credits,
+                    jcode_base::usage::CreditUnit::Credits,
+                    Some(0.0),
+                    Some(125.5),
+                    Some(2500.0),
+                    vec![],
+                ),
+                provider(
+                    "cursor",
+                    "team",
+                    jcode_base::usage::CredentialKind::Subscription,
+                    jcode_base::usage::CreditUnit::Usd,
+                    None,
+                    Some(2.25),
+                    Some(90.0),
+                    vec![jcode_sdk::api::RemoteUsageLimit {
+                        name: "monthly".into(),
+                        usage_percent: 0.6,
+                        resets_at: None,
+                    }],
+                ),
+            ]),
+        );
+        let business = &accounts
+            .iter()
+            .find(|a| a.id == "openai")
+            .unwrap()
+            .usage_reports[0];
+        let credits = business.credits.as_ref().unwrap();
+        assert!(business.limits.is_empty());
+        assert_eq!(
+            (credits.balance, credits.used, credits.limit),
+            (Some(0.0), Some(125.5), Some(2500.0))
+        );
+        assert_eq!(credits.unit, Some(jcode_base::usage::CreditUnit::Credits));
+        assert_eq!(credits.resets_at.as_deref(), Some("2026-12-01T00:00:00Z"));
+        let cursor = &accounts
+            .iter()
+            .find(|a| a.id == "cursor")
+            .unwrap()
+            .usage_reports[0];
+        assert_eq!(
+            cursor.identity.as_ref().unwrap().kind,
+            LoginKind::Subscription
+        );
+        assert_eq!(cursor.limits[0].usage_percent, 0.6);
+        let credits = cursor.credits.as_ref().unwrap();
+        assert_eq!((credits.used, credits.limit), (Some(2.25), Some(90.0)));
+        assert_eq!(credits.unit, Some(jcode_base::usage::CreditUnit::Usd));
+        assert_eq!(credits.resets_at.as_deref(), Some("2026-12-01T00:00:00Z"));
+    }
 
     /// `OpenCode Go (API key)` also opens with `opencode `, the Zen account's
     /// id: with both logged in and Zen listed first, Go's windows used to land
@@ -1477,10 +2091,8 @@ mod tests {
         assert_eq!(jcode.limits[0].usage_percent, 100.0);
         let report = &jcode.usage_reports[0];
         assert!(
-            report
-                .extra_info
-                .iter()
-                .any(|(key, value)| key == "Upgrade" && value.contains("https://plans.example.com/pricing"))
+            report.extra_info.iter().any(|(key, value)| key == "Upgrade"
+                && value.contains("https://plans.example.com/pricing"))
         );
     }
 
@@ -1515,7 +2127,8 @@ mod tests {
             ))
         );
         assert_eq!(accounts[other].upgrade_offer(), None);
-        accounts[jcode].usage_reports[0].extra_info[0].1 = "Pro: http://plans.example.com/pricing".into();
+        accounts[jcode].usage_reports[0].extra_info[0].1 =
+            "Pro: http://plans.example.com/pricing".into();
         assert_eq!(accounts[jcode].upgrade_offer(), None);
         accounts[jcode].usage_reports[0].extra_info[0].1 = "no link here".into();
         assert_eq!(accounts[jcode].upgrade_offer(), None);

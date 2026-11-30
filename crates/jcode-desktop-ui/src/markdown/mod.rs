@@ -47,13 +47,18 @@ type OpenHeading = dyn Fn(&str, &mut gpui::App);
 
 pub(crate) struct FileLinkHandler {
     base: PathBuf,
+    remote: Option<crate::ui_actions::RemoteFileSource>,
     document: Option<(PathBuf, Box<OpenHeading>)>,
 }
 
 impl FileLinkHandler {
-    pub(crate) fn for_transcript(base: PathBuf) -> Rc<Self> {
+    pub(crate) fn for_transcript(
+        base: PathBuf,
+        remote: Option<crate::ui_actions::RemoteFileSource>,
+    ) -> Rc<Self> {
         Rc::new(Self {
             base,
+            remote,
             document: None,
         })
     }
@@ -61,10 +66,12 @@ impl FileLinkHandler {
     pub(crate) fn for_document(
         base: PathBuf,
         path: PathBuf,
+        remote: Option<crate::ui_actions::RemoteFileSource>,
         heading: impl Fn(&str, &mut gpui::App) + 'static,
     ) -> Rc<Self> {
         Rc::new(Self {
             base,
+            remote,
             document: Some((path, Box::new(heading))),
         })
     }
@@ -81,7 +88,11 @@ impl FileLinkHandler {
                     }
                 } else {
                     window.dispatch_action(
-                        Box::new(crate::ui_actions::OpenDocumentFile { path, fragment }),
+                        Box::new(crate::ui_actions::OpenDocumentFile {
+                            path,
+                            fragment,
+                            remote: self.remote.clone(),
+                        }),
                         cx,
                     );
                 }
@@ -650,7 +661,7 @@ fn styled_inline_layout(
     let transcript_links = TRANSCRIPT_LINKS.with_borrow(Clone::clone);
     let mentions = match &transcript_links {
         Some((handler, true)) => {
-            let mentions = inline_file_mentions(&inline, &handler.base);
+            let mentions = inline_file_mentions(&inline, &handler.base, handler.remote.is_some());
             probe_queued_file_mentions(cx);
             mentions
         }

@@ -127,6 +127,7 @@ pub(in crate::harness) fn event_session_id(event: &ApiEvent) -> Option<&str> {
         | ApiEvent::RuntimeInfo { session_id, .. }
         | ApiEvent::SpeedModeChanged { session_id, .. }
         | ApiEvent::SpeedModeReported { session_id, .. }
+        | ApiEvent::DirectoryEntries { session_id, .. }
         | ApiEvent::FileContent { session_id, .. }
         | ApiEvent::Files { session_id, .. }
         | ApiEvent::TextMatches { session_id, .. }
@@ -211,6 +212,7 @@ pub(in crate::harness) fn namespace_event(
         | ApiEvent::RuntimeInfo { session_id, .. }
         | ApiEvent::SpeedModeChanged { session_id, .. }
         | ApiEvent::SpeedModeReported { session_id, .. }
+        | ApiEvent::DirectoryEntries { session_id, .. }
         | ApiEvent::FileContent { session_id, .. }
         | ApiEvent::Files { session_id, .. }
         | ApiEvent::TextMatches { session_id, .. }

@@ -121,6 +121,7 @@ impl Workspace {
             hints_overlay: self.hints_overlay,
             folder_picker_sets_default: picker.as_ref().is_some_and(|p| p.read(cx).sets_default),
             folder_picker_dir: picker.as_ref().map(|p| p.read(cx).dir.clone()),
+            folder_picker_remote_host: picker.as_ref().and_then(|p| p.read(cx).remote_host.clone()),
             folder_picker_error: picker.as_ref().and_then(|p| p.read(cx).checkpoint(cx).0),
             folder_search: picker.as_ref().map(|p| p.read(cx).checkpoint(cx).1),
             focus,
@@ -223,6 +224,18 @@ impl Workspace {
                 let terminal = PanelItem::Terminal(terminal);
                 self.slots.push(restored_slot(
                     terminal,
+                    row,
+                    saved.width_fraction,
+                    saved.restore_fraction,
+                ));
+                continue;
+            }
+            if let Some((path, source)) = FilePanel::parse_remote_id(&panel_state.session_id) {
+                let file =
+                    cx.new(|cx| FilePanel::new_remote(path, source, self.bridge.clone(), cx));
+                *restored_index.last_mut().expect("pushed for this slot") = Some(self.slots.len());
+                self.slots.push(restored_slot(
+                    PanelItem::File(file),
                     row,
                     saved.width_fraction,
                     saved.restore_fraction,
@@ -400,6 +413,7 @@ impl Workspace {
             let workspace = cx.weak_entity();
             let picker = cx.new(|cx| {
                 let mut picker = Self::new_folder_picker(workspace, sets_default, dir, None, cx);
+                picker.remote_host = snapshot.folder_picker_remote_host;
                 picker.restore_checkpoint(snapshot.folder_picker_error, snapshot.folder_search, cx);
                 picker
             });
@@ -412,6 +426,10 @@ impl Workspace {
                 }
                 self.adopt_default_directory_picker(picker, cx);
             } else {
+                cx.subscribe(&picker, |this, _, chosen: &folder_picker::Chosen, cx| {
+                    this.open_chosen_folder(chosen, cx)
+                })
+                .detach();
                 self.modal_layer
                     .update(cx, |layer, cx| layer.restore(picker, cx));
             }
@@ -544,6 +562,8 @@ pub struct WorkspaceSnapshot {
     #[serde(default)]
     pub(super) folder_picker_sets_default: bool,
     pub(super) folder_picker_dir: Option<PathBuf>,
+    #[serde(default)]
+    pub(super) folder_picker_remote_host: Option<String>,
     pub(super) folder_picker_error: Option<String>,
     pub(super) folder_search: Option<PromptInputSnapshot>,
     pub(super) focus: FocusSnapshot,

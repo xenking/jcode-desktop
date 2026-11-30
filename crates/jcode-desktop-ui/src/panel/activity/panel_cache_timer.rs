@@ -195,7 +195,10 @@ impl Panel {
         self.provider = Some("anthropic".into());
         self.model = Some("claude-opus-5-5".into());
         self.reasoning_effort = Some(effort.into());
-        self.context_tokens = Some(116_000);
+        self.note_context_occupancy(
+            116_000,
+            jcode_sdk::api::ContextOccupancySource::HistoricalReport,
+        );
         // The fixture panel is narrow; the location would push the status
         // marks out of the row, and it is not what this review is about.
         self.working_dir = None;

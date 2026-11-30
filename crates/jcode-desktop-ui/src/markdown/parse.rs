@@ -490,7 +490,11 @@ pub(super) enum InlineDestination {
     Mention(PathBuf),
 }
 
-pub(super) fn inline_file_mentions(inline: &Inline, base: &Path) -> Vec<(Range<usize>, PathBuf)> {
+pub(super) fn inline_file_mentions(
+    inline: &Inline,
+    base: &Path,
+    remote: bool,
+) -> Vec<(Range<usize>, PathBuf)> {
     let overlaps = |left: &Range<usize>, right: &Range<usize>| {
         left.start < right.end && right.start < left.end
     };
@@ -499,7 +503,11 @@ pub(super) fn inline_file_mentions(inline: &Inline, base: &Path) -> Vec<(Range<u
     FILE_REFERENCES.with_borrow_mut(|cache| {
         for range in &inline.code_ranges {
             if !linked(range)
-                && let Some(path) = cache.resolve(base, &inline.plain[range.clone()])
+                && let Some(path) = if remote {
+                    markdown_file::remote_reference_path(base, &inline.plain[range.clone()])
+                } else {
+                    cache.resolve(base, &inline.plain[range.clone()])
+                }
             {
                 mentions.push((range.clone(), path));
             }
@@ -514,7 +522,11 @@ pub(super) fn inline_file_mentions(inline: &Inline, base: &Path) -> Vec<(Range<u
             if candidate.contains(['.', '/', '\\'])
                 && !linked(&range)
                 && !inline.code_ranges.iter().any(|r| overlaps(r, &range))
-                && let Some(path) = cache.resolve(base, candidate)
+                && let Some(path) = if remote {
+                    markdown_file::remote_reference_path(base, candidate)
+                } else {
+                    cache.resolve(base, candidate)
+                }
             {
                 mentions.push((range, path));
             }

@@ -342,12 +342,32 @@ impl Render for PanelWindow {
                 cx.stop_propagation();
             }))
             .on_action(cx.listener(
-                |_, action: &crate::ui_actions::OpenDocumentFile, window, cx| {
-                    let path = action
-                        .path
-                        .canonicalize()
-                        .unwrap_or_else(|_| action.path.clone());
-                    let file = cx.new(|cx| FilePanel::new(path, cx));
+                |this, action: &crate::ui_actions::OpenDocumentFile, window, cx| {
+                    let file = if let Some(source) = &action.remote {
+                        let bridge = this
+                            .item
+                            .profile()
+                            .file()
+                            .and_then(|file| file.read(cx).remote_bridge())
+                            .or_else(|| {
+                                this.item
+                                    .chat()
+                                    .map(|panel| panel.read(cx).document_bridge())
+                            });
+                        let Some(bridge) = bridge else {
+                            cx.stop_propagation();
+                            return;
+                        };
+                        let path = FilePanel::normalize_remote_path(&source.root, &action.path)
+                            .unwrap_or_else(|| action.path.clone());
+                        cx.new(|cx| FilePanel::new_remote(path, source.clone(), bridge, cx))
+                    } else {
+                        let path = action
+                            .path
+                            .canonicalize()
+                            .unwrap_or_else(|_| action.path.clone());
+                        cx.new(|cx| FilePanel::new(path, cx))
+                    };
                     match open_file_window(file, window, cx) {
                         Ok(file) => {
                             if let Some(fragment) = &action.fragment {

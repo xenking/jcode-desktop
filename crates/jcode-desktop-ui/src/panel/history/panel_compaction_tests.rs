@@ -226,7 +226,10 @@ fn completed_compaction_immediately_replaces_context_usage(cx: &mut gpui::TestAp
     });
     let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0).unwrap());
     panel.update(vcx, |panel, cx| {
-        panel.context_tokens = Some(345_200);
+        panel.note_context_occupancy(
+            345_200,
+            jcode_sdk::api::ContextOccupancySource::ProviderReported,
+        );
         panel.apply(
             &ApiEvent::CompactionDivider {
                 session_id: "session-a".into(),
@@ -239,6 +242,6 @@ fn completed_compaction_immediately_replaces_context_usage(cx: &mut gpui::TestAp
             },
             cx,
         );
-        assert_eq!(panel.context_tokens, Some(135_000));
+        assert_eq!(panel.context_display().occupied_tokens(), Some(135_000));
     });
 }

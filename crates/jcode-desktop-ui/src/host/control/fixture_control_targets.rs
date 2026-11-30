@@ -209,6 +209,7 @@ pub(crate) fn is_selector(selector: &str) -> bool {
                     "composer-location"
                         | "tab-new-session"
                         | "folder-picker-entry-0"
+                        | "folder-picker-entry-1"
                         | "folder-picker-open"
                         | "panel-mode"
                         | "panel-model-effort"

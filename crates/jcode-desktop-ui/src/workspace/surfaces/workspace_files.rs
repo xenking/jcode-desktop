@@ -22,6 +22,7 @@ pub(super) struct FilesPane {
     width: f32,
     pub(super) resizing: bool,
     root: Option<PathBuf>,
+    remote_session: Option<String>,
     rows: Arc<[VisibleFile]>,
     rows_revision: Option<u64>,
     scroll: UniformListScrollHandle,
@@ -42,6 +43,7 @@ impl Default for FilesPane {
             width: DEFAULT_WIDTH,
             resizing: false,
             root: None,
+            remote_session: None,
             rows: Arc::default(),
             rows_revision: None,
             scroll: UniformListScrollHandle::new(),
@@ -70,6 +72,28 @@ fn directory_stamps(paths: &[PathBuf]) -> Vec<Option<SystemTime>> {
 }
 
 impl Workspace {
+    pub(super) fn pending_remote_files(&self, cx: &App) -> bool {
+        self.slots
+            .get(self.active)
+            .is_some_and(|slot| pending::remote_draft_host(slot.panel.session_id(cx)).is_some())
+    }
+    pub(super) fn remote_files_source(
+        &self,
+        cx: &App,
+    ) -> Option<crate::ui_actions::RemoteFileSource> {
+        let panel = &self.slots.get(self.active)?.panel;
+        let session_id = panel.session_id(cx);
+        if let Some((_, source)) = FilePanel::parse_remote_id(session_id) {
+            return Some(source);
+        }
+        if !harness::is_remote_session(session_id) {
+            return None;
+        }
+        Some(crate::ui_actions::RemoteFileSource {
+            session_id: session_id.to_owned(),
+            root: PathBuf::from(panel.profile().working_dir(cx)?),
+        })
+    }
     pub(super) fn files_width(&self, viewport: f32) -> f32 {
         if self.files_pane.open {
             clamped_width(self.files_pane.width, viewport)
@@ -116,20 +140,26 @@ impl Workspace {
         self.files_pane.open.then(|| self.files_root(cx)).flatten()
     }
 
-    fn files_root(&self, cx: &App) -> Option<PathBuf> {
-        let slot = self.slots.get(self.active).filter(|slot| !slot.closing)?;
-        let panel = self.panel_metadata(slot, cx);
-        if harness::is_remote_session(&panel.session_id) {
+    pub(super) fn files_root(&self, cx: &App) -> Option<PathBuf> {
+        if self.pending_remote_files(cx) {
             return None;
         }
-        if panel.session_id.starts_with("file://") {
+        let slot = self.slots.get(self.active).filter(|slot| !slot.closing)?;
+        let panel = &slot.panel;
+        if let Some(source) = self.remote_files_source(cx) {
+            return Some(source.root);
+        }
+        if harness::is_remote_session(panel.session_id(cx)) {
+            return None;
+        }
+        if panel.session_id(cx).starts_with("file://") {
             return self
                 .files_pane
                 .root
                 .clone()
-                .or_else(|| panel.working_dir.as_deref().map(PathBuf::from));
+                .or_else(|| panel.profile().working_dir(cx).map(PathBuf::from));
         }
-        panel.working_dir.as_deref().map(PathBuf::from)
+        panel.profile().working_dir(cx).map(PathBuf::from)
     }
 
     fn update_file_watch(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -205,7 +235,12 @@ impl Workspace {
 
     fn refresh_files(&mut self, cx: &mut Context<Self>) {
         let mut tree = self.file_tree.borrow_mut();
-        tree.dirty.extend(self.files_pane.watched.iter().cloned());
+        if tree.remote_session.is_some() {
+            let cached = tree.rows.keys().cloned().collect::<Vec<_>>();
+            tree.dirty.extend(cached);
+        } else {
+            tree.dirty.extend(self.files_pane.watched.iter().cloned());
+        }
         drop(tree);
         self.files_pane.index = None;
         self.files_pane.index_task = None;
@@ -213,6 +248,12 @@ impl Workspace {
     }
 
     fn start_files_search(&mut self, cx: &mut Context<Self>) {
+        if self.remote_files_source(cx).is_some() || self.pending_remote_files(cx) {
+            self.files_pane.search_task = None;
+            self.files_pane.results = Arc::default();
+            cx.notify();
+            return;
+        }
         let pane = &mut self.files_pane;
         pane.search_task = None;
         let query = pane.query.trim().to_owned();
@@ -290,10 +331,13 @@ impl Workspace {
     }
 
     pub(super) fn render_files_pane(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let remote_session = self.remote_files_source(cx).map(|source| source.session_id);
+        let remote = remote_session.is_some();
         let root = self.files_root(cx);
-        if root != self.files_pane.root {
+        if root != self.files_pane.root || remote_session != self.files_pane.remote_session {
             let pane = &mut self.files_pane;
             pane.root = root.clone();
+            pane.remote_session = remote_session;
             pane.index = None;
             pane.index_task = None;
             pane.results = Arc::default();
@@ -301,7 +345,7 @@ impl Workspace {
             self.start_files_search(cx);
         }
         if let Some(root) = &root {
-            self.set_file_tree_root(root);
+            self.set_file_tree_root(root, cx);
             let tree = self.file_tree.borrow();
             let revision = tree.revision;
             let dirty = !tree.dirty.is_empty();
@@ -315,14 +359,14 @@ impl Workspace {
                 self.collect_visible_files(root, 0, &mut rows, &mut watched, cx);
                 self.files_pane.rows = rows.into();
                 self.files_pane.rows_revision = Some(revision);
-                self.update_file_watch(watched, cx);
+                self.update_file_watch(if remote { Vec::new() } else { watched }, cx);
             }
         } else {
             self.files_pane.rows = Arc::default();
             self.files_pane.rows_revision = None;
             self.update_file_watch(Vec::new(), cx);
         }
-        let searching = !self.files_pane.query.trim().is_empty();
+        let searching = !remote && !self.files_pane.query.trim().is_empty();
         let row_count = if searching {
             self.files_pane.results.len()
         } else {
@@ -335,12 +379,16 @@ impl Workspace {
                 .to_string_lossy()
                 .into_owned()
         });
-        let input = root.as_ref().map(|_| self.search_field(cx));
+        let input = root
+            .as_ref()
+            .filter(|_| !remote)
+            .map(|_| self.search_field(cx));
         let root_tooltip: SharedString = root
             .as_ref()
             .map(|path| path.display().to_string())
             .unwrap_or_default()
             .into();
+        let tree_error = self.file_tree.borrow().error.clone();
         let resize = div()
             .id("workspace-files-resize")
             .absolute()
@@ -487,6 +535,16 @@ impl Workspace {
                     .flex_1()
                     .min_h_0()
                     .track_scroll(&scroll),
+                )
+            })
+            .when_some(tree_error, |pane, error| {
+                pane.child(
+                    div()
+                        .px_3()
+                        .py_2()
+                        .text_size(px(11.0))
+                        .text_color(Theme::global().TEXT_DIM)
+                        .child(error),
                 )
             })
             .when(row_count == 0, |pane| {
@@ -658,14 +716,15 @@ impl Workspace {
 
 impl Workspace {
     pub(super) fn file_browser_root(&self, cx: &App) -> PathBuf {
+        if let Some(source) = self.remote_files_source(cx) {
+            return source.root;
+        }
         if let Some(root) = self.open_files_root(cx) {
             return root;
         }
         self.slots
             .get(self.active)
-            .map(|slot| self.panel_metadata(slot, cx))
-            .filter(|panel| !harness::is_remote_session(&panel.session_id))
-            .and_then(|panel| panel.working_dir.as_deref().map(PathBuf::from))
+            .and_then(|slot| slot.panel.profile().working_dir(cx).map(PathBuf::from))
             .unwrap_or_else(|| self.file_tree.borrow().fallback.clone())
     }
 
@@ -689,24 +748,72 @@ impl Workspace {
             return rows;
         }
         let root = tree.root.clone();
+        let remote = self.remote_files_source(cx);
+        let remote_session = remote.as_ref().map(|source| source.session_id.clone());
         let directory = directory.to_path_buf();
         tree.dirty.remove(&directory);
         tree.reading = Some(directory.clone());
         drop(tree);
+        let bridge = self.bridge.clone();
         let read = cx.background_spawn({
             let directory = directory.clone();
-            async move { read_file_rows(&directory) }
+            async move {
+                if let Some(source) = remote {
+                    let relative = directory
+                        .strip_prefix(&source.root)
+                        .ok()
+                        .and_then(|path| path.to_str())
+                        .ok_or_else(|| "Directory is outside the remote session root".to_owned())?
+                        .to_owned();
+                    match bridge
+                        .list_directory(
+                            source.session_id,
+                            source.root.to_string_lossy().into_owned(),
+                            relative,
+                        )
+                        .await
+                    {
+                        Ok(entries) => Ok(entries
+                            .into_iter()
+                            .filter_map(|entry| {
+                                let path = source.root.join(entry.path);
+                                let name = path.file_name()?;
+                                if jcode_desktop_model::context_files::hidden_explorer_entry(name) {
+                                    return None;
+                                }
+                                Some(FileRow {
+                                    label: name.to_string_lossy().into_owned().into(),
+                                    path: path.clone(),
+                                    is_dir: entry.is_dir,
+                                })
+                            })
+                            .collect()),
+                        Err(error) => Err(error),
+                    }
+                } else {
+                    Ok(read_file_rows(&directory))
+                }
+            }
         });
         cx.spawn(async move |workspace, cx| {
-            let rows = read.await;
+            let result = read.await;
             let _ = workspace.update(cx, |workspace, cx| {
                 let mut tree = workspace.file_tree.borrow_mut();
                 tree.reading = None;
                 let mut redraw = std::mem::take(&mut tree.needs_frame);
                 if tree.root == root
+                    && tree.remote_session == remote_session
                     && (root.as_ref() == Some(&directory)
                         || workspace.expanded_directories.contains(&directory))
                 {
+                    let (rows, error) = match result {
+                        Ok(rows) => (rows, None),
+                        Err(error) => (Default::default(), Some(error)),
+                    };
+                    if tree.error != error {
+                        tree.error = error;
+                        redraw = true;
+                    }
                     if tree
                         .rows
                         .get(&directory)
@@ -728,12 +835,15 @@ impl Workspace {
         rows
     }
 
-    pub(super) fn set_file_tree_root(&self, root: &Path) {
+    pub(super) fn set_file_tree_root(&self, root: &Path, cx: &App) {
+        let remote_session = self.remote_files_source(cx).map(|source| source.session_id);
         let mut tree = self.file_tree.borrow_mut();
-        if tree.root.as_deref() != Some(root) {
+        if tree.root.as_deref() != Some(root) || tree.remote_session != remote_session {
             tree.rows.clear();
             tree.dirty.clear();
             tree.root = Some(root.to_path_buf());
+            tree.remote_session = remote_session;
+            tree.error = None;
             tree.revision += 1;
         }
     }

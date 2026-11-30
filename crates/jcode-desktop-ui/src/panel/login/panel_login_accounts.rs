@@ -189,10 +189,23 @@ fn usage_summary(report: &UsageReport) -> (Option<String>, Option<String>) {
     let balance = report
         .credits
         .as_ref()
-        .filter(|credits| credits.known)
+        .filter(|credits| credits.known && credits.summary != "unknown")
         .map(|credits| credits.summary.clone());
+    if report
+        .identity
+        .as_ref()
+        .is_some_and(|identity| identity.kind == crate::accounts::LoginKind::Credits)
+        && report.provider_name.starts_with("Anthropic")
+    {
+        return (balance, plan);
+    }
     if let Some(spend) = value("Local spend (this machine)") {
-        return (Some(spend.to_owned()), plan);
+        let usage = [balance.as_deref(), Some(spend)]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
+        return (Some(usage), plan);
     }
     // A period with no dollar figure (unpriced model, no recording) is left out
     // rather than shown as "n/a".
@@ -234,8 +247,15 @@ pub(super) fn build_rows(
         {
             status = ConnectionStatus::Unverified;
         }
-        if status == ConnectionStatus::Unverified {
-            status = usage_connection_status(account.and_then(Account::active_report));
+        if matches!(
+            status,
+            ConnectionStatus::Unverified | ConnectionStatus::Unknown
+        ) && account.is_some_and(Account::available)
+        {
+            let evidence = usage_connection_status(account.and_then(Account::active_report));
+            if evidence != ConnectionStatus::Unverified {
+                status = evidence;
+            }
         }
         if status != ConnectionStatus::NotConnected && testing(provider.id) {
             status = ConnectionStatus::Testing;
@@ -285,7 +305,9 @@ pub(super) fn build_rows(
                     .and_then(|report| report.identity.as_ref())
                     .map(|identity| identity.display_name.clone()),
                 active,
-                status: if split_keys {
+                status: if status == ConnectionStatus::Testing {
+                    status
+                } else if split_keys || (label.is_some() && logins.len() > 1) {
                     usage_connection_status(report)
                 } else {
                     status
@@ -346,15 +368,67 @@ fn usage_connection_status(report: Option<&UsageReport>) -> ConnectionStatus {
         ConnectionStatus::Failed
     } else if key_status == Some("valid")
         || (report.usage_error().is_none()
-            && report
-                .limits
-                .iter()
-                .any(|limit| limit.usage_percent.is_finite()))
+            && (report
+                .credits
+                .as_ref()
+                .is_some_and(|credits| credits.known && credits.summary != "unknown")
+                || report
+                    .limits
+                    .iter()
+                    .any(|limit| limit.usage_percent.is_finite())))
     {
         ConnectionStatus::Connected
     } else {
         ConnectionStatus::Unverified
     }
+}
+
+#[test]
+fn credit_only_usage_confirms_connection_but_cached_or_failed_usage_does_not() {
+    let mut report = UsageReport {
+        provider_name: "Anthropic (Claude)".into(),
+        account_label: None,
+        limits: vec![],
+        extra_info: vec![],
+        banked_reset: None,
+        identity: None,
+        credits: Some(crate::accounts::Credits {
+            known: true,
+            summary: "$194.13 left".into(),
+            used_fraction: Some(0.35),
+            resets_at: None,
+            used: None,
+            limit: None,
+            balance: None,
+            unit: None,
+        }),
+    };
+    assert_eq!(
+        usage_connection_status(Some(&report)),
+        ConnectionStatus::Connected
+    );
+    report.credits.as_mut().unwrap().summary = "unknown".into();
+    assert_eq!(
+        usage_connection_status(Some(&report)),
+        ConnectionStatus::Unverified
+    );
+    report.credits.as_mut().unwrap().summary = "$194.13 left".into();
+    report
+        .extra_info
+        .push(("Last updated".into(), "cached".into()));
+    assert_eq!(
+        usage_connection_status(Some(&report)),
+        ConnectionStatus::Unverified
+    );
+    report.extra_info.clear();
+    report.extra_info.push((
+        crate::accounts::USAGE_ERROR_KEY.into(),
+        "401 unauthorized".into(),
+    ));
+    assert_eq!(
+        usage_connection_status(Some(&report)),
+        ConnectionStatus::Failed
+    );
 }
 
 /// Providers offered only once configured. The Jcode subscription is sold
@@ -1434,6 +1508,11 @@ mod tests {
             known: true,
             summary: "45001.54 credits left".into(),
             used_fraction: None,
+            resets_at: None,
+            used: None,
+            limit: None,
+            balance: None,
+            unit: None,
         };
         // ChatGPT: a balance, today unpriced, lifetime partly priced.
         let chatgpt = report(
@@ -1462,11 +1541,24 @@ mod tests {
             usage_summary(&unpriced).0.as_deref(),
             Some("45001.54 credits left")
         );
+        let local = report(
+            unpriced.credits.clone(),
+            &[("Local spend (this machine)", "$3.10 today")],
+        );
+        assert_eq!(
+            usage_summary(&local).0.as_deref(),
+            Some("45001.54 credits left · $3.10 today")
+        );
         // An unknown balance is not a figure, and no data is no line.
         let unknown = Credits {
             known: false,
             summary: "unknown".into(),
             used_fraction: None,
+            resets_at: None,
+            used: None,
+            limit: None,
+            balance: None,
+            unit: None,
         };
         assert_eq!(usage_summary(&report(Some(unknown), &[])).0, None);
         assert_eq!(

@@ -8,7 +8,7 @@
 //! and a machine that cannot sync does not stop its sessions from working.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -16,7 +16,7 @@ use jcode_sdk::api::DesktopStateChange;
 use jcode_sdk::desktop_state::{DesktopStateSync, DesktopStateWriter, SyncEvent, SyncOptions};
 use jcode_sdk::{ErrorKind, JcodeClient};
 
-use crate::harness::protocol::{LinkStatus, MachineStateEvent, Update};
+use crate::harness::protocol::{LinkStatus, MachineStateEvent, UnfinishedSession, UnfinishedTodo, Update};
 use crate::harness::updates::UpdateSender;
 
 /// The one space every Desktop of a machine shares in that machine's daemon.
@@ -94,6 +94,7 @@ impl MachineLinks {
             writer: Arc::new(Mutex::new(None)),
             stop: Arc::new(AtomicBool::new(false)),
         };
+        let connection_generation = Arc::new(AtomicU64::new(0));
         let run = Run {
             host: host.clone(),
             connect,
@@ -103,8 +104,49 @@ impl MachineLinks {
             recheck: self.recheck,
             writer: Arc::clone(&link.writer),
             stop: Arc::clone(&link.stop),
+            connection_generation: Arc::clone(&connection_generation),
+            seen_snapshot: AtomicBool::new(false),
         };
         if let Some(paired) = host.clone() {
+            let accounts_host = paired.clone();
+            let accounts_connect = Arc::clone(&run.connect);
+            let accounts_updates = self.updates.clone();
+            let accounts_stop = Arc::clone(&link.stop);
+            std::thread::Builder::new()
+                .name("jcode-machine-accounts".into())
+                .spawn(move || {
+                    while !accounts_stop.load(Ordering::Acquire) {
+                        let accounts = accounts_connect().ok().and_then(|client| {
+                            let reply = client
+                                .request(jcode_sdk::api::ApiRequest::GetAccountUsage)
+                                .ok()?;
+                            match reply.event {
+                                jcode_sdk::ApiEvent::AccountUsage {
+                                    anthropic,
+                                    openai,
+                                    providers,
+                                } => Some(crate::accounts::from_remote_usage(
+                                    anthropic, openai, providers,
+                                )),
+                                _ => None,
+                            }
+                        });
+                        if accounts_updates
+                            .send(Update::MachineAccounts {
+                                host: accounts_host.clone(),
+                                accounts,
+                            })
+                            .is_err()
+                        {
+                            return;
+                        }
+                        let until = Instant::now() + Duration::from_secs(60);
+                        while Instant::now() < until && !accounts_stop.load(Ordering::Acquire) {
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                    }
+                })
+                .expect("spawn machine account thread");
             // The machine's own sessions, so its section lists what it has and
             // not only what is open here. Failures are reported, not hidden.
             let discover = Discover {
@@ -113,6 +155,7 @@ impl MachineLinks {
                 updates: self.updates.clone(),
                 every: self.discover_every,
                 stop: Arc::clone(&link.stop),
+                connection_generation,
             };
             std::thread::Builder::new()
                 .name("jcode-machine-sessions".into())
@@ -164,6 +207,8 @@ struct Run {
     recheck: Duration,
     writer: Arc<Mutex<Option<DesktopStateWriter>>>,
     stop: Arc<AtomicBool>,
+    connection_generation: Arc<AtomicU64>,
+    seen_snapshot: AtomicBool,
 }
 
 impl Run {
@@ -214,6 +259,9 @@ impl Run {
             };
             let delivered = match event {
                 SyncEvent::Snapshot(snapshot) => {
+                    if self.seen_snapshot.swap(true, Ordering::AcqRel) {
+                        self.connection_generation.fetch_add(1, Ordering::AcqRel);
+                    }
                     self.status(LinkStatus::Connected)
                         && self
                             .updates
@@ -261,6 +309,7 @@ struct Discover {
     updates: UpdateSender,
     every: Duration,
     stop: Arc<AtomicBool>,
+    connection_generation: Arc<AtomicU64>,
 }
 
 impl Discover {
@@ -269,22 +318,118 @@ impl Discover {
             host: Some(self.host.clone()),
             session_id: String::new(),
         };
+        let mut todo_versions = HashMap::<String, jcode_sdk::SessionInfo>::new();
+        let mut generation = self.connection_generation.load(Ordering::Acquire);
         while !self.stop.load(Ordering::Acquire) {
-            let result = (self.connect)()
-                .and_then(|client| client.list_sessions_limited(DISCOVER_LIMIT))
-                .map(|sessions| {
-                    sessions
-                        .into_iter()
-                        .map(|session| address.session_info(session))
-                        .collect()
-                })
-                .map_err(|error| error.to_string());
+            let current_generation = self.connection_generation.load(Ordering::Acquire);
+            if current_generation != generation {
+                todo_versions.clear();
+                generation = current_generation;
+            }
+            let connection = (self.connect)();
+            let result = connection
+                .as_ref()
+                .map_err(ToString::to_string)
+                .and_then(|client| {
+                    let frame = client
+                        .request(jcode_sdk::api::ApiRequest::ListSessions {
+                            include_archived: false,
+                            limit: Some(DISCOVER_LIMIT),
+                        })
+                        .map_err(|error| error.to_string())?;
+                    match frame.event {
+                        jcode_sdk::ApiEvent::Sessions { sessions, workers } => {
+                            Ok((sessions, workers))
+                        }
+                        jcode_sdk::ApiEvent::Error { message, .. } => Err(message),
+                        _ => Err("Unexpected session listing response".into()),
+                    }
+                });
+            let sessions_for_todos = result.as_ref().ok().map(|(sessions, _)| sessions.clone());
+            if sessions_for_todos.is_none() {
+                todo_versions.clear();
+            }
+            if let Ok((_, workers)) = &result {
+                let workers = workers
+                    .iter()
+                    .map(|(id, meta)| (address.ui_id(id), meta.clone()))
+                    .collect();
+                if self
+                    .updates
+                    .send(Update::MachineWorkerFacts {
+                        host: self.host.clone(),
+                        workers,
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let result = result.map(|(sessions, _)| {
+                sessions
+                    .into_iter()
+                    .map(|session| address.session_info(session))
+                    .collect()
+            });
             let delivered = self.updates.send(Update::MachineSessions {
                 host: self.host.clone(),
                 result,
             });
             if delivered.is_err() {
                 return;
+            }
+            if let (Ok(client), Some(sessions)) = (connection, sessions_for_todos)
+                && client.supports("todo_state")
+            {
+                todo_versions
+                    .retain(|id, _| sessions.iter().any(|session| &session.session_id == id));
+                for session in sessions {
+                    if self.stop.load(Ordering::Acquire) {
+                        return;
+                    }
+                    let active = session.user_connected
+                        || matches!(
+                            session.status.as_str(),
+                            "active" | "attached" | "running" | "working"
+                        )
+                        || session.swarm_status.as_deref().is_some_and(|status| {
+                            matches!(status, "active" | "running" | "working")
+                        });
+                    if !active && todo_versions.get(&session.session_id) == Some(&session) {
+                        continue;
+                    }
+                    if let Ok(snapshot) = client.todo_state(&session.session_id) {
+                        let session_id = address.ui_id(&session.session_id);
+                        let unfinished_todos = snapshot.todos.iter()
+                            .filter(|todo| !todo.status.eq_ignore_ascii_case("completed"))
+                            .map(|todo| UnfinishedTodo {
+                                content: todo.content.clone(), status: todo.status.clone(), group: todo.group.clone(),
+                            }).collect::<Vec<_>>();
+                        let unfinished = (!active && !unfinished_todos.is_empty()).then(|| UnfinishedSession {
+                            session_id: session_id.clone(),
+                            title: session.title.clone().filter(|title| !title.trim().is_empty()).unwrap_or_else(|| session.session_id.clone()),
+                            working_dir: session.working_dir.clone(),
+                            todos: unfinished_todos,
+                        });
+                        let rows = snapshot
+                            .todos
+                            .into_iter()
+                            .map(|todo| (todo.content, todo.status))
+                            .collect();
+                        if self
+                            .updates
+                            .send(Update::RemoteCatalogTodo {
+                                session_id,
+                                rows,
+                                unfinished,
+                            })
+                            .is_err()
+                        {
+                            return;
+                        }
+                        todo_versions.insert(session.session_id.clone(), session);
+                    }
+                }
             }
             let until = Instant::now() + self.every;
             while Instant::now() < until && !self.stop.load(Ordering::Acquire) {

@@ -594,7 +594,11 @@ fn remote_identity_survives_snapshot_and_local_files_are_not_shown(cx: &mut gpui
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut w = Workspace::for_test(learning::Coach::new(), cx);
         w.bridge = bridge;
-        w.active = w.open_session(session("ssh://user%40desktop/remote-1"), cx);
+        let listed = session("ssh://user%40desktop/remote-1");
+        let mut restored = listed.clone();
+        restored.working_dir = None;
+        w.active = w.open_session(restored, cx);
+        w.apply_machine_sessions_listing("user@desktop".into(), Ok(vec![listed]), cx);
         w.sidebar_view = SidebarView::Files;
         w
     });
@@ -616,12 +620,40 @@ fn remote_identity_survives_snapshot_and_local_files_are_not_shown(cx: &mut gpui
                 .starts_with("ssh://")
         )
     });
-    assert!(vcx.debug_bounds("remote-file-browser-notice").is_some());
-    assert!(
-        vcx.debug_bounds("sidebar-file-list").is_none(),
-        "unexpected local file bounds: {:?}",
-        vcx.debug_bounds("sidebar-file-list")
-    );
+    assert!(vcx.debug_bounds("sidebar-file-list").is_some());
+    workspace.read_with(vcx, |w, cx| {
+        let source = w.remote_files_source(cx).expect("remote session source");
+        assert_eq!(source.session_id, "ssh://user%40desktop/remote-1");
+        assert_eq!(source.root, PathBuf::from("/remote/project"));
+        assert_eq!(
+            w.file_tree.borrow().remote_session.as_deref(),
+            Some(source.session_id.as_str())
+        );
+    });
+    let mut listed = false;
+    while let Ok(command) = commands.try_recv() {
+        if let Command::ListDirectory {
+            session_id,
+            expected_root,
+            path,
+            reply,
+        } = command
+        {
+            assert_eq!(session_id, "ssh://user%40desktop/remote-1");
+            assert_eq!(expected_root, "/remote/project");
+            assert_eq!(path, "");
+            reply
+                .try_send(Ok(vec![jcode_sdk::api::DirectoryEntry {
+                    path: "note.md".into(),
+                    is_dir: false,
+                }]))
+                .unwrap();
+            listed = true;
+        }
+    }
+    assert!(listed, "file tree must request the remote root");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("file-tree-note.md").is_some());
     vcx.update(|window, cx| {
         workspace.update(cx, |w, cx| {
             let bytes = w.snapshot(window, cx).unwrap().encode().unwrap();
@@ -635,6 +667,103 @@ fn remote_identity_survives_snapshot_and_local_files_are_not_shown(cx: &mut gpui
     assert!(
         matches!(commands.try_recv(), Ok(Command::Watch {session_id}) if session_id == "ssh://user%40desktop/remote-1")
     );
+}
+
+#[gpui::test]
+fn remote_file_tree_cache_is_machine_scoped_and_pending_drafts_do_not_use_local_files(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut w = Workspace::for_test(learning::Coach::new(), cx);
+        w.active = w.open_session(session("ssh://work/one"), cx);
+        w
+    });
+    vcx.update(|_, cx| {
+        workspace.update(cx, |w, cx| {
+            let root = PathBuf::from("/remote/project");
+            w.set_file_tree_root(&root, cx);
+            w.file_tree
+                .borrow_mut()
+                .rows
+                .insert(root.clone(), (Instant::now(), Default::default()));
+            w.active = w.open_session(session("paired://0123456789abcdef0123456789abcdef/two"), cx);
+            w.set_file_tree_root(&root, cx);
+            let tree = w.file_tree.borrow();
+            assert!(tree.rows.is_empty());
+            assert_eq!(
+                tree.remote_session.as_deref(),
+                Some("paired://0123456789abcdef0123456789abcdef/two")
+            );
+            drop(tree);
+            w.open_remote_draft_in("work".into(), Some(root.display().to_string()), cx);
+            assert!(w.pending_remote_files(cx));
+            assert!(w.remote_files_source(cx).is_none());
+            assert!(w.files_root(cx).is_none());
+        })
+    });
+}
+
+#[gpui::test]
+fn opening_remote_markdown_twice_reuses_the_preview(cx: &mut gpui::TestAppContext) {
+    let (bridge, commands) = harness::spawn_recording();
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut w = Workspace::for_test(learning::Coach::new(), cx);
+        w.bridge = bridge;
+        w.active = w.open_session(session("ssh://work/one"), cx);
+        w
+    });
+    vcx.update(|window, cx| {
+        workspace.update(cx, |w, cx| {
+            let source = w.remote_files_source(cx).unwrap();
+            let path = source.root.join("docs/note.md");
+            let id = FilePanel::remote_id(&path, &source);
+            let action = crate::ui_actions::OpenDocumentFile {
+                path,
+                fragment: None,
+                remote: Some(source),
+            };
+            w.open_document_file(&action, window, cx);
+            w.open_document_file(&action, window, cx);
+            assert_eq!(
+                w.slots
+                    .iter()
+                    .filter(|slot| !slot.closing && slot.panel.session_id(cx) == id)
+                    .count(),
+                1
+            );
+        })
+    });
+    vcx.run_until_parked();
+    let mut opened = false;
+    while let Ok(command) = commands.try_recv() {
+        if let Command::ReadFile {
+            session_id,
+            expected_root,
+            path,
+            reply,
+        } = command
+        {
+            assert_eq!(session_id, "ssh://work/one");
+            assert_eq!(expected_root, "/remote/project");
+            assert_eq!(path, "docs/note.md");
+            reply.try_send(Ok("# Remote preview\n".into())).unwrap();
+            opened = true;
+        }
+    }
+    assert!(opened, "opening the preview must request the remote file");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("markdown-file-preview").is_some());
+    assert!(vcx.debug_bounds("toggle-file-preview").is_none());
+    vcx.update(|window, cx| {
+        workspace.update(cx, |w, cx| {
+            let snapshot =
+                WorkspaceSnapshot::decode(&w.snapshot(window, cx).unwrap().encode().unwrap())
+                    .unwrap();
+            w.apply_snapshot(snapshot, cx);
+        })
+    });
+    vcx.run_until_parked();
+    assert!(commands.try_iter().any(|command| matches!(command, Command::ReadFile { session_id, path, .. } if session_id == "ssh://work/one" && path == "docs/note.md")));
 }
 
 #[test]

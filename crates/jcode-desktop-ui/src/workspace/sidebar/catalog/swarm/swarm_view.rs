@@ -99,7 +99,7 @@ pub fn friendly_name(session_id: &str) -> Option<&str> {
 }
 
 pub fn display_name(session: &SessionInfo) -> String {
-    friendly_name(&session.session_id)
+    friendly_name(&crate::harness::display_session_id(&session.session_id))
         .map(str::to_owned)
         .or_else(|| session.agent_label.clone())
         .or_else(|| session.title.clone())
@@ -279,7 +279,7 @@ impl Worker {
             .map(|ms| ms as u64));
         let name = display_name(session);
         Self {
-            icon: friendly_name(&session.session_id)
+            icon: friendly_name(&crate::harness::display_session_id(&session.session_id))
                 .map(jcode_core::id::session_icon)
                 .filter(|icon| *icon != "💫"),
             label: session.agent_label.clone(),
@@ -1136,6 +1136,19 @@ mod tests {
         );
         assert!(tooltip.contains("high effort"), "{tooltip}");
         assert!(tooltip.contains("↑12k ↓3.1k"), "{tooltip}");
+    }
+
+    #[test]
+    fn remote_worker_uses_source_name_and_icon() {
+        let mut session: SessionInfo = serde_json::from_value(serde_json::json!({
+            "session_id": "paired://0123456789abcdef0123456789abcdef/session_poodle_123_deadbeef",
+            "status": "idle"
+        }))
+        .unwrap();
+        session.swarm_status = Some("running".into());
+        let worker = Worker::from_session(&session, None, 0);
+        assert_eq!(worker.name, "poodle");
+        assert_eq!(worker.icon, Some(jcode_core::id::session_icon("poodle")));
     }
 
     /// A row draws the rung as the pill's circle, keyed by the normalized

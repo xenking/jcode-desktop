@@ -32,13 +32,48 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.remove_default_directory_panel(cx);
+        let remote_host = source
+            .and_then(|source| {
+                self.slots
+                    .iter()
+                    .find(|slot| slot.panel.entity_id() == source)
+            })
+            .and_then(|slot| {
+                let id = slot.panel.session_id(cx);
+                harness::remote_host(&id)
+                    .or_else(|| pending::remote_draft_host(&id).map(str::to_owned))
+            })
+            .or_else(|| {
+                source
+                    .is_none()
+                    .then(|| self.row_host(self.active_row).map(str::to_owned))
+                    .flatten()
+            });
         let dir = start.unwrap_or_else(|| {
-            self.default_working_dir()
+            remote_host
+                .as_ref()
+                .and_then(|host| {
+                    self.remotes
+                        .paired
+                        .iter()
+                        .find(|machine| machine.host() == *host)
+                        .map(|machine| machine.working_dir.clone())
+                })
+                .or_else(|| {
+                    remote_host
+                        .is_none()
+                        .then(|| self.default_working_dir())
+                        .flatten()
+                })
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("/"))
         });
         let workspace = cx.weak_entity();
-        let picker = cx.new(|cx| Self::new_folder_picker(workspace, false, dir, source, cx));
+        let picker = cx.new(|cx| {
+            let mut picker = Self::new_folder_picker(workspace, false, dir, source, cx);
+            picker.remote_host = remote_host;
+            picker
+        });
         cx.subscribe(&picker, |this, _, chosen: &Chosen, cx| {
             this.open_chosen_folder(chosen, cx)
         })
@@ -49,12 +84,14 @@ impl Workspace {
 
     /// The picker's choice: replace the folder of the panel that asked, or
     /// open a new session there.
-    fn open_chosen_folder(&mut self, chosen: &Chosen, cx: &mut Context<Self>) {
+    pub(super) fn open_chosen_folder(&mut self, chosen: &Chosen, cx: &mut Context<Self>) {
         // Enter removes the focused search before the runtime responds.
         // Restore a mounted target on the next render so navigation keeps
         // working even if session creation is slow or fails.
         self.focus_pending = true;
-        if !self.switch_source_directory(chosen.source, &chosen.directory, cx) {
+        if let Some(host) = &chosen.remote_host {
+            self.open_remote_draft_in(host.clone(), Some(chosen.directory.clone()), cx);
+        } else if !self.switch_source_directory(chosen.source, &chosen.directory, cx) {
             self.open_local_draft(Some(chosen.directory.clone()), cx);
         }
         cx.notify();
@@ -80,10 +117,12 @@ impl Workspace {
             .map(str::to_owned);
         self.set_active(index, cx);
         // Start beside the current folder, where sibling repositories live.
+        let remote = harness::remote_host(&self.slots[index].panel.session_id(cx)).is_some()
+            || pending::remote_draft_host(&self.slots[index].panel.session_id(cx)).is_some();
         let start = current
             .as_deref()
             .map(Path::new)
-            .and_then(|dir| dir.parent().filter(|parent| parent.is_dir()))
+            .and_then(|dir| dir.parent().filter(|parent| remote || parent.is_dir()))
             .map(Path::to_path_buf);
         self.show_folder_picker(Some(request.source), start, window, cx);
     }
@@ -179,6 +218,22 @@ mod tests {
             .expect("the location pill paints");
         vcx.simulate_click(pill.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn clicking_a_remote_location_browses_that_machine(cx: &mut gpui::TestAppContext) {
+        let (bridge, commands) = harness::spawn_recording();
+        let (_, vcx) = cx.add_window_view(|_, cx| {
+            let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
+            workspace.set_test_bridge(bridge);
+            workspace.active = workspace.open_session(crate::workspace::remote_tests::session("ssh://work/session"), cx);
+            workspace
+        });
+        click_location(vcx);
+        assert!(vcx.debug_bounds("folder-picker-overlay").is_some());
+        assert!(commands.try_iter().any(|cmd| matches!(cmd,
+            Command::ListRemoteProjectDirectories { host, directory, .. } if host == "work" && directory == "/remote"
+        )));
     }
 
     #[gpui::test]

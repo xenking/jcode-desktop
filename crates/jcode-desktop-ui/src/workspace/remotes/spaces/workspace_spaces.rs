@@ -413,6 +413,42 @@ mod tests {
     }
 
     #[gpui::test]
+    fn account_footer_names_the_selected_paired_workspace_even_when_empty(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (workspace, vcx) = sectioned_workspace(cx, &["WORK"]);
+        workspace.update(vcx, |w, cx| {
+            let account = |id: &str| crate::accounts::parse(&format!(
+                r#"{{"providers":[{{"id":"{id}","status":"available"}}]}}"#
+            )).unwrap();
+            cx.set_global(crate::account_status::StatusAccounts(account("claude")));
+            w.apply(Update::MachineAccounts { host: w.remotes.paired[0].host(), accounts: Some(account("cursor")) }, cx);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sidebar-quota-claude").is_some());
+        assert!(vcx.debug_bounds("sidebar-quota-cursor").is_none());
+        assert!(vcx.debug_bounds("sidebar-account-machine").is_none());
+        let target = bounds(vcx, format!("space-workspace-{}", ROWS_PER_SPACE + 1)).unwrap();
+        vcx.simulate_click(target.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        let machine = vcx
+            .debug_bounds("sidebar-account-machine")
+            .expect("WORK label");
+        assert!(
+            vcx.debug_bounds("sidebar-account")
+                .unwrap()
+                .contains(&machine.center())
+        );
+        assert!(vcx.debug_bounds("sidebar-quota-cursor").is_some());
+        assert!(vcx.debug_bounds("sidebar-quota-claude").is_none());
+        let local = vcx.debug_bounds("space-workspace-0").unwrap();
+        vcx.simulate_click(local.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sidebar-account-machine").is_none());
+    }
+
+    #[gpui::test]
     fn the_workspace_strip_names_each_machine_before_its_first_workspace(
         cx: &mut gpui::TestAppContext,
     ) {

@@ -440,8 +440,6 @@ pub struct Panel {
     /// `/save` or `/unsave` requests awaiting the daemon's confirmation, so
     /// the transcript only claims success once the bookmark persisted.
     pending_save_requests: usize,
-    /// Latest provider-reported prompt occupancy, with cache accounting normalized.
-    context_tokens: Option<u64>,
     context_usage: context_usage::State,
     /// Memory pipeline activity for the session, when something is running.
     /// Display-only: it feeds the composer status line, never the transcript.
@@ -856,6 +854,9 @@ impl TodoistPanelState {
 mod publish_panel;
 
 impl Panel {
+    pub(crate) fn document_bridge(&self) -> Bridge {
+        self.bridge.clone()
+    }
     /// Activity painted over the tab. The session emoji stays still.
     pub(crate) fn tab_ring(&self) -> Option<TabRing> {
         self.ring()
@@ -1457,6 +1458,11 @@ impl Panel {
         }
         let was_active = self.activity_active();
         self.apply_event(event, cx);
+        if matches!(event, ApiEvent::TurnDone { .. })
+            || (was_active && !self.activity_active() && self.context_usage.is_open())
+        {
+            self.refresh_context_usage(cx);
+        }
         if self.activity_active() && !classify::is_retry_phase(&self.connection_phase) {
             self.turn_outcome = None;
         }

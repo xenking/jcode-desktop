@@ -21,6 +21,45 @@ pub(super) fn install_update_dialog_host<T: 'static>(cx: &mut App) {
 }
 
 impl Workspace {
+    pub(super) fn refresh_open_panel_profiles(
+        &self,
+        sessions: &[jcode_sdk::SessionInfo],
+        cx: &mut Context<Self>,
+    ) {
+        for session in sessions {
+            for slot in &self.slots {
+                let Some(panel) = slot.panel.read_chat(cx) else {
+                    continue;
+                };
+                if panel.session_id != session.session_id {
+                    continue;
+                }
+                let title = session
+                    .title
+                    .as_ref()
+                    .filter(|title| !panel.is_titled(title));
+                // Restored panels can predate directory metadata. Refresh it
+                // along with the title so the identity footer stays current.
+                // Missing catalog metadata must not erase a known directory.
+                let directory = session
+                    .working_dir
+                    .as_ref()
+                    .filter(|dir| !dir.trim().is_empty() && !panel.is_in(dir));
+                if title.is_some() || directory.is_some() {
+                    slot.panel.update_chat(cx, |panel, cx| {
+                        if let Some(title) = title {
+                            panel.set_title(title.clone(), cx);
+                        }
+                        if let Some(directory) = directory {
+                            panel.set_working_dir(Some(directory.clone()), cx);
+                        }
+                    });
+                }
+                break;
+            }
+        }
+    }
+
     pub(super) fn dispatch_bridge_batch(
         workspace: &Entity<Self>,
         updates: Vec<Update>,
@@ -138,6 +177,11 @@ impl Workspace {
             }
         }
         if let Update::WorkerFacts { workers } = &mut update {
+            for (id, meta) in &self.worker_meta {
+                if crate::harness::is_remote_session(id) {
+                    workers.entry(id.clone()).or_insert_with(|| meta.clone());
+                }
+            }
             self.live_swarm_status.merge_worker_routes(workers);
             if workers == &self.worker_meta {
                 return false;
@@ -151,6 +195,68 @@ impl Workspace {
             }
             Update::MachineSessions { host, result } => {
                 self.apply_machine_sessions_listing(host, result, cx);
+                return true;
+            }
+            Update::MachineWorkerFacts { host, workers } => {
+                let existing = self.worker_meta.iter().filter(|(id, _)| {
+                    crate::harness::remote_host(id).as_deref() == Some(host.as_str())
+                });
+                if existing.clone().count() == workers.len()
+                    && existing
+                        .into_iter()
+                        .all(|(id, meta)| workers.get(id) == Some(meta))
+                {
+                    return false;
+                }
+                self.worker_meta.retain(|id, _| {
+                    crate::harness::remote_host(id).as_deref() != Some(host.as_str())
+                });
+                self.worker_meta.extend(workers);
+                self.live_swarm_status.merge_worker_routes(&mut self.worker_meta);
+                self.sync_swarm_strips(cx);
+                return true;
+            }
+            Update::RemoteCatalogTodo { session_id, rows, unfinished } => {
+                let mut todos = crate::harness::CatalogTodos {
+                    rows: (*self.catalog_tasks.rows).clone(),
+                    progress: (*self.catalog_tasks.progress).clone(),
+                    unfinished: self.unfinished_sessions.clone(),
+                };
+                todos.progress.remove(&session_id);
+                todos.unfinished.retain(|item| item.session_id != session_id);
+                if let Some(unfinished) = unfinished {
+                    todos.unfinished.push(unfinished);
+                }
+                if !rows.is_empty() {
+                    let completed = rows
+                        .iter()
+                        .filter(|(_, status)| status.eq_ignore_ascii_case("completed"))
+                        .count();
+                    todos
+                        .progress
+                        .insert(session_id.clone(), (completed, rows.len()));
+                }
+                todos
+                    .rows
+                    .insert(session_id, rows.into_iter().take(100).collect());
+                return self.apply(Update::CatalogTodos(todos), cx);
+            }
+            Update::MachineAccounts { host, accounts } => {
+                let mut snapshots = cx
+                    .try_global::<crate::account_status::RemoteStatusAccounts>()
+                    .cloned()
+                    .unwrap_or_default();
+                if let Some(accounts) = accounts {
+                    snapshots.0.insert(host, accounts);
+                } else {
+                    snapshots.0.remove(&host);
+                }
+                cx.set_global(snapshots);
+                for slot in &self.slots {
+                    slot.panel
+                        .update_chat(cx, |panel, cx| panel.refresh_account_meters(cx));
+                }
+                cx.notify();
                 return true;
             }
             Update::MachineState { host, event } => {
@@ -253,6 +359,13 @@ impl Workspace {
             Update::RemoteSessions { request_id, result } => {
                 self.apply_machine_sessions(request_id, result);
             }
+            Update::RemoteProjectDirectories { request_id, result } => {
+                if let Some(picker) = self.folder_picker(cx) {
+                    picker.update(cx, |picker, cx| {
+                        picker.receive_remote_directories(request_id, result, cx)
+                    });
+                }
+            }
             Update::SessionSearch {
                 query,
                 generation,
@@ -279,7 +392,24 @@ impl Workspace {
                 // runtime has not sent an identity yet.
                 self.sync_swarm_strips(cx);
             }
-            Update::CatalogTodos(todos) => {
+            Update::CatalogTodos(mut todos) => {
+                // Local refreshes know nothing about paired machines. Preserve
+                // their last successful snapshots until the next remote read.
+                for item in &self.unfinished_sessions {
+                    if crate::harness::is_remote_session(&item.session_id)
+                        && !todos.rows.contains_key(&item.session_id)
+                    {
+                        todos.unfinished.push(item.clone());
+                    }
+                }
+                for (id, rows) in self.catalog_tasks.rows.iter() {
+                    if crate::harness::is_remote_session(id) && !todos.rows.contains_key(id) {
+                        todos.rows.insert(id.clone(), rows.clone());
+                        if let Some(progress) = self.catalog_tasks.progress.get(id) {
+                            todos.progress.insert(id.clone(), *progress);
+                        }
+                    }
+                }
                 let progress_changed = self.sidebar_todo_progress != todos.progress;
                 let catalog = crate::applet_view::CatalogTasks {
                     rows: std::rc::Rc::new(todos.rows),
@@ -338,38 +468,7 @@ impl Workspace {
                         .detach();
                     self.pinned_working_dir = Some(directory);
                 }
-                for session in &sessions {
-                    for slot in &self.slots {
-                        let Some(panel) = slot.panel.read_chat(cx) else {
-                            continue;
-                        };
-                        if panel.session_id != session.session_id {
-                            continue;
-                        }
-                        let title = session
-                            .title
-                            .as_ref()
-                            .filter(|title| !panel.is_titled(title));
-                        // Restored panels can predate directory metadata. Refresh it
-                        // along with the title so the identity footer stays current.
-                        // Missing catalog metadata must not erase a known directory.
-                        let directory = session
-                            .working_dir
-                            .as_ref()
-                            .filter(|dir| !dir.trim().is_empty() && !panel.is_in(dir));
-                        if title.is_some() || directory.is_some() {
-                            slot.panel.update_chat(cx, |panel, cx| {
-                                if let Some(title) = title {
-                                    panel.set_title(title.clone(), cx);
-                                }
-                                if let Some(directory) = directory {
-                                    panel.set_working_dir(Some(directory.clone()), cx);
-                                }
-                            });
-                        }
-                        break;
-                    }
-                }
+                self.refresh_open_panel_profiles(&sessions, cx);
                 self.sessions = sessions;
                 self.sync_swarm_strips(cx);
                 if !cfg!(test) {

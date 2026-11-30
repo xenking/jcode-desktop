@@ -5,6 +5,190 @@ use super::*;
 const WORK_ID: &str = "0123456789abcdef0123456789abcdef";
 const WORK_HOST: &str = "paired:0123456789abcdef0123456789abcdef";
 
+#[gpui::test]
+fn plus_and_shortcut_create_on_work_after_leaving_a_local_panel(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let (workspace, vcx, commands) = paired_workspace(cx);
+    workspace.update_in(vcx, |w, window, cx| {
+        w.push_test_panel("local-existing", cx);
+        w.sync_spaces();
+        let row = w.space_first_row(WORK_HOST).unwrap();
+        w.select_row(row, 0);
+        window.focus(&w.focus_handle, cx);
+    });
+    while commands.try_recv().is_ok() {}
+    vcx.run_until_parked();
+    let plus = vcx
+        .debug_bounds("tab-new-session")
+        .expect("new session button");
+    vcx.simulate_click(plus.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, .. }) if host == WORK_HOST)
+    );
+    workspace.read_with(vcx, |w, _| {
+        assert_eq!(w.row_host(w.active_row), Some(WORK_HOST));
+        assert_eq!(w.slots[w.active].row, w.active_row);
+    });
+    vcx.simulate_keystrokes("super-enter");
+    vcx.run_until_parked();
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, .. }) if host == WORK_HOST)
+    );
+    workspace.read_with(vcx, |w, _| {
+        assert_eq!(w.row_host(w.active_row), Some(WORK_HOST))
+    });
+}
+
+#[gpui::test]
+fn remote_picker_accepts_a_fresh_absolute_path(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let (workspace, vcx, commands) = paired_workspace(cx);
+    workspace.update_in(vcx, |w, window, cx| {
+        w.sync_spaces();
+        w.select_row(w.space_first_row(WORK_HOST).unwrap(), 0);
+        w.show_folder_picker(None, None, window, cx);
+        let picker = w.folder_picker(cx).unwrap();
+        let search = picker.read(cx).search.clone();
+        search.update(cx, |search, cx| {
+            search.set_content("/work/never-before-used".into(), cx);
+        });
+    });
+    vcx.run_until_parked();
+    while matches!(
+        commands.try_recv(),
+        Ok(Command::ListRemoteProjectDirectories { .. })
+    ) {}
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, working_dir: Some(dir), .. }) if host == WORK_HOST && dir == "/work/never-before-used")
+    );
+}
+
+#[gpui::test]
+fn remote_picker_browses_directories_from_the_remote_runtime(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx, commands) = paired_workspace(cx);
+    workspace.update_in(vcx, |w, window, cx| {
+        w.sync_spaces();
+        w.select_row(w.space_first_row(WORK_HOST).unwrap(), 0);
+        w.show_folder_picker(None, None, window, cx);
+    });
+    vcx.run_until_parked();
+    let request_id = match commands.try_recv() {
+        Ok(Command::ListRemoteProjectDirectories {
+            host,
+            directory,
+            request_id,
+        }) => {
+            assert_eq!(host, WORK_HOST);
+            assert_eq!(directory, "/work/default");
+            request_id
+        }
+        _ => panic!("expected remote listing"),
+    };
+    workspace.update(vcx, |w, cx| {
+        w.apply(
+            Update::RemoteProjectDirectories {
+                request_id,
+                result: Ok(vec!["/work/default/new-project".into()]),
+            },
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    let entry = vcx
+        .debug_bounds("folder-picker-entry-0")
+        .expect("remote directory entry");
+    vcx.simulate_click(entry.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    workspace.read_with(vcx, |w, cx| {
+        assert_eq!(
+            w.folder_picker(cx).unwrap().read(cx).dir,
+            PathBuf::from("/work/default/new-project")
+        );
+    });
+}
+
+#[gpui::test]
+fn explicit_remote_project_paths_reach_non_paired_targets(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx, commands) = paired_workspace(cx);
+    for host in ["my-ssh-machine", MANAGED_CLOUD_HOST] {
+        workspace.update(vcx, |w, cx| {
+            w.open_remote_draft_in(host.into(), Some("/remote/project".into()), cx);
+        });
+        assert!(
+            matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host: actual, working_dir: Some(dir), .. }) if actual == host && dir == "/remote/project")
+        );
+    }
+}
+
+#[gpui::test]
+fn new_session_action_and_button_use_the_active_machine(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx, commands) = paired_workspace(cx);
+    workspace.update_in(vcx, |w, window, cx| {
+        w.sync_spaces();
+        w.active_row = w.space_first_row(WORK_HOST).unwrap();
+        w.new_panel(&NewPanel, window, cx);
+        w.open_new_session(cx);
+    });
+    for _ in 0..2 {
+        assert!(
+            matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, .. })
+            if host == WORK_HOST)
+        );
+    }
+}
+
+#[gpui::test]
+fn project_picker_creates_on_the_selected_remote_machine(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx, commands) = paired_workspace(cx);
+    workspace.update_in(vcx, |w, window, cx| {
+        w.sync_spaces();
+        w.active_row = w.space_first_row(WORK_HOST).unwrap();
+        w.show_folder_picker(None, None, window, cx);
+        let picker = w.folder_picker(cx).unwrap();
+        picker.update(cx, |picker, cx| {
+            assert_eq!(picker.remote_host.as_deref(), Some(WORK_HOST));
+            assert_eq!(picker.dir, PathBuf::from("/work/default"));
+            picker.browse_to(PathBuf::from("/remote/project"), cx);
+            picker.choose(cx);
+        });
+    });
+    vcx.run_until_parked();
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::CreateRemoteSession {
+        host, working_dir: Some(dir), ..
+    }) if host == WORK_HOST && dir == "/remote/project")
+    );
+}
+
+#[gpui::test]
+fn remote_project_picker_keeps_its_machine_after_reload(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx, commands) = paired_workspace(cx);
+    workspace.update_in(vcx, |w, window, cx| {
+        w.sync_spaces();
+        w.active_row = w.space_first_row(WORK_HOST).unwrap();
+        w.show_folder_picker(None, None, window, cx);
+    });
+    let snapshot = vcx.update(|window, cx| workspace.read(cx).snapshot(window, cx).unwrap());
+    assert_eq!(
+        snapshot.folder_picker_remote_host.as_deref(),
+        Some(WORK_HOST)
+    );
+    let restored = WorkspaceSnapshot::decode(&snapshot.encode().unwrap()).unwrap();
+    workspace.update(vcx, |w, cx| w.apply_snapshot(restored, cx));
+    vcx.run_until_parked();
+    while commands.try_recv().is_ok() {}
+    let open = vcx.debug_bounds("folder-picker-open").expect("restored picker");
+    vcx.simulate_click(open.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(commands.try_iter().any(|command| matches!(command,
+        Command::CreateRemoteSession { host, working_dir: Some(dir), .. }
+            if host == WORK_HOST && dir == "/work/default"
+    )));
+}
+
 fn paired_workspace(
     cx: &mut gpui::TestAppContext,
 ) -> (

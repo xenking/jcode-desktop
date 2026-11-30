@@ -20,15 +20,31 @@ pub(super) fn fork_window_args(
 
 #[cfg(test)]
 thread_local! {
-    pub(super) static NEW_SESSION_WINDOWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static NEW_SESSION_WINDOWS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     pub(super) static FORK_WINDOWS: std::cell::RefCell<Vec<String>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
 impl Workspace {
-    pub(super) fn open_new_session_window(&mut self, _cx: &mut Context<Self>) {
+    pub(super) fn open_new_session_window(&mut self, cx: &mut Context<Self>) {
+        let host = self
+            .slots
+            .get(self.active)
+            .map_or_else(
+                || self.new_session_destination(),
+                |slot| {
+                    let id = slot.panel.session_id(cx);
+                    if id == Panel::STARTUP_SESSION_ID {
+                        self.remotes.default_host.clone()
+                    } else {
+                        harness::remote_host(id)
+                            .or_else(|| pending::remote_draft_host(id).map(str::to_owned))
+                    }
+                },
+            )
+            .unwrap_or_default();
         #[cfg(test)]
-        NEW_SESSION_WINDOWS.with(|count| count.set(count.get() + 1));
+        NEW_SESSION_WINDOWS.with_borrow_mut(|launched| launched.push(host));
         #[cfg(not(test))]
         {
             if harness::screenshot_mode() {
@@ -37,6 +53,7 @@ impl Workspace {
             let result = crate::platform::self_executable().and_then(|executable| {
                 let mut command = std::process::Command::new(executable);
                 command.arg("--single-panel");
+                command.env("JCODE_DESKTOP_NEW_SESSION_HOST", host);
                 command.args(
                     std::env::args_os()
                         .filter(|arg| arg == "--hot-reload" || arg == "--no-hot-reload"),
@@ -52,7 +69,7 @@ impl Workspace {
             if let Err(error) = result {
                 eprintln!("new session: could not open window: {error}");
                 self.status = format!("Could not open a new session window: {error}");
-                _cx.notify();
+                cx.notify();
             }
         }
     }

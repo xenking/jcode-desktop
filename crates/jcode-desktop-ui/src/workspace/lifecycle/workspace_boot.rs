@@ -42,6 +42,12 @@ impl Workspace {
         let resume_snapshot = snapshot.as_ref().map(|snapshot| snapshot.resume.clone());
         let single_panel = jcode_desktop_api::LaunchMode::from_args(&launch.args)
             == jcode_desktop_api::LaunchMode::SinglePanel;
+        let mut remotes = machines::Machines::from_config();
+        if let Some(host) = launch.var("JCODE_DESKTOP_NEW_SESSION_HOST") {
+            remotes.default_host = (!host.is_empty()
+                && crate::remote_targets::validate_destination(host).is_ok())
+            .then(|| host.to_owned());
+        }
 
         // Wake immediately when a bridge update arrives rather than polling an
         // empty channel at the display refresh rate.
@@ -352,7 +358,7 @@ impl Workspace {
             sidebar_closed_sessions: HashSet::new(),
             daemon_running: HashMap::new(),
             pinned_working_dir: crate::config::get().workspace.pinned_working_dir.clone(),
-            remotes: machines::Machines::from_config(),
+            remotes,
             accounts: initial_accounts,
             routing_view: None,
             recent_accounts: Vec::new(),

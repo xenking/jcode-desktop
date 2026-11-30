@@ -164,6 +164,7 @@ pub struct PromptInput {
     /// The account serving the session (`provider:label`): tells apart the
     /// same model offered by several accounts.
     current_account: Option<String>,
+    pub(crate) account_session_id: String,
     /// Levels the serving model accepts, for the `/effort` menu.
     effort_ladder: Vec<&'static str>,
     current_effort: Option<String>,
@@ -636,6 +637,7 @@ impl PromptInput {
                 let action = crate::ui_actions::OpenDocumentFile {
                     path: path.clone(),
                     fragment: None,
+                    remote: None,
                 };
                 window.dispatch_action(Box::new(action), cx);
             }

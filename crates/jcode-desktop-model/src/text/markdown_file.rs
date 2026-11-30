@@ -79,6 +79,22 @@ impl FileReferenceCache {
     }
 }
 
+pub fn remote_reference_path(base_dir: &Path, mention: &str) -> Option<PathBuf> {
+    reference_path(base_dir, mention, || None)
+}
+
+#[cfg(test)]
+#[test]
+fn remote_references_do_not_require_a_local_file() {
+    let base = Path::new("/remote/project");
+    assert_eq!(
+        remote_reference_path(base, "src/missing.rs:12"),
+        Some(base.join("src/missing.rs"))
+    );
+    assert_eq!(remote_reference_path(base, "~/private.txt"), None);
+    assert_eq!(remote_reference_path(base, "https://example.com"), None);
+}
+
 fn reference_path(
     base_dir: &Path,
     mention: &str,

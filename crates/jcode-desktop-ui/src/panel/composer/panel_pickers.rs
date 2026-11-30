@@ -2,6 +2,14 @@
 use super::*;
 
 impl Panel {
+    pub(crate) fn refresh_account_meters(&mut self, cx: &mut Context<Self>) {
+        self.input.update(cx, |_, cx| cx.notify());
+        if let Some((_, search)) = &self.picker_search {
+            search.update(cx, |_, cx| cx.notify());
+        }
+        cx.notify();
+    }
+
     pub(super) fn open_search(&mut self, kind: PickerKind, cx: &mut Context<Self>) {
         self.swarm_list_open = false;
         self.routing_popover = None;
@@ -71,6 +79,7 @@ impl Panel {
                 });
             });
             input.apply_picker_settings(settings, cx);
+            input.account_session_id.clone_from(&self.session_id);
             input.set_pending_session(deferred, cx);
             input.set_speed_picker(self.speed_picker(), cx);
             input.start_picker_search(

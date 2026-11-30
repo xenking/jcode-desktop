@@ -694,6 +694,28 @@ mod tests {
     }
 
     #[test]
+    fn paired_machine_workers_nest_only_under_their_own_coordinator() {
+        let a = "paired:0123456789abcdef0123456789abcdef";
+        let b = "paired:fedcba9876543210fedcba9876543210";
+        let root_a = crate::harness::remote_session_id(a, "session_fox_123_root");
+        let root_b = crate::harness::remote_session_id(b, "session_fox_123_root");
+        let child_a = crate::harness::remote_session_id(a, "session_cat_456_child");
+        let child_b = crate::harness::remote_session_id(b, "session_cat_456_child");
+        let sessions = vec![
+            session(&root_a, None),
+            session(&root_b, None),
+            session(&child_a, Some(&root_a)),
+            session(&child_b, Some(&root_b)),
+        ];
+        let groups = groups(&sessions);
+        assert_eq!(groups.children[&root_a][0].session.session_id, child_a);
+        assert_eq!(groups.children[&root_b][0].session.session_id, child_b);
+        let mut kept = HashSet::from([root_a.clone()]);
+        keep_workers_of(&sessions, &mut kept);
+        assert_eq!(kept, HashSet::from([root_a, child_a]));
+    }
+
+    #[test]
     fn headless_workers_are_kept_with_their_coordinator() {
         let sessions = vec![
             session("lead", None),

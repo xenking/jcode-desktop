@@ -23,15 +23,17 @@ struct FolderCandidates {
 }
 
 struct FolderHost {
-    home: Box<dyn Fn(&App) -> Option<PathBuf>>,
+    home: Box<dyn Fn(Option<&str>, &App) -> Option<PathBuf>>,
     sessions: Box<dyn Fn(&App) -> Vec<jcode_sdk::SessionInfo>>,
     describe: Box<dyn Fn(&Path, bool, &App) -> (Option<String>, Option<String>)>,
     pin: Box<dyn Fn(String, &mut App)>,
     retain_focus: Box<dyn Fn(bool, &mut App)>,
+    list_remote: Box<dyn Fn(String, String, u64, &mut App)>,
 }
 
 pub(super) struct FolderPicker {
     host: FolderHost,
+    pub(super) remote_host: Option<String>,
     /// Directory being browsed.
     pub(super) dir: PathBuf,
     pub(super) error: Option<String>,
@@ -41,6 +43,8 @@ pub(super) struct FolderPicker {
     /// The panel whose folder is being switched, when opened from its pill.
     pub(super) source: Option<gpui::EntityId>,
     candidates: FolderCandidates,
+    remote_request: Option<(u64, PathBuf)>,
+    remote_entries: Option<(PathBuf, Vec<String>)>,
 }
 
 impl FolderPicker {
@@ -76,12 +80,15 @@ impl FolderPicker {
         });
         Self {
             host,
+            remote_host: None,
             dir,
             error: None,
             search,
             sets_default,
             source,
             candidates: FolderCandidates::default(),
+            remote_request: None,
+            remote_entries: None,
         }
     }
 
@@ -106,12 +113,33 @@ impl FolderPicker {
     }
 
     fn home(&self, cx: &App) -> Option<PathBuf> {
-        (self.host.home)(cx)
+        (self.host.home)(self.remote_host.as_deref(), cx)
     }
 
     fn open_searched(&mut self, query: &str, cx: &mut Context<Self>) {
         if self.sets_default {
             self.set_searched_default(query, cx);
+            return;
+        }
+        if self.remote_host.is_some() {
+            let query = query.trim();
+            let path = PathBuf::from(query);
+            let matched = if path.is_absolute() {
+                Some(path)
+            } else if query.is_empty() {
+                None
+            } else {
+                self.matches(query.to_lowercase(), cx)
+                    .first()
+                    .map(|(path, _)| path.clone())
+            };
+            if let Some(path) = matched {
+                self.dir = path;
+                self.choose(cx);
+            } else {
+                self.error = Some("No matching remote project. Enter an absolute path.".into());
+                cx.notify();
+            }
             return;
         }
         let home = self.home(cx);
@@ -150,6 +178,12 @@ impl FolderPicker {
     }
 
     pub(super) fn browse_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if self.remote_host.is_some() {
+            self.dir = path;
+            self.error = None;
+            cx.notify();
+            return;
+        }
         match directory_entries(&path) {
             Ok(_) => {
                 self.dir = path;
@@ -168,7 +202,11 @@ impl FolderPicker {
         }
         let directory = self.dir.to_string_lossy().into_owned();
         let source = self.source.take();
-        cx.emit(Chosen { directory, source });
+        cx.emit(Chosen {
+            directory,
+            source,
+            remote_host: self.remote_host.clone(),
+        });
         cx.emit(DismissEvent);
     }
 
@@ -224,6 +262,50 @@ impl FolderPicker {
     }
 
     fn matches(&mut self, query: String, cx: &mut Context<Self>) -> FolderMatches {
+        if let Some(host) = &self.remote_host {
+            if self.remote_request.is_none()
+                && self
+                    .remote_entries
+                    .as_ref()
+                    .is_none_or(|(dir, _)| dir != &self.dir)
+            {
+                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+                let id = (std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos() as u64)
+                    .wrapping_add(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+                self.remote_request = Some((id, self.dir.clone()));
+                (self.host.list_remote)(
+                    host.clone(),
+                    self.dir.to_string_lossy().into_owned(),
+                    id,
+                    cx,
+                );
+            }
+            let mut paths: Vec<_> = (self.host.sessions)(cx)
+                .into_iter()
+                .filter(|session| {
+                    harness::remote_host(&session.session_id).as_deref() == Some(host.as_str())
+                })
+                .filter_map(|session| session.working_dir)
+                .filter(|path| path.to_lowercase().contains(&query))
+                .map(|path| (PathBuf::from(path), "recent project".to_owned()))
+                .collect();
+            if let Some((dir, entries)) = &self.remote_entries
+                && dir == &self.dir
+            {
+                paths.extend(
+                    entries
+                        .iter()
+                        .filter(|path| path.to_lowercase().contains(&query))
+                        .map(|path| (PathBuf::from(path), String::new())),
+                );
+            }
+            paths.sort();
+            paths.dedup_by(|a, b| a.0 == b.0);
+            return paths.into();
+        }
         let key = FolderSearchKey {
             directory: self.dir.clone(),
             query,
@@ -258,12 +340,39 @@ impl FolderPicker {
         .detach();
         Default::default()
     }
+
+    pub(super) fn receive_remote_directories(
+        &mut self,
+        request_id: u64,
+        result: Result<Vec<String>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((id, dir)) = self.remote_request.take() else {
+            return;
+        };
+        if id != request_id {
+            self.remote_request = Some((id, dir));
+            return;
+        }
+        match result {
+            Ok(entries) => {
+                self.remote_entries = Some((dir, entries));
+                self.error = None;
+            }
+            Err(error) => {
+                self.remote_entries = Some((dir, Vec::new()));
+                self.error = Some(format!("Could not list remote folders: {error}"));
+            }
+        }
+        cx.notify();
+    }
 }
 
 /// The user opened a folder in the picker. The picker only reports the
 /// choice. What opening means belongs to whoever showed it.
 pub(super) struct Chosen {
     pub(super) directory: String,
+    pub(super) remote_host: Option<String>,
     /// The panel whose folder the choice replaces, when opened from its pill.
     pub(super) source: Option<gpui::EntityId>,
 }
@@ -290,12 +399,21 @@ impl Workspace {
         let sessions = workspace.clone();
         let describe = workspace.clone();
         let pin = workspace.clone();
+        let list_remote = workspace.clone();
         let host = FolderHost {
-            home: Box::new(move |cx| {
-                home.read_with(cx, |w, _| w.default_working_dir())
-                    .ok()
-                    .flatten()
-                    .map(PathBuf::from)
+            home: Box::new(move |host, cx| {
+                home.read_with(cx, |w, _| match host {
+                    Some(host) => w
+                        .remotes
+                        .paired
+                        .iter()
+                        .find(|machine| machine.host() == host)
+                        .map(|machine| machine.working_dir.clone()),
+                    None => w.default_working_dir(),
+                })
+                .ok()
+                .flatten()
+                .map(PathBuf::from)
             }),
             sessions: Box::new(move |cx| {
                 sessions
@@ -321,6 +439,18 @@ impl Workspace {
                         w.set_active(index, cx);
                     }
                     w.focus_pending = false;
+                });
+            }),
+            list_remote: Box::new(move |host, directory, request_id, cx| {
+                let workspace = list_remote.clone();
+                cx.defer(move |cx| {
+                    let _ = workspace.update(cx, |w, _| {
+                        w.bridge.send(Command::ListRemoteProjectDirectories {
+                            host,
+                            directory,
+                            request_id,
+                        })
+                    });
                 });
             }),
         };
@@ -537,6 +667,12 @@ impl Render for FolderPicker {
                             .text_color(Theme::global().TEXT_DIM)
                             .child(if self.sets_default {
                                 description
+                            } else if let Some(host) = &self.remote_host {
+                                format!(
+                                    "{}: {} (recent projects or absolute path)",
+                                    machines::machine_label(host),
+                                    directory.display()
+                                )
                             } else {
                                 directory.display().to_string()
                             }),

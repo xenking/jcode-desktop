@@ -570,6 +570,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let host = new_session_host(&host).to_owned();
+        let directory = self
+            .slots
+            .iter()
+            .find(|slot| !slot.closing && slot.panel.session_id(cx) == request_id)
+            .and_then(|slot| slot.panel.profile().working_dir(cx).map(str::to_owned));
         if managed_destination(&host) {
             // Restored defaults and drafts from the old personal-alpha button
             // move to the managed destination. They never run the AWS helper.
@@ -599,18 +604,10 @@ impl Workspace {
             self.update_pending_remote_status(Some(&request_id), MANAGED_CLOUD_STARTING, false, cx);
             self.bridge.send(Command::CreateRemoteSession {
                 host,
-                working_dir: None,
+                working_dir: directory,
                 request_id: Some(request_id),
             });
         } else {
-            let directory = if crate::remote_targets::paired_id(&host).is_some() {
-                self.slots
-                    .iter()
-                    .find(|slot| !slot.closing && slot.panel.session_id(cx) == request_id)
-                    .and_then(|slot| slot.panel.profile().working_dir(cx).map(str::to_owned))
-            } else {
-                None
-            };
             self.bridge.send(Command::CreateRemoteSession {
                 host,
                 working_dir: directory,
