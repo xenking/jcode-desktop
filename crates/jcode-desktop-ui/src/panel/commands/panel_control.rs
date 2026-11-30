@@ -256,6 +256,7 @@ impl Panel {
                     "rows": view.rows,
                     "cursor": view.cursor,
                     "submitting": view.submitting,
+                    "wait_requested": view.wait_requested,
                     "error": gate.error,
                 })
             }),

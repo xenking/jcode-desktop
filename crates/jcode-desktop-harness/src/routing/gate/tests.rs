@@ -43,7 +43,7 @@ fn keys_answer_like_the_terminal_and_click_answers_its_row() {
 #[test]
 fn nothing_is_answerable_while_an_answer_is_in_flight_and_a_failure_reopens_it() {
     let mut card = card();
-    card.mark_submitting(7);
+    card.mark_submitting(7, &C::Wait);
     assert!(card.view().submitting);
     assert_eq!(card.press(GateKey::Enter), None);
     assert_eq!(card.choose_row(0), None);
@@ -54,6 +54,6 @@ fn nothing_is_answerable_while_an_answer_is_in_flight_and_a_failure_reopens_it()
         Some("No routing gate g1 is waiting for this session")
     );
     assert!(card.press(GateKey::Enter).is_some());
-    card.mark_submitting(8);
+    card.mark_submitting(8, &C::Cancel);
     assert_eq!(card.error, None, "a new attempt clears the old error");
 }

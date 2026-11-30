@@ -10,6 +10,13 @@ impl Panel {
         if !phase.is_empty() && !matches!(phase, "connected" | "streaming") {
             return activity_state::phase_label(phase);
         }
+        if self
+            .routing_gate
+            .as_ref()
+            .is_some_and(|gate| gate.view().wait_requested)
+        {
+            return "Wait requested".into();
+        }
         // Memory recall runs before the model request, so while it works its
         // step is the most specific thing this session is doing. Streaming,
         // reasoning and running tools take over as soon as they start.

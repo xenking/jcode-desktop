@@ -29,7 +29,7 @@ NATIVE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(NATIVE)
 ACTIONS = ("list", "state", "open_session", "set_composer", "send", "press_key", "search", "click", "expand_tool", "wait_for", "focus", "reveal")
 SWARM_JOURNEYS = ("swarm-sidebar", "swarm-status")
-ASK_FIXTURES = ("ask", "ask-single", "ask-multi", "ask-rich", "ask-applet", "ask-many", "ask-mcp", "ask-worker", "routing-gate")
+ASK_FIXTURES = ("ask", "ask-single", "ask-multi", "ask-rich", "ask-applet", "ask-many", "ask-mcp", "ask-worker", "routing-gate", "routing-wait")
 SWARM_WORKER = "swarm-fixture-0"
 SCHEMA = 1
 

@@ -297,8 +297,11 @@ impl Panel {
                 }
             });
         }
-        if crate::harness::screenshot_mode() && fixture.as_deref() == Some("routing-gate") {
+        if crate::harness::screenshot_mode()
+            && matches!(fixture.as_deref(), Some("routing-gate" | "routing-wait"))
+        {
             let panel = cx.weak_entity();
+            let delivered_wait = fixture.as_deref() == Some("routing-wait");
             cx.defer(move |cx| {
                 let event = serde_json::json!({
                     "ev": "routing_gate", "session_id": "screenshot-fixture", "gate_id": "fixture-gate",
@@ -310,7 +313,13 @@ impl Panel {
                     ]
                 });
                 if let Ok(event) = serde_json::from_value::<ApiEvent>(event) {
-                    let _ = panel.update(cx, |panel, cx| panel.apply(&event, cx));
+                    let _ = panel.update(cx, |panel, cx| {
+                        panel.apply(&event, cx);
+                        if delivered_wait {
+                            panel.answer_routing_gate(jcode_sdk::RoutingGateChoice::Wait, cx);
+                            panel.routing_gate_answer_settled("fixture-gate", Ok(()), cx);
+                        }
+                    });
                 }
             });
         }

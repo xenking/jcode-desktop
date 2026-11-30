@@ -176,6 +176,32 @@ fn a_click_answers_its_row_and_a_second_click_waits_for_the_daemon(cx: &mut gpui
 }
 
 #[gpui::test]
+fn a_delivered_wait_keeps_the_gate_cancellable_until_the_daemon_closes_it(
+    cx: &mut gpui::TestAppContext,
+) {
+    cx.update(crate::bind_workspace_keys);
+    let (panel, vcx, commands) = panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| panel.apply(&gate_event("g1"), cx));
+    vcx.run_until_parked();
+    let wait = vcx.debug_bounds("routing-gate-row-1").unwrap();
+    vcx.simulate_click(wait.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(answers(&commands), vec![RoutingGateChoice::Wait]);
+    panel.update(vcx, |panel, cx| {
+        panel.routing_gate_answer_settled("g1", Ok(()), cx)
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-gate-card").is_some(),
+        "delivery is not gate closure"
+    );
+    panel.read_with(vcx, |panel, _| assert_eq!(panel.line(), "Wait requested"));
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert_eq!(answers(&commands), vec![RoutingGateChoice::Cancel]);
+}
+
+#[gpui::test]
 fn a_long_model_route_wraps_instead_of_hiding_the_choice(cx: &mut gpui::TestAppContext) {
     let (panel, vcx, commands) = panel_with_bridge(cx);
     let window = vcx.update(|window, _| window.window_handle());

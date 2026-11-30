@@ -9,6 +9,8 @@ pub struct GateCard {
     model: RoutingGateModel,
     /// Attempt number of the answer sent and not yet settled.
     pub attempt: Option<u64>,
+    pending_wait: bool,
+    wait_requested: bool,
     /// Why the last answer failed, shown on the card.
     pub error: Option<String>,
 }
@@ -23,6 +25,8 @@ pub struct GateView<'a> {
     pub cursor: usize,
     /// An answer is in flight, so the card accepts no input.
     pub submitting: bool,
+    /// A Wait answer was delivered, but the daemon has not confirmed waiting.
+    pub wait_requested: bool,
 }
 
 impl GateCard {
@@ -30,6 +34,8 @@ impl GateCard {
         Self {
             model: RoutingGateModel::new(gate_id, reason, options),
             attempt: None,
+            pending_wait: false,
+            wait_requested: false,
             error: None,
         }
     }
@@ -42,6 +48,7 @@ impl GateCard {
             rows: self.model.rows(),
             cursor: self.model.cursor,
             submitting: self.submitting(),
+            wait_requested: self.wait_requested,
         }
     }
 
@@ -68,13 +75,23 @@ impl GateCard {
         Some(self.model.choice_at(row))
     }
 
-    pub fn mark_submitting(&mut self, attempt: u64) {
+    pub fn mark_submitting(&mut self, attempt: u64, choice: &RoutingGateChoice) {
         self.attempt = Some(attempt);
+        self.pending_wait = matches!(choice, RoutingGateChoice::Wait);
         self.error = None;
+    }
+
+    /// Delivery of Wait is not a gate closure or confirmation that the timer started.
+    pub fn answer_delivered(&mut self) -> bool {
+        self.attempt = None;
+        let waiting = std::mem::take(&mut self.pending_wait);
+        self.wait_requested |= waiting;
+        waiting
     }
 
     pub fn answer_failed(&mut self, error: String) {
         self.attempt = None;
+        self.pending_wait = false;
         self.error = Some(error);
     }
 }

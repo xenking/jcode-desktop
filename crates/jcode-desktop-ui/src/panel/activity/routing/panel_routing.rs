@@ -172,7 +172,10 @@ impl Panel {
         let Some(gate) = self.routing_gate.as_mut() else {
             return;
         };
-        gate.mark_submitting(NEXT_ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        gate.mark_submitting(
+            NEXT_ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            &choice,
+        );
         self.bridge.send(Command::RoutingGateAnswer {
             session_id: self.session_id.clone(),
             gate_id: gate.view().gate_id.to_owned(),
@@ -196,6 +199,7 @@ impl Panel {
             return;
         };
         match result {
+            Ok(()) if gate.answer_delivered() => cx.notify(),
             Ok(()) => self.dismiss_routing_gate(cx),
             Err(error) => {
                 gate.answer_failed(error);
@@ -583,6 +587,8 @@ impl Panel {
                         )
                         .child(div().truncate().child(if submitting {
                             "Sending…"
+                        } else if view.wait_requested {
+                            "Wait requested · Esc cancel"
                         } else {
                             "↑↓ move · Enter choose · Esc cancel"
                         })),
