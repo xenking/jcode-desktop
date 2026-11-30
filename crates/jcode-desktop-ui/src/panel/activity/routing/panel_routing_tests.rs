@@ -174,6 +174,26 @@ fn a_click_answers_its_row_and_a_second_click_waits_for_the_daemon(cx: &mut gpui
 }
 
 #[gpui::test]
+fn clicking_a_gate_restores_keyboard_focus_after_a_failed_answer(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let (panel, vcx, commands) = panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| panel.apply(&gate_event("g1"), cx));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.blur(cx));
+    let wait = vcx.debug_bounds("routing-gate-row-1").unwrap();
+    vcx.simulate_click(wait.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(answers(&commands), vec![RoutingGateChoice::Wait]);
+    panel.update(vcx, |panel, cx| {
+        panel.routing_gate_answer_settled("g1", Err("delivery failed".into()), cx);
+    });
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert_eq!(answers(&commands), vec![RoutingGateChoice::Cancel]);
+}
+
+#[gpui::test]
 fn the_card_closes_when_the_daemon_closes_the_gate_and_not_for_another(
     cx: &mut gpui::TestAppContext,
 ) {

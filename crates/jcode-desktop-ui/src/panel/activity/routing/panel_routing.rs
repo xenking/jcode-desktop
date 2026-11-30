@@ -512,6 +512,7 @@ impl Panel {
         }))
         .expect("built-in routing gate document is valid");
         let owner = cx.weak_entity();
+        let window_handle = window.window_handle();
         let gate_id = view.gate_id.to_owned();
         let emit: crate::applet_view::Emit = std::rc::Rc::new(move |event, app| {
             let crate::applet_view::ViewEvent::Action { action, .. } = event else {
@@ -531,15 +532,18 @@ impl Panel {
             let owner = owner.clone();
             let gate_id = gate_id.clone();
             app.defer(move |app| {
-                let _ = owner.update(app, |panel, cx| {
-                    let choice = panel
-                        .routing_gate
-                        .as_mut()
-                        .filter(|gate| gate.view().gate_id == gate_id)
-                        .and_then(|gate| gate.choose_row(index));
-                    if let Some(choice) = choice {
-                        panel.answer_routing_gate(choice, cx);
-                    }
+                let _ = window_handle.update(app, |_, window, app| {
+                    owner.update(app, |panel, cx| {
+                        let choice = panel
+                            .routing_gate
+                            .as_mut()
+                            .filter(|gate| gate.view().gate_id == gate_id)
+                            .and_then(|gate| gate.choose_row(index));
+                        if let Some(choice) = choice {
+                            window.focus(&panel.focus_handle, cx);
+                            panel.answer_routing_gate(choice, cx);
+                        }
+                    })
                 });
             });
         });
