@@ -304,7 +304,7 @@ impl Panel {
                     "ev": "routing_gate", "session_id": "screenshot-fixture", "gate_id": "fixture-gate",
                     "reason": "claude:team reached its 5h limit (92% used, threshold 90%)",
                     "options": [
-                        {"kind": "switch", "account": "claude:spare", "detail": "40% used"},
+                        {"kind": "switch", "account": "opencode:work", "detail": "40% used · deepseek-v4.1-flash via OpenCode Go"},
                         {"kind": "wait_until", "resets_at": 1900000000_i64},
                         {"kind": "ack", "account": "claude:team"}
                     ]

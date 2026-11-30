@@ -168,9 +168,40 @@ fn a_click_answers_its_row_and_a_second_click_waits_for_the_daemon(cx: &mut gpui
     vcx.simulate_click(cancel.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     assert_eq!(answers(&commands), vec![RoutingGateChoice::Cancel]);
-    panel.update(vcx, |panel, cx| panel.routing_gate_answer_settled("g1", Ok(()), cx));
+    panel.update(vcx, |panel, cx| {
+        panel.routing_gate_answer_settled("g1", Ok(()), cx)
+    });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("routing-gate-card").is_none());
+}
+
+#[gpui::test]
+fn a_long_model_route_wraps_instead_of_hiding_the_choice(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, commands) = panel_with_bridge(cx);
+    let window = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(window, gpui::size(px(360.), px(900.)));
+    let gate = event(serde_json::json!({
+        "ev": "routing_gate", "session_id": "session-a", "gate_id": "g1",
+        "reason": "Limit reached",
+        "options": [{"kind": "switch", "account": "opencode:work",
+            "detail": "40% used · deepseek-v4.1-flash via OpenCode Go"}]
+    }));
+    panel.update(vcx, |panel, cx| panel.apply(&gate, cx));
+    vcx.run_until_parked();
+    let route = vcx.debug_bounds("routing-gate-row-0").unwrap();
+    let cancel = vcx.debug_bounds("routing-gate-row-1").unwrap();
+    assert!(
+        route.size.height > cancel.size.height,
+        "the full route wraps"
+    );
+    vcx.simulate_click(route.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(
+        answers(&commands),
+        vec![RoutingGateChoice::Switch {
+            account: "opencode:work".into()
+        }]
+    );
 }
 
 #[gpui::test]

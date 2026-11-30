@@ -941,7 +941,10 @@ fn button(
         ButtonVariant::Compact => PillVariant::Compact,
         ButtonVariant::Danger => PillVariant::Danger,
     };
-    Pill::new(variant, id, label.to_owned())
+    Pill::unlabeled(variant, id, label.to_owned())
+        .max_w_full()
+        .min_w_0()
+        .child(div().min_w_0().whitespace_normal().child(label.to_owned()))
         .debug_selector("applet-action")
         .when(variant == PillVariant::Primary, |pill| {
             pill.font_weight(FontWeight::SEMIBOLD)
