@@ -73,22 +73,30 @@ impl GateCard {
                 .model
                 .options
                 .iter()
-                .map(|option| {
-                    let text = jcode_session_types::routing_gate::option_text(option);
-                    let target = match option {
-                        RoutingGateOption::Switch { target, .. }
-                        | RoutingGateOption::CompactSwitch { target, .. } => target.as_ref(),
-                        _ => None,
-                    };
-                    match target {
-                        Some(target) => format!(
-                            "{text} · Model: {} · Provider: {}{}",
+                .map(|option| match option {
+                    RoutingGateOption::Switch {
+                        account,
+                        target: Some(target),
+                        ..
+                    }
+                    | RoutingGateOption::CompactSwitch {
+                        account,
+                        target: Some(target),
+                        ..
+                    } => {
+                        let action = if matches!(option, RoutingGateOption::CompactSwitch { .. }) {
+                            "Compact, then switch to"
+                        } else {
+                            "Switch to"
+                        };
+                        format!(
+                            "{action} {account} · Model: {} · Provider: {}{}",
                             target.model,
                             target.provider,
                             if target.paid { " · Paid" } else { "" }
-                        ),
-                        None => text,
+                        )
                     }
+                    _ => jcode_session_types::routing_gate::option_text(option),
                 })
                 .chain(std::iter::once("Cancel".to_owned()))
                 .collect(),

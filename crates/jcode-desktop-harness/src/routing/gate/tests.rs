@@ -123,6 +123,42 @@ fn paid_model_target_is_visible_and_keeps_the_offered_account() {
 }
 
 #[test]
+fn typed_switch_ignores_legacy_detail_but_legacy_wire_keeps_it() {
+    let detail = "subscription, 10% used · deepseek-v4-flash via OpenCode Go";
+    let options: Vec<O> = serde_json::from_value(serde_json::json!([
+        {"kind":"switch", "account":"opencode-go:second", "detail":detail,
+         "target":{"model":"deepseek-v4-flash", "provider":"OpenCode Go", "paid":true}},
+        {"kind":"compact_switch", "account":"opencode-go:second", "detail":detail,
+         "target":{"model":"deepseek-v4-flash", "provider":"OpenCode Go", "paid":false}},
+        {"kind":"switch", "account":"legacy:second", "detail":detail}
+    ]))
+    .unwrap();
+    let mut card = GateCard::new("g1".into(), snapshot("limit", options));
+    let rows = card.view().rows;
+    assert_eq!(
+        rows[0],
+        "Switch to opencode-go:second · Model: deepseek-v4-flash · Provider: OpenCode Go · Paid"
+    );
+    assert_eq!(
+        rows[1],
+        "Compact, then switch to opencode-go:second · Model: deepseek-v4-flash · Provider: OpenCode Go"
+    );
+    assert_eq!(rows[2], format!("Switch to legacy:second · {detail}"));
+    assert_eq!(
+        choose(&mut card, 0),
+        Some(C::Switch {
+            account: "opencode-go:second".into()
+        })
+    );
+    assert_eq!(
+        choose(&mut card, 1),
+        Some(C::CompactSwitch {
+            account: "opencode-go:second".into()
+        })
+    );
+}
+
+#[test]
 fn same_gate_refresh_preserves_focused_choice_and_pending_answer() {
     let mut card = card();
     card.mark_submitting(7, &C::Wait);
