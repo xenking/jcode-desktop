@@ -45,6 +45,8 @@ pub(crate) struct RenderCx<'a> {
     pub emit: Emit,
     /// Compact placements (sidebar, overlay, inline) tighten spacing.
     pub compact: bool,
+    /// Optional session for fixture-only semantic control targets on keyed buttons.
+    pub control_session: Option<&'a str>,
     /// Capabilities the applet declared AND the user granted. Nodes that
     /// need an ungranted capability render a placeholder instead.
     pub granted: &'a [jcode_applet_types::Capability],
@@ -627,14 +629,32 @@ fn node(
             icon,
             on_press: action,
             disabled,
-        } => button(
-            id(cx, path, node_ref),
-            label,
-            *variant,
-            icon.as_deref(),
-            *disabled,
-            on_press(cx, action, node_ref.key.as_ref()),
-        ),
+        } => {
+            let element = button(
+                id(cx, path, node_ref),
+                label,
+                *variant,
+                icon.as_deref(),
+                *disabled,
+                on_press(cx, action, node_ref.key.as_ref()),
+            );
+            if let (Some(key), Some(session)) = (&node_ref.key, cx.control_session) {
+                let selector = key.clone();
+                let marker_selector = key.clone();
+                let session = session.to_owned();
+                div()
+                    .relative()
+                    .debug_selector(move || selector.clone())
+                    .children(crate::fixture_control_targets::marker(
+                        move || marker_selector.clone(),
+                        move || Some(session.clone()),
+                    ))
+                    .child(element)
+                    .into_any_element()
+            } else {
+                element
+            }
+        }
         NodeKind::Chip {
             label,
             tone: t,

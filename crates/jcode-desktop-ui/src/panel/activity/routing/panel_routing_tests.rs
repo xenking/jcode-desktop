@@ -140,6 +140,10 @@ fn a_click_answers_its_row_and_a_second_click_waits_for_the_daemon(cx: &mut gpui
     let (panel, vcx, commands) = panel_with_bridge(cx);
     panel.update(vcx, |panel, cx| panel.apply(&gate_event("g1"), cx));
     vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("applet-action").is_some(),
+        "routing choices use the native declarative applet controls"
+    );
 
     let wait = vcx.debug_bounds("routing-gate-row-1").unwrap();
     vcx.simulate_click(wait.center(), gpui::Modifiers::default());

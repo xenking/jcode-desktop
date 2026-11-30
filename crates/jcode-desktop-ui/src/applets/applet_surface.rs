@@ -69,6 +69,7 @@ pub(crate) fn render_document(
         selection,
         emit,
         compact,
+        control_session: None,
         session_tasks: session_tasks.and_then(|(session, tasks)| {
             (matches!(&mounted.instance.scope, jcode_applet_types::Scope::Session { session_id } if session_id == session)
                 && matches!(&mounted.instance.placement, jcode_applet_types::Placement::Inline { session_id, .. } if session_id == session))

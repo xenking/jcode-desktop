@@ -85,8 +85,9 @@ impl Panel {
     }
 
     fn set_picker_serving_account(&self, account: Option<String>, cx: &mut Context<Self>) {
-        self.input
-            .update(cx, |input, cx| input.set_current_account(account.clone(), cx));
+        self.input.update(cx, |input, cx| {
+            input.set_current_account(account.clone(), cx)
+        });
         if let Some((PickerKind::Model, search)) = &self.picker_search {
             search.update(cx, |input, cx| input.set_current_account(account, cx));
         }
@@ -494,76 +495,70 @@ impl Panel {
         let focused = self.focus_handle.is_focused(window);
         let view = gate.view();
         let submitting = view.submitting;
-        let mut rows = div()
-            .debug_selector(|| "routing-gate-rows".into())
-            .flex()
-            .flex_col()
-            .gap_1();
-        let row_count = view.rows.len();
-        for (index, text) in view.rows.into_iter().enumerate() {
-            let selected = view.cursor == index;
-            let cancel = index + 1 == row_count;
-            rows = rows.child(
-                crate::keyboard::button(div().id(("routing-gate-row", index)))
-                    .debug_selector(move || format!("routing-gate-row-{index}"))
-                    .relative()
-                    .children(crate::fixture_control_targets::marker(
-                        move || format!("routing-gate-row-{index}"),
-                        || Some(self.session_id.clone()),
-                    ))
-                    .w_full()
-                    .min_w_0()
-                    .px_3()
-                    .py_1()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(if selected && focused {
-                        theme.ACCENT
-                    } else {
-                        theme.wash(crate::theme::Ink::Accent, 0.0)
-                    })
-                    .when(selected, |el| el.bg(theme.ACCENT_DIM))
-                    .when(!submitting, |el| {
-                        el.cursor_pointer().hover(|el| el.bg(theme.ACCENT_DIM))
-                    })
-                    .text_color(if submitting {
-                        theme.TEXT_DIM
-                    } else {
-                        theme.TEXT
-                    })
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(14.))
-                            .text_color(theme.TEXT_DIM)
-                            .child((index + 1).to_string()),
-                    )
-                    .child(
-                        div()
-                            .debug_selector(move || format!("routing-gate-row-{index}-text"))
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(text),
-                    )
-                    .when(cancel, |el| el.text_color(theme.TEXT_DIM))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        window.focus(&this.focus_handle, cx);
-                        let choice = this
-                            .routing_gate
-                            .as_mut()
-                            .and_then(|gate| gate.choose_row(index));
-                        match choice {
-                            Some(choice) => this.answer_routing_gate(choice, cx),
-                            None => cx.notify(),
-                        }
-                    })),
-            );
-        }
+        let children = view.rows.iter().enumerate().map(|(index, text)| {
+            serde_json::json!({
+                "type": "button", "key": format!("routing-gate-row-{index}"),
+                "label": format!("{}  {text}", index + 1),
+                "variant": if index == view.cursor && focused { "primary" } else { "secondary" },
+                "disabled": submitting,
+                "on_press": {"action": "routing.choose", "args": {"row": index}}
+            })
+        }).collect::<Vec<_>>();
+        // This is the native applet node subset, not an A2UI Express program.
+        // Row actions are local and resolve only against the still-open gate.
+        let document: jcode_applet_types::Document = serde_json::from_value(serde_json::json!({
+            "revision": 1, "title": "Routing limit",
+            "view": {"type": "stack", "gap": "xs", "children": children}
+        }))
+        .expect("built-in routing gate document is valid");
+        let owner = cx.weak_entity();
+        let gate_id = view.gate_id.to_owned();
+        let emit: crate::applet_view::Emit = std::rc::Rc::new(move |event, app| {
+            let crate::applet_view::ViewEvent::Action { action, .. } = event else {
+                return;
+            };
+            if action.action != "routing.choose" {
+                return;
+            }
+            let Some(index) = action
+                .args
+                .get("row")
+                .and_then(|v| v.as_u64())
+                .and_then(|v| usize::try_from(v).ok())
+            else {
+                return;
+            };
+            let owner = owner.clone();
+            let gate_id = gate_id.clone();
+            app.defer(move |app| {
+                let _ = owner.update(app, |panel, cx| {
+                    let choice = panel
+                        .routing_gate
+                        .as_mut()
+                        .filter(|gate| gate.view().gate_id == gate_id)
+                        .and_then(|gate| gate.choose_row(index));
+                    if let Some(choice) = choice {
+                        panel.answer_routing_gate(choice, cx);
+                    }
+                });
+            });
+        });
+        let assets = std::cell::RefCell::new(std::mem::take(
+            cx.default_global::<crate::applet_host::AssetCache>(),
+        ));
+        let render = crate::applet_view::RenderCx {
+            scope: "routing-gate",
+            document: &document,
+            assets: &assets,
+            selection: &self.applet_selection,
+            emit,
+            compact: true,
+            control_session: Some(&self.session_id),
+            granted: &[],
+            session_tasks: None,
+        };
+        let rows = crate::applet_view::render(&render, window, cx);
+        *cx.default_global::<crate::applet_host::AssetCache>() = assets.into_inner();
         Some(
             div()
                 .id("routing-gate-card")
@@ -607,7 +602,11 @@ impl Panel {
                         .min_w_0()
                         .child(gate.view().reason.to_owned()),
                 )
-                .child(rows)
+                .child(
+                    div()
+                        .debug_selector(|| "routing-gate-rows".into())
+                        .child(rows),
+                )
                 .children(gate.error.as_ref().map(|error| {
                     div()
                         .debug_selector(|| "routing-gate-error".into())

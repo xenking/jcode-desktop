@@ -297,6 +297,23 @@ impl Panel {
                 }
             });
         }
+        if crate::harness::screenshot_mode() && fixture.as_deref() == Some("routing-gate") {
+            let panel = cx.weak_entity();
+            cx.defer(move |cx| {
+                let event = serde_json::json!({
+                    "ev": "routing_gate", "session_id": "screenshot-fixture", "gate_id": "fixture-gate",
+                    "reason": "claude:team reached its 5h limit (92% used, threshold 90%)",
+                    "options": [
+                        {"kind": "switch", "account": "claude:spare", "detail": "40% used"},
+                        {"kind": "wait_until", "resets_at": 1900000000_i64},
+                        {"kind": "ack", "account": "claude:team"}
+                    ]
+                });
+                if let Ok(event) = serde_json::from_value::<ApiEvent>(event) {
+                    let _ = panel.update(cx, |panel, cx| panel.apply(&event, cx));
+                }
+            });
+        }
         if crate::harness::screenshot_mode() && fixture.as_deref() == Some("mode-picker") {
             let panel = cx.weak_entity();
             cx.defer(move |cx| {
