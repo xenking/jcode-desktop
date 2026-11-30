@@ -1106,6 +1106,16 @@ impl Workspace {
                     }
                 }
             }
+            Update::QueueInterruptMissing { session_id, ids } => {
+                for slot in &self.slots {
+                    if slot.panel.session_id(cx) == session_id {
+                        slot.panel.update_chat(cx, |panel, cx| {
+                            panel.queue_interrupt_missing(&ids, cx);
+                        });
+                        break;
+                    }
+                }
+            }
             Update::CommandFailed { session_id, reason } => {
                 if self.route_side_question_event(
                     &session_id,

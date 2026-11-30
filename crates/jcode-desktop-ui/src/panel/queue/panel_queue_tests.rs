@@ -933,6 +933,123 @@ fn queue_send_all_now_only_interrupts_its_own_section(cx: &mut gpui::TestAppCont
 }
 
 #[gpui::test]
+fn queue_send_all_keeps_unconfirmed_text_and_deduplicates_image_receipts(
+    cx: &mut gpui::TestAppContext,
+) {
+    use jcode_sdk::api::QueuedPromptMode::Steer;
+    let mut image = editing_test_prompt("image", "", Steer);
+    image.images.push(("image/png".into(), "aW1hZ2U=".into()));
+    let (panel, vcx, commands) = queue_edit_panel(
+        cx,
+        vec![
+            image,
+            editing_test_prompt("text", "independent text", Steer),
+        ],
+    );
+    let send = vcx.debug_bounds("queue-send-all-steer").unwrap();
+    vcx.simulate_click(send.center(), Default::default());
+    vcx.run_until_parked();
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::InterruptQueuedPrompts { ids, refresh_first: false, .. })
+        if ids == ["image", "text"])
+    );
+
+    panel.update(vcx, |panel, cx| {
+        panel.apply(&event(json!({"ev":"queued_prompts", "prompts":[]})), cx);
+        let delivered = event(json!({"ev":"soft_interrupt_injected", "content":"", "point":"turn_start", "client_ids":["image"]}));
+        panel.apply(&delivered, cx);
+        panel.apply(&delivered, cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("queue-send-all-steer").is_none());
+
+    let snapshot = panel.read_with(vcx, |panel, cx| {
+        serde_json::from_slice(&serde_json::to_vec(&panel.snapshot(cx)).unwrap()).unwrap()
+    });
+    panel.update(vcx, |panel, cx| {
+        panel.restore_snapshot(snapshot, cx);
+        panel.apply(&event(json!({"ev":"queued_prompts", "prompts":[]})), cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        commands.try_recv().is_err(),
+        "reload must not resend unknown delivery"
+    );
+
+    let retry = vcx
+        .debug_bounds("queue-send-control")
+        .expect("uncertain text remains recoverable");
+    vcx.simulate_click(retry.center(), Default::default());
+    vcx.run_until_parked();
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::InterruptQueuedPrompts { ids, refresh_first: true, .. })
+        if ids == ["text"])
+    );
+    assert!(commands.try_recv().is_err());
+
+    panel.update(vcx, |panel, cx| {
+        let delivered = event(
+            json!({"ev":"soft_interrupt_injected", "point":"turn_start", "client_ids":["text"]}),
+        );
+        panel.apply(&delivered, cx);
+        panel.apply(&delivered, cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("queue-section-steer").is_none());
+    panel.read_with(vcx, |panel, _| {
+        assert_eq!(
+            panel
+                .items
+                .iter()
+                .filter(|item| matches!(item, Item::Image(_)))
+                .count(),
+            1
+        );
+        assert_eq!(
+            panel
+                .items
+                .iter()
+                .filter(|item| matches!(item, Item::User(text) if text == "independent text"))
+                .count(),
+            1
+        );
+    });
+}
+
+#[gpui::test]
+fn retry_missing_pending_prompt_never_replays_the_payload(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, commands) = queue_edit_panel(cx, vec![]);
+    panel.update(vcx, |panel, cx| {
+        panel.submit_or_queue("did this arrive?".into(), vec![], false, cx);
+    });
+    let Ok(Command::QueuePrompt { prompt, .. }) = commands.try_recv() else {
+        panic!("initial prompt must be submitted");
+    };
+    let id = prompt.client_id;
+    panel.update(vcx, |panel, cx| panel.interrupt_all_queued_prompts(cx));
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::InterruptQueuedPrompts { ids, .. })
+        if ids == [id.clone()])
+    );
+    panel.update(vcx, |panel, cx| {
+        panel.queue_prompt_failed(&id, "lost acknowledgement".into(), cx);
+        panel.queue_interrupt_missing(std::slice::from_ref(&id), cx);
+        panel.apply(&event(json!({"ev":"queued_prompts", "prompts":[]})), cx);
+    });
+    vcx.run_until_parked();
+    let retry = vcx
+        .debug_bounds("queue-send-control")
+        .expect("Retry remains available");
+    vcx.simulate_click(retry.center(), Default::default());
+    vcx.run_until_parked();
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::InterruptQueuedPrompts { ids, refresh_first: true, .. })
+        if ids == [id])
+    );
+    assert!(commands.try_recv().is_err());
+}
+
+#[gpui::test]
 fn split_queue_offers_explicit_batch_across_both_sections(cx: &mut gpui::TestAppContext) {
     use jcode_sdk::api::QueuedPromptMode::{AfterYield, Steer};
     let (_, vcx, commands) = queue_edit_panel(
@@ -1002,9 +1119,7 @@ fn queue_edit_mode_is_staged_until_save(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
-fn enter_with_text_sends_only_the_new_prompt_and_keeps_after_yield_queued(
-    cx: &mut gpui::TestAppContext,
-) {
+fn enter_appends_behind_previously_submitted_prompts(cx: &mut gpui::TestAppContext) {
     cx.update(crate::input::bind_keys);
     let (bridge, commands) = crate::harness::spawn_recording();
     let (panel, vcx) = cx.add_window_view(|_, cx| {
@@ -1022,25 +1137,10 @@ fn enter_with_text_sends_only_the_new_prompt_and_keeps_after_yield_queued(
     vcx.simulate_input("new text");
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
-    let new_id = match commands.try_recv() {
-        Ok(Command::QueuePrompt { prompt, .. }) => {
-            assert_eq!(prompt.content, "new text");
-            assert_eq!(prompt.mode, jcode_sdk::api::QueuedPromptMode::AfterYield);
-            prompt.client_id
-        }
-        _ => panic!("expected queue command"),
-    };
-    match commands.try_recv() {
-        Ok(Command::InterruptQueuedPrompts { ids, .. }) => assert_eq!(
-            ids,
-            [new_id.clone()],
-            "plain Enter promotes only the prompt just typed"
-        ),
-        _ => panic!("expected a targeted interrupt"),
-    }
+    let sent = drain_commands(&commands);
     assert!(
-        commands.try_recv().is_err(),
-        "the other queued prompts keep their mode"
+        matches!(sent.as_slice(), [Command::QueuePrompt { prompt, .. }]
+        if prompt.content == "new text" && prompt.mode == jcode_sdk::api::QueuedPromptMode::Queue)
     );
     panel.read_with(vcx, |p, _| {
         let mode = |id: &str| {
@@ -1124,7 +1224,7 @@ fn cache_protection_idle_enter_starts_only_the_typed_continuation(cx: &mut gpui:
 }
 
 #[gpui::test]
-fn enter_while_pending_promotes_only_the_new_prompt_once_connected(cx: &mut gpui::TestAppContext) {
+fn enter_while_pending_preserves_submission_order_once_connected(cx: &mut gpui::TestAppContext) {
     cx.update(crate::input::bind_keys);
     let (bridge, commands) = crate::harness::spawn_recording();
     let (panel, vcx) = cx.add_window_view(|_, cx| {
@@ -1160,31 +1260,22 @@ fn enter_while_pending_promotes_only_the_new_prompt_once_connected(cx: &mut gpui
         })
         .collect();
     assert_eq!(queued.len(), 2, "both prompts reach the daemon queue");
-    let after_yield = queued
-        .iter()
-        .find(|p| p.content == "after yield prompt")
-        .unwrap();
-    let now = queued
-        .iter()
-        .find(|p| p.content == "send this now")
-        .unwrap();
-    assert_eq!(after_yield.mode, jcode_sdk::api::QueuedPromptMode::Queue);
-    let interrupts: Vec<_> = sent
-        .iter()
-        .filter_map(|command| match command {
-            Command::InterruptQueuedPrompts { ids, .. } => Some(ids.clone()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        interrupts,
-        [vec![now.client_id.clone()]],
-        "only the Enter prompt is promoted"
+    assert_eq!(queued[0].content, "after yield prompt");
+    assert_eq!(queued[1].content, "send this now");
+    assert!(
+        queued
+            .iter()
+            .all(|p| p.mode == jcode_sdk::api::QueuedPromptMode::Queue)
+    );
+    assert!(
+        !sent
+            .iter()
+            .any(|c| matches!(c, Command::InterruptQueuedPrompts { .. }))
     );
 }
 
 #[gpui::test]
-fn enter_on_legacy_local_queue_steers_only_the_new_prompt(cx: &mut gpui::TestAppContext) {
+fn enter_on_legacy_local_queue_does_not_overtake_earlier_prompt(cx: &mut gpui::TestAppContext) {
     let (bridge, commands) = crate::harness::spawn_recording();
     let panel = cx.new(|cx| {
         let mut panel = Panel::new("queue-test".into(), None, None, bridge, cx);
@@ -1197,16 +1288,22 @@ fn enter_on_legacy_local_queue_steers_only_the_new_prompt(cx: &mut gpui::TestApp
         p.submit_or_queue("send this now".into(), vec![], false, cx);
     });
     cx.run_until_parked();
-    let sent = drain_commands(&commands);
-    assert!(
-        matches!(sent.as_slice(), [Command::Send { content, .. }] if content == "send this now"),
-        "only the new prompt is sent now"
-    );
+    assert!(drain_commands(&commands).is_empty());
     panel.read_with(cx, |p, _| {
-        assert_eq!(p.prompt_queue.prompts.len(), 1);
-        assert_eq!(p.prompt_queue.prompts[0].content, "after yield prompt");
-        assert!(p.prompt_queue.prompts[0].after_yield);
-        assert!(!p.prompt_queue.send_all_on_connect);
+        assert_eq!(
+            p.prompt_queue
+                .prompts
+                .iter()
+                .map(|p| p.content.as_str())
+                .collect::<Vec<_>>(),
+            ["after yield prompt", "send this now"]
+        );
+        assert!(
+            p.prompt_queue
+                .prompts
+                .iter()
+                .all(|p| p.fifo_queue && !p.send_now)
+        );
     });
 }
 
@@ -1376,7 +1473,7 @@ fn queued_follow_up_resumes_after_retry_but_not_after_user_stop(cx: &mut gpui::T
 }
 
 #[gpui::test]
-fn ctrl_enter_queues_until_completion_and_enter_still_sends(cx: &mut gpui::TestAppContext) {
+fn ctrl_enter_and_later_enter_keep_the_remaining_fifo_order(cx: &mut gpui::TestAppContext) {
     cx.update(crate::input::bind_keys);
     let (bridge, commands) = crate::harness::spawn_recording();
     let (panel, vcx) = cx.add_window_view(|_, cx| {
@@ -1437,11 +1534,19 @@ fn ctrl_enter_queues_until_completion_and_enter_still_sends(cx: &mut gpui::TestA
         assert_eq!(p.prompt_queue.prompts[0].content, "second queued prompt");
     });
 
-    vcx.simulate_input("send immediately");
+    vcx.simulate_input("third prompt");
     vcx.simulate_keystrokes("enter");
-    assert!(
-        matches!(commands.try_recv(), Ok(Command::Send { content, .. }) if content == "send immediately")
-    );
+    assert!(commands.try_recv().is_err());
+    panel.read_with(vcx, |p, _| {
+        assert_eq!(
+            p.prompt_queue
+                .prompts
+                .iter()
+                .map(|p| p.content.as_str())
+                .collect::<Vec<_>>(),
+            ["second queued prompt", "third prompt"]
+        )
+    });
 }
 
 #[gpui::test]

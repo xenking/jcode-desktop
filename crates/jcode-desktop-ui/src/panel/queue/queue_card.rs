@@ -12,6 +12,13 @@ enum CardRow {
     Local { index: usize },
 }
 
+#[derive(Clone, Copy)]
+enum RemoteRow {
+    Queued(usize),
+    Pending,
+    Uncertain,
+}
+
 impl Panel {
     /// The open row, or `None` when no menu is open or its prompt is gone, in
     /// which case the stale menu is closed.
@@ -177,7 +184,10 @@ impl Panel {
                 .text_size(px(12.))
                 .text_color(theme.TEXT)
                 .when(
-                    split && self.queue_connection_ready() && queue.queued_edit.is_none(),
+                    split
+                        && self.has_queued_prompts()
+                        && self.queue_connection_ready()
+                        && queue.queued_edit.is_none(),
                     |el| {
                         el.child(div().flex().justify_end().px_2().pt_1().child(Kit::pill(
                             "queue-send-batch",
@@ -245,6 +255,10 @@ impl Panel {
             .pending_remote
             .iter()
             .filter(|prompt| prompt.mode == mode);
+        let uncertain = queue
+            .uncertain_remote
+            .iter()
+            .filter(|prompt| prompt.mode == mode);
         let local =
             queue.prompts.iter().enumerate().filter(|(_, prompt)| {
                 Delivery::mode(prompt.after_yield, prompt.fifo_queue) == mode
@@ -259,6 +273,7 @@ impl Panel {
         let has_pending = pending.clone().next().is_some();
         if remote.clone().next().is_none()
             && !has_pending
+            && uncertain.clone().next().is_none()
             && !has_local
             && !legacy
             && orphan_edit.is_none()
@@ -352,10 +367,15 @@ impl Panel {
                         cx,
                     ))
                 })
+                .children(remote.map(|(index, prompt)| {
+                    self.card_remote_row(prompt, RemoteRow::Queued(index), cx)
+                }))
                 .children(
-                    remote.map(|(index, prompt)| self.card_remote_row(prompt, Some(index), cx)),
+                    pending.map(|prompt| self.card_remote_row(prompt, RemoteRow::Pending, cx)),
                 )
-                .children(pending.map(|prompt| self.card_remote_row(prompt, None, cx)))
+                .children(
+                    uncertain.map(|prompt| self.card_remote_row(prompt, RemoteRow::Uncertain, cx)),
+                )
                 .when(legacy, |el| {
                     el.children(
                         queue
@@ -567,10 +587,15 @@ impl Panel {
     fn card_remote_row(
         &self,
         prompt: &jcode_sdk::api::QueuedPrompt,
-        index: Option<usize>,
+        row: RemoteRow,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let index = match row {
+            RemoteRow::Queued(index) => Some(index),
+            RemoteRow::Pending | RemoteRow::Uncertain => None,
+        };
         let pending = index.is_none();
+        let uncertain = matches!(row, RemoteRow::Uncertain);
         let theme = Theme::global();
         let id = prompt.client_id.clone();
         let row_index = index.unwrap_or(0);
@@ -593,12 +618,13 @@ impl Panel {
         let mode = prompt.mode;
         let send_id = id.clone();
         let retry_id = id.clone();
-        let retry = prompt.clone();
+        let dismiss_id = id.clone();
         let delete_prompt = prompt.clone();
         let mutations = self.prompt_queue.remote_mutations_supported
             && !self.prompt_queue.remote_removing.contains(&id);
         let editing_supported = self.prompt_queue.remote_editing_supported;
-        let failed = self.prompt_queue.remote_failures.contains_key(&id);
+        let retryable = self.queue_connection_ready()
+            && (uncertain || self.prompt_queue.remote_failures.contains_key(&id));
         let can_send =
             !pending && self.queue_connection_ready() && self.queued_remote_sendable(prompt);
         let group: SharedString = format!("queue-row-remote-{id}").into();
@@ -667,7 +693,7 @@ impl Panel {
                                 .child("editing"),
                         )
                     })
-                    .when(failed, |el| {
+                    .when(retryable, |el| {
                         el.child(
                             div()
                                 .id(SharedString::from(format!("queue-retry-{id}")))
@@ -678,20 +704,15 @@ impl Panel {
                                 .rounded_full()
                                 .px_2()
                                 .cursor_pointer()
-                                .text_color(theme.ERROR)
+                                .text_color(if uncertain {
+                                    theme.TEXT_DIM
+                                } else {
+                                    theme.ERROR
+                                })
                                 .child("Retry")
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.prompt_queue.remote_failures.remove(&retry_id);
-                                    if pending {
-                                        this.bridge.send(Command::QueuePrompt {
-                                            session_id: this.session_id.clone(),
-                                            prompt: retry.clone(),
-                                        });
-                                    } else {
-                                        this.send_remote_queue_row(&retry_id, mode, cx);
-                                    }
+                                    this.retry_remote_queue_row(&retry_id, cx);
                                     cx.stop_propagation();
-                                    cx.notify();
                                 })),
                         )
                     })
@@ -738,16 +759,69 @@ impl Panel {
                                 cx.stop_propagation();
                             }),
                         ))
+                    })
+                    .when(uncertain, |el| {
+                        el.child(queue_row_action(
+                            SharedString::from(format!("queue-dismiss-{id}")),
+                            TRASH,
+                            "Dismiss local copy",
+                            group.clone(),
+                            selected,
+                            cx.listener(move |this, _, _, cx| {
+                                this.prompt_queue
+                                    .uncertain_remote
+                                    .retain(|prompt| prompt.client_id != dismiss_id);
+                                this.prompt_queue
+                                    .pending_remote_history_counts
+                                    .remove(&dismiss_id);
+                                this.prompt_queue.card_menu = None;
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        ))
                     }),
             )
             .when(expanded, |el| {
                 el.child(self.render_expanded_queued_content(&prompt.content, &prompt.images, cx))
+            })
+            .when(uncertain, |el| {
+                el.child(div().px_2().text_color(theme.TEXT_DIM).child(
+                    "Delivery not confirmed. Retry checks whether this message is still queued.",
+                ))
             })
             .when_some(
                 self.prompt_queue.remote_failures.get(&id).cloned(),
                 |el, reason| el.child(div().px_2().text_color(theme.ERROR).child(reason)),
             )
             .into_any_element()
+    }
+
+    fn retry_remote_queue_row(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.queue_connection_ready() {
+            return;
+        }
+        let queue = &mut self.prompt_queue;
+        if let Some(prompt) = queue.pending_remote.iter().find(|p| p.client_id == id)
+            && queue.remote_failures.remove(id).is_some()
+        {
+            self.bridge.send(Command::QueuePrompt {
+                session_id: self.session_id.clone(),
+                prompt: prompt.clone(),
+            });
+            cx.notify();
+        } else if self
+            .prompt_queue
+            .uncertain_remote
+            .iter()
+            .any(|p| p.client_id == id)
+            || self
+                .prompt_queue
+                .remote
+                .iter()
+                .any(|p| p.client_id == id && self.queued_remote_sendable(p))
+        {
+            self.request_queue_interrupt(vec![id.into()], true, cx);
+        }
     }
 }
 

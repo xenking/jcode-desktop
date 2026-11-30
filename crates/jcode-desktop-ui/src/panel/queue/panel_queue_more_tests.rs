@@ -1,6 +1,47 @@
 use super::*;
 
 #[gpui::test]
+fn text_first_then_separate_image_joins_the_tail_before_queue_ack(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::input::bind_keys);
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let (panel, vcx) = cx.add_window_view(|_, cx| {
+        let mut p = Panel::new("queue-test".into(), None, None, bridge, cx);
+        p.status = "running".into();
+        p.history_loaded = true;
+        p
+    });
+    vcx.update(|window, cx| {
+        Panel::connect_input(&panel, cx);
+        panel.update(cx, |p, cx| {
+            p.apply(&event(json!({"ev":"queued_prompts", "prompts":[]})), cx)
+        });
+        window.focus(&panel.read(cx).input.read(cx).editor_focus(), cx);
+    });
+    vcx.simulate_input("text sent first");
+    vcx.simulate_keystrokes("enter");
+    let input = panel.read_with(vcx, |p, _| p.input.clone());
+    input.update(vcx, |input, cx| {
+        input.attach_image(
+            crate::clipboard_image::ClipboardImage {
+                media_type: "image/png".into(),
+                bytes: vec![1],
+                width: 1,
+                height: 1,
+            },
+            cx,
+        )
+    });
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    let sent = drain_commands(&commands);
+    assert!(
+        matches!(sent.as_slice(), [Command::QueuePrompt { prompt:first,.. },Command::QueuePrompt { prompt:second,.. }]
+        if first.content == "text sent first" && first.images.is_empty() && second.images.len() == 1
+           && second.mode == jcode_sdk::api::QueuedPromptMode::Queue)
+    );
+}
+
+#[gpui::test]
 fn startup_enter_and_ctrl_enter_queue_until_attached_history_ready(cx: &mut gpui::TestAppContext) {
     cx.update(crate::input::bind_keys);
     let (bridge, commands) = crate::harness::spawn_recording();

@@ -448,11 +448,15 @@ pub(super) fn run_with_transports(
                     |session_id| spawn_session_worker(session_id, &updates, &transports),
                 );
             }
-            Command::InterruptQueuedPrompts { session_id, ids } => {
+            Command::InterruptQueuedPrompts {
+                session_id,
+                ids,
+                refresh_first,
+            } => {
                 send_to_session_worker(
                     &mut workers,
                     session_id,
-                    SessionCommand::InterruptQueuedPrompts(ids),
+                    SessionCommand::InterruptQueuedPrompts { ids, refresh_first },
                     |session_id| spawn_session_worker(session_id, &updates, &transports),
                 );
             }

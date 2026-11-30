@@ -108,6 +108,10 @@ pub struct PromptQueue {
     remote_editing_supported: bool,
     #[serde(default)]
     pending_remote: Vec<jcode_sdk::api::QueuedPrompt>,
+    /// Previously selected prompts that might already have been consumed.
+    /// Missing from a queue snapshot is not a delivery receipt.
+    #[serde(default)]
+    uncertain_remote: Vec<jcode_sdk::api::QueuedPrompt>,
     #[serde(skip)]
     pub(super) replay_pending_on_connect: bool,
     /// Count matching history rows at submission, for lost-ack reconciliation.
@@ -734,6 +738,26 @@ impl Panel {
             cx.notify();
         }
     }
+
+    pub(crate) fn queue_interrupt_missing(&mut self, ids: &[String], cx: &mut Context<Self>) {
+        let queue = &mut self.prompt_queue;
+        queue.uncertain_remote.extend(
+            queue
+                .remote
+                .extract_if(.., |prompt| ids.contains(&prompt.client_id)),
+        );
+        queue.uncertain_remote.extend(
+            queue
+                .pending_remote
+                .extract_if(.., |prompt| ids.contains(&prompt.client_id)),
+        );
+        for id in ids {
+            queue.send_now_pending.remove(id);
+            queue.remote_failures.remove(id);
+        }
+        cx.notify();
+    }
+
     pub(crate) fn default_send_after_yield(&self) -> bool {
         self.prompt_queue.default_after_yield
     }
@@ -1049,6 +1073,7 @@ impl Panel {
         let has_content = !content.trim().is_empty() || !images.is_empty() || !files.is_empty();
         if !queued
             && has_content
+            && (!self.has_visible_queued_prompts() || (images.is_empty() && files.is_empty()))
             && self.prompt_queue.remote_supported
             && self.prompt_queue.paused
             && matches!(
@@ -1066,6 +1091,12 @@ impl Panel {
             cx.notify();
             return;
         }
+        if !queued && !has_content && self.has_visible_queued_prompts() {
+            self.interrupt_all_queued_prompts(cx);
+            return;
+        }
+        // Only an explicit Send now may jump ahead of an earlier submission.
+        let queued = queued || self.has_visible_queued_prompts();
         if self.active_skill.is_some() && !self.prompt_queue.remote_supported {
             if !self.is_pending_session()
                 && self.history_loaded
@@ -1091,19 +1122,7 @@ impl Panel {
             cx.notify();
             return;
         }
-        if !queued && self.has_visible_queued_prompts() {
-            if !has_content {
-                // Enter on an empty composer is the keyboard Send all now.
-                self.interrupt_all_queued_prompts(cx);
-            } else {
-                // Enter with text sends that text now. Everything already
-                // queued keeps its mode: an after-yield prompt still waits
-                // for the turn to yield.
-                self.send_prompt_now(content, images, files, cx);
-            }
-            cx.notify();
-            return;
-        }
+
         if self.prompt_queue.remote_supported
             && !self.is_pending_session()
             && !self.prompt_queue.waiting_for_connection
@@ -1122,6 +1141,7 @@ impl Panel {
         if self.is_pending_session()
             || self.prompt_queue.waiting_for_connection
             || waiting_for_bootstrap
+            || self.has_visible_queued_prompts()
             || (queued && (self.activity_active() || !self.pending_users.is_empty()))
         {
             self.prompt_queue.waiting_for_connection |=
@@ -1324,55 +1344,19 @@ impl Panel {
         self.interrupt_queued_prompts(ids, cx);
     }
 
-    /// Plain Enter over a visible queue: deliver this prompt now. Prompts
-    /// already queued keep their mode, so an after-yield prompt still waits
-    /// for the running turn to yield.
-    fn send_prompt_now(
-        &mut self,
-        content: String,
-        images: Vec<(String, String)>,
-        files: Vec<crate::input::SubmittedFile>,
-        cx: &mut Context<Self>,
-    ) {
-        let reachable = !self.is_pending_session()
-            && !self.prompt_queue.waiting_for_connection
-            && !self.queue_transport_lost();
-        if reachable && self.prompt_queue.remote_supported {
-            let id = self.send_remote_prompt_with_files(
-                content,
-                images,
-                files,
-                jcode_sdk::api::QueuedPromptMode::AfterYield,
-                self.active_skill.clone(),
-                cx,
-            );
-            self.interrupt_queued_prompts(vec![id], cx);
-        } else if reachable && self.history_loaded && self.active_skill.is_none() {
-            // A legacy runtime has no daemon queue to name a prompt in. A
-            // direct send steers the running turn, which is its Send now.
-            self.prompt_queue.paused = false;
-            self.send_prompt_with_skill_files(content, images, files, None, cx);
-        } else {
-            // Not deliverable yet: hold it locally, marked to be sent now as
-            // soon as the daemon owns it.
-            self.prompt_queue.waiting_for_connection |= self.is_pending_session();
-            self.prompt_queue.prompts.push(QueuedPrompt {
-                content,
-                images,
-                files,
-                active_skill: self.active_skill.clone(),
-                after_yield: true,
-                fifo_queue: false,
-                send_now: true,
-            });
-            self.prompt_queue.paused = false;
-            self.send_queued_prompts(cx);
-        }
-    }
 
     /// Interrupt exactly these daemon-owned prompts, and escalate to a turn
     /// cancel if they are still blocked two seconds later.
     fn interrupt_queued_prompts(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
+        self.request_queue_interrupt(ids, false, cx);
+    }
+
+    fn request_queue_interrupt(
+        &mut self,
+        ids: Vec<String>,
+        refresh_first: bool,
+        cx: &mut Context<Self>,
+    ) {
         if ids.is_empty() {
             return;
         }
@@ -1391,6 +1375,7 @@ impl Panel {
         self.bridge.send(Command::InterruptQueuedPrompts {
             session_id: self.session_id.clone(),
             ids,
+            refresh_first,
         });
         cx.spawn(async move |panel, cx| {
             cx.background_executor().timer(std::time::Duration::from_secs(2)).await;
@@ -1405,7 +1390,8 @@ impl Panel {
                 let remaining: Vec<_> = owned.into_iter().filter(|id| {
                     !this.prompt_queue.delivered_ids.contains(id)
                         && !this.prompt_queue.remote_failures.contains_key(id)
-                        && this.prompt_queue.remote.iter().chain(&this.prompt_queue.pending_remote).any(|p| &p.client_id == id)
+                        && this.prompt_queue.remote.iter().chain(&this.prompt_queue.pending_remote)
+                            .any(|p| &p.client_id == id && this.queued_remote_sendable(p))
                 }).collect();
                 if !remaining.is_empty() {
                     let reason = "Delivery is still blocked. Escalating cancellation; retry Send now if it remains queued.".to_string();
@@ -1627,6 +1613,7 @@ impl Panel {
                         .remote
                         .iter()
                         .chain(&self.prompt_queue.pending_remote)
+                        .chain(&self.prompt_queue.uncertain_remote)
                         .any(|prompt| &prompt.client_id == id)
             }),
             _ => false,
@@ -1635,6 +1622,18 @@ impl Panel {
         match event {
             ApiEvent::QueuedPrompts { prompts, .. } => {
                 self.prompt_queue.remote_supported = true;
+                let queue = &mut self.prompt_queue;
+                queue
+                    .uncertain_remote
+                    .retain(|pending| !prompts.iter().any(|p| p.client_id == pending.client_id));
+                // A snapshot may arrive before the corresponding receipt or
+                // interrupt reply. Keep the selected payload until we know.
+                queue
+                    .uncertain_remote
+                    .extend(queue.remote.extract_if(.., |prompt| {
+                        queue.send_now_pending.contains_key(&prompt.client_id)
+                            && !prompts.iter().any(|p| p.client_id == prompt.client_id)
+                    }));
                 self.prompt_queue.remote_failures.retain(|id, _| {
                     prompts.iter().any(|p| &p.client_id == id)
                         || self
@@ -1652,9 +1651,14 @@ impl Panel {
                         self.prompt_queue
                             .pending_remote
                             .iter()
+                            .chain(&self.prompt_queue.uncertain_remote)
                             .any(|prompt| &prompt.client_id == id)
                     });
-                self.prompt_queue.remote = prompts.clone();
+                self.prompt_queue.remote = prompts
+                    .iter()
+                    .filter(|prompt| !self.prompt_queue.delivered_ids.contains(&prompt.client_id))
+                    .cloned()
+                    .collect();
                 if std::mem::take(&mut self.prompt_queue.replay_pending_on_connect) {
                     for prompt in self.prompt_queue.pending_remote.clone() {
                         self.prompt_queue.remote_failures.remove(&prompt.client_id);
@@ -1674,25 +1678,21 @@ impl Panel {
                 point,
                 ..
             } if !client_ids.is_empty() => {
-                let mut delivered = Vec::new();
-                self.prompt_queue.remote.retain(|prompt| {
-                    if client_ids.contains(&prompt.client_id) {
-                        delivered.push(prompt.clone());
-                        false
-                    } else {
-                        true
-                    }
-                });
-                self.prompt_queue.pending_remote.retain(|prompt| {
-                    if client_ids.contains(&prompt.client_id) {
-                        if !delivered.iter().any(|p| p.client_id == prompt.client_id) {
-                            delivered.push(prompt.clone());
-                        }
-                        false
-                    } else {
-                        true
-                    }
-                });
+                let queue = &mut self.prompt_queue;
+                let delivered: Vec<_> = queue
+                    .remote
+                    .extract_if(.., |prompt| client_ids.contains(&prompt.client_id))
+                    .chain(
+                        queue
+                            .pending_remote
+                            .extract_if(.., |prompt| client_ids.contains(&prompt.client_id)),
+                    )
+                    .chain(
+                        queue
+                            .uncertain_remote
+                            .extract_if(.., |prompt| client_ids.contains(&prompt.client_id)),
+                    )
+                    .collect();
                 if !delivered.is_empty() {
                     self.flush_reasoning();
                     self.flush_streaming();
@@ -1756,6 +1756,13 @@ impl Panel {
                 self.flush_streaming();
                 self.push_user_prompt(content.clone(), mixed_images);
             }
+        }
+        if let ApiEvent::SoftInterruptInjected {
+            client_ids,
+            display_role: None,
+            ..
+        } = event
+        {
             if self.prompt_queue.delivered_ids.len() > 4096 {
                 self.prompt_queue.delivered_ids.clear();
             }

@@ -254,6 +254,10 @@ pub enum Update {
         client_id: String,
         reason: String,
     },
+    QueueInterruptMissing {
+        session_id: String,
+        ids: Vec<String>,
+    },
     /// A reasoning effort request finished. `error` is the provider's refusal.
     EffortSettled {
         session_id: String,
@@ -467,6 +471,7 @@ pub enum Command {
     InterruptQueuedPrompts {
         session_id: String,
         ids: Vec<String>,
+        refresh_first: bool,
     },
     CancelQueuedPrompt {
         session_id: String,

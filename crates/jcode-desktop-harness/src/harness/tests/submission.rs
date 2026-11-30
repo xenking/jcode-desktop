@@ -141,6 +141,7 @@ mod socket_tests {
                             server: "submission-regression".into(),
                             capabilities: [
                                 "queued_prompt_editing",
+                                "queued_prompt_batch_interrupt_v1",
                                 "skill_message_v1",
                                 "draft_model_catalog",
                             ]
@@ -205,7 +206,9 @@ mod socket_tests {
                             request_tx.send(frame.request.clone()).unwrap();
                             ApiEvent::Ok
                         }
-                        ApiRequest::QueuePrompt { .. } => {
+                        ApiRequest::QueuePrompt { .. }
+                        | ApiRequest::InterruptQueuedPrompts { .. }
+                        | ApiRequest::GetQueuedPrompts { .. } => {
                             request_tx.send(frame.request.clone()).unwrap();
                             on_send(&frame.request)
                                 .into_iter()
@@ -415,6 +418,84 @@ mod socket_tests {
             matches!(update, Update::QueuePromptFailed { client_id, reason, .. }
             if client_id == "failed-id" && reason.contains("queue storage unavailable"))
         });
+    }
+
+    #[test]
+    fn stale_queue_batch_interrupts_only_the_remaining_selected_prompt() {
+        let worker = Worker::new(|request| match request {
+            ApiRequest::InterruptQueuedPrompts { ids, .. } if ids == &["image", "text"] => {
+                vec![ApiEvent::Error {
+                    code: ErrorCode::Internal,
+                    message: "one or more queued prompts are no longer available".into(),
+                }]
+            }
+            ApiRequest::GetQueuedPrompts { session_id } => vec![ApiEvent::QueuedPrompts {
+                session_id: session_id.clone(),
+                prompts: ["text", "unselected"]
+                    .into_iter()
+                    .map(|id| jcode_sdk::api::QueuedPrompt {
+                        client_id: id.into(),
+                        content: id.into(),
+                        active_skill: None,
+                        images: vec![],
+                        attachments: vec![],
+                        mode: jcode_sdk::api::QueuedPromptMode::Steer,
+                        editing: false,
+                    })
+                    .collect(),
+            }],
+            _ => vec![ApiEvent::Ok],
+        });
+        worker
+            .commands
+            .send(SessionCommand::InterruptQueuedPrompts {
+                ids: vec!["image".into(), "text".into()],
+                refresh_first: false,
+            })
+            .unwrap();
+        assert!(
+            matches!(worker.request(), ApiRequest::InterruptQueuedPrompts { ids, .. }
+            if ids == ["image", "text"])
+        );
+        assert!(matches!(
+            worker.request(),
+            ApiRequest::GetQueuedPrompts { .. }
+        ));
+        assert!(
+            matches!(worker.request(), ApiRequest::InterruptQueuedPrompts { ids, .. }
+            if ids == ["text"])
+        );
+        assert!(worker.requests.try_recv().is_err());
+
+        worker
+            .commands
+            .send(SessionCommand::InterruptQueuedPrompts {
+                ids: vec!["image".into()],
+                refresh_first: true,
+            })
+            .unwrap();
+        assert!(matches!(
+            worker.request(),
+            ApiRequest::GetQueuedPrompts { .. }
+        ));
+        worker.wait_for(|update| matches!(update, Update::QueueInterruptMissing { ids, .. } if ids == &["image"]));
+
+        worker
+            .commands
+            .send(SessionCommand::InterruptQueuedPrompts {
+                ids: vec!["text".into()],
+                refresh_first: true,
+            })
+            .unwrap();
+        assert!(matches!(
+            worker.request(),
+            ApiRequest::GetQueuedPrompts { .. }
+        ));
+        assert!(
+            matches!(worker.request(), ApiRequest::InterruptQueuedPrompts { ids, .. }
+            if ids == ["text"])
+        );
+        assert!(worker.requests.try_recv().is_err());
     }
 
     impl Drop for Worker {

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use jcode_sdk::{ApiEvent, JcodeClient, SessionInfo};
+use jcode_sdk::{ApiEvent, Error, ErrorKind, JcodeClient, SessionInfo};
 
 use std::cell::Cell;
 
@@ -254,6 +254,86 @@ impl Drop for RemoteIdentityLease<'_> {
 pub(in crate::harness) const SIDE_QUESTION_REMINDER: &str = "This turn is a side question about the conversation above. Answer briefly and directly from that context. Do not call tools, do not edit files, and do not start a task.";
 
 pub(super) static NEXT_ASK_ATTACHMENT_ID: AtomicU64 = AtomicU64::new(1);
+
+fn interrupt_queued_prompts(
+    client: &JcodeClient,
+    runtime_session: &str,
+    session_id: &str,
+    mut ids: Vec<String>,
+    refresh_first: bool,
+    updates: &UpdateSender,
+) {
+    let refresh = |ids: &mut Vec<String>| -> jcode_sdk::Result<()> {
+        let prompts = client.get_queued_prompts(runtime_session)?;
+        let mut missing = Vec::new();
+        ids.retain(
+            |id| match prompts.iter().find(|prompt| &prompt.client_id == id) {
+                Some(prompt) => !prompt.editing,
+                None => {
+                    missing.push(id.clone());
+                    false
+                }
+            },
+        );
+        if !missing.is_empty() {
+            let _ = updates.send(Update::QueueInterruptMissing {
+                session_id: session_id.into(),
+                ids: missing,
+            });
+        }
+        let _ = updates.send(Update::Event {
+            session_id: session_id.into(),
+            event: ApiEvent::QueuedPrompts {
+                session_id: session_id.into(),
+                prompts,
+            },
+        });
+        Ok(())
+    };
+    let interrupt = |ids: &[String]| -> jcode_sdk::Result<()> {
+        if ids.is_empty() {
+            Ok(())
+        } else if client.supports("queued_prompt_batch_interrupt_v1") {
+            client.interrupt_queued_prompts(runtime_session, ids.to_vec())
+        } else if let [id] = ids {
+            client.interrupt_queued_prompt(runtime_session, id)
+        } else {
+            Err(Error::new(
+                ErrorKind::UnsupportedCapability,
+                "This runtime cannot interrupt a queue batch. Update the runtime and retry.",
+            ))
+        }
+    };
+    let result = (|| {
+        if refresh_first {
+            refresh(&mut ids)?;
+        }
+        match interrupt(&ids) {
+            Err(error)
+                if error.kind == ErrorKind::Harness(jcode_sdk::api::ErrorCode::Internal)
+                    && matches!(
+                        error.message.as_str(),
+                        "one or more queued prompts are no longer available"
+                            | "queued prompt not found"
+                    ) =>
+            {
+                refresh(&mut ids)?;
+                interrupt(&ids)
+            }
+            result => result,
+        }
+    })();
+    if let Err(error) = result {
+        let reason = error.to_string();
+        for client_id in ids {
+            let _ = updates.send(Update::QueuePromptFailed {
+                session_id: session_id.into(),
+                client_id,
+                reason: reason.clone(),
+            });
+        }
+    }
+}
 
 pub(in crate::harness) fn session_worker_with_connector(
     session_id: String,
@@ -772,27 +852,15 @@ pub(in crate::harness) fn session_worker_with_connector(
                             });
                         }
                     }
-                    SessionCommand::InterruptQueuedPrompts(ids) => {
-                        let result = if client.supports("queued_prompt_batch_interrupt_v1") {
-                            client
-                                .interrupt_queued_prompts(real_id, ids.clone())
-                                .map_err(|error| error.to_string())
-                        } else if ids.len() == 1 {
-                            client
-                                .interrupt_queued_prompt(real_id, &ids[0])
-                                .map_err(|error| error.to_string())
-                        } else {
-                            Err("This runtime cannot interrupt a queue batch. Update the runtime and retry.".to_string())
-                        };
-                        if let Err(reason) = result {
-                            for client_id in ids {
-                                let _ = updates.send(Update::QueuePromptFailed {
-                                    session_id: session_id.clone(),
-                                    client_id,
-                                    reason: reason.clone(),
-                                });
-                            }
-                        }
+                    SessionCommand::InterruptQueuedPrompts { ids, refresh_first } => {
+                        interrupt_queued_prompts(
+                            &client,
+                            real_id,
+                            &session_id,
+                            ids,
+                            refresh_first,
+                            &updates,
+                        );
                     }
                     SessionCommand::CancelQueuedPrompt(client_id) => {
                         if let Err(error) = client.cancel_soft_interrupt(real_id, &client_id) {

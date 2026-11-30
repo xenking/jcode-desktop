@@ -56,7 +56,10 @@ pub(super) enum SessionCommand {
     ReorderQueuedPrompts(Vec<String>),
     SetQueuedPromptMode(String, jcode_sdk::api::QueuedPromptMode),
     InterruptQueuedPrompt(String),
-    InterruptQueuedPrompts(Vec<String>),
+    InterruptQueuedPrompts {
+        ids: Vec<String>,
+        refresh_first: bool,
+    },
     CancelQueuedPrompt(String),
     /// Send a side question with its steering hidden from the transcript.
     SendSideQuestion {
