@@ -29,7 +29,7 @@ NATIVE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(NATIVE)
 ACTIONS = ("list", "state", "open_session", "set_composer", "send", "press_key", "search", "click", "expand_tool", "wait_for", "focus", "reveal")
 SWARM_JOURNEYS = ("swarm-sidebar", "swarm-status")
-ASK_FIXTURES = ("ask", "ask-single", "ask-multi", "ask-rich", "ask-applet", "ask-many", "ask-mcp", "ask-worker", "routing-gate", "routing-wait", "routing-structured", "routing-confirmed")
+ASK_FIXTURES = ("ask", "ask-single", "ask-multi", "ask-rich", "ask-applet", "ask-many", "ask-mcp", "ask-worker", "routing-gate", "routing-wait", "routing-structured", "routing-confirmed", "routing-journey")
 SWARM_WORKER = "swarm-fixture-0"
 SCHEMA = 1
 
@@ -419,6 +419,8 @@ class Instance:
         if any((self.run / f"{name}-{suffix}").exists() for suffix in ("before.json", "before.png", "after.json", "after.png", "proof.json")):
             raise RuntimeError("journey evidence already exists; launch a fresh run")
         self.doctor()
+        if name == "routing-quota":
+            return self.routing_quota_journey()
         if name == "swarm-dm":
             return self.swarm_dm_journey()
         if name in SWARM_JOURNEYS:
@@ -495,6 +497,54 @@ class Instance:
         report = {"journey": name, "passed": True, "before": first, "after": last,
                   "scope": "native UI interaction only, not live provider/persistence acceptance"}
         save(self.run / f"{name}-proof.json", report)
+        return report
+
+    def routing_quota_journey(self):
+        if self.manifest["fixture"] != "routing-journey":
+            raise RuntimeError("routing-quota requires --fixture routing-journey")
+        before = self.drive("state")
+        gate = before["panel"]["routing"]["gate"]
+        if gate is None or gate["gate_id"] != "fixture-gate" or gate["confirmed_wait"] is not None:
+            raise RuntimeError("expected unconfirmed typed fixture gate")
+        limit = gate["limit"]
+        if limit != {"account": "claude:team", "model": "claude-opus", "provider": "Anthropic", "window": "5h", "used_percent": 92.0, "threshold_percent": 90.0}:
+            raise RuntimeError(f"wrong typed quota details: {limit}")
+        if "Paid" not in gate["rows"][0] or not gate["rows"][1].startswith("Wait") or gate["rows"][-1] != "Cancel":
+            raise RuntimeError(f"wrong offered choices: {gate['rows']}")
+        save(self.run / "routing-quota-before.json", before)
+        first = self.screenshot("routing-quota-before.png")
+        self.drive("click", {"selector": "routing-gate-row-1"})
+        deadline = time.monotonic() + 5
+        while True:
+            waiting = self.drive("state")
+            gate_wait = waiting["panel"]["routing"]["gate"]
+            if gate_wait and gate_wait["confirmed_wait"]:
+                break
+            if time.monotonic() > deadline:
+                raise RuntimeError("fixture did not confirm Wait")
+            time.sleep(.05)
+        if gate_wait["gate_id"] != gate["gate_id"] or gate_wait["confirmed_wait"] != {"resets_at": 1900000000, "recheck_at": 1899998200} or gate_wait["submitting"]:
+            raise RuntimeError(f"incorrect same-gate waiting state: {gate_wait}")
+        save(self.run / "routing-quota-wait.json", waiting)
+        frame_wait = self.screenshot("routing-quota-wait.png")
+        self.drive("click", {"selector": f"routing-gate-row-{len(gate_wait['rows']) - 1}"})
+        deadline = time.monotonic() + 5
+        while True:
+            after = self.drive("state")
+            if after["panel"]["routing"]["gate"] is None:
+                break
+            if time.monotonic() > deadline:
+                raise RuntimeError("fixture Cancel did not close the gate")
+            time.sleep(.05)
+        save(self.run / "routing-quota-after.json", after)
+        last = self.screenshot("routing-quota-after.png")
+        if len({first["sha256"], frame_wait["sha256"], last["sha256"]}) != 3:
+            raise RuntimeError("quota journey frames did not change")
+        report = {"journey": "routing-quota", "passed": True, "gate_id": gate["gate_id"],
+                  "limit": limit, "confirmed_wait": gate_wait["confirmed_wait"], "gate_closed": True,
+                  "before": first, "waiting": frame_wait, "after": last,
+                  "scope": "private native UI with simulated fixture responses, no daemon or provider"}
+        save(self.run / "routing-quota-proof.json", report)
         return report
 
     def composer_arrows_journey(self):
@@ -1742,7 +1792,7 @@ def main():
             child.add_argument("--lifetime", type=int, choices=range(30, 3601), default=900, metavar="30..3600")
         elif command == "drive":
             group = child.add_mutually_exclusive_group(required=True)
-            group.add_argument("--journey", choices=("tools", "background-tasks", "background-jobs", "composer", "composer-arrows", "composer-advanced", "composer-footer", "search", "compaction", "tab-statuses", "mode-picker", "transcript-scroll", "draft-session", "side-question", "side-question-history", "resume-preview", "swarm-dm", *SWARM_JOURNEYS))
+            group.add_argument("--journey", choices=("routing-quota", "tools", "background-tasks", "background-jobs", "composer", "composer-arrows", "composer-advanced", "composer-footer", "search", "compaction", "tab-statuses", "mode-picker", "transcript-scroll", "draft-session", "side-question", "side-question-history", "resume-preview", "swarm-dm", *SWARM_JOURNEYS))
             group.add_argument("--action", choices=ACTIONS)
             child.add_argument("--params", default="{}", help="JSON action parameters, routing is supplied by helper")
             child.add_argument("--session", help="another already-open private session ID")

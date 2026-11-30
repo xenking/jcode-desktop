@@ -300,14 +300,20 @@ impl Panel {
         if crate::harness::screenshot_mode()
             && matches!(
                 fixture.as_deref(),
-                Some("routing-gate" | "routing-wait" | "routing-structured" | "routing-confirmed")
+                Some(
+                    "routing-gate"
+                        | "routing-wait"
+                        | "routing-structured"
+                        | "routing-confirmed"
+                        | "routing-journey"
+                )
             )
         {
             let panel = cx.weak_entity();
             let delivered_wait = fixture.as_deref() == Some("routing-wait");
             let structured = matches!(
                 fixture.as_deref(),
-                Some("routing-structured" | "routing-confirmed")
+                Some("routing-structured" | "routing-confirmed" | "routing-journey")
             );
             let confirmed = fixture.as_deref() == Some("routing-confirmed");
             cx.defer(move |cx| {
@@ -321,6 +327,7 @@ impl Panel {
                     ]
                 });
                 if structured {
+                    event["options"][0]["detail"] = serde_json::json!("40% used");
                     event["limit"] = serde_json::json!({
                         "account": "claude:team", "model": "claude-opus", "provider": "Anthropic",
                         "window": "5h", "used_percent": 92.0, "threshold_percent": 90.0

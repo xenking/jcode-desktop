@@ -184,11 +184,42 @@ impl Panel {
             NEXT_ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             &choice,
         );
+        let fixture_choice = choice.clone();
         self.bridge.send(Command::RoutingGateAnswer {
             session_id: self.session_id.clone(),
             gate_id: gate.view().gate_id.to_owned(),
             choice,
         });
+        if crate::harness::screenshot_mode()
+            && self.session_id == "screenshot-fixture"
+            && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref()
+                == Ok("routing-journey")
+        {
+            let panel = cx.weak_entity();
+            cx.defer(move |cx| {
+              let _ = panel.update(cx, |panel, cx| {
+                if fixture_choice == RoutingGateChoice::Wait {
+                    let event = serde_json::json!({
+                        "ev": "routing_gate", "session_id": "screenshot-fixture", "gate_id": "fixture-gate",
+                        "reason": "claude:team reached its 5h limit (92% used, threshold 90%)",
+                        "options": [
+                            {"kind": "switch", "account": "opencode:work", "detail": "40% used", "target": {"model": "deepseek-v4.1-flash", "provider": "OpenCode Go", "paid": true}},
+                            {"kind": "wait_until", "resets_at": 1900000000_i64},
+                            {"kind": "ack", "account": "claude:team"}
+                        ],
+                        "limit": {"account": "claude:team", "model": "claude-opus", "provider": "Anthropic", "window": "5h", "used_percent": 92.0, "threshold_percent": 90.0},
+                        "wait": {"resets_at": 1900000000_i64, "recheck_at": 1899998200_i64}
+                    });
+                    if let Ok(event) = serde_json::from_value::<ApiEvent>(event) {
+                        panel.apply(&event, cx);
+                        panel.routing_gate_answer_settled("fixture-gate", Ok(()), cx);
+                    }
+                } else if fixture_choice == RoutingGateChoice::Cancel {
+                    panel.close_routing_gate("fixture-gate", cx);
+                }
+              });
+            });
+        }
         cx.notify();
     }
 
