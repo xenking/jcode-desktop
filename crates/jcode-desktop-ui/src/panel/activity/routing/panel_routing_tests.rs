@@ -250,7 +250,9 @@ fn daemon_wait_confirmation_updates_the_existing_gate_before_rpc_ack(
     cx.update(crate::bind_workspace_keys);
     let (panel, vcx, commands) = panel_with_bridge(cx);
     panel.update(vcx, |panel, cx| {
-        panel.apply(&gate_event("g1"), cx);
+        let mut initial = serde_json::to_value(gate_event("g1")).unwrap();
+        initial["limit"] = serde_json::json!({"account":"claude:team", "model":"claude-opus", "provider":"Anthropic", "window":"5h", "used_percent":92, "threshold_percent":90});
+        panel.apply(&event(initial), cx);
         panel.status = "thinking".into();
         panel.streaming_reasoning = "old reasoning".into();
     });
@@ -267,6 +269,7 @@ fn daemon_wait_confirmation_updates_the_existing_gate_before_rpc_ack(
             {"kind": "wait_until", "resets_at": 1900000000_i64},
             {"kind": "ack", "account": "claude:team"}
         ],
+        "limit": {"account":"claude:team", "model":"claude-opus", "provider":"Anthropic", "window":"5h", "used_percent":92, "threshold_percent":90},
         "wait": {"resets_at": 1900000000_i64, "recheck_at": 1899999990_i64}
     }));
     panel.update(vcx, |panel, cx| panel.apply(&confirmation, cx));

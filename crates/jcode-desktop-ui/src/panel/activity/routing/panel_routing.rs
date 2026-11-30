@@ -533,28 +533,32 @@ impl Panel {
         let view = gate.view();
         let submitting = view.submitting;
         let mut children = Vec::new();
+        // Keep quota and wait rows in one node when the same gate is refreshed.
+        let mut facts = Vec::new();
         if let Some(limit) = view.limit {
-            let facts = vec![
+            facts.extend([
                 serde_json::json!({"key": "Account", "value": limit.account}),
                 serde_json::json!({"key": "Model", "value": limit.model}),
                 serde_json::json!({"key": "Provider", "value": limit.provider}),
                 serde_json::json!({"key": "Window", "value": limit.window.as_deref().unwrap_or("Not reported")}),
                 serde_json::json!({"key": "Usage", "value": limit.used_percent.map(|used| format!("{used}%")).unwrap_or_else(|| "Not reported".into())}),
                 serde_json::json!({"key": "Threshold", "value": limit.threshold_percent.map(|threshold| format!("{threshold}%")).unwrap_or_else(|| "Not reported".into())}),
-            ];
-            children.push(
-                serde_json::json!({"type": "key_value", "key": "quota-details", "rows": facts}),
-            );
+            ]);
         } else {
             children.push(
                 serde_json::json!({"type": "text", "key": "legacy-reason", "text": view.reason}),
             );
         }
         if let Some(wait) = view.confirmed_wait {
-            children.push(serde_json::json!({"type": "key_value", "key": "wait-details", "rows": [
-                {"key": "Provider reset", "value": jcode_session_types::routing_gate::reset_clock(wait.resets_at)},
-                {"key": "Next check", "value": jcode_session_types::routing_gate::reset_clock(wait.recheck_at)}
-            ]}));
+            facts.extend([
+                serde_json::json!({"key": "Provider reset", "value": jcode_session_types::routing_gate::reset_clock(wait.resets_at)}),
+                serde_json::json!({"key": "Next check", "value": jcode_session_types::routing_gate::reset_clock(wait.recheck_at)}),
+            ]);
+        }
+        if !facts.is_empty() {
+            children.push(
+                serde_json::json!({"type": "key_value", "key": "quota-details", "rows": facts}),
+            );
         }
         children.extend(view.rows.iter().enumerate().map(|(index, text)| {
             serde_json::json!({
