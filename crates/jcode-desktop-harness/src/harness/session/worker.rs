@@ -1275,6 +1275,8 @@ pub(in crate::harness) fn session_worker_with_connector(
                     }
                     SessionCommand::RuntimeCommand(command, args) => {
                         let is_pin = command == jcode_sdk::api::RuntimeCommand::Mode;
+                        let cache_resume =
+                            command == jcode_sdk::api::RuntimeCommand::Cache && args == ["resume"];
                         if is_pin && (turn_active || !held_pins.is_empty()) {
                             held_pins.push_back(SessionCommand::RuntimeCommand(command, args));
                             held_pins_retry_at = std::time::Instant::now() + SKILLS_RETRY_INTERVAL;
@@ -1302,6 +1304,17 @@ pub(in crate::harness) fn session_worker_with_connector(
                                 held_pins.extend(held);
                                 held_pins_retry_at =
                                     std::time::Instant::now() + SKILLS_RETRY_INTERVAL;
+                            }
+                            Err(error) if cache_resume => {
+                                let _ = updates.send(Update::Event {
+                                    session_id: session_id.clone(),
+                                    event: ApiEvent::RuntimeCommandResult {
+                                        session_id: session_id.clone(),
+                                        command,
+                                        data: serde_json::json!({"cache_resume_failed": true}),
+                                        message: format!("Could not resume this session: {error}"),
+                                    },
+                                });
                             }
                             Err(error) => {
                                 let _ = updates.send(Update::CommandFailed {

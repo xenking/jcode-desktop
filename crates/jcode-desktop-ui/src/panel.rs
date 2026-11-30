@@ -633,6 +633,7 @@ pub struct Panel {
     orchestration: Option<orchestration::State>,
     openrig: Option<Entity<openrig::State>>,
     recovery_picker_open: bool,
+    cache_resume: recovery::CacheResume,
     /// Pending `ask` tool questions, answered from an inline card.
     ask_card: Option<ask::AskCard>,
     /// The ask card's dragged height. It lives here, not on the card, so the

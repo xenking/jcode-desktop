@@ -1046,6 +1046,26 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         self.request_deferred_session(cx);
+        let has_content = !content.trim().is_empty() || !images.is_empty() || !files.is_empty();
+        if !queued
+            && has_content
+            && self.prompt_queue.remote_supported
+            && self.prompt_queue.paused
+            && matches!(
+                self.turn_outcome,
+                Some(turn::TurnOutcome::Error | turn::TurnOutcome::Stopped)
+            )
+            && self.queue_connection_ready()
+            && self.history_loaded
+            && !self.activity_active()
+            && self.pending_users.is_empty()
+        {
+            // Start a new turn without promoting the old queue or scheduling
+            // a fallback Cancel for a turn that already ended.
+            self.send_composer_prompt_with_files(content, images, files, cx);
+            cx.notify();
+            return;
+        }
         if self.active_skill.is_some() && !self.prompt_queue.remote_supported {
             if !self.is_pending_session()
                 && self.history_loaded
@@ -1072,7 +1092,7 @@ impl Panel {
             return;
         }
         if !queued && self.has_visible_queued_prompts() {
-            if content.trim().is_empty() && images.is_empty() && files.is_empty() {
+            if !has_content {
                 // Enter on an empty composer is the keyboard Send all now.
                 self.interrupt_all_queued_prompts(cx);
             } else {

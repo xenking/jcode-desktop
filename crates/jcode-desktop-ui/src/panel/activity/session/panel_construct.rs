@@ -573,6 +573,7 @@ impl Panel {
                 && fixture.as_deref() == Some("orchestration"))
             .then(orchestration::State::fixture),
             recovery_picker_open: false,
+            cache_resume: Default::default(),
             ask_card: None,
             ask_resize: crate::input::VerticalResize::default(),
             queued_asks: VecDeque::new(),

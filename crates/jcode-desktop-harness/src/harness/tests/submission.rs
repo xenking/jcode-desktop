@@ -106,6 +106,16 @@ mod socket_tests {
                 while let Ok(frame) = read_frame::<_, ClientFrame>(&mut reader) {
                     let event = match &frame.request {
                         ApiRequest::RuntimeCommand {
+                            command: jcode_sdk::api::RuntimeCommand::Cache,
+                            ..
+                        } => {
+                            request_tx.send(frame.request.clone()).unwrap();
+                            ApiEvent::Error {
+                                code: jcode_sdk::api::ErrorCode::Internal,
+                                message: "cache resume is not supported".into(),
+                            }
+                        }
+                        ApiRequest::RuntimeCommand {
                             session_id,
                             command,
                             ..
@@ -338,6 +348,30 @@ mod socket_tests {
                 event: ApiEvent::RuntimeInfo { routes, model, .. }, ..
             } if routes.len() == expected && model.as_deref() == Some("claude-opus-5-5"))
         });
+    }
+
+    #[test]
+    fn unsupported_cache_resume_reports_a_session_scoped_control_failure() {
+        use jcode_sdk::api::RuntimeCommand;
+
+        let worker = Worker::new(|_| panic!("cache resume must not send a model message"));
+        worker
+            .commands
+            .send(SessionCommand::RuntimeCommand(
+                RuntimeCommand::Cache,
+                vec!["resume".into()],
+            ))
+            .unwrap();
+        assert!(
+            matches!(worker.request(), ApiRequest::RuntimeCommand { session_id, command: RuntimeCommand::Cache, args } if session_id == "s1" && args == ["resume"])
+        );
+        worker.wait_for(|update| matches!(update, Update::Event {
+            session_id,
+            event: ApiEvent::RuntimeCommandResult { session_id: owner, command: RuntimeCommand::Cache, data, message },
+        } if session_id == "s1" && owner == session_id
+           && data["cache_resume_failed"] == true && data["resumed"].is_null()
+           && message.contains("cache resume is not supported")));
+        assert!(worker.requests.try_recv().is_err());
     }
 
     #[test]

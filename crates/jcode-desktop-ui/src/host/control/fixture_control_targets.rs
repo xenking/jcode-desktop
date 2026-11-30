@@ -151,7 +151,7 @@ pub(crate) fn is_selector(selector: &str) -> bool {
             selector,
             "clean-chat-on" | "clean-chat-off" | "hover:clean-chat-on" | "hover:clean-chat-off"
         )
-        || selector == "transcript-activity"
+        || matches!(selector, "transcript-activity" | "recovery-cache-resume")
         // A machine's workspace pill, to move between machines' spaces.
         || selector.starts_with("space-workspace-")
         || selector.starts_with("session-status-")

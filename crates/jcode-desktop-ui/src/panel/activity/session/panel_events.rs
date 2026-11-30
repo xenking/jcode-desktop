@@ -105,6 +105,12 @@ impl Panel {
                 data,
                 message,
             } => {
+                if *command == jcode_sdk::api::RuntimeCommand::Cache
+                    && session_id == &self.session_id
+                    && self.apply_cache_resume_result(data, message, cx)
+                {
+                    return;
+                }
                 if *command == jcode_sdk::api::RuntimeCommand::BackgroundOutput {
                     if let (Some(task_id), Some(output)) =
                         (data["task_id"].as_str(), data["output"].as_str())

@@ -3,12 +3,21 @@ use super::chrome::{action_pill, copy_pill};
 use super::*;
 use gpui::AnyElement;
 
+#[derive(Default)]
+pub(super) enum CacheResume {
+    #[default]
+    Ready,
+    Pending,
+    Failed(String),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RecoveryKind {
     Auth,
     Model,
     Quota,
     Failover,
+    CachePause,
     Other,
 }
 
@@ -17,6 +26,9 @@ fn recovery_kind(message: &str) -> RecoveryKind {
         return RecoveryKind::Failover;
     }
     let message = message.to_ascii_lowercase();
+    if message.contains("paused by cache protection:") {
+        return RecoveryKind::CachePause;
+    }
     if [
         "token refresh failed",
         "refresh token was previously rejected",
@@ -123,12 +135,16 @@ pub(super) fn native_error_message(message: &str) -> String {
         RecoveryKind::Model => "This model is unavailable for the current account. Choose another model.",
         RecoveryKind::Quota => "The provider's usage or rate limit was reached. Choose another model or log in to a different account.",
         RecoveryKind::Failover => unreachable!("parsed above"),
+        RecoveryKind::CachePause => return message.replace(
+            "Use /cache resume to allow a new attempt.",
+            "Resuming clears the pause. Queued messages may run afterward.",
+        ),
         RecoveryKind::Other => return crate::friendly_error::summarize(message),
     }.to_string()
 }
 
 impl Panel {
-    fn can_resume_error(&self, index: usize, message: &str) -> bool {
+    fn is_current_failure(&self, index: usize, message: &str) -> bool {
         let confirmed_failure = match self.items.get(index) {
             Some(Item::RuntimeError {
                 message: current, ..
@@ -138,6 +154,18 @@ impl Panel {
             }
             _ => false,
         };
+        confirmed_failure
+            && matches!(self.status.as_str(), "idle" | "connected")
+            && !self.activity_active()
+            && !self.is_pending_session()
+            && self.preview_state.is_none()
+            && self.pending_users.is_empty()
+            && self.items[index + 1..]
+                .iter()
+                .all(|item| matches!(item, Item::ResponseStats(_)))
+    }
+
+    fn can_resume_error(&self, index: usize, message: &str) -> bool {
         let retryable = match jcode_sdk::classify_failure(message, None) {
             jcode_sdk::FailureKind::Transient => true,
             jcode_sdk::FailureKind::RateLimited { retry_after } => {
@@ -146,16 +174,40 @@ impl Panel {
             jcode_sdk::FailureKind::Permanent => false,
         };
         retryable
-            && matches!(self.status.as_str(), "idle" | "connected")
-            && !self.activity_active()
-            && !self.is_pending_session()
-            && self.pending_users.is_empty()
+            && recovery_kind(message) != RecoveryKind::CachePause
             // Queued user requests take priority over a synthetic continuation.
             && !self.has_queued_prompts()
-            && confirmed_failure
-            && self.items[index + 1..]
-                .iter()
-                .all(|item| matches!(item, Item::ResponseStats(_)))
+            && self.is_current_failure(index, message)
+    }
+
+    fn resume_cache_pause(&mut self, index: usize, message: &str, cx: &mut Context<Self>) {
+        if !matches!(self.cache_resume, CacheResume::Pending)
+            && self.is_current_failure(index, message)
+        {
+            self.cache_resume = CacheResume::Pending;
+            self.handle_runtime_command("/cache resume", cx);
+        }
+    }
+
+    pub(super) fn apply_cache_resume_result(
+        &mut self,
+        data: &serde_json::Value,
+        message: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if data["cache_resume_failed"].as_bool() == Some(true) {
+            if matches!(self.cache_resume, CacheResume::Pending) {
+                self.cache_resume = CacheResume::Failed(message.to_owned());
+            } else {
+                self.items.push(Item::Error(message.to_owned()));
+            }
+            cx.notify();
+            return true;
+        }
+        if data["resumed"].is_boolean() {
+            self.cache_resume = CacheResume::Ready;
+        }
+        false
     }
 
     fn resume_failed_turn(&mut self, index: usize, message: &str, cx: &mut Context<Self>) {
@@ -185,6 +237,8 @@ impl Panel {
             RecoveryKind::Other
         };
         let details = message.to_string();
+        let current_cache_pause =
+            kind == RecoveryKind::CachePause && self.is_current_failure(index, message);
         // The native summary above is a rewrite of the provider's text. Keep
         // the original one click away, in full, instead of only on the
         // clipboard.
@@ -213,6 +267,14 @@ impl Panel {
                 window,
                 cx,
             ))
+            .when(current_cache_pause, |el| match &self.cache_resume {
+                CacheResume::Failed(error) => el.child(
+                    div()
+                        .debug_selector(|| "recovery-cache-resume-error".into())
+                        .child(error.clone()),
+                ),
+                _ => el,
+            })
             .when(expanded, |el| {
                 el.child(expandable::Disclosure::scrolled(
                     format!("{index}-error-raw-scroll").into(),
@@ -245,6 +307,24 @@ impl Panel {
                         ))
                     })
                     .child(copy_pill("recovery-copy", index, details))
+                    .when(current_cache_pause, |el| {
+                        if matches!(self.cache_resume, CacheResume::Pending) {
+                            return el.child(div().child("Resuming session…"));
+                        }
+                        let message = message.to_owned();
+                        el.child(
+                            action_pill("recovery-cache-resume", index, "Resume session")
+                                .relative()
+                                .children(crate::fixture_control_targets::marker(
+                                    || "recovery-cache-resume".into(),
+                                    || Some(self.session_id.clone()),
+                                ))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.resume_cache_pause(index, &message, cx);
+                                    cx.stop_propagation();
+                                })),
+                        )
+                    })
                     .when(self.can_resume_error(index, message), |el| {
                         let message = message.to_owned();
                         el.child(action_pill("recovery-resume", index, "Resume").on_click(
@@ -254,16 +334,18 @@ impl Panel {
                             }),
                         ))
                     })
-                    .when(kind != RecoveryKind::Other, |el| {
-                        el.child(
-                            action_pill("recovery-choose-model", index, "Choose model").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.open_recovery_models(cx);
-                                    cx.stop_propagation();
-                                }),
-                            ),
-                        )
-                    })
+                    .when(
+                        !matches!(kind, RecoveryKind::Other | RecoveryKind::CachePause),
+                        |el| {
+                            el.child(
+                                action_pill("recovery-choose-model", index, "Choose model")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_recovery_models(cx);
+                                        cx.stop_propagation();
+                                    })),
+                            )
+                        },
+                    )
                     .when(
                         matches!(kind, RecoveryKind::Auth | RecoveryKind::Quota),
                         |el| {

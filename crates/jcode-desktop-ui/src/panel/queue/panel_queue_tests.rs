@@ -1060,6 +1060,70 @@ fn enter_with_text_sends_only_the_new_prompt_and_keeps_after_yield_queued(
 }
 
 #[gpui::test]
+fn cache_protection_idle_enter_starts_only_the_typed_continuation(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, commands) = queue_edit_panel(cx, vec![]);
+    let message = "Paused by cache protection: anthropic / claude sent 180001 uncached input tokens across 3 requests. No further model requests were sent. Use /cache resume to allow a new attempt.";
+    panel.update(vcx, |panel, cx| {
+        for mut wire in [
+            json!({"ev":"queued_prompts", "prompts":[{"client_id":"follow-up", "content":"Keep this follow-up", "mode":"after_yield"}]}),
+            json!({"ev":"text_delta", "text":"Partial answer"}),
+            json!({"ev":"turn_stopped", "reason":"failure", "message":message}),
+            json!({"ev":"error", "code":"internal", "message":message}),
+            json!({"ev":"turn_done"}),
+            json!({"ev":"session_status", "status":"idle"}),
+        ] {
+            wire["session_id"] = json!("queue-edit");
+            panel.apply(&event(wire), cx);
+        }
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("queue-section-after-yield").is_some());
+    assert!(vcx.debug_bounds("transcript-activity").is_none());
+    assert!(commands.try_recv().is_err(), "failure and idle cannot send");
+
+    vcx.simulate_input("Continue with this new instruction");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert!(
+        matches!(
+            drain_commands(&commands).as_slice(),
+            [Command::Send { session_id, content, .. }]
+                if session_id == "queue-edit" && content == "Continue with this new instruction"
+        ),
+        "the fresh prompt should start a normal turn without an interrupt or replay"
+    );
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &event(json!({"ev":"message_accepted", "session_id":"queue-edit"})),
+            cx,
+        );
+    });
+    panel.read_with(vcx, |panel, cx| {
+        let user_messages: Vec<_> = panel
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::User(content) => Some(content.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            user_messages,
+            ["initial", "Continue with this new instruction"]
+        );
+        assert!(
+            panel
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Assistant(text) if text == "Partial answer"))
+        );
+        assert_eq!(panel.prompt_queue.remote.len(), 1);
+        assert_eq!(panel.prompt_queue.remote[0].client_id, "follow-up");
+        assert!(panel.input.read(cx).content.is_empty());
+    });
+}
+
+#[gpui::test]
 fn enter_while_pending_promotes_only_the_new_prompt_once_connected(cx: &mut gpui::TestAppContext) {
     cx.update(crate::input::bind_keys);
     let (bridge, commands) = crate::harness::spawn_recording();

@@ -212,6 +212,113 @@ fn recovery_resume_click_sends_one_fresh_continuation_and_preserves_draft(
 }
 
 #[gpui::test]
+fn cache_pause_resume_click_only_clears_the_owning_session_and_preserves_queue(
+    cx: &mut gpui::TestAppContext,
+) {
+    use jcode_sdk::api::RuntimeCommand;
+
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let (panel, vcx) =
+        cx.add_window_view(|_, cx| Panel::new("work-cache-test".into(), None, None, bridge, cx));
+    let failure = "Paused by cache protection: anthropic / claude sent 180001 uncached input tokens across 3 requests. No further model requests were sent. Use /cache resume to allow a new attempt.";
+    panel.update(vcx, |panel, cx| {
+        panel.load_history(vec![], vec![], cx);
+        panel.items.push(Item::User("Original request".into()));
+        panel.input.update(cx, |input, cx| {
+            input.set_content("untouched draft".into(), cx)
+        });
+        let queue = serde_json::from_value(serde_json::json!({
+            "ev": "queued_prompts", "session_id": "work-cache-test",
+            "prompts": [{"client_id":"held", "content":"After yield", "mode":"after_yield"}]
+        }))
+        .unwrap();
+        panel.apply(&queue, cx);
+        failed_turn(panel, failure, cx);
+    });
+    vcx.run_until_parked();
+    assert!(commands.try_recv().is_err());
+    assert!(vcx.debug_bounds("recovery-resume").is_none());
+    let selector = "recovery-cache-resume";
+    let click_at = vcx
+        .debug_bounds(selector)
+        .expect("cache resume control")
+        .center();
+    vcx.simulate_click(click_at, gpui::Modifiers::default());
+    vcx.simulate_click(click_at, gpui::Modifiers::default());
+    vcx.run_until_parked();
+    let assert_only_resume = || {
+        assert!(matches!(commands.try_recv(), Ok(Command::RuntimeCommand {
+            session_id, command: RuntimeCommand::Cache, args,
+        }) if session_id == "work-cache-test" && args == ["resume"]));
+        assert!(commands.try_recv().is_err());
+    };
+    assert_only_resume();
+
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &ApiEvent::RuntimeCommandResult {
+                session_id: "work-cache-test".into(),
+                command: RuntimeCommand::Cache,
+                data: serde_json::json!({"cache_resume_failed": true}),
+                message: "Could not resume this session: unsupported command".into(),
+            },
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("recovery-cache-resume-error").is_some());
+    assert!(
+        commands.try_recv().is_err(),
+        "failure cannot retry automatically"
+    );
+    let retry_at = vcx
+        .debug_bounds(selector)
+        .expect("retry after failure")
+        .center();
+    vcx.simulate_click(retry_at, gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_only_resume();
+
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &ApiEvent::RuntimeCommandResult {
+                session_id: "work-cache-test".into(),
+                command: RuntimeCommand::Cache,
+                data: serde_json::json!({"resumed": true}),
+                message: "Cache protection cleared.".into(),
+            },
+            cx,
+        );
+        assert!(panel.has_queued_prompts());
+        assert_eq!(panel.input.read(cx).content.as_ref(), "untouched draft");
+        assert_eq!(
+            panel
+                .items
+                .iter()
+                .filter(|item| matches!(item, Item::User(_)))
+                .count(),
+            1
+        );
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds(selector).is_none());
+    assert!(commands.try_recv().is_err());
+
+    panel.update(vcx, |panel, cx| {
+        panel
+            .items
+            .push(Item::User("A subsequent explicit request".into()));
+        failed_turn(panel, failure, cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds(selector).is_some(),
+        "the guard can trip again"
+    );
+    assert!(commands.try_recv().is_err());
+}
+
+#[gpui::test]
 fn recovery_resume_never_bypasses_active_retry_or_queued_user_requests(
     cx: &mut gpui::TestAppContext,
 ) {
