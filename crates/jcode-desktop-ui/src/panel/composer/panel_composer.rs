@@ -311,8 +311,10 @@ impl Panel {
                     })),
             );
         let strips = self.render_composer_applets(window, cx);
+        // Both decision types share the Ask area, but keep their own answer paths.
         let ask = self.render_ask_card(window, cx);
-        let routing_gate = self.render_routing_gate_card(window, cx);
+        let routing = self.render_routing_gate_card(window, cx);
+        let ask = ask.into_iter().chain(routing);
         if self.routing_gate_wants_focus(window, cx) {
             // Every composer layout shows the gate, so take the keyboard here.
             let panel = cx.entity().downgrade();
@@ -346,7 +348,6 @@ impl Panel {
             .children(self.render_routing_popover(cx))
             .children(strips)
             .children(ask)
-            .children(routing_gate)
             .when(
                 self.ask_card.is_none() && self.routing_gate.is_none(),
                 |el| {

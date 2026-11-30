@@ -193,6 +193,8 @@ mod account_routing;
 mod agent_message;
 #[path = "panel/ask/panel_ask.rs"]
 mod ask;
+#[path = "panel/ask/panel_ask_frame.rs"]
+mod ask_frame;
 #[path = "panel/ask/panel_ask_fixtures.rs"]
 mod ask_fixtures;
 #[path = "panel/ask/panel_ask_images.rs"]

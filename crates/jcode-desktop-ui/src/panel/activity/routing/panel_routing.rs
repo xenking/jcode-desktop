@@ -560,23 +560,10 @@ impl Panel {
         let rows = crate::applet_view::render(&render, window, cx);
         *cx.default_global::<crate::applet_host::AssetCache>() = assets.into_inner();
         Some(
-            div()
-                .id("routing-gate-card")
+            super::ask_frame::frame("routing-gate-card")
                 .debug_selector(|| "routing-gate-card".into())
-                .occlude()
-                .flex_none()
-                .flex()
-                .flex_col()
                 .gap_2()
-                .w_full()
-                .min_w_0()
                 .p_2()
-                .rounded_lg()
-                .border_1()
-                .border_color(theme.INPUT_BORDER)
-                .bg(theme.INPUT_BG)
-                .text_size(px(13.))
-                .text_color(theme.TEXT)
                 .child(
                     div()
                         .flex()

@@ -1717,11 +1717,9 @@ impl Panel {
             });
         let measured = Rc::new(Cell::new(height));
         let drag_height = measured.clone();
-        let mut body = div()
-            .id("ask-card")
+        let mut body = super::ask_frame::frame("ask-card")
             .when_some(card.focus_scope.as_ref(), |el, scope| el.track_focus(scope))
             .debug_selector(|| "ask-card".into())
-            .occlude()
             .on_scroll_wheel(
                 cx.listener(|this, event: &gpui::ScrollWheelEvent, window, cx| {
                     if let Some(card) = &this.ask_card {
@@ -1736,24 +1734,13 @@ impl Panel {
                     }
                 }),
             )
-            .flex_none()
             .relative()
-            .flex()
-            .flex_col()
             .gap_1()
-            .w_full()
-            .min_w_0()
             .max_h(height)
             .overflow_hidden()
             .px_2()
             .pt(px(10.))
             .pb_1p5()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.INPUT_BORDER)
-            .bg(theme.INPUT_BG)
-            .text_size(px(crate::markdown::CHAT_TEXT_SIZE))
-            .text_color(theme.TEXT)
             .child(
                 div()
                     .absolute()

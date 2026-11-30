@@ -157,6 +157,20 @@ fn a_click_answers_its_row_and_a_second_click_waits_for_the_daemon(cx: &mut gpui
         answers(&commands).is_empty(),
         "no second answer while one is in flight"
     );
+
+    panel.update(vcx, |panel, cx| {
+        panel.routing_gate_answer_settled("other", Ok(()), cx);
+        panel.routing_gate_answer_settled("g1", Err("delivery failed".into()), cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("routing-gate-error").is_some());
+    let cancel = vcx.debug_bounds("routing-gate-row-3").unwrap();
+    vcx.simulate_click(cancel.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(answers(&commands), vec![RoutingGateChoice::Cancel]);
+    panel.update(vcx, |panel, cx| panel.routing_gate_answer_settled("g1", Ok(()), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("routing-gate-card").is_none());
 }
 
 #[gpui::test]
