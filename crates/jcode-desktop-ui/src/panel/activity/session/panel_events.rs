@@ -81,8 +81,12 @@ impl Panel {
                 gate_id,
                 reason,
                 options,
+                limit,
+                wait,
                 ..
-            } => self.open_routing_gate(gate_id, reason, options, cx),
+            } => {
+                self.open_routing_gate(gate_id, reason, options, limit.as_ref(), wait.as_ref(), cx)
+            }
             ApiEvent::RoutingGateClosed { gate_id, .. } => self.close_routing_gate(gate_id, cx),
             ApiEvent::PermissionRequest {
                 tool_name,

@@ -1,7 +1,17 @@
 //! The spending-limit gate card: the shared state machine plus the answer in flight.
 
-use jcode_session_types::routing::{RoutingGateChoice, RoutingGateOption};
+use jcode_session_types::routing::{
+    RoutingGateChoice, RoutingGateLimit, RoutingGateOption, RoutingGateWait,
+};
 use jcode_session_types::routing_gate::{GateKey, GateOutcome, RoutingGateModel};
+
+/// A complete daemon snapshot for an open gate.
+pub struct GateSnapshot {
+    pub reason: String,
+    pub options: Vec<RoutingGateOption>,
+    pub limit: Option<RoutingGateLimit>,
+    pub wait: Option<RoutingGateWait>,
+}
 
 /// An open gate: the shared state machine plus the answer in flight.
 #[derive(Debug, Clone)]
@@ -10,9 +20,13 @@ pub struct GateCard {
     /// Attempt number of the answer sent and not yet settled.
     pub attempt: Option<u64>,
     pending_wait: bool,
+    delivered: bool,
     wait_requested: bool,
+    confirmed_wait: Option<RoutingGateWait>,
+    limit: Option<RoutingGateLimit>,
+    options_revision: u64,
     /// Why the last answer failed, shown on the card.
-    pub error: Option<String>,
+    error: Option<String>,
 }
 
 /// A read-only snapshot of an open gate for rendering.
@@ -25,17 +39,27 @@ pub struct GateView<'a> {
     pub cursor: usize,
     /// An answer is in flight, so the card accepts no input.
     pub submitting: bool,
+    pub delivered: bool,
     /// A Wait answer was delivered, but the daemon has not confirmed waiting.
     pub wait_requested: bool,
+    pub confirmed_wait: Option<RoutingGateWait>,
+    pub limit: Option<&'a RoutingGateLimit>,
+    /// Changes only when the daemon changes the offered options.
+    pub options_revision: u64,
+    pub error: Option<&'a str>,
 }
 
 impl GateCard {
-    pub fn new(gate_id: String, reason: String, options: Vec<RoutingGateOption>) -> Self {
+    pub fn new(gate_id: String, snapshot: GateSnapshot) -> Self {
         Self {
-            model: RoutingGateModel::new(gate_id, reason, options),
+            model: RoutingGateModel::new(gate_id, snapshot.reason, snapshot.options),
             attempt: None,
             pending_wait: false,
+            delivered: false,
             wait_requested: false,
+            confirmed_wait: snapshot.wait,
+            limit: snapshot.limit,
+            options_revision: 0,
             error: None,
         }
     }
@@ -45,10 +69,37 @@ impl GateCard {
         GateView {
             gate_id: &self.model.gate_id,
             reason: &self.model.reason,
-            rows: self.model.rows(),
+            rows: self
+                .model
+                .options
+                .iter()
+                .map(|option| {
+                    let text = jcode_session_types::routing_gate::option_text(option);
+                    let target = match option {
+                        RoutingGateOption::Switch { target, .. }
+                        | RoutingGateOption::CompactSwitch { target, .. } => target.as_ref(),
+                        _ => None,
+                    };
+                    match target {
+                        Some(target) => format!(
+                            "{text} · Model: {} · Provider: {}{}",
+                            target.model,
+                            target.provider,
+                            if target.paid { " · Paid" } else { "" }
+                        ),
+                        None => text,
+                    }
+                })
+                .chain(std::iter::once("Cancel".to_owned()))
+                .collect(),
             cursor: self.model.cursor,
             submitting: self.submitting(),
+            delivered: self.delivered,
             wait_requested: self.wait_requested,
+            confirmed_wait: self.confirmed_wait,
+            limit: self.limit.as_ref(),
+            options_revision: self.options_revision,
+            error: self.error.as_deref(),
         }
     }
 
@@ -67,7 +118,11 @@ impl GateCard {
     }
 
     /// A click on `row` answers it, and also moves the focus there.
-    pub fn choose_row(&mut self, row: usize) -> Option<RoutingGateChoice> {
+    pub fn choose_row(&mut self, row: usize, revision: u64) -> Option<RoutingGateChoice> {
+        if revision != self.options_revision {
+            self.error = Some("Options changed. Choose again.".into());
+            return None;
+        }
         if self.submitting() || row >= self.model.row_count() {
             return None;
         }
@@ -78,21 +133,48 @@ impl GateCard {
     pub fn mark_submitting(&mut self, attempt: u64, choice: &RoutingGateChoice) {
         self.attempt = Some(attempt);
         self.pending_wait = matches!(choice, RoutingGateChoice::Wait);
+        self.delivered = false;
         self.error = None;
     }
 
-    /// Delivery of Wait is not a gate closure or confirmation that the timer started.
-    pub fn answer_delivered(&mut self) -> bool {
-        self.attempt = None;
-        let waiting = std::mem::take(&mut self.pending_wait);
-        self.wait_requested |= waiting;
-        waiting
+    /// Refresh a same-gate snapshot without discarding an in-flight answer.
+    pub fn refresh(&mut self, snapshot: GateSnapshot) {
+        if self.model.options != snapshot.options {
+            self.options_revision = self.options_revision.wrapping_add(1);
+        }
+        let previous = self.model.choice_at(self.model.cursor);
+        let mut updated = RoutingGateModel::new(
+            self.model.gate_id.clone(),
+            snapshot.reason,
+            snapshot.options,
+        );
+        if let Some(row) = (0..updated.row_count()).find(|&row| updated.choice_at(row) == previous)
+        {
+            updated.cursor = row;
+        }
+        self.model = updated;
+        self.limit = snapshot.limit;
+        if let Some(wait) = snapshot.wait {
+            self.confirmed_wait = Some(wait);
+        }
     }
 
-    pub fn answer_failed(&mut self, error: String) {
-        self.attempt = None;
-        self.pending_wait = false;
-        self.error = Some(error);
+    /// A successful delivery is not confirmation that the daemon applied it.
+    pub fn settle(&mut self, result: Result<(), String>) {
+        match result {
+            Ok(()) if std::mem::take(&mut self.pending_wait) => {
+                self.attempt = None;
+                self.wait_requested = true;
+            }
+            Ok(()) if self.attempt.is_some() => self.delivered = true,
+            Ok(()) => {}
+            Err(error) => {
+                self.attempt = None;
+                self.pending_wait = false;
+                self.delivered = false;
+                self.error = Some(error);
+            }
+        }
     }
 }
 

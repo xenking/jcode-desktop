@@ -172,6 +172,14 @@ fn a_click_answers_its_row_and_a_second_click_waits_for_the_daemon(cx: &mut gpui
         panel.routing_gate_answer_settled("g1", Ok(()), cx)
     });
     vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-gate-card").is_some(),
+        "delivery is not closure"
+    );
+    panel.update(vcx, |panel, cx| {
+        panel.apply(&event(serde_json::json!({"ev":"routing_gate_closed", "session_id":"session-a", "gate_id":"g1"})), cx);
+    });
+    vcx.run_until_parked();
     assert!(vcx.debug_bounds("routing-gate-card").is_none());
 }
 
@@ -196,6 +204,109 @@ fn a_delivered_wait_keeps_the_gate_cancellable_until_the_daemon_closes_it(
         "delivery is not gate closure"
     );
     panel.read_with(vcx, |panel, _| assert_eq!(panel.line(), "Wait requested"));
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert_eq!(answers(&commands), vec![RoutingGateChoice::Cancel]);
+}
+
+#[gpui::test]
+fn same_gate_snapshot_updates_options_without_losing_the_focused_choice(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (panel, vcx, commands) = panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| panel.apply(&gate_event("g1"), cx));
+    vcx.run_until_parked();
+    let updated = event(serde_json::json!({
+        "ev": "routing_gate", "session_id": "session-a", "gate_id": "g1",
+        "reason": "Refreshed quota",
+        "options": [
+            {"kind": "wait_until", "resets_at": 1900000000_i64},
+            {"kind": "ack", "account": "claude:team"},
+            {"kind": "switch", "account": "claude:spare", "detail": "updated route"}
+        ]
+    }));
+    panel.update(vcx, |panel, cx| panel.apply(&updated, cx));
+    vcx.run_until_parked();
+    panel.read_with(vcx, |panel, _| {
+        let gate = panel.routing_gate.as_ref().unwrap().view();
+        assert_eq!(gate.reason, "Refreshed quota");
+        assert_eq!(gate.cursor, 2);
+    });
+    let route = vcx.debug_bounds("routing-gate-row-2").unwrap();
+    vcx.simulate_click(route.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(
+        answers(&commands),
+        vec![RoutingGateChoice::Switch {
+            account: "claude:spare".into()
+        }]
+    );
+}
+
+#[gpui::test]
+fn daemon_wait_confirmation_updates_the_existing_gate_before_rpc_ack(
+    cx: &mut gpui::TestAppContext,
+) {
+    cx.update(crate::bind_workspace_keys);
+    let (panel, vcx, commands) = panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.apply(&gate_event("g1"), cx);
+        panel.status = "thinking".into();
+        panel.streaming_reasoning = "old reasoning".into();
+    });
+    vcx.run_until_parked();
+    let wait = vcx.debug_bounds("routing-gate-row-1").unwrap();
+    vcx.simulate_click(wait.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(answers(&commands), vec![RoutingGateChoice::Wait]);
+    let confirmation = event(serde_json::json!({
+        "ev": "routing_gate", "session_id": "session-a", "gate_id": "g1",
+        "reason": "claude:team reached its 5h limit",
+        "options": [
+            {"kind": "switch", "account": "claude:spare", "detail": "40% used"},
+            {"kind": "wait_until", "resets_at": 1900000000_i64},
+            {"kind": "ack", "account": "claude:team"}
+        ],
+        "wait": {"resets_at": 1900000000_i64, "recheck_at": 1899999990_i64}
+    }));
+    panel.update(vcx, |panel, cx| panel.apply(&confirmation, cx));
+    vcx.run_until_parked();
+    panel.read_with(vcx, |panel, _| {
+        assert_eq!(panel.line(), "Waiting for quota reset");
+        let wait = panel
+            .routing_gate
+            .as_ref()
+            .unwrap()
+            .view()
+            .confirmed_wait
+            .unwrap();
+        assert_eq!((wait.resets_at, wait.recheck_at), (1900000000, 1899999990));
+        assert_eq!(panel.orb_activity(), crate::panel::activity::Activity::Idle);
+        assert_eq!(
+            panel.ring().unwrap().mode,
+            crate::panel::tab_outline::TabMode::Waiting
+        );
+    });
+    panel.update(vcx, |panel, cx| {
+        panel.routing_gate_answer_settled("g1", Ok(()), cx)
+    });
+    vcx.run_until_parked();
+    panel.read_with(vcx, |panel, _| {
+        assert_eq!(panel.line(), "Waiting for quota reset");
+        let wait = panel
+            .routing_gate
+            .as_ref()
+            .unwrap()
+            .view()
+            .confirmed_wait
+            .unwrap();
+        assert_eq!((wait.resets_at, wait.recheck_at), (1900000000, 1899999990));
+        assert_eq!(panel.orb_activity(), crate::panel::activity::Activity::Idle);
+        assert_eq!(
+            panel.ring().unwrap().mode,
+            crate::panel::tab_outline::TabMode::Waiting
+        );
+    });
     vcx.simulate_keystrokes("escape");
     vcx.run_until_parked();
     assert_eq!(answers(&commands), vec![RoutingGateChoice::Cancel]);

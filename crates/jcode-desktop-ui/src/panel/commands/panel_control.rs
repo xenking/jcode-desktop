@@ -257,7 +257,9 @@ impl Panel {
                     "cursor": view.cursor,
                     "submitting": view.submitting,
                     "wait_requested": view.wait_requested,
-                    "error": gate.error,
+                    "confirmed_wait": view.confirmed_wait,
+                    "limit": view.limit,
+                    "error": view.error,
                 })
             }),
         }?;

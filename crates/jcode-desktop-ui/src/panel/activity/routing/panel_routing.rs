@@ -7,10 +7,12 @@
 use super::*;
 use crate::input::popup::Popup;
 use crate::routing::RoutingChip;
-use crate::routing::gate::GateCard;
+use crate::routing::gate::{GateCard, GateSnapshot};
 use crate::routing::popover::{RoutingPopover, Tone};
 use jcode_sdk::RoutingIntentAction;
-use jcode_session_types::routing::{RoutingGateChoice, RoutingGateOption};
+use jcode_session_types::routing::{
+    RoutingGateChoice, RoutingGateLimit, RoutingGateOption, RoutingGateWait,
+};
 use jcode_session_types::routing_acct::parse_acct;
 use jcode_session_types::routing_gate::GateKey;
 
@@ -126,20 +128,26 @@ impl Panel {
         gate_id: &str,
         reason: &str,
         options: &[RoutingGateOption],
+        limit: Option<&RoutingGateLimit>,
+        wait: Option<&RoutingGateWait>,
         cx: &mut Context<Self>,
     ) {
-        if self
+        let snapshot = GateSnapshot {
+            reason: reason.to_owned(),
+            options: options.to_vec(),
+            limit: limit.cloned(),
+            wait: wait.copied(),
+        };
+        if let Some(gate) = self
             .routing_gate
-            .as_ref()
-            .is_some_and(|gate| gate.view().gate_id == gate_id)
+            .as_mut()
+            .filter(|gate| gate.view().gate_id == gate_id)
         {
+            gate.refresh(snapshot);
+            cx.notify();
             return;
         }
-        self.routing_gate = Some(GateCard::new(
-            gate_id.to_owned(),
-            reason.to_owned(),
-            options.to_vec(),
-        ));
+        self.routing_gate = Some(GateCard::new(gate_id.to_owned(), snapshot));
         self.transcript_measurements.invalidate();
         cx.notify();
     }
@@ -184,7 +192,7 @@ impl Panel {
         cx.notify();
     }
 
-    /// The daemon's verdict on an answer sent from this panel.
+    /// Delivery result for an answer sent from this panel.
     pub(crate) fn routing_gate_answer_settled(
         &mut self,
         gate_id: &str,
@@ -198,14 +206,8 @@ impl Panel {
         else {
             return;
         };
-        match result {
-            Ok(()) if gate.answer_delivered() => cx.notify(),
-            Ok(()) => self.dismiss_routing_gate(cx),
-            Err(error) => {
-                gate.answer_failed(error);
-                cx.notify();
-            }
-        }
+        gate.settle(result);
+        cx.notify();
     }
 
     /// Whether the gate card should take the keyboard: from the composer, or
@@ -499,7 +501,31 @@ impl Panel {
         let focused = self.focus_handle.is_focused(window);
         let view = gate.view();
         let submitting = view.submitting;
-        let children = view.rows.iter().enumerate().map(|(index, text)| {
+        let mut children = Vec::new();
+        if let Some(limit) = view.limit {
+            let facts = vec![
+                serde_json::json!({"key": "Account", "value": limit.account}),
+                serde_json::json!({"key": "Model", "value": limit.model}),
+                serde_json::json!({"key": "Provider", "value": limit.provider}),
+                serde_json::json!({"key": "Window", "value": limit.window.as_deref().unwrap_or("Not reported")}),
+                serde_json::json!({"key": "Usage", "value": limit.used_percent.map(|used| format!("{used}%")).unwrap_or_else(|| "Not reported".into())}),
+                serde_json::json!({"key": "Threshold", "value": limit.threshold_percent.map(|threshold| format!("{threshold}%")).unwrap_or_else(|| "Not reported".into())}),
+            ];
+            children.push(
+                serde_json::json!({"type": "key_value", "key": "quota-details", "rows": facts}),
+            );
+        } else {
+            children.push(
+                serde_json::json!({"type": "text", "key": "legacy-reason", "text": view.reason}),
+            );
+        }
+        if let Some(wait) = view.confirmed_wait {
+            children.push(serde_json::json!({"type": "key_value", "key": "wait-details", "rows": [
+                {"key": "Provider reset", "value": jcode_session_types::routing_gate::reset_clock(wait.resets_at)},
+                {"key": "Next check", "value": jcode_session_types::routing_gate::reset_clock(wait.recheck_at)}
+            ]}));
+        }
+        children.extend(view.rows.iter().enumerate().map(|(index, text)| {
             serde_json::json!({
                 "type": "button", "key": format!("routing-gate-row-{index}"),
                 "label": format!("{}  {text}", index + 1),
@@ -507,7 +533,7 @@ impl Panel {
                 "disabled": submitting,
                 "on_press": {"action": "routing.choose", "args": {"row": index}}
             })
-        }).collect::<Vec<_>>();
+        }));
         // This is the native applet node subset, not an A2UI Express program.
         // Row actions are local and resolve only against the still-open gate.
         let document: jcode_applet_types::Document = serde_json::from_value(serde_json::json!({
@@ -518,6 +544,7 @@ impl Panel {
         let owner = cx.weak_entity();
         let window_handle = window.window_handle();
         let gate_id = view.gate_id.to_owned();
+        let displayed_revision = view.options_revision;
         let emit: crate::applet_view::Emit = std::rc::Rc::new(move |event, app| {
             let crate::applet_view::ViewEvent::Action { action, .. } = event else {
                 return;
@@ -538,14 +565,19 @@ impl Panel {
             app.defer(move |app| {
                 let _ = window_handle.update(app, |_, window, app| {
                     owner.update(app, |panel, cx| {
-                        let choice = panel
+                        let Some(gate) = panel
                             .routing_gate
                             .as_mut()
                             .filter(|gate| gate.view().gate_id == gate_id)
-                            .and_then(|gate| gate.choose_row(index));
+                        else {
+                            return;
+                        };
+                        let choice = gate.choose_row(index, displayed_revision);
                         if let Some(choice) = choice {
                             window.focus(&panel.focus_handle, cx);
                             panel.answer_routing_gate(choice, cx);
+                        } else {
+                            cx.notify();
                         }
                     })
                 });
@@ -585,31 +617,32 @@ impl Panel {
                                 .debug_selector(|| "routing-gate-title".into())
                                 .child("Routing · limit reached"),
                         )
-                        .child(div().truncate().child(if submitting {
-                            "Sending…"
+                        .child(div().truncate().child(if submitting && view.delivered {
+                            "Sent · awaiting daemon".to_owned()
+                        } else if submitting {
+                            "Sending…".to_owned()
+                        } else if let Some(wait) = view.confirmed_wait {
+                            format!(
+                                "Waiting · next check {}",
+                                jcode_session_types::routing_gate::reset_clock(wait.recheck_at)
+                            )
                         } else if view.wait_requested {
-                            "Wait requested · Esc cancel"
+                            "Wait requested · Esc cancel".to_owned()
                         } else {
-                            "↑↓ move · Enter choose · Esc cancel"
+                            "↑↓ move · Enter choose · Esc cancel".to_owned()
                         })),
-                )
-                .child(
-                    div()
-                        .debug_selector(|| "routing-gate-reason".into())
-                        .min_w_0()
-                        .child(gate.view().reason.to_owned()),
                 )
                 .child(
                     div()
                         .debug_selector(|| "routing-gate-rows".into())
                         .child(rows),
                 )
-                .children(gate.error.as_ref().map(|error| {
+                .children(view.error.map(|error| {
                     div()
                         .debug_selector(|| "routing-gate-error".into())
                         .text_size(px(11.))
                         .text_color(theme.WARN)
-                        .child(error.clone())
+                        .child(error.to_owned())
                 }))
                 .into_any_element(),
         )

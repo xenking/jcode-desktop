@@ -3,19 +3,20 @@ use super::*;
 
 impl Panel {
     pub(super) fn line(&self) -> String {
-        if self.continuing_after_reload && self.activity_active() && self.status != "compacting" {
-            return "Interrupted by update, continuing…".into();
-        }
         let phase = self.connection_phase.trim();
         if !phase.is_empty() && !matches!(phase, "connected" | "streaming") {
             return activity_state::phase_label(phase);
         }
-        if self
-            .routing_gate
-            .as_ref()
-            .is_some_and(|gate| gate.view().wait_requested)
-        {
-            return "Wait requested".into();
+        if let Some(gate) = self.routing_gate.as_ref() {
+            if gate.view().confirmed_wait.is_some() {
+                return "Waiting for quota reset".into();
+            }
+            if gate.view().wait_requested {
+                return "Wait requested".into();
+            }
+        }
+        if self.continuing_after_reload && self.activity_active() && self.status != "compacting" {
+            return "Interrupted by update, continuing…".into();
         }
         // Memory recall runs before the model request, so while it works its
         // step is the most specific thing this session is doing. Streaming,
@@ -140,6 +141,14 @@ impl Panel {
         // status as work, which would mark merely connected sessions.
         let state = match self.minimap_state() {
             MinimapSessionState::Error => MinimapSessionState::Error,
+            _ if self
+                .routing_gate
+                .as_ref()
+                .is_some_and(|gate| gate.view().confirmed_wait.is_some())
+                && self.ask_card.as_ref().is_none_or(|card| card.submitting()) =>
+            {
+                return Some(TabRing::waiting());
+            }
             _ if self
                 .ask_card
                 .as_ref()

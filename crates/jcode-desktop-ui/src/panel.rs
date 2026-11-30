@@ -193,10 +193,10 @@ mod account_routing;
 mod agent_message;
 #[path = "panel/ask/panel_ask.rs"]
 mod ask;
-#[path = "panel/ask/panel_ask_frame.rs"]
-mod ask_frame;
 #[path = "panel/ask/panel_ask_fixtures.rs"]
 mod ask_fixtures;
+#[path = "panel/ask/panel_ask_frame.rs"]
+mod ask_frame;
 #[path = "panel/ask/panel_ask_images.rs"]
 mod ask_images;
 #[path = "panel/transcript/cards/panel_background_jobs.rs"]
@@ -890,7 +890,13 @@ impl Panel {
     }
 
     fn orb_activity(&self) -> activity::Activity {
-        if self.activity_active() {
+        if self
+            .routing_gate
+            .as_ref()
+            .is_some_and(|gate| gate.view().confirmed_wait.is_some())
+        {
+            activity::Activity::Idle
+        } else if self.activity_active() {
             activity::Activity::from_status_line(&self.status_line())
         } else {
             activity::Activity::Idle

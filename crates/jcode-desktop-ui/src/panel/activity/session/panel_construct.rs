@@ -298,12 +298,20 @@ impl Panel {
             });
         }
         if crate::harness::screenshot_mode()
-            && matches!(fixture.as_deref(), Some("routing-gate" | "routing-wait"))
+            && matches!(
+                fixture.as_deref(),
+                Some("routing-gate" | "routing-wait" | "routing-structured" | "routing-confirmed")
+            )
         {
             let panel = cx.weak_entity();
             let delivered_wait = fixture.as_deref() == Some("routing-wait");
+            let structured = matches!(
+                fixture.as_deref(),
+                Some("routing-structured" | "routing-confirmed")
+            );
+            let confirmed = fixture.as_deref() == Some("routing-confirmed");
             cx.defer(move |cx| {
-                let event = serde_json::json!({
+                let mut event = serde_json::json!({
                     "ev": "routing_gate", "session_id": "screenshot-fixture", "gate_id": "fixture-gate",
                     "reason": "claude:team reached its 5h limit (92% used, threshold 90%)",
                     "options": [
@@ -312,6 +320,18 @@ impl Panel {
                         {"kind": "ack", "account": "claude:team"}
                     ]
                 });
+                if structured {
+                    event["limit"] = serde_json::json!({
+                        "account": "claude:team", "model": "claude-opus", "provider": "Anthropic",
+                        "window": "5h", "used_percent": 92.0, "threshold_percent": 90.0
+                    });
+                    event["options"][0]["target"] = serde_json::json!({
+                        "model": "deepseek-v4.1-flash", "provider": "OpenCode Go", "paid": true
+                    });
+                }
+                if confirmed {
+                    event["wait"] = serde_json::json!({"resets_at": 1900000000_i64, "recheck_at": 1899998200_i64});
+                }
                 if let Ok(event) = serde_json::from_value::<ApiEvent>(event) {
                     let _ = panel.update(cx, |panel, cx| {
                         panel.apply(&event, cx);

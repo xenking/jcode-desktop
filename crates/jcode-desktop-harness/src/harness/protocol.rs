@@ -196,8 +196,8 @@ pub enum Update {
         attempt_id: u64,
         result: Result<(), AskResponseError>,
     },
-    /// The daemon accepted or refused the answer to a routing gate. A
-    /// refusal usually means another client answered first.
+    /// Delivery of a routing gate answer succeeded or failed. Success does not
+    /// confirm that the daemon applied it; wait for a gate update or closure.
     RoutingGateAnswerSettled {
         session_id: String,
         gate_id: String,
