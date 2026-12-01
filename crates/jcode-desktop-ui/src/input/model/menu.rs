@@ -1098,6 +1098,7 @@ mod tests {
         // A balance that states no reset still gets its bar, just no countdown.
         let business = route_quota(&accounts, "OpenAI", "openai-oauth").credit.expect("business bar");
         assert!((business.fraction - 1968.35 / 50000.).abs() < 1e-4);
+        assert_eq!(business.reading, "48031.65 credits left · 1968.35 of 50000.00 credits used");
         assert_eq!(business.reset, None);
     }
 

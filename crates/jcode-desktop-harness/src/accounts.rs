@@ -145,8 +145,28 @@ impl Credits {
     pub fn meter(&self) -> Option<CreditMeter> {
         Some(CreditMeter {
             fraction: self.used_fraction.filter(|_| self.known)?,
-            reading: self.cycle_summary()?,
+            reading: self.reading()?,
             reset: self.reset_label(),
+        })
+    }
+
+    /// What the account has left, when the provider states it. The CLI's own
+    /// `… left` part is used as is, so every surface words it alike.
+    fn left_summary(&self) -> Option<String> {
+        self.balance.filter(|balance| balance.is_finite())?;
+        self.summary
+            .split(" · ")
+            .find(|part| part.ends_with(" left"))
+            .map(str::to_owned)
+    }
+
+    /// The balance beside the spend, so a bar never replaces what is left with
+    /// what is used: `48031.65 credits left · 1968.35 of 50000.00 credits used`.
+    fn reading(&self) -> Option<String> {
+        let cycle = self.cycle_summary()?;
+        Some(match self.left_summary() {
+            Some(left) => format!("{left} · {cycle}"),
+            None => cycle,
         })
     }
 
@@ -1460,6 +1480,31 @@ mod tests {
         assert_eq!(meter.reading, "$59.78 of $700.00 used");
         let reset = meter.reset.expect("reset");
         assert!(reset.starts_with("resets in ") && !reset.contains('~'), "{reset}");
+    }
+
+    #[test]
+    fn a_credit_meter_keeps_the_balance_beside_the_spend() {
+        let json = serde_json::json!({
+            "state": "known", "unit": "credits", "balance": 48031.65, "used": 1968.35,
+            "limit": 50000, "resets_at": "2999-01-01T00:00:00Z", "resets_estimated": true,
+            "summary": "48031.65 credits left · 1968.35 of 50000 credits used",
+        });
+        let meter = Credits::parse(&json).expect("credits").meter().expect("meter");
+        assert_eq!(
+            meter.reading,
+            "48031.65 credits left · 1968.35 of 50000.00 credits used"
+        );
+        assert!(meter.reset.expect("reset").starts_with("resets in ~"));
+    }
+
+    #[test]
+    fn a_dollar_meter_keeps_its_stated_balance_too() {
+        let json = serde_json::json!({
+            "state": "known", "unit": "usd", "balance": 130.05, "used": 19.95, "limit": 150,
+            "summary": "$130.05 left · $19.95 of $150.00 used",
+        });
+        let meter = Credits::parse(&json).expect("credits").meter().expect("meter");
+        assert_eq!(meter.reading, "$130.05 left · $19.95 of $150.00 used");
     }
 
     #[test]
