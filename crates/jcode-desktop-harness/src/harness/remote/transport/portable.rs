@@ -33,8 +33,7 @@ impl RemoteTransports {
             jcode_sdk::Error::new(jcode_sdk::ErrorKind::InvalidOption, message)
         })?;
         jcode_sdk::JcodeClient::connect_ssh(jcode_sdk::SshConnectOptions {
-            // Temporarily disabled until inline tool responses have broader testing.
-            supports_user_response: false,
+            supports_user_response: true,
             supports_applets: true,
             client_name: format!("jcode-desktop-remote/{}", crate::client_version()),
             connect_timeout: std::time::Duration::from_secs(20),

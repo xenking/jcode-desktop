@@ -71,6 +71,7 @@ impl RemoteTransports {
                 jcode_sdk::ConnectOptions {
                     client_name: format!("jcode-desktop-paired/{}", crate::client_version()),
                     supports_applets: true,
+                    supports_user_response: true,
                     ensure_runtime: false,
                     ..Default::default()
                 },
@@ -81,8 +82,7 @@ impl RemoteTransports {
             jcode_sdk::Error::new(jcode_sdk::ErrorKind::InvalidOption, message)
         })?;
         let options = SshConnectOptions {
-            // Temporarily disabled until inline tool responses have broader testing.
-            supports_user_response: false,
+            supports_user_response: true,
             supports_applets: true,
             client_name: format!("jcode-desktop-remote/{}", crate::client_version()),
             connect_timeout: Duration::from_secs(20),

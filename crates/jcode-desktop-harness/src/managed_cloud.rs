@@ -340,8 +340,7 @@ pub(crate) fn connect_with_sync_status(
     )?;
     progress("Connecting to your Jcode Cloud machine…");
     let options = SshConnectOptions {
-        // Temporarily disabled until inline tool responses have broader testing.
-        supports_user_response: false,
+        supports_user_response: true,
         supports_applets: true,
         port: Some(port),
         user: Some(user),

@@ -32,7 +32,7 @@ pub(crate) fn connect(client_name: &str) -> jcode_sdk::Result<JcodeClient> {
             socket_path: Some(socket),
             client_name: format!("jcode-desktop-{client_name}/{}", crate::client_version()),
             ensure_runtime: false,
-            supports_user_response: false,
+            supports_user_response: true,
             supports_applets: true,
             ..Default::default()
         });
@@ -42,8 +42,7 @@ pub(crate) fn connect(client_name: &str) -> jcode_sdk::Result<JcodeClient> {
             socket_path: Some(generation::local_bridge_socket()?),
             client_name: format!("jcode-desktop-{client_name}/{}", crate::client_version()),
             ensure_runtime: false,
-            // Temporarily disabled until inline tool responses have broader testing.
-            supports_user_response: false,
+            supports_user_response: true,
             supports_applets: true,
             ..Default::default()
         })?;
