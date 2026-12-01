@@ -763,3 +763,55 @@ fn picker_arrows_stop_at_both_ends_where_a_card_wraps(cx: &mut gpui::TestAppCont
     }
     assert_eq!(selected(vcx), rows - 1, "Down stops on the last row");
 }
+
+/// A Cursor catalog that grouped `deepseek-v41-flash-1017-{none,low,...,max}`
+/// into one row shows one picker row, and that row's own effort icons pick the
+/// level: the levels the row lists, not the ladder its name would infer.
+#[gpui::test]
+fn a_grouped_cursor_row_is_one_row_with_its_own_effort_icons(cx: &mut gpui::TestAppContext) {
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        let route = jcode_sdk::ModelRouteInfo {
+            account: None,
+            icon: None,
+            speed_options: Vec::new(),
+            reasoning_efforts: Some(
+                ["low", "high", "max"].map(String::from).into(),
+            ),
+            model: "deepseek-v41-flash-1017".into(),
+            provider: "Cursor".into(),
+            api_method: "cursor".into(),
+            available: true,
+            detail: String::new(),
+            usage: None,
+        };
+        input.set_model_routes(Vec::new(), &[route], None, cx);
+        input.set_content("/model ".into(), cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("model-row-efforts-0").is_some());
+    assert!(
+        vcx.debug_bounds("model-row-efforts-1").is_none(),
+        "one row for the model, not one per level"
+    );
+    assert!(vcx.debug_bounds("model-row-effort-0-max").is_some());
+    assert!(
+        vcx.debug_bounds("model-row-effort-0-medium").is_none(),
+        "only the levels the row lists"
+    );
+    let low = vcx
+        .debug_bounds("model-row-effort-0-low")
+        .expect("low mark on the row");
+    vcx.simulate_click(low.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    input.read_with(vcx, |input, _| {
+        let spec = input.model_details.keys().next().cloned().unwrap();
+        assert_eq!(input.row_effort(&spec), Some("low"));
+    });
+}
