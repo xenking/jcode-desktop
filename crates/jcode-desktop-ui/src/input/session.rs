@@ -456,6 +456,9 @@ impl PromptInput {
             .command_suggestions()
             .get(self.command_selection)
             .cloned();
+        if !routes.is_empty() {
+            crate::effort::note_route_efforts(routes);
+        }
         self.model_details = model_menu::from_routes(routes);
         self.suggestions_revision += 1;
         self.current_model = current_model;

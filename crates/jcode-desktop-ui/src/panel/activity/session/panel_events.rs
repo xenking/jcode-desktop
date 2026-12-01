@@ -753,6 +753,7 @@ impl Panel {
                 // live push arrives without them) says nothing about its models:
                 // keep the list this panel already has.
                 if !routes.is_empty() {
+                    crate::effort::note_route_efforts(routes);
                     cx.set_global(KnownModelRoutes(routes.clone()));
                     let models = available_model_names(routes);
                     self.available_models = models.clone();

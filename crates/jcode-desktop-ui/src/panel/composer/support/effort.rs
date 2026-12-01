@@ -15,6 +15,32 @@ gpui::actions!(effort, [IncreaseEffort, DecreaseEffort]);
 /// Offered before the serving model is known, e.g. while a session attaches.
 const FALLBACK_LADDER: &[&str] = &["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
+thread_local! {
+    /// Levels the runtime's catalog lists per model, for routes that carry
+    /// their own (a row grouping a model's reasoning variants).
+    static ROUTE_EFFORTS: std::cell::RefCell<std::collections::HashMap<String, Vec<&'static str>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Remember the levels the catalog lists for each route that names any. The
+/// newest catalog replaces the previous one. Routes that say nothing keep the
+/// ladder inferred from the model id.
+pub(crate) fn note_route_efforts(routes: &[jcode_sdk::ModelRouteInfo]) {
+    let listed: std::collections::HashMap<String, Vec<&'static str>> = routes
+        .iter()
+        .filter_map(|route| {
+            let levels: Vec<&'static str> = route
+                .reasoning_efforts
+                .as_deref()?
+                .iter()
+                .filter_map(|level| jcode_provider_core::canonical_reasoning_effort(level))
+                .collect();
+            (!levels.is_empty()).then(|| (route.model.clone(), levels))
+        })
+        .collect();
+    ROUTE_EFFORTS.with(|known| *known.borrow_mut() = listed);
+}
+
 /// Levels the serving model accepts, weakest first. Empty when the provider
 /// has no effort control. Swarm modes follow the real levels, as in the TUI.
 pub(crate) fn ladder(provider: Option<&str>, model: Option<&str>) -> Vec<&'static str> {
@@ -29,6 +55,12 @@ pub(crate) fn ladder(provider: Option<&str>, model: Option<&str>) -> Vec<&'stati
         _ => (None, model),
     };
     let bare = bare.split('@').next().unwrap_or(bare);
+    if let Some(levels) = ROUTE_EFFORTS.with(|known| {
+        let known = known.borrow();
+        known.get(bare).or_else(|| known.get(model)).cloned()
+    }) {
+        return levels;
+    }
     let provider = provider
         .map(str::trim)
         .filter(|provider| !provider.is_empty())
@@ -326,6 +358,50 @@ pub(crate) fn bound_keys_label(cx: &App) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn listed_route(model: &str, efforts: Option<&[&str]>) -> jcode_sdk::ModelRouteInfo {
+        jcode_sdk::ModelRouteInfo {
+            model: model.into(),
+            provider: "Cursor".into(),
+            api_method: "cursor".into(),
+            available: true,
+            detail: String::new(),
+            speed_options: Vec::new(),
+            reasoning_efforts: efforts.map(|efforts| efforts.iter().map(|e| e.to_string()).collect()),
+            usage: None,
+            account: None,
+            icon: None,
+        }
+    }
+
+    /// A catalog row that groups a model's reasoning variants lists the levels
+    /// itself, so its effort icons offer exactly those levels (not whatever the
+    /// model's name would infer, nor none at all for ids inference cannot read).
+    #[test]
+    fn a_route_that_lists_its_levels_sets_the_ladder() {
+        note_route_efforts(&[
+            listed_route("deepseek-v4.1-flash-1017", Some(&["none", "low", "high", "max"])),
+            listed_route("cursor-grok-4.6-fast", Some(&["low", "high"])),
+            listed_route("composer-2.5", None),
+        ]);
+        assert_eq!(
+            ladder(Some("Cursor"), Some("cursor:deepseek-v4.1-flash-1017")),
+            ["none", "low", "high", "max"]
+        );
+        assert_eq!(ladder(None, Some("cursor-grok-4.6-fast")), ["low", "high"]);
+        // A route that says nothing keeps the inferred ladder.
+        assert_eq!(
+            ladder(None, Some("deepseek-v4-pro")),
+            jcode_provider_core::DEEPSEEK_SELECTABLE_EFFORTS.to_vec()
+        );
+        assert!(ladder(Some("Cursor"), Some("composer-2.5")).is_empty());
+        // A new catalog replaces the old one.
+        note_route_efforts(&[listed_route("composer-2.5", None)]);
+        assert_eq!(
+            ladder(None, Some("cursor-grok-4.6-fast")),
+            Vec::<&str>::new()
+        );
+    }
 
     /// Spoken copy is the level name only: the shape is drawn, so no text
     /// circle leaks into notices, hovers or picker rows.
