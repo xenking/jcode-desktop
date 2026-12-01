@@ -1050,6 +1050,77 @@ mod tests {
         w.sync_swarm_strips(cx);
     }
 
+    /// A live roster entry that names the model but no effort says nothing
+    /// about the effort. The composer's pill must keep the level the worker's
+    /// record and runtime reported, not vanish with the next status snapshot.
+    #[gpui::test]
+    fn a_live_status_without_an_effort_keeps_the_workers_effort_pill(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (workspace, vcx) =
+            cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx));
+        let worker_id = "session_gorilla_3_c";
+        workspace.update(vcx, |w, cx| {
+            lead_with_workers(w, cx, &[(worker_id, "ready")]);
+            w.push_test_panel(worker_id, cx);
+            w.apply(
+                Update::Event {
+                    session_id: worker_id.into(),
+                    event: jcode_sdk::ApiEvent::ModelInfo {
+                        session_id: worker_id.into(),
+                        model: Some("claude-opus-5-5".into()),
+                        provider: Some("claude-oauth".into()),
+                        reasoning_effort: Some("high".into()),
+                        auth_method: None,
+                        account_label: None,
+                    },
+                },
+                cx,
+            );
+            w.apply(
+                Update::WorkerFacts {
+                    workers: HashMap::from([(
+                        worker_id.into(),
+                        jcode_sdk::WorkerMeta {
+                            model: Some("claude-opus-5-5".into()),
+                            provider: Some("claude-oauth".into()),
+                            effort: Some("high".into()),
+                            ..Default::default()
+                        },
+                    )]),
+                },
+                cx,
+            );
+            let status: jcode_sdk::ApiEvent = serde_json::from_value(serde_json::json!({
+                "ev": "swarm_status", "session_id": "lead", "updated_at_unix_ms": 2_000,
+                "members": [{"session_id": worker_id, "status": "running",
+                    "parent_session_id": "lead", "agent_label": "worker",
+                    "model": "claude-opus-5-5", "provider": "claude-oauth"}]
+            }))
+            .expect("SDK must expose swarm status events");
+            w.apply(
+                Update::Event {
+                    session_id: "lead".into(),
+                    event: status,
+                },
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        workspace.read_with(vcx, |w, cx| {
+            assert_eq!(w.worker_meta[worker_id].effort.as_deref(), Some("high"));
+            let panel = w
+                .slots
+                .iter()
+                .find_map(|slot| {
+                    let panel = slot.panel.read_chat(cx)?;
+                    (panel.session_id == worker_id).then_some(panel)
+                })
+                .expect("worker panel");
+            assert_eq!(panel.test_composer_identity().1.as_deref(), Some("high"));
+        });
+    }
+
     #[gpui::test]
     fn worker_order_is_spawn_order_across_fifty_status_and_token_renders(
         cx: &mut gpui::TestAppContext,
