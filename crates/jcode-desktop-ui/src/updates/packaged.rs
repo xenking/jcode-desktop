@@ -54,6 +54,7 @@ pub(super) fn schedule() {
 }
 
 /// A user-requested check, as for `/update` or the version pill.
+#[allow(dead_code)]
 pub(super) fn start() {
     let _ = std::thread::Builder::new()
         .name("desktop-update".into())
@@ -92,7 +93,6 @@ fn run(requested: bool) {
             error: anyhow::anyhow!("the updater unexpectedly stopped"),
         })
     });
-    crate::update_entry::report(crate::update_entry::RELEASE_VERSION, &result);
     set(match result {
         Ok(jcode_desktop_updater::Outcome::UpToDate { version }) => {
             if requested {

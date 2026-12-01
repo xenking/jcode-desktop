@@ -5,12 +5,20 @@
 
 use std::sync::OnceLock;
 
+#[path = "managed_cloud/account_backend.rs"]
+pub mod account_backend;
 pub mod accounts;
+pub mod connect_failure;
 pub mod harness;
 pub mod managed_cloud;
-pub mod managed_cloud_parity;
+pub mod network;
+pub mod paired;
 pub mod platform;
 pub mod remote_targets;
+pub mod routing;
+pub mod swarm_status;
+pub mod swarm_usage;
+pub mod todo_summary;
 
 static CLIENT_VERSION: OnceLock<&'static str> = OnceLock::new();
 

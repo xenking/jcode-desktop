@@ -8,13 +8,17 @@
 //! This Global lives in the shared API crate for the same reason as
 //! [`crate::ImageIds`]: a UI-local Global would get a different TypeId in the
 //! hot-reloaded cdylib and silently split host and UI state.
-use std::{collections::HashMap, ffi::OsString};
+use std::{collections::HashMap, ffi::OsString, rc::Rc};
 
 use gpui::{App, Global};
 
 /// Environment forwarded from a launching process to its window. Only
 /// window-scoped settings belong here, never credentials or process config.
-pub const FORWARDED_ENV: &[&str] = &["JCODE_DESKTOP_WORKING_DIR", "JCODE_DESKTOP_STATE"];
+pub const FORWARDED_ENV: &[&str] = &[
+    "JCODE_DESKTOP_WORKING_DIR",
+    "JCODE_DESKTOP_STATE",
+    "JCODE_DESKTOP_NEW_SESSION_HOST",
+];
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WindowLaunch {
@@ -89,32 +93,36 @@ impl WindowLaunch {
     }
 }
 
-/// Launches keyed by `WindowId::as_u64`. Its presence marks a shared host.
+type BackgroundWindowOpener = Rc<dyn Fn(WindowLaunch, &mut App) -> Result<u64, String>>;
+
+/// Window-scoped launches and their host's native window factory.
 #[derive(Default)]
-pub struct WindowLaunches(HashMap<u64, WindowLaunch>);
+pub struct WindowLaunches {
+    launches: HashMap<u64, WindowLaunch>,
+    shared: bool,
+    background_opener: Option<BackgroundWindowOpener>,
+}
 
 impl Global for WindowLaunches {}
 
 impl WindowLaunches {
-    /// Mark this App as a shared single-panel host.
-    pub fn install(cx: &mut App) {
-        if !cx.has_global::<Self>() {
-            cx.set_global(Self::default());
-        }
+    pub fn shared(cx: &App) -> bool {
+        cx.try_global::<Self>().is_some_and(|state| state.shared)
     }
 
-    pub fn shared(cx: &App) -> bool {
-        cx.has_global::<Self>()
+    /// Forwarded launches are separate, intentionally fresh windows.
+    pub fn is_forwarded(cx: &App, window: u64) -> bool {
+        cx.try_global::<Self>()
+            .is_some_and(|state| state.launches.contains_key(&window))
     }
 
     pub fn insert(cx: &mut App, window: u64, launch: WindowLaunch) {
-        Self::install(cx);
-        cx.global_mut::<Self>().0.insert(window, launch);
+        cx.default_global::<Self>().launches.insert(window, launch);
     }
 
     pub fn remove(cx: &mut App, window: u64) {
         if cx.has_global::<Self>() {
-            cx.global_mut::<Self>().0.remove(&window);
+            cx.global_mut::<Self>().launches.remove(&window);
         }
     }
 
@@ -122,8 +130,28 @@ impl WindowLaunches {
     /// did not register (the first window, or an older host).
     pub fn get(cx: &App, window: u64) -> WindowLaunch {
         cx.try_global::<Self>()
-            .and_then(|launches| launches.0.get(&window).cloned())
+            .and_then(|state| state.launches.get(&window).cloned())
             .unwrap_or_else(WindowLaunch::current_process)
+    }
+
+    /// The host's window facilities: whether this App is a shared single-panel
+    /// host, and the native factory that opens another window.
+    pub fn install(
+        cx: &mut App,
+        shared: bool,
+        open: impl Fn(WindowLaunch, &mut App) -> Result<u64, String> + 'static,
+    ) {
+        let launches = cx.default_global::<Self>();
+        launches.shared = shared;
+        launches.background_opener = Some(Rc::new(open));
+    }
+
+    pub fn open_in_background(cx: &mut App, launch: WindowLaunch) -> Result<u64, String> {
+        let open = cx
+            .try_global::<Self>()
+            .and_then(|state| state.background_opener.clone())
+            .ok_or_else(|| "host does not support opening a window".to_owned())?;
+        open(launch, cx)
     }
 }
 
@@ -146,5 +174,17 @@ mod tests {
         assert_eq!(decoded.var("JCODE_DESKTOP_WORKING_DIR"), Some("/tmp/a=b"));
         assert_eq!(WindowLaunch::decode(b"x:bad\0"), None);
         assert_eq!(WindowLaunch::decode(b""), Some(WindowLaunch::default()));
+    }
+
+    #[test]
+    fn new_session_destination_is_scoped_to_each_launch() {
+        for host in ["", "paired:0123456789abcdef0123456789abcdef"] {
+            let launch = WindowLaunch::from_parts(
+                ["--single-panel"],
+                [("JCODE_DESKTOP_NEW_SESSION_HOST".into(), host.into())],
+            );
+            let decoded = WindowLaunch::decode(&launch.encode()).unwrap();
+            assert_eq!(decoded.var("JCODE_DESKTOP_NEW_SESSION_HOST"), Some(host));
+        }
     }
 }

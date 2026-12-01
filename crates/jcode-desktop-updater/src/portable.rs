@@ -113,7 +113,8 @@ impl Portable {
             }
             if !restored {
                 bail!(
-                    "{error:#}. Some files could not be restored. Reinstall Jcode Desktop from https://jcode.sh/desktop"
+                    "{error:#}. Some files could not be restored. Reinstall Jcode Desktop from {}",
+                    crate::release::public_releases()
                 );
             }
             return Err(error.context("The previous version was kept"));
@@ -194,7 +195,7 @@ mod tests {
             )
             .unwrap()
             .unwrap();
-            assert_eq!(announced, [latest.clone()]);
+            assert_eq!(announced, std::slice::from_ref(&latest));
             let crate::Outcome::Installed {
                 version,
                 relaunch,

@@ -9,6 +9,7 @@ use std::{cell::Cell, rc::Rc};
 use crate::theme::Theme;
 
 const WIDTH: f32 = 3.0;
+pub const THIN_WIDTH: f32 = 1.5;
 const INSET: f32 = 4.0;
 /// Space compact content can reserve for the track plus a gap on either side.
 /// Keep this stable even without overflow so rows do not shift as lists grow.
@@ -94,6 +95,7 @@ struct InteractiveListScrollbar {
     selector: &'static str,
     bottom_inset: f32,
     on_scroll_start: ScrollStart,
+    #[allow(clippy::type_complexity)]
     on_scroll_finished: Rc<dyn Fn(&mut Window, &mut App)>,
 }
 
@@ -194,22 +196,21 @@ impl RenderOnce for InteractiveListScrollbar {
                 cx.stop_propagation();
                 window.refresh();
             })
-            .child(
-                div()
+            .child(ScrollbarThumb {
+                element: div()
                     .debug_selector(move || selector.into())
-                    .absolute()
-                    .top(px(geometry.top))
-                    .right(px(INSET))
-                    .w(px(WIDTH))
-                    .h(px(geometry.thumb))
+                    .size_full()
                     .rounded_full()
                     .bg(if active {
                         Theme::global().TEXT_DIM
                     } else {
                         Theme::global().TEXT_FAINT
                     })
-                    .group_hover(selector, |style| style.bg(Theme::global().TEXT_DIM)),
-            )
+                    .group_hover(selector, |style| style.bg(Theme::global().TEXT_DIM))
+                    .into_any_element(),
+                top: px(geometry.top),
+                height: px(geometry.thumb),
+            })
             .child(
                 canvas(
                     |_, _, _| (),
@@ -262,7 +263,89 @@ impl RenderOnce for InteractiveListScrollbar {
     }
 }
 
-fn vertical_parts(handle: &ScrollHandle, selector: &'static str, show_track: bool) -> AnyElement {
+/// The thumb's size follows the measured list, not the viewport layout.
+/// Lay it out in prepaint so wrapping a line doesn't relayout the panel.
+struct ScrollbarThumb {
+    element: AnyElement,
+    top: gpui::Pixels,
+    height: gpui::Pixels,
+}
+
+impl IntoElement for ScrollbarThumb {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl gpui::Element for ScrollbarThumb {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (gpui::LayoutId, ()) {
+        let size = gpui::size(gpui::relative(1.).into(), gpui::relative(1.).into());
+        let style = gpui::Style {
+            position: gpui::Position::Absolute,
+            size,
+            ..Default::default()
+        };
+        (window.request_layout(style, None, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        bounds: gpui::Bounds<gpui::Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let size = gpui::size(px(WIDTH), self.height);
+        self.element
+            .layout_as_root(size.map(gpui::AvailableSpace::Definite), window, cx);
+        self.element.prepaint_at(
+            point(bounds.right() - px(INSET + WIDTH), bounds.top() + self.top),
+            window,
+            cx,
+        );
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        _: gpui::Bounds<gpui::Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.element.paint(window, cx);
+    }
+}
+
+fn vertical_parts(
+    handle: &ScrollHandle,
+    selector: &'static str,
+    show_track: bool,
+    width: f32,
+) -> AnyElement {
     let viewport_height = f32::from(handle.bounds().size.height);
     let max_offset = f32::from(handle.max_offset().y).max(0.0);
     if viewport_height <= 0.0 || max_offset <= 0.5 {
@@ -281,7 +364,7 @@ fn vertical_parts(handle: &ScrollHandle, selector: &'static str, show_track: boo
         .absolute()
         .top(px(INSET))
         .right(px(INSET))
-        .w(px(WIDTH))
+        .w(px(width))
         .h(px(track_height))
         .rounded_full()
         .when(show_track, |track| track.bg(Theme::global().MINIMAP_TRACK))
@@ -302,17 +385,21 @@ fn vertical_parts(handle: &ScrollHandle, selector: &'static str, show_track: boo
 /// The scrollable element remains responsible for wheel and touchpad input. This
 /// is deliberately an overlay, so adding it never changes transcript wrapping.
 pub fn vertical(handle: &ScrollHandle, selector: &'static str) -> AnyElement {
-    vertical_parts(handle, selector, false)
+    vertical_parts(handle, selector, false, WIDTH)
 }
 
 /// Paint a persistent track as well as the thumb, for compact regions where an
 /// isolated thumb can be mistaken for decoration.
 pub fn vertical_with_track(handle: &ScrollHandle, selector: &'static str) -> AnyElement {
-    vertical_parts(handle, selector, true)
+    vertical_parts(handle, selector, true, WIDTH)
 }
 
-/// Paint the same overlay thumb for GPUI's variable-height virtual list.
-pub fn vertical_list(state: &ListState, selector: &'static str) -> AnyElement {
+/// Hairline variant of [`vertical_with_track`] for low-prominence sidebars.
+pub fn vertical_with_track_thin(handle: &ScrollHandle, selector: &'static str) -> AnyElement {
+    vertical_parts(handle, selector, true, THIN_WIDTH)
+}
+
+fn vertical_list_with_width(state: &ListState, selector: &'static str, width: f32) -> AnyElement {
     let viewport_height = f32::from(state.viewport_bounds().size.height);
     let max_offset = f32::from(state.max_offset_for_scrollbar().y).max(0.0);
     if viewport_height <= 0.0 || max_offset <= 0.5 {
@@ -332,11 +419,21 @@ pub fn vertical_list(state: &ListState, selector: &'static str) -> AnyElement {
         .absolute()
         .top(px(thumb_top))
         .right(px(INSET))
-        .w(px(WIDTH))
+        .w(px(width))
         .h(px(thumb_height))
         .rounded_full()
         .bg(Theme::global().TEXT_FAINT)
         .into_any_element()
+}
+
+/// Paint the same overlay thumb for GPUI's variable-height virtual list.
+pub fn vertical_list(state: &ListState, selector: &'static str) -> AnyElement {
+    vertical_list_with_width(state, selector, WIDTH)
+}
+
+/// Hairline variant of [`vertical_list`] for low-prominence sidebars.
+pub fn vertical_list_thin(state: &ListState, selector: &'static str) -> AnyElement {
+    vertical_list_with_width(state, selector, THIN_WIDTH)
 }
 
 #[cfg(test)]
@@ -345,6 +442,7 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     #[test]
+    #[allow(clippy::assertions_on_constants)]
     fn scrollbar_dimensions_stay_thin_and_touch_friendly() {
         assert!(WIDTH <= 4.0);
         assert!(MIN_THUMB_HEIGHT >= 24.0);
