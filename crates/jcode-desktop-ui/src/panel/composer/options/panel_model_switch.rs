@@ -27,6 +27,10 @@ impl Panel {
             }
             ModelSwitchState::Applied => {
                 self.pending_model = None;
+                if let Some(model) = model {
+                    // The chip names the model the session runs now.
+                    self.model = Some(model.to_owned());
+                }
                 let target = model.or(self.model.as_deref()).unwrap_or("the new model");
                 self.items
                     .push(Item::Assistant(format!("Switched to `{target}`.")));
@@ -201,6 +205,18 @@ mod tests {
                 assistant_lines(panel).last().map(String::as_str),
                 Some("Switched to `gpt-6.2-sol`.")
             );
+        });
+    }
+
+    #[gpui::test]
+    fn an_applied_switch_renames_the_chip_without_a_separate_identity(cx: &mut gpui::TestAppContext) {
+        let (bridge, _commands) = crate::harness::spawn_recording();
+        let panel = cx.new(|cx| Panel::new("s".into(), None, None, bridge, cx));
+        panel.update(cx, |panel, cx| {
+            panel.model = Some("gpt-6.2-astra".into());
+            panel.apply(&switch(ModelSwitchState::Queued, Some("claude-opus-5-5")), cx);
+            panel.apply(&switch(ModelSwitchState::Applied, Some("claude-opus-5-5")), cx);
+            assert_eq!(panel.model.as_deref(), Some("claude-opus-5-5"));
         });
     }
 

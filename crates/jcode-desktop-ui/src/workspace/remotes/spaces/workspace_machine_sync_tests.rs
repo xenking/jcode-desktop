@@ -1079,3 +1079,32 @@ fn a_record_written_before_removals_were_kept_is_still_read(cx: &mut gpui::TestA
     assert_eq!(open_panels(vcx, &w), 1);
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
+
+#[gpui::test]
+fn own_unacknowledged_write_never_comes_back_over_newer_local_edits(cx: &mut gpui::TestAppContext) {
+    let (w, vcx, commands) = new_workspace(cx, false);
+    w.update(vcx, |w, cx| w.push_test_panel("session_fox_1_aa", cx));
+    link(vcx, &w, None, LinkStatus::Connected);
+    state(vcx, &w, None, snapshot(0, vec![]));
+    let seed = writes(&commands);
+    applied(vcx, &w, None, &seed[0], 1);
+
+    set_draft(vcx, &w, 0, "message being sent");
+    tick(vcx, &w);
+    let typed = writes(&commands);
+    assert_eq!(typed.len(), 1);
+    // The message is sent and the composer cleared before the slow paired
+    // link acknowledges the draft write, while the daemon already echoes it.
+    set_draft(vcx, &w, 0, "");
+    state(vcx, &w, None, changed(2, entries_of(&typed[0].2, 2)));
+    tick(vcx, &w);
+    assert_eq!(draft_text(vcx, &w, 0), "", "the sent text came back into the composer");
+    applied(vcx, &w, None, &typed[0], 2);
+    tick(vcx, &w);
+    assert_eq!(draft_text(vcx, &w, 0), "");
+    let cleared = writes(&commands);
+    assert!(
+        cleared.iter().any(|write| write.2.iter().any(|c| c.key == "draft/session_fox_1_aa" && c.value.is_none())),
+        "the cleared draft reaches the daemon: {cleared:?}"
+    );
+}

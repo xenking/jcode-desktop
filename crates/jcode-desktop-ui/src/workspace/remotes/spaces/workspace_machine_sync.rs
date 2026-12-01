@@ -596,6 +596,16 @@ impl Workspace {
             .get_mut(&key)
             .expect("present above");
         // Where both already agree there is nothing to decide later.
+        // A daemon echo of this Desktop's own unacknowledged write is agreed
+        // too: over a slow paired link it arrives before the acknowledgment,
+        // and must never be adopted over what changed here since.
+        if let Some(flight) = &machine.in_flight {
+            for (k, value) in &flight.keys {
+                if remote.get(k) == value.as_ref() {
+                    record(&mut machine.applied, k.clone(), value.as_ref());
+                }
+            }
+        }
         for k in remote
             .keys()
             .chain(local.keys())
