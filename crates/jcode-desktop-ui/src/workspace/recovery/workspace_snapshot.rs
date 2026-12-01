@@ -146,23 +146,23 @@ impl Workspace {
         // dropped below, so translate every index to the restored slot that
         // holds the same panel rather than whatever now sits at that index.
         let mut restored_index: Vec<Option<usize>> = Vec::with_capacity(snapshot.slots.len());
-        for saved in snapshot.slots {
+        let mut repaired_active_row = None;
+        for (saved_index, saved) in snapshot.slots.into_iter().enumerate() {
             restored_index.push(None);
             let mut panel_state = saved.panel;
-            // Version 1 put every panel in this machine's four rows. A panel of
-            // a paired machine moves to the same-numbered workspace of that
-            // machine's space.
-            let row = if flat {
-                crate::harness::remote_host(&panel_state.session_id)
-                    .or_else(|| {
-                        pending::remote_draft_host(&panel_state.session_id).map(str::to_owned)
-                    })
-                    .map_or(saved.row, |host| {
-                        self.bound_row(Some(&host), saved.row % ROWS_PER_SPACE)
-                    })
-            } else {
-                saved.row
-            };
+            // Old startup drafts could be saved in Local even after acquiring a paired session ID.
+            let host = crate::harness::remote_host(&panel_state.session_id)
+                .or_else(|| pending::remote_draft_host(&panel_state.session_id).map(str::to_owned));
+            let row = host
+                .as_deref()
+                .filter(|host| self.space_first_row(host).is_some())
+                .map_or(saved.row, |host| self.bound_row(Some(host), saved.row));
+            if row != saved.row
+                && saved_index == snapshot.active
+                && saved.row == snapshot.active_row
+            {
+                repaired_active_row = Some(row);
+            }
             // Some(needs a session now) for a local draft from the last run.
             let mut restored_local_draft = None;
             // Preview fixture IDs are never runtime sessions, including old snapshots.
@@ -359,15 +359,19 @@ impl Workspace {
                     .position(|slot| slot.row == self.active_row)
             })
             .unwrap_or(0);
-        if flat && let Some(slot) = self.slots.get(self.active) {
+        if let Some(row) = repaired_active_row {
+            self.active_row = row;
+        } else if flat && let Some(slot) = self.slots.get(self.active) {
             self.active_row = slot.row;
         }
         self.row_focus = snapshot
             .row_focus
             .iter()
-            .map(|index| {
+            .enumerate()
+            .map(|(row, index)| {
                 index
                     .and_then(restored)
+                    .filter(|&index| self.slots[index].row == row)
                     .map(|index| self.slots[index].panel.entity_id())
             })
             .collect();
@@ -392,6 +396,9 @@ impl Workspace {
         // Saved per-workspace state covers the saved rows; give machines paired
         // since their empty ones.
         self.sync_spaces();
+        if let Some(row) = repaired_active_row {
+            self.row_focus[row] = Some(self.slots[self.active].panel.entity_id());
+        }
         self.overview = snapshot.overview;
         self.overview_progress = AnimatedValue::new(
             if snapshot.overview { 1.0 } else { 0.0 },

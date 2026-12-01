@@ -844,6 +844,12 @@ impl Workspace {
     }
 
     pub(super) fn open_startup_draft(&mut self, cx: &mut Context<Self>) {
+        if let Some(host) = self.remotes.default_host.clone()
+            && crate::remote_targets::paired_id(&host).is_some()
+        {
+            self.open_remote_draft(host, cx);
+            return;
+        }
         self.active = self.open_session(
             jcode_sdk::SessionInfo {
                 user_connected: false,

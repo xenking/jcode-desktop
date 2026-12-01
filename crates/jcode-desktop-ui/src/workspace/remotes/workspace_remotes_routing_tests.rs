@@ -41,6 +41,73 @@ fn plus_and_shortcut_create_on_work_after_leaving_a_local_panel(cx: &mut gpui::T
 }
 
 #[gpui::test]
+fn work_row_startup_and_reply_stay_on_work(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx, commands) = paired_workspace(cx);
+    workspace.update(vcx, |w, cx| {
+        w.sync_spaces();
+        w.remotes.default_host = Some(WORK_HOST.into());
+        w.select_row(1, 0);
+        w.open_startup_draft(cx);
+        w.start_default_startup(cx);
+        let expected = w.space_first_row(WORK_HOST).unwrap() + 1;
+        assert_eq!(w.slots[w.active].row, expected, "draft appeared in Local");
+        assert_eq!(w.active_row, expected);
+        let requests: Vec<_> = commands
+            .try_iter()
+            .filter_map(|cmd| match cmd {
+                Command::CreateRemoteSession {
+                    host, request_id, ..
+                } => Some((host, request_id)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].0, WORK_HOST);
+        let id = harness::remote_session_id(WORK_HOST, "session_work");
+        w.apply(
+            Update::SessionCreated {
+                session: session(&id),
+                request_id: requests[0].1.clone(),
+            },
+            cx,
+        );
+        assert_eq!(w.slots[w.active].panel.session_id(cx), id);
+        assert_eq!(w.slots[w.active].row, expected);
+    });
+}
+
+#[gpui::test]
+fn work_row_restore_repairs_a_misplaced_work_tab(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx, _) = paired_workspace(cx);
+    workspace.update_in(vcx, |w, window, cx| {
+        w.sync_spaces();
+        w.push_test_panel("session_local_tab", cx);
+        let local_row = w.active_row;
+        let id = harness::remote_session_id(WORK_HOST, "session_work");
+        let tab = w.open_session(session(&id), cx);
+        w.set_active(tab, cx);
+        let mut saved = w.snapshot_inner(window, cx, true).unwrap();
+        let active = saved.active;
+        saved.slots[active].row = local_row;
+        saved.active_row = local_row;
+        saved.row_focus[local_row] = Some(active);
+        let row = w.space_first_row(WORK_HOST).unwrap() + local_row;
+        w.apply_snapshot(saved, cx);
+        assert_eq!(w.slots[w.active].panel.session_id(cx), id);
+        assert_eq!(
+            w.slots[w.active].row, row,
+            "saved WORK tab reopened in Local"
+        );
+        assert_eq!(w.active_row, row);
+        assert!(
+            w.slots
+                .iter()
+                .any(|s| s.row == local_row && s.panel.session_id(cx) == "session_local_tab")
+        );
+    });
+}
+
+#[gpui::test]
 fn remote_picker_accepts_a_fresh_absolute_path(cx: &mut gpui::TestAppContext) {
     cx.update(crate::bind_workspace_keys);
     let (workspace, vcx, commands) = paired_workspace(cx);
@@ -180,7 +247,9 @@ fn remote_project_picker_keeps_its_machine_after_reload(cx: &mut gpui::TestAppCo
     workspace.update(vcx, |w, cx| w.apply_snapshot(restored, cx));
     vcx.run_until_parked();
     while commands.try_recv().is_ok() {}
-    let open = vcx.debug_bounds("folder-picker-open").expect("restored picker");
+    let open = vcx
+        .debug_bounds("folder-picker-open")
+        .expect("restored picker");
     vcx.simulate_click(open.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     assert!(commands.try_iter().any(|command| matches!(command,
