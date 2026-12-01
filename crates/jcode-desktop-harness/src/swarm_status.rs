@@ -102,11 +102,18 @@ impl LiveSwarmStatus {
                 continue;
             }
             let meta = workers.entry(id.clone()).or_default();
+            // A live roster entry that names no effort is silent, not a clear,
+            // for the model the record already runs: the roster can read a
+            // provider handle that is not the session's own. A different model
+            // starts from its own default, so the old level must not carry over.
+            let same_model = meta.model == member.model;
             meta.model.clone_from(&member.model);
             if member.provider.is_some() {
                 meta.provider.clone_from(&member.provider);
             }
-            meta.effort.clone_from(&member.effort);
+            if member.effort.is_some() || !same_model {
+                meta.effort.clone_from(&member.effort);
+            }
         }
     }
 }
@@ -217,5 +224,30 @@ mod tests {
         assert_eq!(worker.provider.as_deref(), Some("new-provider"));
         assert_eq!(worker.effort, None);
         assert_eq!(worker.input_tokens, Some(100));
+    }
+
+    /// A live roster entry can name the model yet omit the effort: the daemon
+    /// reads it from a provider handle that is not the session's own, or from
+    /// a busy agent. For the model the record already names, that silence is
+    /// not a clear, or the composer's effort pill vanishes while the session
+    /// record still says `high`.
+    #[test]
+    fn live_route_without_an_effort_keeps_the_records_effort_for_the_same_model() {
+        let mut live = LiveSwarmStatus::default();
+        let mut worker = member("running");
+        worker.model = Some("claude-opus-5-5".into());
+        worker.provider = Some("claude-oauth".into());
+        assert!(live.apply("lead", 200, &[worker]));
+        let mut facts = HashMap::from([(
+            "worker".into(),
+            WorkerMeta {
+                model: Some("claude-opus-5-5".into()),
+                provider: Some("claude-oauth".into()),
+                effort: Some("high".into()),
+                ..Default::default()
+            },
+        )]);
+        live.merge_worker_routes(&mut facts);
+        assert_eq!(facts["worker"].effort.as_deref(), Some("high"));
     }
 }
