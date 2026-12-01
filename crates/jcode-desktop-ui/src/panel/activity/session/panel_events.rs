@@ -636,9 +636,9 @@ impl Panel {
                 } else {
                     status.clone()
                 };
-                // The attachment can report idle before the daemon claims
-                // recovery. A terminal event, not that snapshot, ends recovery.
-                if status == "idle" && !self.continuing_after_reload {
+                // Reattach can miss TurnDone. If recovery starts later, its
+                // live events mark the panel busy again.
+                if status == "idle" {
                     self.reconcile_reconnect_response();
                     self.flush_reasoning();
                     self.settle_idle_output();

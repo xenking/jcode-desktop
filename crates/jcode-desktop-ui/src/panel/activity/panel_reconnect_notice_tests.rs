@@ -80,11 +80,15 @@ fn reload_recovery_shows_activity_until_output_or_completion(cx: &mut gpui::Test
             },
             cx,
         );
-        for status in ["idle", "running"] {
+        assert!(
+            !panel.activity_active(),
+            "a recovery notice alone is not a turn"
+        );
+        {
             panel.apply(
                 &ApiEvent::SessionStatus {
                     session_id: session_id.clone(),
-                    status: status.into(),
+                    status: "running".into(),
                     pending_soft_interrupts: None,
                 },
                 cx,
@@ -116,6 +120,63 @@ fn reload_recovery_shows_activity_until_output_or_completion(cx: &mut gpui::Test
         );
         assert!(!panel.activity_active());
     });
+}
+
+#[gpui::test]
+fn idle_recovery_accepts_enter_locally_and_on_work(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::input::bind_keys);
+    for id in [
+        "session_fox_test",
+        "paired://0123456789abcdef0123456789abcdef/session_fox_test",
+    ] {
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new(id.into(), None, None, bridge, cx));
+        panel.update(vcx, |panel, cx| {
+            panel.history_loaded = true;
+            panel.status = "running".into();
+            panel.apply(
+                &ApiEvent::SessionRecovery {
+                    session_id: id.into(),
+                    continuation_message: "recover".into(),
+                    reconnect_notice: None,
+                },
+                cx,
+            );
+            panel.apply(
+                &ApiEvent::SessionStatus {
+                    session_id: id.into(),
+                    status: "idle".into(),
+                    pending_soft_interrupts: None,
+                },
+                cx,
+            );
+            // A replayed notice can also follow the idle snapshot on reattach.
+            panel.apply(
+                &ApiEvent::SessionRecovery {
+                    session_id: id.into(),
+                    continuation_message: "recover".into(),
+                    reconnect_notice: None,
+                },
+                cx,
+            );
+            assert!(!panel.activity_active(), "idle panel {id} still busy");
+        });
+        vcx.update(|window, cx| {
+            Panel::connect_input(&panel, cx);
+            window.focus(&panel.read(cx).input.read(cx).editor_focus(), cx);
+        });
+        vcx.simulate_input("after reconnect");
+        vcx.simulate_keystrokes("enter");
+        let sends: Vec<_> = commands
+            .try_iter()
+            .filter(|cmd| matches!(cmd, Command::Send { .. } | Command::QueuePrompt { .. }))
+            .collect();
+        assert!(
+            matches!(sends.as_slice(), [Command::Send { session_id, content, .. }] if session_id == id && content == "after reconnect"),
+            "expected a direct send to {id}"
+        );
+    }
 }
 
 #[gpui::test]

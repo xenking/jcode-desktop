@@ -94,8 +94,7 @@ impl Panel {
         }
         // Historical transcript errors do not describe the current turn. A
         // transport streaming event can also arrive before its session status.
-        self.continuing_after_reload
-            || !self.streaming_text.is_empty()
+        !self.streaming_text.is_empty()
             || !self.streaming_reasoning.is_empty()
             || self.connection_phase.trim() == "streaming"
             || activity_state::is_request_phase(&self.connection_phase)
