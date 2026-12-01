@@ -606,7 +606,7 @@ impl Workspace {
                 record(&mut machine.applied, k.clone(), remote.get(&k));
             }
         }
-        let plan = shared::reconcile(
+        let mut plan = shared::reconcile(
             &machine.applied,
             &remote,
             &local,
@@ -614,6 +614,11 @@ impl Workspace {
             &machine.removed,
             first,
         );
+        if !plan.push.iter().any(|(key, _)| key == shared::LAYOUT)
+            && let Some(repaired) = remote.get(shared::LAYOUT).and_then(shared::repaired_layout)
+        {
+            plan.push.push((shared::LAYOUT.into(), Some(repaired)));
+        }
         // A removal the daemon no longer holds is done.
         machine.removed.retain(|key| remote.contains_key(key));
         machine.first = false;

@@ -1136,6 +1136,11 @@ pub(super) fn load_preview_history(id: &str) -> Result<PreviewHistory, String> {
             Vec::new(),
         ));
     }
+    // A paired machine's session reads one bounded page over a short-lived,
+    // unattached connection. Other remote IDs never preview.
+    if id.starts_with("paired://") {
+        return harness::preview_paired_history(id);
+    }
     // Reject path components and remote IDs rather than reading outside local storage.
     if id.is_empty() || id.contains(['/', '\\']) || id == "." || id == ".." {
         return Err(

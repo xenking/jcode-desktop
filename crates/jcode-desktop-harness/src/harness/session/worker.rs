@@ -539,6 +539,10 @@ pub(in crate::harness) fn session_worker_with_connector(
             self_host_id: client.openrig_self_host_id().map(str::to_owned),
         });
 
+        // A resumed conversation must not wait behind optional task and skill queries.
+        let mut history = history::HistoryRecovery::default();
+        history.load(&client, real_id, &session_id, &updates);
+
         if client.supports(jcode_sdk::api::BACKGROUND_TASKS_CAPABILITY) {
             watch_background_tasks(
                 &client,
@@ -578,8 +582,6 @@ pub(in crate::harness) fn session_worker_with_connector(
         // Right after an attach or restart the daemon can still be busy with
         // the session, so an unanswered request is retried until it lands.
         let mut skills_retry_at = std::time::Instant::now() + SKILLS_RETRY_INTERVAL;
-        let mut history = history::HistoryRecovery::default();
-        history.load(&client, real_id, &session_id, &updates);
         let _ = updates.send(Update::AskAttachment {
             session_id: session_id.clone(),
             attachment_id: ask_attachment_id,

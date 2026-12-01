@@ -42,7 +42,8 @@ pub(crate) use local_runtime::connect;
 pub use local_runtime::controlled_runtime_socket;
 pub use protocol::*;
 pub use remote::{
-    display_session_id, is_remote_session, remote_host, remote_session_id, session_address,
+    display_session_id, is_remote_session, preview_paired_history, remote_host, remote_session_id,
+    session_address,
 };
 pub use screenshot::{
     GALLERY_FIXTURE_IMAGES, api_key_picker_fixture_runtime, composer_picker_fixture_runtime,

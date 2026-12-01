@@ -388,6 +388,18 @@ fn resume_preview_rejects_nonlocal_paths() {
 }
 
 #[test]
+fn resume_preview_reaches_only_paired_remote_sessions() {
+    // Only a paired address leaves this machine, and an unpaired machine
+    // fails before any connection is attempted.
+    for id in ["ssh://desktop/same-id", "cloud://ai-core/same-id"] {
+        assert!(load_preview_history(id).is_err(), "{id}");
+    }
+    let unpaired = "paired://ffffffffffffffffffffffffffffffff/same-id";
+    let error = load_preview_history(unpaired).unwrap_err();
+    assert!(!error.contains("ffffffff"), "{error}");
+}
+
+#[test]
 fn resume_pasted_session_id_is_recognized() {
     let id = "session_orangutan_1791475004393_3e578ce05d8b6081";
     for q in [

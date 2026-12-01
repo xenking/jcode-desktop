@@ -84,6 +84,26 @@ fn doc<T: serde::Serialize>(value: &T) -> Value {
     serde_json::to_value(value).expect("state documents serialize")
 }
 
+/// Layout is a permutation of panel ids across all rows. Older clients could
+/// publish the same panel twice during session creation and sync.
+fn remove_duplicate_slots(layout: &mut LayoutDoc) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut changed = false;
+    for row in &mut layout.rows {
+        row.retain(|slot| {
+            let first = seen.insert(slot.panel.clone());
+            changed |= !first;
+            first
+        });
+    }
+    changed
+}
+
+pub fn repaired_layout(value: &Value) -> Option<Value> {
+    let mut layout = typed::<LayoutDoc>(value).filter(|l| l.v == DESKTOP_STATE_SCHEMA)?;
+    remove_duplicate_slots(&mut layout).then(|| doc(&layout))
+}
+
 /// What this Desktop would have the daemon hold for `facts`. `keep_focus` is
 /// the focus the daemon already holds, left alone when the user is elsewhere.
 pub fn entries(facts: &Facts, keep_focus: Option<&Value>) -> Entries {
@@ -132,13 +152,12 @@ pub fn entries(facts: &Facts, keep_focus: Option<&Value>) -> Entries {
         }
     }
     if !rows.is_empty() {
-        out.insert(
-            LAYOUT.into(),
-            doc(&LayoutDoc {
-                v: DESKTOP_STATE_SCHEMA,
-                rows,
-            }),
-        );
+        let mut layout = LayoutDoc {
+            v: DESKTOP_STATE_SCHEMA,
+            rows,
+        };
+        remove_duplicate_slots(&mut layout);
+        out.insert(LAYOUT.into(), doc(&layout));
     }
     match &facts.focus {
         Some((row, panel)) => {
@@ -179,8 +198,10 @@ pub fn parse(entries: &Entries) -> Remote {
     let mut remote = Remote::default();
     for (key, value) in entries {
         if key == LAYOUT {
-            if let Some(layout) = typed::<LayoutDoc>(value).filter(|l| l.v == DESKTOP_STATE_SCHEMA)
+            if let Some(mut layout) =
+                typed::<LayoutDoc>(value).filter(|l| l.v == DESKTOP_STATE_SCHEMA)
             {
+                remove_duplicate_slots(&mut layout);
                 remote.rows = layout
                     .rows
                     .into_iter()
@@ -390,6 +411,35 @@ mod tests {
             }),
             working_dir: None,
         }
+    }
+
+    #[test]
+    fn repeated_panel_references_are_repaired_without_moving_other_tabs_or_drafts() {
+        let facts = Facts {
+            panels: vec![
+                session("a", 0, "draft"),
+                session("b", 0, ""),
+                session("a", 0, ""),
+                session("b", 2, ""),
+                session("c", 2, ""),
+            ],
+            ..Default::default()
+        };
+        let local = entries(&facts, None);
+        let slot = |id| json!({"panel":id,"width":0.5});
+        let damaged =
+            json!({"v":1,"rows":[[slot("a"),slot("b"),slot("a")],[],[slot("b"),slot("c")]]});
+        let repaired = repaired_layout(&damaged).unwrap();
+        assert_eq!(local[LAYOUT], repaired);
+        assert_eq!(local["draft/a"]["text"], "draft");
+        assert_eq!(
+            repaired["rows"],
+            json!([[slot("a"), slot("b")], [], [slot("c")]])
+        );
+        assert!(repaired_layout(&repaired).is_none());
+        let mut remote = local.clone();
+        remote.insert(LAYOUT.into(), damaged);
+        assert_eq!(parse(&remote).rows, parse(&local).rows);
     }
 
     #[test]

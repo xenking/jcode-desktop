@@ -21,6 +21,10 @@ pub(super) fn install_update_dialog_host<T: 'static>(cx: &mut App) {
 }
 
 impl Workspace {
+    fn history_recipient(&self, id: &str, cx: &App) -> Option<&Slot> {
+        self.slots.iter().filter(|slot| slot.panel.session_id(cx) == id).min_by_key(|slot| slot.closing)
+    }
+
     pub(super) fn refresh_open_panel_profiles(
         &self,
         sessions: &[jcode_sdk::SessionInfo],
@@ -212,18 +216,25 @@ impl Workspace {
                     crate::harness::remote_host(id).as_deref() != Some(host.as_str())
                 });
                 self.worker_meta.extend(workers);
-                self.live_swarm_status.merge_worker_routes(&mut self.worker_meta);
+                self.live_swarm_status
+                    .merge_worker_routes(&mut self.worker_meta);
                 self.sync_swarm_strips(cx);
                 return true;
             }
-            Update::RemoteCatalogTodo { session_id, rows, unfinished } => {
+            Update::RemoteCatalogTodo {
+                session_id,
+                rows,
+                unfinished,
+            } => {
                 let mut todos = crate::harness::CatalogTodos {
                     rows: (*self.catalog_tasks.rows).clone(),
                     progress: (*self.catalog_tasks.progress).clone(),
                     unfinished: self.unfinished_sessions.clone(),
                 };
                 todos.progress.remove(&session_id);
-                todos.unfinished.retain(|item| item.session_id != session_id);
+                todos
+                    .unfinished
+                    .retain(|item| item.session_id != session_id);
                 if let Some(unfinished) = unfinished {
                     todos.unfinished.push(unfinished);
                 }
@@ -635,31 +646,25 @@ impl Workspace {
                 messages,
                 images,
             } => {
-                for slot in &self.slots {
-                    if slot.panel.session_id(cx) == session_id {
-                        slot.panel.update_chat(cx, |panel, cx| {
-                            panel.load_history(messages, images, cx);
-                        });
-                        break;
-                    }
+                if let Some(slot) = self.history_recipient(&session_id, cx)
+                {
+                    slot.panel.update_chat(cx, |panel, cx| {
+                        panel.load_history(messages, images, cx);
+                    });
                 }
             }
             Update::HistoryPage { session_id, result } => {
-                for slot in &self.slots {
-                    if slot.panel.session_id(cx) == session_id {
-                        slot.panel
-                            .update_chat(cx, |panel, cx| panel.load_older_history(result, cx));
-                        break;
-                    }
+                if let Some(slot) = self.history_recipient(&session_id, cx)
+                {
+                    slot.panel
+                        .update_chat(cx, |panel, cx| panel.load_older_history(result, cx));
                 }
             }
             Update::BoundedHistory { session_id, page } => {
-                for slot in &self.slots {
-                    if slot.panel.session_id(cx) == session_id {
-                        slot.panel
-                            .update_chat(cx, |panel, cx| panel.load_bounded_history(page, cx));
-                        break;
-                    }
+                if let Some(slot) = self.history_recipient(&session_id, cx)
+                {
+                    slot.panel
+                        .update_chat(cx, |panel, cx| panel.load_bounded_history(page, cx));
                 }
             }
             Update::RewoundHistory {
@@ -667,23 +672,18 @@ impl Workspace {
                 page,
                 bounded,
             } => {
-                for slot in &self.slots {
-                    if slot.panel.session_id(cx) == session_id {
-                        slot.panel.update_chat(cx, |panel, cx| {
-                            panel.replace_rewound_history(page, bounded, cx)
-                        });
-                        break;
-                    }
+                if let Some(slot) = self.history_recipient(&session_id, cx)
+                {
+                    slot.panel.update_chat(cx, |panel, cx| {
+                        panel.replace_rewound_history(page, bounded, cx)
+                    });
                 }
             }
             Update::BoundedHistoryPage { session_id, result } => {
-                for slot in &self.slots {
-                    if slot.panel.session_id(cx) == session_id {
-                        slot.panel.update_chat(cx, |panel, cx| {
-                            panel.load_bounded_history_page(result, cx)
-                        });
-                        break;
-                    }
+                if let Some(slot) = self.history_recipient(&session_id, cx)
+                {
+                    slot.panel
+                        .update_chat(cx, |panel, cx| panel.load_bounded_history_page(result, cx));
                 }
             }
             Update::HistoryImage {
@@ -691,12 +691,10 @@ impl Workspace {
                 key,
                 result,
             } => {
-                for slot in &self.slots {
-                    if slot.panel.session_id(cx) == session_id {
-                        slot.panel
-                            .update_chat(cx, |panel, cx| panel.load_history_image(key, result, cx));
-                        break;
-                    }
+                if let Some(slot) = self.history_recipient(&session_id, cx)
+                {
+                    slot.panel
+                        .update_chat(cx, |panel, cx| panel.load_history_image(key, result, cx));
                 }
             }
             Update::Event { session_id, event } => {
@@ -838,26 +836,23 @@ impl Workspace {
                 }
                 let swarm_tool_finished =
                     matches!(&event, jcode_sdk::ApiEvent::ToolDone { name, .. } if name == "swarm");
-                for slot in &self.slots {
-                    if slot.panel.session_id(cx) == session_id {
-                        slot.panel.update_chat(cx, |panel, cx| {
-                            panel.apply(&event, cx);
-                            if swarm_tool_finished {
-                                panel.refresh_local_pending_awaits(cx);
-                            }
-                        });
-                        if matches!(event, jcode_sdk::ApiEvent::TurnDone { .. })
-                            && let Some(panel) = slot.panel.read_chat(cx)
-                            && let Some(provider) = panel.provider.as_deref()
-                        {
-                            let id =
-                                accounts::credential_id(provider, panel.auth_method.as_deref());
-                            if self.recent_accounts.first() != Some(&id) {
-                                accounts::record_use(&mut self.recent_accounts, id);
-                                changed = true;
-                            }
+                if let Some(slot) = self.history_recipient(&session_id, cx)
+                {
+                    slot.panel.update_chat(cx, |panel, cx| {
+                        panel.apply(&event, cx);
+                        if swarm_tool_finished {
+                            panel.refresh_local_pending_awaits(cx);
                         }
-                        break;
+                    });
+                    if matches!(event, jcode_sdk::ApiEvent::TurnDone { .. })
+                        && let Some(panel) = slot.panel.read_chat(cx)
+                        && let Some(provider) = panel.provider.as_deref()
+                    {
+                        let id = accounts::credential_id(provider, panel.auth_method.as_deref());
+                        if self.recent_accounts.first() != Some(&id) {
+                            accounts::record_use(&mut self.recent_accounts, id);
+                            changed = true;
+                        }
                     }
                 }
                 return changed;

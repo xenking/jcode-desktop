@@ -3,6 +3,7 @@
 //! Only the address crosses the UI/snapshot boundary. SDK calls always receive
 //! the original remote ID, never its desktop namespace.
 
+pub(super) mod preview;
 pub(super) mod sessions;
 #[cfg(unix)]
 pub(super) mod transport;
@@ -28,6 +29,12 @@ pub fn remote_host(session_id: &str) -> Option<String> {
 /// machine's own id wrapped in the namespace that keeps it on that machine.
 pub fn remote_session_id(host: &str, session_id: &str) -> String {
     namespace(host, session_id)
+}
+
+/// Read the newest bounded page of a paired machine's session without attaching it.
+pub fn preview_paired_history(session_id: &str) -> Result<preview::PairedPreview, String> {
+    let transports = transport::RemoteTransports::default();
+    preview::preview_paired_history(session_id, |host| transports.connect(host))
 }
 
 pub fn session_address(session_id: &str) -> Option<(Option<String>, String)> {

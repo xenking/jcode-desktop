@@ -24,6 +24,85 @@ fn created(id: &str) -> jcode_sdk::SessionInfo {
 }
 
 #[gpui::test]
+fn history_reaches_live_panel_when_older_duplicate_is_closing(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
+        for id in [
+            "paired://0123456789abcdef0123456789abcdef/session_legacy",
+            "paired://0123456789abcdef0123456789abcdef/session_bounded",
+        ] {
+            workspace.push_test_panel(id, cx);
+            workspace.slots.last_mut().unwrap().closing = true;
+            workspace.push_test_panel(id, cx);
+        }
+        workspace
+    });
+    let message = || jcode_sdk::HistoryMessage {
+        attachments: Vec::new(),
+        response_stats: None,
+        timestamp_ms: None,
+        tool: None,
+        role: "user".into(),
+        content: "previous conversation".into(),
+    };
+    workspace.update(vcx, |workspace, cx| {
+        workspace.apply(
+            Update::History {
+                session_id: "paired://0123456789abcdef0123456789abcdef/session_legacy".into(),
+                messages: vec![message()],
+                images: vec![],
+            },
+            cx,
+        );
+        workspace.apply(
+            Update::BoundedHistory {
+                session_id: "paired://0123456789abcdef0123456789abcdef/session_bounded".into(),
+                page: jcode_sdk::HistoryPage {
+                    messages: vec![message()],
+                    images: vec![],
+                    before: None,
+                    prompt_offset: None,
+                },
+            },
+            cx,
+        );
+        workspace.apply(
+            Update::Event {
+                session_id: "paired://0123456789abcdef0123456789abcdef/session_legacy".into(),
+                event: jcode_sdk::ApiEvent::SessionRenamed {
+                    session_id: "paired://0123456789abcdef0123456789abcdef/session_legacy".into(),
+                    title: Some("Renamed".into()),
+                    display_title: "Renamed".into(),
+                },
+            },
+            cx,
+        );
+        assert_eq!(
+            workspace.slots[1].panel.read_chat(cx).unwrap().title_text(),
+            "Renamed"
+        );
+        assert_ne!(
+            workspace.slots[0].panel.read_chat(cx).unwrap().title_text(),
+            "Renamed"
+        );
+        for index in [1, 3] {
+            let panel = workspace.slots[index].panel.read_chat(cx).unwrap();
+            assert!(panel.history_loaded());
+            assert!(panel.has_history());
+        }
+        for index in [0, 2] {
+            assert!(
+                !workspace.slots[index]
+                    .panel
+                    .read_chat(cx)
+                    .unwrap()
+                    .history_loaded()
+            );
+        }
+    });
+}
+
+#[gpui::test]
 fn startup_draft_accepts_typing_before_connection_and_promotes_in_place(
     cx: &mut gpui::TestAppContext,
 ) {
