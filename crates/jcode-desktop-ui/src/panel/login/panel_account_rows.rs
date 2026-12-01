@@ -375,13 +375,21 @@ impl AccountRowView<'_> {
         }
         // Meters sit on their own line inside the text column. Beside the
         // name they overlapped the plan and reset chips on narrow panels.
-        if !row.limits.is_empty() {
+        if !row.limits.is_empty() || row.credit.is_some() {
             let mut meters = div().flex().items_center().gap_4().w_full().pt(px(2.));
             // OpenCode reports three windows (rolling, weekly, monthly); every
             // reported one stays visible rather than silently dropping the
             // monthly cap.
             for limit in row.limits.iter().take(3) {
                 meters = meters.child(limit_meter(limit));
+            }
+            if let Some(credit) = &row.credit {
+                meters = meters.child(super::meter::credit_meter_compact(
+                    format!("login-credit-{key}"),
+                    format!("login-credit-bar-{key}"),
+                    credit,
+                    theme,
+                ));
             }
             text = text.child(meters);
         }

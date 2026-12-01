@@ -82,7 +82,10 @@ fn limit_cell(
 fn credits_line(account_id: &str, login: usize, credits: &Credits) -> gpui::Div {
     let id = account_id.to_owned();
     let text = if credits.known {
-        format!("credits · {}", credits.summary)
+        match credits.reset_label() {
+            Some(reset) => format!("credits · {} · {reset}", credits.summary),
+            None => format!("credits · {}", credits.summary),
+        }
     } else {
         "credits · unknown".to_owned()
     };

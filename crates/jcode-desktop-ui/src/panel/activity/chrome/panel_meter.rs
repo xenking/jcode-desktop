@@ -174,3 +174,50 @@ pub(crate) fn usage_bar(
                 .bg(ink),
         )
 }
+
+/// Ink for a credit or budget bar: the quota windows' ramp, so a nearly spent
+/// budget reads as urgently as a nearly spent window.
+pub(crate) fn credit_color(meter: &crate::accounts::CreditMeter, theme: &Palette) -> gpui::Rgba {
+    crate::account_status::usage_color(credit_percent(meter), theme)
+}
+
+pub(crate) fn credit_percent(meter: &crate::accounts::CreditMeter) -> f32 {
+    (meter.fraction * 100.).clamp(0., 100.)
+}
+
+/// A credit or budget account drawn like a quota window: the amount and its
+/// reset above a thin bar. `row` and `bar` are the debug selectors.
+pub(crate) fn credit_meter_compact(
+    row: String,
+    bar: String,
+    meter: &crate::accounts::CreditMeter,
+    theme: &Palette,
+) -> gpui::Div {
+    let caption = match &meter.reset {
+        Some(reset) => format!("{} · {reset}", meter.reading),
+        None => meter.reading.clone(),
+    };
+    div()
+        .debug_selector(move || row.clone())
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .flex_1()
+        .min_w(px(160.))
+        .max_w(px(320.))
+        .child(
+            div()
+                .text_size(px(10.))
+                .text_color(theme.TEXT_DIM)
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(caption),
+        )
+        .child(usage_bar(
+            bar,
+            credit_percent(meter),
+            credit_color(meter, theme),
+            theme,
+        ))
+}

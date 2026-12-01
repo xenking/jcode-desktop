@@ -74,6 +74,8 @@ pub(super) struct AccountRow {
     pub status: ConnectionStatus,
     pub has_labelled_keys: bool,
     pub limits: Vec<UsageLimit>,
+    /// Credit or budget spend as a bar, for a login paid in credits.
+    pub credit: Option<crate::accounts::CreditMeter>,
     pub usage: Option<String>,
     pub plan: Option<String>,
     /// Banked usage resets this login holds (OpenAI) or a Claude session reset.
@@ -288,6 +290,9 @@ pub(super) fn build_rows(
                 _ => Vec::new(),
             };
             let (usage, plan) = report.map(usage_summary).unwrap_or_default();
+            let credit = report
+                .and_then(|report| report.credits.as_ref())
+                .and_then(crate::accounts::Credits::meter);
             let error = if split_keys {
                 None
             } else {
@@ -314,6 +319,7 @@ pub(super) fn build_rows(
                 },
                 has_labelled_keys: split_keys,
                 limits,
+                credit,
                 usage,
                 plan,
                 banked,
@@ -397,6 +403,7 @@ fn credit_only_usage_confirms_connection_but_cached_or_failed_usage_does_not() {
             summary: "$194.13 left".into(),
             used_fraction: Some(0.35),
             resets_at: None,
+            resets_estimated: false,
             used: None,
             limit: None,
             balance: None,
@@ -620,14 +627,28 @@ pub(super) fn offline_data() -> AccountsData {
                         ],
                         "120000 input tokens, $4.2000",
                     ),
-                    report(
-                        "openai-fox",
-                        vec![
-                            limit("5-hour window", 8., "4h 2m"),
-                            limit("7-day window", 21., "5d"),
-                        ],
-                        "No recorded usage",
-                    ),
+                    // A workspace seat: plan windows and a monthly credit cap.
+                    UsageReport {
+                        credits: Some(crate::accounts::Credits {
+                            known: true,
+                            summary: "48031.65 credits left · 1968.35 of 50000 credits used".into(),
+                            used_fraction: Some(1968.35 / 50000.),
+                            balance: Some(48031.65),
+                            used: Some(1968.35),
+                            limit: Some(50000.),
+                            unit: Some(jcode_base::usage::CreditUnit::Credits),
+                            resets_at: Some("2999-01-01T00:00:00Z".into()),
+                            resets_estimated: false,
+                        }),
+                        ..report(
+                            "openai-fox",
+                            vec![
+                                limit("5-hour window", 8., "4h 2m"),
+                                limit("7-day window", 21., "5d"),
+                            ],
+                            "No recorded usage",
+                        )
+                    },
                 ],
             ),
             account(
@@ -1144,7 +1165,7 @@ mod tests {
         assert_eq!(otter.plan.as_deref(), Some("plus"));
         assert_eq!(
             rows[1].usage.as_deref(),
-            Some("today $0.00 · lifetime $84.10 (est.)")
+            Some("48031.65 credits left · 1968.35 of 50000 credits used · today $0.00 · lifetime $84.10 (est.)")
         );
         assert_eq!(
             rows[2].usage.as_deref(),
@@ -1152,6 +1173,10 @@ mod tests {
         );
         // One Claude login: its single report is attributed to it.
         assert_eq!(rows[3].limits.len(), 2);
+        // The workspace seat's credit cap is a bar, the plain login has none.
+        let fox = rows[1].credit.as_ref().expect("credit meter");
+        assert!((fox.fraction - 1968.35 / 50000.).abs() < 1e-4);
+        assert!(rows[0].credit.is_none());
 
         let groups = group_rows(rows, &data.pool);
         let pooled: Vec<_> = groups.pooled.iter().map(|r| r.key.as_str()).collect();
@@ -1376,6 +1401,23 @@ mod tests {
         });
     }
 
+    /// Every login paid in credits draws a bar with its spend and reset, not
+    /// only a line of text.
+    #[gpui::test]
+    fn credit_logins_draw_a_usage_bar(cx: &mut gpui::TestAppContext) {
+        let (_panel, vcx) = cx.add_window_view(|_, cx| {
+            Panel::new_accounts("credit-bar-test", None, crate::harness::spawn_inert(), cx)
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("login-credit-openai:openai-fox").is_some());
+        let bar = vcx
+            .debug_bounds("login-credit-bar-openai:openai-fox")
+            .expect("the workspace seat's credit bar");
+        assert!(bar.size.width > px(0.) && bar.size.height > px(0.));
+        // A login with no credit allowance draws no credit bar.
+        assert!(vcx.debug_bounds("login-credit-bar-openai:openai-otter").is_none());
+    }
+
     #[gpui::test]
     fn banked_resets_show_per_login_and_click_only_requests_review(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| {
@@ -1509,6 +1551,7 @@ mod tests {
             summary: "45001.54 credits left".into(),
             used_fraction: None,
             resets_at: None,
+            resets_estimated: false,
             used: None,
             limit: None,
             balance: None,
@@ -1555,6 +1598,7 @@ mod tests {
             summary: "unknown".into(),
             used_fraction: None,
             resets_at: None,
+            resets_estimated: false,
             used: None,
             limit: None,
             balance: None,

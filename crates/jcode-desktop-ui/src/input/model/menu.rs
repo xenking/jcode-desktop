@@ -526,11 +526,19 @@ pub(crate) struct RouteQuota {
     /// Credit summary, balance or spend, only when no window is reported.
     pub money: Option<String>,
     pub billing_reset: Option<String>,
+    /// Credit or budget spend against its allowance, drawn as a bar like a
+    /// quota window. When present it carries the amount and the reset, so
+    /// `money` and `billing_reset` are not drawn beside it.
+    pub credit: Option<crate::accounts::CreditMeter>,
 }
 
 impl RouteQuota {
     pub(crate) fn is_empty(&self) -> bool {
-        self.windows.is_empty() && self.banked_resets == 0 && self.money.is_none() && self.billing_reset.is_none()
+        self.windows.is_empty()
+            && self.banked_resets == 0
+            && self.money.is_none()
+            && self.billing_reset.is_none()
+            && self.credit.is_none()
     }
 }
 
@@ -635,11 +643,18 @@ pub(crate) fn route_quota_for_account(
     let billing_reset = if credit_billed {
         report.and_then(|report| report.credits.as_ref()).and_then(|credits| credits.resets_at.clone())
     } else { None };
+    // A subscription with plan windows keeps its windows. Only an account paid
+    // in credits, or one with no window to show, draws its allowance as a bar.
+    let credit = report
+        .and_then(|report| report.credits.as_ref())
+        .and_then(crate::accounts::Credits::meter)
+        .filter(|_| credit_billed || windows.is_empty());
     RouteQuota {
         windows,
         banked_resets,
         money,
         billing_reset,
+        credit,
     }
 }
 
@@ -1003,6 +1018,7 @@ mod tests {
             summary: "on-demand $12.00 of $50.00".into(),
             used_fraction: None,
             resets_at: None,
+            resets_estimated: false,
             used: None,
             limit: None,
             balance: None,
@@ -1014,6 +1030,7 @@ mod tests {
             summary: "450 credits left".into(),
             used_fraction: None,
             resets_at: None,
+            resets_estimated: false,
             used: None,
             limit: None,
             balance: None,
@@ -1065,6 +1082,34 @@ mod tests {
         assert_eq!(cursor.billing_reset.as_deref(), Some("2026-12-01T00:00:00Z"));
         assert_eq!(route_quota_for_account(&accounts, "Cursor", "cursor", Some("cursor")), cursor);
         assert!(route_quota_for_account(&accounts, "Cursor", "cursor", Some("other")).is_empty());
+    }
+
+    #[test]
+    fn credit_accounts_carry_a_bar_with_their_amount_and_reset() {
+        let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"openai","status":"available"},{"id":"cursor","status":"available"}]}"#).unwrap();
+        crate::accounts::merge_usage_for_tests(&mut accounts, r#"{"providers":[
+            {"provider_name":"OpenAI (ChatGPT)","account":{"label":"business","display_name":"Business","kind":"credits","active":true},"limits":[],"credits":{"state":"known","unit":"credits","balance":48031.65,"used":1968.35,"limit":50000,"summary":"48031.65 credits left · 1968.35 of 50000 credits used"}},
+            {"provider_name":"Cursor Team","account":{"label":"work","display_name":"Team","kind":"subscription","active":true},"limits":[],"credits":{"state":"known","unit":"usd","used":59.78,"limit":700,"summary":"$59.78 of $700.00 used","resets_at":"2999-01-01T00:00:00Z"}}
+        ]}"#);
+        let cursor = route_quota(&accounts, "Cursor", "cursor").credit.expect("cursor bar");
+        assert!((cursor.fraction - 59.78 / 700.).abs() < 1e-4);
+        assert_eq!(cursor.reading, "$59.78 of $700.00 used");
+        assert!(cursor.reset.as_deref().is_some_and(|reset| reset.starts_with("resets in ")));
+        // A balance that states no reset still gets its bar, just no countdown.
+        let business = route_quota(&accounts, "OpenAI", "openai-oauth").credit.expect("business bar");
+        assert!((business.fraction - 1968.35 / 50000.).abs() < 1e-4);
+        assert_eq!(business.reset, None);
+    }
+
+    #[test]
+    fn a_balance_with_no_allowance_has_no_bar_to_fill() {
+        let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"openai","status":"available"}]}"#).unwrap();
+        crate::accounts::merge_usage_for_tests(&mut accounts, r#"{"providers":[
+            {"provider_name":"OpenAI (ChatGPT)","account":{"label":"business","display_name":"Business","kind":"credits","active":true},"limits":[],"credits":{"state":"known","unit":"credits","balance":450,"summary":"450 credits left"}}
+        ]}"#);
+        let quota = route_quota(&accounts, "OpenAI", "openai-oauth");
+        assert_eq!(quota.credit, None);
+        assert_eq!(quota.money.as_deref(), Some("450 credits left"));
     }
 
     #[test]

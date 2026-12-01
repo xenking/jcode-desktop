@@ -1,5 +1,7 @@
 //! Compact, truthful context and credential quota meters for the session footer.
-use super::meter::{MeterIds, MeterTooltip, RowsTooltip, meter_card, meter_row};
+use super::meter::{
+    MeterIds, MeterTooltip, RowsTooltip, credit_color, credit_percent, meter_card, meter_row,
+};
 use super::*;
 pub(crate) use crate::account_status::StatusAccounts;
 use crate::account_status::{configured_usage_reading, usage_color, usage_reading};
@@ -23,6 +25,8 @@ pub(crate) struct LimitsTooltip {
     pub(crate) icon: Option<String>,
     pub(crate) method: String,
     pub(crate) summary: LimitsSummary,
+    /// Credit or budget spend as a bar, under the reading lines.
+    pub(crate) credit: Option<crate::accounts::CreditMeter>,
     pub(crate) notes: Vec<String>,
 }
 
@@ -70,6 +74,23 @@ impl Render for LimitsTooltip {
                     .child(self.method.clone()),
             )
             .children(body)
+            .children(self.credit.as_ref().map(|credit| {
+                meter_row(
+                    MeterIds {
+                        row: "panel-credit-meter".into(),
+                        value: "panel-credit-meter-value".into(),
+                        bar: "panel-credit-meter-bar".into(),
+                    },
+                    "Credits".into(),
+                    format!("{:.0}% used", credit_percent(credit)),
+                    Some((credit_percent(credit), credit_color(credit, theme))),
+                    Some(match &credit.reset {
+                        Some(reset) => format!("{} · {reset}", credit.reading),
+                        None => credit.reading.clone(),
+                    }),
+                    theme,
+                )
+            }))
             .children(
                 self.notes
                     .iter()
@@ -179,7 +200,8 @@ pub(crate) fn banked_reset_label(reset: &crate::accounts::BankedReset) -> String
 }
 
 /// `Billing cycle resets in 30d 18h (2027-01-01)`, never the provider's raw timestamp.
-pub(crate) fn billing_cycle_note(reset: &str) -> String {
+pub(crate) fn billing_cycle_note(reset: &str, estimated: bool) -> String {
+    let approx = if estimated { "~" } else { "" };
     let date = reset
         .get(..10)
         .filter(|date| date.as_bytes()[4] == b'-' && date.as_bytes()[7] == b'-')
@@ -188,7 +210,7 @@ pub(crate) fn billing_cycle_note(reset: &str) -> String {
     match jcode_base::usage::format_reset_time(reset).as_str() {
         "now" => format!("Billing cycle resets now{date}"),
         left if left == reset => format!("Billing cycle resets {reset}"),
-        left => format!("Billing cycle resets in {left}{date}"),
+        left => format!("Billing cycle resets in {approx}{left}{date}"),
     }
 }
 
@@ -214,8 +236,19 @@ pub(crate) fn quota_card(account: &Account, chip: &QuotaChip) -> LimitsTooltip {
         LimitsSummary::Details(chip.detail.clone())
     };
     let mut notes = Vec::new();
-    if credit_billed && let Some(reset) = report.and_then(|r| r.credits.as_ref()).and_then(|c| c.resets_at.as_deref()) {
-        notes.push(billing_cycle_note(reset));
+    let mut credit = report
+        .and_then(|r| r.credits.as_ref())
+        .and_then(crate::accounts::Credits::meter)
+        .filter(|_| credit_billed || limits.iter().all(|limit| !limit.usage_percent.is_finite()));
+    if credit_billed
+        && let Some(credits) = report.and_then(|r| r.credits.as_ref())
+        && let Some(reset) = credits.resets_at.as_deref()
+    {
+        notes.push(billing_cycle_note(reset, credits.resets_estimated));
+        // The note states the reset with its date, so the bar need not repeat it.
+        if let Some(credit) = credit.as_mut() {
+            credit.reset = None;
+        }
     }
     if !credit_billed && !limits.is_empty()
         && let Some(credits) = report
@@ -238,6 +271,7 @@ pub(crate) fn quota_card(account: &Account, chip: &QuotaChip) -> LimitsTooltip {
         icon: None,
         method,
         summary,
+        credit,
         notes,
     }
 }
@@ -949,6 +983,9 @@ mod tests {
             ])
         );
         assert!(card.notes.iter().any(|note| note == "Billing cycle resets now (2026-12-01)"));
+        let bar = card.credit.as_ref().expect("a credit-billed card draws a bar");
+        assert!((bar.fraction - 125.5 / 2500.).abs() < 1e-4);
+        assert_eq!(bar.reset, None, "the note states the reset, with its date");
         let cursor = quota_card(&accounts[1], &chips[2]);
         assert_eq!(
             cursor.summary,

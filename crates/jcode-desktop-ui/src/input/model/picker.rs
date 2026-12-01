@@ -1488,11 +1488,56 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
                 format!("↻ {count} resets")
             })
         }))
+        .children(quota.credit.as_ref().map(|credit| header_credit(index, credit, theme)))
         .children(
             quota
                 .money
                 .clone()
+                .filter(|_| quota.credit.is_none())
                 .map(|money| div().text_color(theme.TEXT_DIM).child(money)),
         )
-        .children(quota.billing_reset.as_ref().map(|reset| div().text_color(theme.TEXT_FAINT).child(crate::panel::usage::billing_cycle_note(reset))))
+        .children(
+            quota
+                .billing_reset
+                .as_ref()
+                .filter(|_| quota.credit.is_none())
+                .map(|reset| {
+                    div()
+                        .text_color(theme.TEXT_FAINT)
+                        .child(crate::panel::usage::billing_cycle_note(reset, false))
+                }),
+        )
+}
+
+/// A credit or budget account beside its provider header, drawn like a quota
+/// window: the amount spent of the allowance, a thin bar, and the reset.
+fn header_credit(index: usize, credit: &crate::accounts::CreditMeter, theme: &crate::theme::Palette) -> gpui::Div {
+    let color = crate::panel::meter::credit_color(credit, theme);
+    div()
+        .debug_selector(move || format!("model-picker-credit-{index}"))
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .child(
+            div()
+                .w(px(44.))
+                .h(px(4.))
+                .rounded_full()
+                .overflow_hidden()
+                .bg(theme.INLINE_CODE_BG)
+                .debug_selector(move || format!("model-picker-credit-bar-{index}"))
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative(crate::panel::meter::credit_percent(credit) / 100.))
+                        .rounded_full()
+                        .bg(color),
+                ),
+        )
+        .child(div().text_color(color).child(credit.reading.clone()))
+        .children(credit.reset.clone().map(|reset| {
+            div()
+                .text_color(theme.TEXT_FAINT)
+                .child(format!("· {reset}"))
+        }))
 }

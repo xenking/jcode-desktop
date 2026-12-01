@@ -123,9 +123,46 @@ pub struct Credits {
     pub unit: Option<jcode_base::usage::CreditUnit>,
     /// Provider-reported billing-period end in RFC3339, if known.
     pub resets_at: Option<String>,
+    /// `resets_at` is the usual cycle boundary, not a date the provider stated.
+    pub resets_estimated: bool,
+}
+
+/// What a usage bar needs to draw a credit or budget account like a quota
+/// window: how full it is, the amount in words, and when the cycle resets.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CreditMeter {
+    /// Share of the allowance spent, 0 to 1.
+    pub fraction: f32,
+    /// `$59.78 of $700.00 used`.
+    pub reading: String,
+    /// `resets in 30d 11h`, or `resets in ~12d 3h` when the date is an estimate.
+    pub reset: Option<String>,
 }
 
 impl Credits {
+    /// A bar only exists when both spend and allowance are stated: a balance
+    /// with no total, or spend with no cap, has nothing to be a fraction of.
+    pub fn meter(&self) -> Option<CreditMeter> {
+        Some(CreditMeter {
+            fraction: self.used_fraction.filter(|_| self.known)?,
+            reading: self.cycle_summary()?,
+            reset: self.reset_label(),
+        })
+    }
+
+    /// The cycle end, in the words a quota window uses for its reset.
+    pub fn reset_label(&self) -> Option<String> {
+        let at = self.resets_at.as_deref()?;
+        let left = jcode_base::usage::format_reset_time(at);
+        // An unparsable timestamp comes back unchanged. It is not a countdown.
+        Some(match left.as_str() {
+            "now" => "resets now".to_owned(),
+            left if left == at => return None,
+            left if self.resets_estimated => format!("resets in ~{left}"),
+            left => format!("resets in {left}"),
+        })
+    }
+
     pub fn cycle_summary(&self) -> Option<String> {
         let (used, limit) = self.used.zip(self.limit)?;
         if !self.known || !used.is_finite() || !limit.is_finite() || limit <= 0.0 { return None; }
@@ -160,6 +197,10 @@ impl Credits {
                 .get("resets_at")
                 .and_then(|value| value.as_str())
                 .map(str::to_owned),
+            resets_estimated: value
+                .get("resets_estimated")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false),
         })
     }
 }
@@ -620,14 +661,15 @@ pub fn spawn() -> Feed {
                     UsageReport {
                         identity: login("claude-panda", "ent · Enterprise", LoginKind::Credits, false),
                         credits: Some(Credits {
-                            known: false,
-                            summary: "unknown".into(),
-                            used_fraction: None,
-                            balance: None,
-                            used: None,
-                            limit: None,
-                            unit: None,
-                            resets_at: None,
+                            known: true,
+                            summary: "$130.05 left · $19.95 of $150.00 used".into(),
+                            used_fraction: Some(0.133),
+                            balance: Some(130.05),
+                            used: Some(19.95),
+                            limit: Some(150.0),
+                            unit: Some(jcode_base::usage::CreditUnit::Usd),
+                            resets_at: Some("2999-01-01T00:00:00Z".into()),
+                            resets_estimated: true,
                         }),
                         provider_name: "Anthropic - ent · Enterprise".into(),
                         account_label: Some("claude-panda".into()),
@@ -942,6 +984,7 @@ pub fn from_remote_usage(
                 limit: credits.limit,
                 unit: Some(credits.unit),
                 resets_at: credits.resets_at,
+                resets_estimated: credits.resets_estimated,
             });
             let existing = label.as_ref().and_then(|label| {
                 account
@@ -1398,6 +1441,45 @@ mod tests {
                 .summary
                 .contains("75")
         );
+    }
+
+    fn credits(used: Option<f64>, limit: Option<f64>, resets_at: Option<&str>, estimated: bool) -> Credits {
+        let json = serde_json::json!({
+            "state": "known", "unit": "usd", "summary": "x",
+            "used": used, "limit": limit, "resets_at": resets_at, "resets_estimated": estimated,
+        });
+        Credits::parse(&json).expect("credits")
+    }
+
+    #[test]
+    fn a_credit_account_with_spend_and_allowance_has_a_bar_and_a_reset() {
+        let meter = credits(Some(59.78), Some(700.0), Some("2999-01-01T00:00:00Z"), false)
+            .meter()
+            .expect("meter");
+        assert!((meter.fraction - 59.78 / 700.0).abs() < 1e-4);
+        assert_eq!(meter.reading, "$59.78 of $700.00 used");
+        let reset = meter.reset.expect("reset");
+        assert!(reset.starts_with("resets in ") && !reset.contains('~'), "{reset}");
+    }
+
+    #[test]
+    fn an_estimated_reset_is_marked_approximate() {
+        let meter = credits(Some(19.95), Some(150.0), Some("2999-01-01T00:00:00Z"), true)
+            .meter()
+            .expect("meter");
+        assert!(meter.reset.expect("reset").starts_with("resets in ~"));
+    }
+
+    #[test]
+    fn spend_without_an_allowance_or_an_unreadable_reset_has_no_bar_or_countdown() {
+        assert_eq!(credits(Some(5.0), None, None, false).meter(), None);
+        assert_eq!(credits(None, Some(10.0), None, false).meter(), None);
+        let no_reset = credits(Some(5.0), Some(10.0), Some("soon"), false).meter().unwrap();
+        assert_eq!(no_reset.reset, None);
+        let passed = credits(Some(5.0), Some(10.0), Some("2020-01-01T00:00:00Z"), false)
+            .meter()
+            .unwrap();
+        assert_eq!(passed.reset.as_deref(), Some("resets now"));
     }
 
     #[test]

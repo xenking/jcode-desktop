@@ -403,6 +403,75 @@ fn headers_show_quota_and_the_highlighted_row_offers_effort(cx: &mut gpui::TestA
     );
 }
 
+/// A credit-billed account (Cursor's billing cycle) draws a usage bar with the
+/// amount spent and the reset, like a quota window, not a line of text.
+#[gpui::test]
+fn credit_billed_headers_draw_a_bar_with_amount_and_reset(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(crate::panel::usage::StatusAccounts(vec![
+            crate::accounts::Account {
+                id: "cursor".into(),
+                display_name: "Cursor".into(),
+                status: "available".into(),
+                auth_kind: "OAuth".into(),
+                method: String::new(),
+                limits: Vec::new(),
+                usage_reports: vec![crate::accounts::UsageReport {
+                    identity: None,
+                    credits: Some(crate::accounts::Credits {
+                        known: true,
+                        summary: "$59.78 of $700.00 used".into(),
+                        used_fraction: Some(59.78 / 700.),
+                        balance: Some(640.22),
+                        used: Some(59.78),
+                        limit: Some(700.),
+                        unit: Some(jcode_base::usage::CreditUnit::Usd),
+                        resets_at: Some("2999-01-01T00:00:00Z".into()),
+                        resets_estimated: false,
+                    }),
+                    provider_name: "Cursor Team".into(),
+                    account_label: None,
+                    limits: Vec::new(),
+                    extra_info: Vec::new(),
+                    banked_reset: None,
+                }],
+            },
+        ]))
+    });
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        let route = jcode_sdk::ModelRouteInfo {
+            account: None,
+            icon: None,
+            speed_options: Vec::new(),
+            reasoning_efforts: None,
+            model: "composer-2".into(),
+            provider: "Cursor".into(),
+            api_method: "cursor".into(),
+            available: true,
+            detail: String::new(),
+            usage: None,
+        };
+        input.set_model_routes(Vec::new(), &[route], None, cx);
+        input.set_content("/model ".into(), cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("model-picker-credit-0").is_some(),
+        "credit meter beside the header"
+    );
+    let bar = vcx
+        .debug_bounds("model-picker-credit-bar-0")
+        .expect("the usage bar of a credit-billed account");
+    assert!(bar.size.width > px(0.) && bar.size.height > px(0.));
+}
+
 fn account_routes() -> Vec<jcode_sdk::ModelRouteInfo> {
     ["claude-otter", "claude-fox", "claude-panda"]
         .into_iter()
