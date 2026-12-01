@@ -318,7 +318,7 @@ impl Discover {
             host: Some(self.host.clone()),
             session_id: String::new(),
         };
-        let mut todo_versions = HashMap::<String, jcode_sdk::SessionInfo>::new();
+        let mut todo_versions = HashMap::<String, (jcode_sdk::SessionInfo, Instant)>::new();
         let mut generation = self.connection_generation.load(Ordering::Acquire);
         while !self.stop.load(Ordering::Acquire) {
             let current_generation = self.connection_generation.load(Ordering::Acquire);
@@ -395,7 +395,15 @@ impl Discover {
                         || session.swarm_status.as_deref().is_some_and(|status| {
                             matches!(status, "active" | "running" | "working")
                         });
-                    if !active && todo_versions.get(&session.session_id) == Some(&session) {
+                    // Todo files can change without changing the session catalog record.
+                    if !active
+                        && todo_versions.get(&session.session_id).is_some_and(
+                            |(version, read_at)| {
+                                version == &session
+                                    && read_at.elapsed() < self.every.saturating_mul(3)
+                            },
+                        )
+                    {
                         continue;
                     }
                     if let Ok(snapshot) = client.todo_state(&session.session_id) {
@@ -427,7 +435,7 @@ impl Discover {
                         {
                             return;
                         }
-                        todo_versions.insert(session.session_id.clone(), session);
+                        todo_versions.insert(session.session_id.clone(), (session, Instant::now()));
                     }
                 }
             }

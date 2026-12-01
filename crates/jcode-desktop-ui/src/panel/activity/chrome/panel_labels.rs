@@ -19,7 +19,7 @@ pub(super) fn role_of(item: &Item) -> Option<&'static str> {
         Item::User(_) => Some("you"),
         Item::Tool {
             name, done: true, ..
-        } if name == "ask" => Some("you"),
+        } if name == "ask" && classify::blocked_question(item).is_none() => Some("you"),
         Item::Assistant(_) | Item::AssistantOutput { .. } => Some("jcode"),
         Item::AgentMessage { .. }
         | Item::SideQuestion(_)

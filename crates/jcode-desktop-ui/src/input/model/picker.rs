@@ -1494,5 +1494,5 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
                 .clone()
                 .map(|money| div().text_color(theme.TEXT_DIM).child(money)),
         )
-        .children(quota.billing_reset.as_ref().map(|reset| div().text_color(theme.TEXT_FAINT).child(format!("Billing cycle ends {reset}"))))
+        .children(quota.billing_reset.as_ref().map(|reset| div().text_color(theme.TEXT_FAINT).child(crate::panel::usage::billing_cycle_note(reset))))
 }

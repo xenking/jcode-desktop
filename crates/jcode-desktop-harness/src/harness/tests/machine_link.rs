@@ -36,6 +36,7 @@ pub(super) struct FakeDaemon {
     refusing: Arc<AtomicBool>,
     todo_enabled: Arc<AtomicBool>,
     todo_reads: Arc<AtomicUsize>,
+    todo_completed: Arc<AtomicBool>,
     session_version: Arc<AtomicUsize>,
     /// What `list_sessions` answers; `None` cuts the connection instead, as a
     /// daemon whose list request dies does.
@@ -74,6 +75,7 @@ impl FakeDaemon {
             refusing: Arc::default(),
             todo_enabled: Arc::default(),
             todo_reads: Arc::default(),
+            todo_completed: Arc::default(),
             session_version: Arc::default(),
             sessions: Arc::new(Mutex::new(Some(Vec::new()))),
         }
@@ -246,7 +248,7 @@ impl FakeDaemon {
                     self.todo_reads.fetch_add(1, Ordering::AcqRel);
                     let state = serde_json::from_value(json!({
                         "session_id": session_id,
-                        "todos": [{"id": "1", "content": "remote task", "status": "pending", "priority": "high"}]
+                        "todos": [{"id": "1", "content": "remote task", "status": if self.todo_completed.load(Ordering::Acquire) { "completed" } else { "pending" }, "priority": "high"}]
                     })).unwrap();
                     reply(ApiEvent::TodoState { session_id, state });
                 }
@@ -478,7 +480,7 @@ fn machine_discovery_delivers_namespaced_worker_facts_and_checklists() {
     daemon.todo_enabled.store(true, Ordering::Release);
     daemon.set_sessions(Some(vec!["session_fox_123_deadbeef"]));
     let (links, updates) = links();
-    let mut links = links.discovering_every(Duration::from_millis(40));
+    let mut links = links.discovering_every(Duration::from_millis(100));
     attach(&mut links, Some(PAIRED), &daemon);
     let id = "paired://eae8d012243d4dc59adf08618e8439a6/session_fox_123_deadbeef";
     let Update::MachineWorkerFacts { host, workers } = next(&updates, "worker facts", |update| {
@@ -537,6 +539,41 @@ fn machine_discovery_delivers_namespaced_worker_facts_and_checklists() {
         matches!(update, Update::RemoteCatalogTodo { .. }).then_some(update)
     });
     assert!(daemon.todo_reads.load(Ordering::Acquire) > before_failure);
+}
+
+#[test]
+fn idle_remote_checklist_refreshes_without_a_session_catalog_change() {
+    let daemon = FakeDaemon::new(true);
+    daemon.todo_enabled.store(true, Ordering::Release);
+    daemon.set_sessions(Some(vec!["session_fox_123_deadbeef"]));
+    let (links, updates) = links();
+    let mut links = links.discovering_every(Duration::from_millis(40));
+    attach(&mut links, Some(PAIRED), &daemon);
+    next(&updates, "initial checklist", |update| {
+        matches!(update, Update::RemoteCatalogTodo { .. }).then_some(update)
+    });
+    daemon.todo_completed.store(true, Ordering::Release);
+    let update = next(
+        &updates,
+        "changed checklist with unchanged session",
+        |update| match &update {
+            Update::RemoteCatalogTodo { rows, .. }
+                if rows
+                    .first()
+                    .is_some_and(|(_, status)| status == "completed") =>
+            {
+                Some(update)
+            }
+            _ => None,
+        },
+    );
+    assert!(matches!(
+        update,
+        Update::RemoteCatalogTodo {
+            unfinished: None,
+            ..
+        }
+    ));
 }
 
 #[test]

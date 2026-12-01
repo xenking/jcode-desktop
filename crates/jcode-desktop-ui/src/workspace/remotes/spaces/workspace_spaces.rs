@@ -413,6 +413,30 @@ mod tests {
     }
 
     #[gpui::test]
+    fn work_catalog_draws_its_worker_and_todo_without_opening_the_session(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) = sectioned_workspace(cx, &["WORK"]);
+        let target = bounds(vcx, format!("space-workspace-{ROWS_PER_SPACE}")).unwrap();
+        vcx.simulate_click(target.center(), Default::default());
+        let root = workspace.update(vcx, |w,cx| {
+            let host = w.remotes.paired[0].host();
+            let root = harness::remote_session_id(&host,"session_tigress_123_deadbeef");
+            let child = harness::remote_session_id(&host,"session_fox_456_deadbeef");
+            let sessions = serde_json::from_value(serde_json::json!([
+                {"session_id":root,"title":"Coordinator","status":"active","user_connected":true,"working_dir":"/work"},
+                {"session_id":child,"parent_session_id":root,"status":"active","swarm_status":"running","working_dir":"/work"}
+            ])).unwrap();
+            w.apply(Update::MachineSessions {host, result:Ok(sessions)},cx);
+            w.apply(Update::RemoteCatalogTodo { session_id:root.clone(), rows:vec![("check".into(),"pending".into())],unfinished:None },cx);
+            root
+        });
+        vcx.run_until_parked();
+        let index = workspace.read_with(vcx, |w,_| w.sidebar_session_layout.iter().position(|row| row.session_id == root)).expect("coordinator row");
+        assert!(bounds(vcx,format!("sidebar-worker-{index}-0")).is_some());
+        assert!(bounds(vcx,format!("sidebar-todos-{index}")).is_some());
+        assert!(vcx.debug_bounds("remote-quota-no-report").is_some());
+    }
+
+    #[gpui::test]
     fn account_footer_names_the_selected_paired_workspace_even_when_empty(
         cx: &mut gpui::TestAppContext,
     ) {

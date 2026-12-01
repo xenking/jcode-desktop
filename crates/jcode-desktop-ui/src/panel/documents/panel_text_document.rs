@@ -258,6 +258,11 @@ fn segments_with_regions(
             ask,
             ..
         } => {
+            if let Some(reason) = classify::blocked_question(item) {
+                push(format!("blocked-ask-heading-{index}"), "Question blocked before display".into());
+                if !display.screenshot_mode { push(format!("blocked-ask-{index}"), reason.to_owned()); }
+                return result;
+            }
             if name == "ask" && *done {
                 return super::decision::selection_segments(
                     index,

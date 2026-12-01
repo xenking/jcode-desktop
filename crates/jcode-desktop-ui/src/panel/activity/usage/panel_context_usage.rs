@@ -41,7 +41,7 @@ impl ContextDisplay {
     pub(super) fn percent(&self) -> Option<f32> {
         self.meter
             .occupied_tokens
-            .zip(self.threshold())
+            .zip(self.scale())
             .map(|(used, threshold)| (used as f64 / threshold as f64 * 100.) as f32)
     }
 
@@ -54,7 +54,7 @@ impl ContextDisplay {
             };
             format!("{prefix}{}", format_context_tokens(used))
         });
-        match (occupied, self.threshold()) {
+        match (occupied, self.scale()) {
             (Some(used), Some(threshold)) => {
                 format!("{used} / {}", format_context_tokens(threshold))
             }
@@ -62,6 +62,21 @@ impl ContextDisplay {
             (Some(used), None) => used,
             (None, None) => "Unknown".into(),
         }
+    }
+
+    pub(super) fn pill_label(&self) -> String {
+        if let Some(percent) = self.percent() { return format!("{percent:.0}%"); }
+        if self.meter.occupied_tokens.is_some() { return format!("{} tok", self.value()); }
+        "No data".into()
+    }
+
+    pub(super) fn description(&self) -> String {
+        let value = self.value();
+        if self.threshold().is_some() { format!("{value} to compact") }
+        else if self.meter.effective_budget_tokens.is_some_and(|n| n > 0) { format!("{value} effective budget") }
+        else if self.meter.model_window_tokens.is_some_and(|n| n > 0) { format!("{value} model window") }
+        else if self.meter.occupied_tokens.is_some() { format!("{value} tokens") }
+        else { "Occupancy unknown".into() }
     }
 
     #[cfg(test)]
@@ -861,13 +876,7 @@ impl Panel {
                             .map(|percent| div().flex_none().child(format!("{percent:.0}% used"))),
                     )
                     .child(div().flex_none().debug_selector(move || selector).child(
-                        if display.threshold().is_some() {
-                            format!("{value} to compact")
-                        } else if display.meter.occupied_tokens.is_some() {
-                            format!("{value} tokens")
-                        } else {
-                            "Occupancy unknown".into()
-                        },
+                        display.description(),
                     )),
             )
             .child(

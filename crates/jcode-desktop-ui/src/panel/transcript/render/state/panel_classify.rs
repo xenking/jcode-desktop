@@ -11,6 +11,17 @@ pub(super) fn is_external(message: &str) -> bool {
     message.starts_with(EXTERNAL_DM)
 }
 
+pub(super) fn blocked_question(item: &Item) -> Option<&str> {
+    let Item::Tool { name, done: true, ask: None, error, output, .. } = item else { return None };
+    if name != "ask" { return None; }
+    // Older history frames store the error in the result body only.
+    error.as_deref().into_iter().chain([output.as_str()]).find_map(|value| {
+        let value = value.trim();
+        value.strip_prefix("Error: ").unwrap_or(value)
+            .strip_prefix("Tool call blocked by pre_tool hook:").map(str::trim)
+    })
+}
+
 pub(super) fn answered(ask: Option<&jcode_session_types::AskRecord>, error: Option<&str>) -> bool {
     error.is_none() && ask.is_some_and(|record| !record.declined())
 }

@@ -190,7 +190,9 @@ impl Workspace {
     fn render_sidebar_quota(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let host = self.row_host(self.active_row);
         let Some(accounts) = crate::account_status::accounts_for_host(cx, host) else {
-            return Vec::new();
+            return host.map(|_| div().debug_selector(|| "remote-quota-no-report".into())
+                .text_size(px(10.)).text_color(Theme::global().TEXT_DIM)
+                .child("No usage report").into_any_element()).into_iter().collect();
         };
         let chips = crate::panel::usage::quota_chips(accounts);
         if chips.is_empty() {
@@ -229,7 +231,7 @@ impl Workspace {
                         .filter(|_| host.is_none())
                         .and_then(|label| self.account_icon(&account.id, label)));
                     tooltip.icon.clone_from(&icon);
-                    let color = match chip.percent {
+                    let color = match chip.ramp_percent() {
                         Some(percent) if percent >= 70. => {
                             crate::account_status::usage_color(percent, theme)
                         }

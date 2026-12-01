@@ -959,6 +959,14 @@ impl Panel {
                 error,
                 ask,
             } => {
+                if let Some(reason) = classify::blocked_question(item) {
+                    return div().debug_selector(|| "question-not-shown".into()).px_2().py_1()
+                        .text_color(Theme::global().ERROR).child("Question blocked before display")
+                        .when(!display.screenshot_mode && !reason.is_empty(), |row| row.child(
+                            text_selection::plain(self.transcript_selection.clone(), format!("blocked-ask-{index}"),
+                                reason.to_owned(), window, cx)))
+                        .into_any_element();
+                }
                 if name == "ask" && *done {
                     return self.render_decision(
                         index,

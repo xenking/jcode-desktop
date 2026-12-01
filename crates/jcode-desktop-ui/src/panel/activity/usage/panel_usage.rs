@@ -118,6 +118,9 @@ pub(crate) struct QuotaChip {
     pub(crate) value: String,
     /// Tightest reported window, for the colour ramp. `None` on money chips.
     pub(crate) percent: Option<f32>,
+    /// Share of the billing-cycle allowance spent, on money chips that know both
+    /// figures. Colours the chip and never replaces the money figure.
+    pub(crate) cycle_percent: Option<f32>,
     pub(crate) cached: bool,
     /// One hover-card line per reported fact.
     pub(crate) detail: Vec<String>,
@@ -175,6 +178,20 @@ pub(crate) fn banked_reset_label(reset: &crate::accounts::BankedReset) -> String
     }
 }
 
+/// `Billing cycle resets in 30d 18h (2027-01-01)`, never the provider's raw timestamp.
+pub(crate) fn billing_cycle_note(reset: &str) -> String {
+    let date = reset
+        .get(..10)
+        .filter(|date| date.as_bytes()[4] == b'-' && date.as_bytes()[7] == b'-')
+        .map(|date| format!(" ({date})"))
+        .unwrap_or_default();
+    match jcode_base::usage::format_reset_time(reset).as_str() {
+        "now" => format!("Billing cycle resets now{date}"),
+        left if left == reset => format!("Billing cycle resets {reset}"),
+        left => format!("Billing cycle resets in {left}{date}"),
+    }
+}
+
 pub(crate) fn quota_card(account: &Account, chip: &QuotaChip) -> LimitsTooltip {
     let report = chip
         .report_index
@@ -198,7 +215,7 @@ pub(crate) fn quota_card(account: &Account, chip: &QuotaChip) -> LimitsTooltip {
     };
     let mut notes = Vec::new();
     if credit_billed && let Some(reset) = report.and_then(|r| r.credits.as_ref()).and_then(|c| c.resets_at.as_deref()) {
-        notes.push(format!("Billing period resets {reset}"));
+        notes.push(billing_cycle_note(reset));
     }
     if !credit_billed && !limits.is_empty()
         && let Some(credits) = report
@@ -226,6 +243,11 @@ pub(crate) fn quota_card(account: &Account, chip: &QuotaChip) -> LimitsTooltip {
 }
 
 impl QuotaChip {
+    /// Percent used that colours the chip: a quota window, else the billing cycle.
+    pub(crate) fn ramp_percent(&self) -> Option<f32> {
+        self.percent.or(self.cycle_percent)
+    }
+
     /// The figure alone (`74%`): the chip is a glyph and a number. The word that
     /// says whether it is what is left or what is used lives in the hover card.
     pub(crate) fn label(&self) -> String {
@@ -326,6 +348,7 @@ fn quota_chips_with(accounts: &[Account], show_used: bool) -> Vec<QuotaChip> {
                     report_index,
                     value: usage_reading(percent, show_used),
                     percent: Some(percent),
+                    cycle_percent: None,
                     cached,
                     detail,
                     account: label,
@@ -340,12 +363,30 @@ fn quota_chips_with(accounts: &[Account], show_used: bool) -> Vec<QuotaChip> {
                     .find(|(name, _)| name == key)
                     .map(|(_, value)| value.as_str())
             };
+            let mut cycle_percent = None;
             let (value, detail) = if let Some(credits) = report
                 .and_then(|report| report.credits.as_ref())
                 .filter(|credits| credits.known && credits.summary != "unknown")
             {
-                let summary = credits.cycle_summary().unwrap_or_else(|| credits.summary.clone());
-                (summary.clone(), vec![summary])
+                let cycle = credits.cycle_summary();
+                cycle_percent = credit_billed
+                    .then_some(credits.used_fraction)
+                    .flatten()
+                    .map(|fraction| fraction * 100.);
+                let summary = cycle.clone().unwrap_or_else(|| credits.summary.clone());
+                let mut lines = vec![summary.clone()];
+                if cycle.is_some() {
+                    // The CLI's own line also states what is left, any bonus and
+                    // the on-demand pool. Keep those, drop the figure repeated above.
+                    lines.extend(
+                        credits
+                            .summary
+                            .split(" · ")
+                            .filter(|part| part.starts_with("on-demand") || !part.ends_with(" used"))
+                            .map(str::to_owned),
+                    );
+                }
+                (summary, lines)
             } else if credit_billed {
                 ("—".into(), vec!["Credit balance unavailable".into()])
             } else if let Some(balance) = field("Balance").and_then(first_usd) {
@@ -358,16 +399,21 @@ fn quota_chips_with(accounts: &[Account], show_used: bool) -> Vec<QuotaChip> {
                     spend.clone(),
                     vec![format!("Spend today: {spend} (Jcode's own accounting)")],
                 )
-            } else if let Some(today) = field("Today").and_then(first_usd) {
-                (today.clone(), vec![format!("Spend today: {today}")])
             } else {
-                ("—".into(), vec!["Usage unavailable".into()])
+                // Jcode's own token tally priced at API rates is an estimate for a
+                // subscription login, never a bill, so it stays out of the figure.
+                let mut lines = vec![field("Usage").unwrap_or("Usage unavailable").to_owned()];
+                if let Some(today) = field("Today").and_then(first_usd) {
+                    lines.push(format!("Today: {today} est. (API-equivalent, not a bill)"));
+                }
+                ("—".into(), lines)
             };
             chips.push(QuotaChip {
                 logo: account.id.clone(),
                 report_index,
                 value,
                 percent: None,
+                cycle_percent,
                 cached,
                 detail,
                 account: label,
@@ -411,7 +457,7 @@ impl Panel {
                         .find(|account| account.id == chip.logo && account.status == "available")
                         .expect("quota chip has a matching account");
                     let tip = quota_card(account, &chip);
-                    let color = match chip.percent {
+                    let color = match chip.ramp_percent() {
                         Some(percent) if percent >= 70. => usage_color(percent, theme),
                         _ => theme.TEXT_DIM,
                     };
@@ -649,9 +695,9 @@ impl Panel {
         let theme = Theme::global();
         let display = self.context_display();
         let percent = display.percent();
-        let label = percent.map_or_else(|| "—".into(), |percent| format!("{percent:.0}%"));
+        let label = display.pill_label();
         let selector = format!("context-pill-value-{label}");
-        let tooltip = format!("Context usage · {}", display.value());
+        let tooltip = format!("Context usage · {}", display.description());
         Some(
             crate::keyboard::button(div().id("panel-context-meter"))
                 .debug_selector(|| "panel-context-meter".into())
@@ -887,18 +933,63 @@ mod tests {
         let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"openai","status":"available"},{"id":"cursor","status":"available"}]}"#).unwrap();
         crate::accounts::merge_usage_for_tests(&mut accounts, r#"{"providers":[
             {"provider_name":"OpenAI (ChatGPT)","account":{"label":"personal","display_name":"Personal","kind":"subscription","active":true},"limits":[{"name":"Weekly","usage_percent":53}]},
-            {"provider_name":"OpenAI (ChatGPT)","account":{"label":"business","display_name":"Business","kind":"credits","active":false},"limits":[{"name":"Weekly","usage_percent":53}],"credits":{"state":"known","unit":"credits","balance":0,"used":125.5,"limit":2500,"summary":"0 credits left","resets_at":"2026-12-01T00:00:00Z"}},
-            {"provider_name":"Cursor Team","limits":[{"name":"Included","usage_percent":0.6}],"credits":{"state":"known","unit":"usd","used":2.25,"limit":90,"summary":"$2.25 used","resets_at":"2026-12-01T00:00:00Z"}}
+            {"provider_name":"OpenAI (ChatGPT)","account":{"label":"business","display_name":"Business","kind":"credits","active":false},"limits":[{"name":"Weekly","usage_percent":53}],"credits":{"state":"known","unit":"credits","balance":2374.5,"used":125.5,"limit":2500,"summary":"2374.5 credits left · 125.5 of 2500 credits used","resets_at":"2026-12-01T00:00:00Z"}},
+            {"provider_name":"Cursor Team","limits":[{"name":"Included","usage_percent":0.6}],"credits":{"state":"known","unit":"usd","balance":87.75,"used":2.25,"limit":90,"summary":"$87.75 left · $2.25 of $90.00 used · on-demand $0.00 of $25000.00","resets_at":"2099-01-01T00:00:00.000Z"}}
         ]}"#);
         let chips = quota_chips_with(&accounts, false);
         assert_eq!(chips[0].label(), "47%");
         assert_eq!(chips[1].label(), "125.50");
         assert_eq!(chips[2].label(), "$2.25");
         let card = quota_card(&accounts[0], &chips[1]);
-        assert_eq!(card.summary, LimitsSummary::Details(vec!["125.50 of 2500.00 credits used".into()]));
-        assert!(card.notes.iter().any(|note| note.contains("2026-12-01T00:00:00Z")));
+        assert_eq!(
+            card.summary,
+            LimitsSummary::Details(vec![
+                "125.50 of 2500.00 credits used".into(),
+                "2374.5 credits left".into(),
+            ])
+        );
+        assert!(card.notes.iter().any(|note| note == "Billing cycle resets now (2026-12-01)"));
         let cursor = quota_card(&accounts[1], &chips[2]);
-        assert!(cursor.notes.iter().any(|note| note.contains("2026-12-01T00:00:00Z")));
+        assert_eq!(
+            cursor.summary,
+            LimitsSummary::Details(vec![
+                "$2.25 of $90.00 used".into(),
+                "$87.75 left".into(),
+                "on-demand $0.00 of $25000.00".into(),
+            ])
+        );
+        let note = cursor.notes.iter().find(|note| note.starts_with("Billing cycle resets in ")).expect("relative cycle note");
+        assert!(note.ends_with("(2099-01-01)"), "{note}");
+        assert!(!cursor.notes.iter().any(|note| note.contains("T00:00")), "raw timestamp leaked");
+    }
+
+    #[test]
+    fn billed_chips_take_their_colour_from_the_cycle_spend() {
+        let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"openai","status":"available"}]}"#).unwrap();
+        crate::accounts::merge_usage_for_tests(&mut accounts, r#"{"providers":[
+            {"provider_name":"OpenAI (ChatGPT)","account":{"label":"business","display_name":"Business","kind":"credits","active":true},"limits":[],"credits":{"state":"known","unit":"credits","balance":250,"used":2250,"limit":2500,"summary":"250 credits left · 2250 of 2500 credits used"}}
+        ]}"#);
+        let chip = &quota_chips_with(&accounts, false)[0];
+        assert_eq!(chip.label(), "2250.00");
+        assert_eq!(chip.percent, None);
+        assert!((chip.ramp_percent().unwrap() - 90.).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_login_without_limits_never_shows_estimated_cost_as_spend() {
+        let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"claude","status":"available","auth_kind":"OAuth"}]}"#).unwrap();
+        crate::accounts::merge_usage_for_tests(&mut accounts, r#"{"providers":[
+            {"provider_name":"Anthropic (Claude)","limits":[],"extra_info":[["Account label","spare"],["Usage","Unknown (this account reports no limits)"],["Today","15.978 Mil in · 94,665 out · $4.38 est."]]}
+        ]}"#);
+        let chip = &quota_chips_with(&accounts, false)[0];
+        assert_eq!(chip.label(), "—");
+        assert_eq!(
+            chip.detail,
+            vec![
+                "Unknown (this account reports no limits)".to_string(),
+                "Today: $4.38 est. (API-equivalent, not a bill)".to_string(),
+            ]
+        );
     }
 
     #[test]
@@ -1003,6 +1094,22 @@ mod tests {
                 assert!(overlay.bottom() < composer.top());
             }
         }
+    }
+
+    #[gpui::test]
+    fn work_context_without_compact_threshold_shows_model_window_before_click(cx: &mut gpui::TestAppContext) {
+        let id = crate::harness::remote_session_id("work", "session-context");
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new(id.clone(), None, None, bridge, cx));
+        panel.update(vcx, |panel, cx| { panel.provider = Some("cursor".into()); panel.prime_context_meter(cx); });
+        vcx.run_until_parked();
+        let Ok(Command::ReadContextBreakdown {reply,..}) = commands.try_recv() else { panic!("expected meter") };
+        let breakdown = serde_json::from_value(serde_json::json!({"session_id":"session-context", "estimated":false, "total_tokens":117658,"categories":[],"meter":{"state":"saved", "source":"provider_reported", "occupied_tokens":117658,"model_window_tokens":200000}})).unwrap();
+        reply.try_send(crate::harness::ContextInspection{breakdown:Some(breakdown),shake_supported:false}).unwrap();
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("context-pill-value-59%").is_some());
+        assert!(vcx.debug_bounds("context-usage").is_none());
+        panel.read_with(vcx, |p,_| assert!(p.context_display().description().ends_with("model window")));
     }
 
     #[gpui::test]

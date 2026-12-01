@@ -98,3 +98,26 @@ fn long_answered_question_wraps_inside_card(cx: &mut gpui::TestAppContext) {
         "question escapes card: {bounds:?} {card:?}"
     );
 }
+
+#[gpui::test]
+fn blocked_ask_is_never_an_unanswered_decision_live_or_restored(cx: &mut gpui::TestAppContext) {
+    let reason = "Tool call blocked by pre_tool hook: missing reference";
+    let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new("decision-block".into(), None, None, crate::harness::spawn_inert(), cx));
+    for restored in [false, true] {
+        panel.update(vcx, |panel, cx| {
+            panel.set_clean_chat(Some(true), cx);
+            if restored {
+                let message = serde_json::from_value(serde_json::json!({"role":"tool","content":format!("Error: {reason}"),"tool":{"id":"b","name":"ask","input":{}}})).unwrap();
+                *panel.items = history_items::build(vec![message], vec![]).0;
+            } else {
+                panel.apply(&ApiEvent::ToolDone {session_id: "decision-block".into(), call_id:"b".into(), name:"ask".into(), output:String::new(), error:Some(reason.into()), codemode:None, ask:None}, cx);
+            }
+            assert_eq!(role_of(&panel.items[0]), None);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("question-not-shown").is_some());
+        assert!(vcx.debug_bounds("decision-header").is_none());
+        assert!(vcx.debug_bounds("ask-card").is_none());
+    }
+}
