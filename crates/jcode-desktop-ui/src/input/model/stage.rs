@@ -169,6 +169,29 @@ mod tests {
         assert_eq!(ModelStage::Models.back(), None);
     }
 
+    /// One grouped catalog row is one picker entry, and its effort step lists
+    /// the levels the row carries, whatever its name would infer.
+    #[test]
+    fn a_grouped_row_is_one_entry_whose_effort_step_lists_its_levels() {
+        let routes = vec![jcode_sdk::ModelRouteInfo {
+            model: "deepseek-v4.1-flash-1017".into(),
+            provider: "Cursor".into(),
+            api_method: "cursor".into(),
+            available: true,
+            detail: String::new(),
+            speed_options: Vec::new(),
+            reasoning_efforts: Some(["none", "low", "high"].map(String::from).into()),
+            usage: None,
+            account: None,
+            icon: None,
+        }];
+        crate::effort::note_route_efforts(&routes);
+        let details = model_menu::from_routes(&routes);
+        assert_eq!(details.len(), 1);
+        let spec = details.keys().next().unwrap();
+        assert_eq!(model_efforts(spec, &details), ["none", "low", "high"]);
+    }
+
     #[test]
     fn model_pick_round_trips_through_the_command() {
         assert_eq!(parse_model_pick("a:m"), ("a:m", None));
