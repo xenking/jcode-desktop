@@ -312,6 +312,8 @@ pub(crate) use tab_outline::{TabRing, tab_corner_radius};
 mod tool_streaming;
 #[path = "panel/activity/usage/panel_usage.rs"]
 pub(crate) mod usage;
+#[path = "panel_jarvis.rs"]
+pub(crate) mod jarvis;
 #[path = "panel/voice/panel_voice.rs"]
 pub(crate) mod voice;
 #[path = "panel/voice/panel_voice_state.rs"]
@@ -330,7 +332,7 @@ const TRANSCRIPT_BOTTOM_GAP: f32 = 12.0;
 // Distance from the composer's pill row to the panel's bottom edge. The docked
 // dock and the welcome-started layout share it, so pill rows line up across
 // panels instead of one sitting flush with the window edge.
-const COMPOSER_BOTTOM_INSET: f32 = 8.0;
+const COMPOSER_BOTTOM_INSET: f32 = 22.0;
 
 /// Opening a panel is not yet a conversation. A local draft asks the runtime
 /// for a session only when the user sends its first prompt, so abandoned
@@ -497,6 +499,7 @@ pub struct Panel {
     swarm_row_focus: std::cell::RefCell<HashMap<String, gpui::FocusHandle>>,
     voice: voice_state::VoiceState,
     image_pane_open: bool,
+    jarvis: jarvis::JarvisState,
     session_image_gallery: gallery::Gallery,
     session_image_base: usize,
     draft_has_images: bool,

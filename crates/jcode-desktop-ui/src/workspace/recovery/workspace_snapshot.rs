@@ -83,11 +83,8 @@ impl Workspace {
             side_panel_snapshots: self.side_panel_snapshots.clone(),
             layout_mode: self.layout_mode,
             recent_accounts: self.recent_accounts.clone(),
-            sidebar_closed_sessions: if for_reload {
-                self.sidebar_closed_sessions.clone()
-            } else {
-                HashSet::new()
-            },
+            sidebar_closed_sessions: self.sidebar_closed_sessions.clone(),
+            sidebar_past_persisted: true,
             sidebar_view: self.sidebar_view,
             session_catalog: self.session_catalog,
             tutorial_page: self.tutorial_page,
@@ -132,6 +129,8 @@ impl Workspace {
         self.side_panel_snapshots = snapshot.side_panel_snapshots;
         self.layout_mode = snapshot.layout_mode;
         self.recent_accounts = snapshot.recent_accounts;
+        self.seed_sidebar_past =
+            !snapshot.sidebar_past_persisted && snapshot.sidebar_closed_sessions.is_empty();
         self.sidebar_closed_sessions = snapshot.sidebar_closed_sessions;
         self.sidebar_view = snapshot.sidebar_view;
         self.session_catalog = snapshot.session_catalog;
@@ -546,6 +545,8 @@ pub struct WorkspaceSnapshot {
     pub(super) recent_accounts: Vec<String>,
     #[serde(default)]
     pub(super) sidebar_closed_sessions: HashSet<String>,
+    #[serde(default)]
+    pub(super) sidebar_past_persisted: bool,
     #[serde(default)]
     pub(super) sidebar_view: SidebarView,
     #[serde(default)]

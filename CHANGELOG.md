@@ -1,6 +1,12 @@
 ## What's new
 
-### Jcode Desktop 0.7.0
+### Jcode Desktop 0.7.3
+
+#### Fixes
+
+- Sidebar sessions no longer disappear after restarting or updating the app. Past sessions are saved with the window, and windows saved by older releases get their recent sessions back.
+
+### Jcode Desktop 0.7.2
 
 A more fluid workspace, native recovery controls, and faster cloud chats.
 
@@ -16,6 +22,7 @@ A more fluid workspace, native recovery controls, and faster cloud chats.
 - Rounded session tabs keep hover and click targets stable. Switching workspace rows pans vertically, and a lone chat regains the full canvas width.
 - The composer shows the authoritative serving account. Reading no longer requires composer focus, and typing returns focus to the active chat.
 - Large streaming transcripts and crash recovery use less allocation churn, with shared edit previews and coalesced runtime catalog updates.
+- KV cache miss notices render as a compact one-line footer under the response instead of a large transcript bubble.
 
 #### Fixes
 

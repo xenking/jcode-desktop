@@ -665,8 +665,8 @@ impl Workspace {
                 previous_checkout = Some(checkout);
                 // Live includes externally connected user clients, while
                 // row.open continues to mean navigation to a local panel.
-                if !collapsed && previous.is_none_or(|(live, _)| live != row.live) {
-                    row.section = Some(if row.live { "Live" } else { "Past" });
+                if !collapsed && !row.live && previous.is_none_or(|(live, _)| live) {
+                    row.section = Some("Past");
                 }
                 row.divider = !row.live
                     && previous.is_some_and(|(live, saved)| !live && saved && !row.session.saved);

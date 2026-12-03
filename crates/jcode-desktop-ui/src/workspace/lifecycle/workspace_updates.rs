@@ -22,7 +22,10 @@ pub(super) fn install_update_dialog_host<T: 'static>(cx: &mut App) {
 
 impl Workspace {
     fn history_recipient(&self, id: &str, cx: &App) -> Option<&Slot> {
-        self.slots.iter().filter(|slot| slot.panel.session_id(cx) == id).min_by_key(|slot| slot.closing)
+        self.slots
+            .iter()
+            .filter(|slot| slot.panel.session_id(cx) == id)
+            .min_by_key(|slot| slot.closing)
     }
 
     pub(super) fn refresh_open_panel_profiles(
@@ -173,7 +176,9 @@ impl Workspace {
                 }
             }
             self.live_swarm_status.merge_catalog(sessions);
-            if same_session_catalog(&self.sessions, sessions) {
+            if same_session_catalog(&self.sessions, sessions)
+                && !(self.seed_sidebar_past && !sessions.is_empty())
+            {
                 // Keep exact recency metadata for future changes without
                 // redrawing a catalog whose rows and order are unchanged.
                 std::mem::swap(&mut self.sessions, sessions);
@@ -464,6 +469,11 @@ impl Workspace {
                 return true;
             }
             Update::Sessions { sessions } => {
+                if self.seed_sidebar_past && !sessions.is_empty() {
+                    self.seed_sidebar_past = false;
+                    self.sidebar_closed_sessions
+                        .extend(legacy_sidebar_past_seed(&sessions));
+                }
                 if self.pinned_working_dir.is_none()
                     && let Some(directory) = most_used_working_dir(&sessions)
                 {
@@ -646,23 +656,20 @@ impl Workspace {
                 messages,
                 images,
             } => {
-                if let Some(slot) = self.history_recipient(&session_id, cx)
-                {
+                if let Some(slot) = self.history_recipient(&session_id, cx) {
                     slot.panel.update_chat(cx, |panel, cx| {
                         panel.load_history(messages, images, cx);
                     });
                 }
             }
             Update::HistoryPage { session_id, result } => {
-                if let Some(slot) = self.history_recipient(&session_id, cx)
-                {
+                if let Some(slot) = self.history_recipient(&session_id, cx) {
                     slot.panel
                         .update_chat(cx, |panel, cx| panel.load_older_history(result, cx));
                 }
             }
             Update::BoundedHistory { session_id, page } => {
-                if let Some(slot) = self.history_recipient(&session_id, cx)
-                {
+                if let Some(slot) = self.history_recipient(&session_id, cx) {
                     slot.panel
                         .update_chat(cx, |panel, cx| panel.load_bounded_history(page, cx));
                 }
@@ -672,16 +679,14 @@ impl Workspace {
                 page,
                 bounded,
             } => {
-                if let Some(slot) = self.history_recipient(&session_id, cx)
-                {
+                if let Some(slot) = self.history_recipient(&session_id, cx) {
                     slot.panel.update_chat(cx, |panel, cx| {
                         panel.replace_rewound_history(page, bounded, cx)
                     });
                 }
             }
             Update::BoundedHistoryPage { session_id, result } => {
-                if let Some(slot) = self.history_recipient(&session_id, cx)
-                {
+                if let Some(slot) = self.history_recipient(&session_id, cx) {
                     slot.panel
                         .update_chat(cx, |panel, cx| panel.load_bounded_history_page(result, cx));
                 }
@@ -691,8 +696,7 @@ impl Workspace {
                 key,
                 result,
             } => {
-                if let Some(slot) = self.history_recipient(&session_id, cx)
-                {
+                if let Some(slot) = self.history_recipient(&session_id, cx) {
                     slot.panel
                         .update_chat(cx, |panel, cx| panel.load_history_image(key, result, cx));
                 }
@@ -836,8 +840,7 @@ impl Workspace {
                 }
                 let swarm_tool_finished =
                     matches!(&event, jcode_sdk::ApiEvent::ToolDone { name, .. } if name == "swarm");
-                if let Some(slot) = self.history_recipient(&session_id, cx)
-                {
+                if let Some(slot) = self.history_recipient(&session_id, cx) {
                     slot.panel.update_chat(cx, |panel, cx| {
                         panel.apply(&event, cx);
                         if swarm_tool_finished {

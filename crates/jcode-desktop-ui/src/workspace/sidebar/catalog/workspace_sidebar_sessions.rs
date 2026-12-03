@@ -1,6 +1,20 @@
 //! What the sidebar lists: session rows, their order, titles and metadata.
 use super::*;
 
+/// Recent top-level sessions to recover for snapshots predating Past persistence.
+pub(super) fn legacy_sidebar_past_seed(sessions: &[jcode_sdk::SessionInfo]) -> Vec<String> {
+    let mut recent = sessions
+        .iter()
+        .filter(|session| !session.archived && session.parent_session_id.is_none())
+        .collect::<Vec<_>>();
+    recent.sort_by_key(|session| std::cmp::Reverse(sidebar_session_recency_ms(session)));
+    recent
+        .into_iter()
+        .take(30)
+        .map(|session| session.session_id.clone())
+        .collect()
+}
+
 /// Local sessions some jcode process, normally the shared daemon, is running a
 /// turn for right now. Reads only the small streaming-marker directory.
 pub(super) fn daemon_running_sessions() -> HashSet<String> {

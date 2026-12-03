@@ -225,6 +225,7 @@ pub fn bind_workspace_keys(cx: &mut App) {
     menu::bind_keys(cx);
     terminal::bind_keys(cx);
     panel::voice::bind_keys(cx);
+    panel::jarvis::bind_keys(cx);
     panel::shortcuts::bind_keys(cx);
     cx.bind_keys([
         // Canonical Jcode TUI workspace bindings. On niri these are normally

@@ -212,7 +212,7 @@ fn sidebar_separates_open_panels_from_other_sessions(cx: &mut gpui::TestAppConte
             workspace.sidebar_session_layout[0].session_id,
             "session_fox_open"
         );
-        assert_eq!(workspace.sidebar_session_layout[0].section, Some("Live"));
+        assert_eq!(workspace.sidebar_session_layout[0].section, None);
         assert_eq!(workspace.sidebar_session_layout[1].section, Some("Past"));
         assert!(!workspace.sidebar_session_layout[1].divider);
     });
@@ -300,7 +300,7 @@ fn sidebar_external_user_connections_are_live_without_becoming_local_panels(
                 .iter()
                 .find(|row| row.session_id == "external-user")
                 .unwrap();
-            assert_eq!(external.section, Some("Live"));
+            assert_eq!(external.section, None);
             assert!(
                 !external.open,
                 "external presence must not turn into local panel membership"

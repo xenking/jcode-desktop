@@ -834,6 +834,9 @@ impl Render for Panel {
                     panel.step_effort(-1, cx);
                 }),
             )
+            .on_action(cx.listener(|panel, _: &jarvis::ToggleJarvis, _, cx| {
+                panel.toggle_jarvis(cx);
+            }))
             .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 if this.handle_rewind_key(event, cx)
                     || this.handle_queue_card_key(event, cx)

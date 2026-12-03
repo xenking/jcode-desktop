@@ -14,7 +14,7 @@ use super::chrome::{
 use super::*;
 
 /// Gap between the input and the pill row below it.
-const PILL_GAP: f32 = 4.;
+const PILL_GAP: f32 = 6.;
 /// Distance from the input's right edge to the in-box voice button.
 const VOICE_INSET: f32 = 8.;
 /// Height of the soft ramp above the floating composer.
@@ -600,6 +600,7 @@ impl Panel {
                 |el| el.gap_0(),
             )
             .children(self.render_prompt_queue(cx))
+            .children(self.render_jarvis_pill(cx))
             .children(self.render_voice_pending())
             .child(self.render_composer(window, cx))
             .when(!docked || self.ask_card.is_none(), |el| {

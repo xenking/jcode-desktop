@@ -734,6 +734,7 @@ pub struct Workspace {
     live_swarm_status: jcode_desktop_harness::swarm_status::LiveSwarmStatus,
     /// Past rows belong to this window only, never the durable session catalog.
     sidebar_closed_sessions: HashSet<String>,
+    seed_sidebar_past: bool,
     /// Sessions the shared daemon is running a turn for right now, from its
     /// streaming markers, with the sidebar mark shown while no panel is open.
     /// Marks persist across polls so the orb animates instead of restarting.
@@ -806,6 +807,7 @@ pub struct Workspace {
     fps_counter: crate::fps_counter::FpsCounter,
     action_capture: Option<ActionCapture>,
     animation_tick_task: Option<gpui::Task<()>>,
+    animation_tick_pending: std::rc::Rc<std::cell::Cell<bool>>,
     _bridge_task: gpui::Task<()>,
     _housekeeping_task: gpui::Task<()>,
     _stream_fixture: Option<gpui::Task<()>>,
@@ -1045,8 +1047,14 @@ impl Render for Workspace {
             0.
         };
         let files_width = self.files_width(f32::from(viewport.width));
+        let layout_sidebar_width = if self.sidebar_hover_open && !self.show_sidebar && !compact {
+            self.sidebar_custom_width
+        } else {
+            sidebar_width
+        };
+        let hover_sliding = layout_sidebar_width != sidebar_width;
         let canvas_w = (f32::from(viewport.width)
-            - sidebar_width
+            - layout_sidebar_width
             - connector_width
             - right_margin
             - if compact { 0.0 } else { files_width })
@@ -1239,12 +1247,14 @@ impl Render for Workspace {
             self.live_tabs
                 .shift_header(-(sidebar_width + connector_width));
         }
+        let lone_panel =
+            !folders && overview_progress <= 0.0 && self.row_indices(self.active_row).count() == 1;
         let root = crate::keyboard::tab_navigation(div())
             .size_full()
             .flex()
             .flex_col()
             .relative()
-            .bg(Theme::global().PANEL_BG)
+            .bg(Theme::global().panel_background(lone_panel))
             .when(folders, |el| {
                 el.child(folder_surface::background(self.folder_frame.clone()))
             })
@@ -1368,6 +1378,7 @@ impl Render for Workspace {
                     .min_h_0()
                     .flex()
                     .flex_row()
+                    .when(hover_sliding, |root| root.overflow_hidden())
                     .on_mouse_move(cx.listener(Self::handle_sidebar_hover_mouse_move))
                     .when(self.show_sidebar && !compact, |root| {
                         root.child(if cfg!(target_os = "macos") {
@@ -1413,8 +1424,11 @@ impl Render for Workspace {
                     .child(
                         div()
                             .relative()
-                            .flex_1()
-                            .min_w_0()
+                            .when(!hover_sliding, |el| el.flex_1().min_w_0())
+                            .when(hover_sliding, |el| {
+                                el.flex_shrink_0()
+                                    .w(px(canvas_w + connector_width + right_margin))
+                            })
                             .min_h_0()
                             .flex()
                             .flex_col()

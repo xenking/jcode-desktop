@@ -475,6 +475,7 @@ impl Panel {
             input,
             voice: voice_state::VoiceState::default(),
             image_pane_open: false,
+            jarvis: jarvis::JarvisState::default(),
             session_image_gallery: Default::default(),
             session_image_base: 0,
             draft_has_images: false,

@@ -361,6 +361,7 @@ fn workspace_snapshot_round_trips_layout_focus_drafts_scroll_and_terminal_id() {
     let snapshot = WorkspaceSnapshot {
         launch: None,
         sidebar_closed_sessions: HashSet::new(),
+        sidebar_past_persisted: true,
         format_version: SNAPSHOT_FORMAT_VERSION,
         resume: screens::Snapshot::Closed,
         side_panel_snapshots: HashMap::new(),
@@ -584,8 +585,14 @@ fn remote_checklists_survive_local_catalog_refresh(cx: &mut gpui::TestAppContext
                     ("two".into(), "pending".into()),
                 ],
                 unfinished: Some(crate::harness::UnfinishedSession {
-                    session_id: id.into(), title: "Remote".into(), working_dir: Some("/work".into()),
-                    todos: vec![crate::harness::UnfinishedTodo { content: "two".into(), status: "pending".into(), group: Some("lane".into()) }],
+                    session_id: id.into(),
+                    title: "Remote".into(),
+                    working_dir: Some("/work".into()),
+                    todos: vec![crate::harness::UnfinishedTodo {
+                        content: "two".into(),
+                        status: "pending".into(),
+                        group: Some("lane".into()),
+                    }],
                 }),
             },
             cx,
@@ -598,7 +605,10 @@ fn remote_checklists_survive_local_catalog_refresh(cx: &mut gpui::TestAppContext
         assert_eq!(workspace.catalog_tasks.rows.get(id).unwrap().len(), 2);
         assert_eq!(workspace.unfinished_sessions.len(), 1);
         assert_eq!(workspace.unfinished_sessions[0].session_id, id);
-        assert_eq!(workspace.unfinished_sessions[0].todos[0].group.as_deref(), Some("lane"));
+        assert_eq!(
+            workspace.unfinished_sessions[0].todos[0].group.as_deref(),
+            Some("lane")
+        );
         workspace.apply(
             Update::RemoteCatalogTodo {
                 session_id: id.into(),
@@ -768,6 +778,7 @@ fn session_catalog_refresh_keeps_a_restored_open_session_in_the_sidebar(
             WorkspaceSnapshot {
                 launch: None,
                 sidebar_closed_sessions: HashSet::new(),
+                sidebar_past_persisted: true,
                 format_version: SNAPSHOT_FORMAT_VERSION,
                 resume: screens::Snapshot::Closed,
                 side_panel_snapshots: HashMap::new(),

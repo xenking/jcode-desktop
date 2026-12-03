@@ -217,25 +217,30 @@ impl Workspace {
     /// 20–30 Hz. A single coalesced timer wake keeps animation state advancing;
     /// the compositor still decides when the resulting frame is presented.
     pub(super) fn ensure_animation_tick(&mut self, cx: &mut Context<Self>) {
-        if self.animation_tick_task.is_some() {
+        if self.animation_tick_pending.get() {
             return;
         }
+        self.animation_tick_pending.set(true);
+        let pending = self.animation_tick_pending.clone();
+        let entity_id = cx.entity_id();
         self.animation_tick_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(8))
                 .await;
-            let _ = this.update(cx, |workspace, cx| {
-                workspace.animation_tick_task = None;
-                if workspace.animation_active()
-                    || workspace
-                        .action_capture
-                        .as_ref()
-                        .is_some_and(ActionCapture::is_pending)
-                {
-                    crate::render_stats::note("workspace-notify:animation-tick");
-                    cx.notify();
-                }
-            });
+            pending.set(false);
+            let active = this
+                .read_with(cx, |workspace, _| {
+                    workspace.animation_active()
+                        || workspace
+                            .action_capture
+                            .as_ref()
+                            .is_some_and(ActionCapture::is_pending)
+                })
+                .unwrap_or(false);
+            if active {
+                crate::render_stats::note("workspace-notify:animation-tick");
+                let _ = cx.update(|cx| cx.notify(entity_id));
+            }
         }));
     }
 
@@ -316,6 +321,17 @@ impl Workspace {
             panels.push((index, width, progress * distance, close_progress));
         }
         let camera_x = self.camera_x[row];
+        let mut visible_left = 0.0;
+        let visible_panels = panels
+            .iter()
+            .filter(|&&(index, width, offset, _)| {
+                let left = visible_left + offset;
+                visible_left += width + GAP;
+                let start = left - camera_x;
+                let shown = (start + width).min(viewport_w) - start.max(0.0);
+                index == self.active || shown >= (width * 0.25).max(48.0)
+            })
+            .count();
         let mut strip = div()
             .absolute()
             .top(px(STRIP_PADDING_TOP))
@@ -461,7 +477,21 @@ impl Workspace {
                         .size_full()
                         .child(slot.panel.surface().view())
                         .into_any_element()
-                });
+                })
+                .when(
+                    focused && visible_panels > 1 && slot.width_fraction < 0.99,
+                    |el| {
+                        el.child(
+                            div()
+                                .debug_selector(|| "panel-focus-ring".into())
+                                .absolute()
+                                .inset_0()
+                                .rounded(px(CORNER_RADIUS))
+                                .border_2()
+                                .border_color(Theme::global().PANEL_BORDER_FOCUS),
+                        )
+                    },
+                );
             if focused {
                 active_surface = Some(surface);
             } else {
