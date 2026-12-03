@@ -288,6 +288,16 @@ fn percent_of(tokens: u64, total: u64) -> String {
     }
 }
 
+/// Provider-billed content the transcript cannot explain, if it is material.
+///
+/// Across 752 recorded sessions the p90 signed residual is 3.8% (Anthropic)
+/// and -2.6% (OpenAI); 8% is twice that noise band. Below it the difference is
+/// estimator rounding, not content the owner can act on.
+fn material_residual(occupied: u64, estimated: u64) -> Option<u64> {
+    let residual = occupied.saturating_sub(estimated);
+    (residual > (occupied * 2 / 25).max(4_000)).then_some(residual)
+}
+
 fn action_forecast_label(action: Action, forecast: ContextActionForecast) -> Option<String> {
     if action == Action::Compact
         && let Some(ContextActionMeasurement {
@@ -869,21 +879,14 @@ impl Panel {
             .iter()
             .filter_map(|(_, _, _, tokens)| *tokens)
             .fold(0u64, u64::saturating_add);
-        // Only a material provider-vs-estimate difference is surfaced. Across
-        // 752 recorded sessions the p90 of the signed residual is 3.8%
-        // (Anthropic) and -2.6% (OpenAI); 8% is twice that noise band. Below
-        // it the difference is estimator rounding, not content the owner can
-        // act on. Above it, the difference is provider-billed request content
-        // the transcript does not carry (for example server-side web search),
-        // so name it instead of hiding it.
+        // Only a material provider-vs-estimate difference is surfaced. Above
+        // the threshold it is provider-billed request content the transcript
+        // does not carry (for example server-side web search), so name it
+        // instead of hiding it.
         let unmatched = display
             .meter
             .occupied_tokens
-            .map(|used| used.saturating_sub(sum))
-            .filter(|&tokens| {
-                let floor = display.meter.occupied_tokens.unwrap_or_default() * 2 / 25;
-                tokens > floor.max(4_000)
-            });
+            .and_then(|used| material_residual(used, sum));
         // Keep any unmatched occupancy neutral. If estimates overshoot, scale them to fit.
         let category_extent = display
             .meter
@@ -1321,5 +1324,24 @@ impl Panel {
                         })
                     })
             }))
+    }
+}
+
+#[cfg(test)]
+mod residual_threshold_tests {
+    use super::*;
+
+    #[test]
+    fn only_material_provider_side_content_is_surfaced() {
+        // 2.4% of 41k: below the 8% band and below the 4k floor.
+        assert_eq!(material_residual(41_000, 40_000), None);
+        // 39% of 41k: named instead of hidden.
+        assert_eq!(material_residual(41_000, 25_000), Some(16_000));
+        // 7% of 100k is under the 8k floor for that size.
+        assert_eq!(material_residual(100_000, 93_000), None);
+        // 8.5% of 200k clears both the band and the floor.
+        assert_eq!(material_residual(200_000, 183_000), Some(17_000));
+        // An estimate that overshoots has no provider-side content to name.
+        assert_eq!(material_residual(41_000, 50_000), None);
     }
 }
