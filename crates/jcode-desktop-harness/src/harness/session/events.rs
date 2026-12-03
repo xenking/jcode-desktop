@@ -115,6 +115,7 @@ pub(in crate::harness) fn event_session_id(event: &ApiEvent) -> Option<&str> {
         | ApiEvent::SwarmWorkerNotice { session_id, .. }
         | ApiEvent::MessageAccepted { session_id }
         | ApiEvent::AskRequest { session_id, .. }
+        | ApiEvent::AskClosed { session_id, .. }
         | ApiEvent::RoutingDecision { session_id, .. }
         | ApiEvent::RoutingGate { session_id, .. }
         | ApiEvent::RoutingGateClosed { session_id, .. }
@@ -201,6 +202,7 @@ pub(in crate::harness) fn namespace_event(
         | ApiEvent::SwarmWorkerNotice { session_id, .. }
         | ApiEvent::MessageAccepted { session_id }
         | ApiEvent::AskRequest { session_id, .. }
+        | ApiEvent::AskClosed { session_id, .. }
         | ApiEvent::RoutingDecision { session_id, .. }
         | ApiEvent::RoutingGate { session_id, .. }
         | ApiEvent::RoutingGateClosed { session_id, .. }
