@@ -317,6 +317,7 @@ mod tests {
                 question("When?", &["Now", "Later"]),
             ],
             AskResponse {
+                revision: None,
                 answers: Some(vec![first, second]),
             },
         )
@@ -372,6 +373,7 @@ mod tests {
         let skipped = AskRecord::new(
             vec![question("Which?", &["A", "B"])],
             AskResponse {
+                revision: None,
                 answers: Some(vec![AskAnswer::default()]),
             },
         );

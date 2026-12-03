@@ -95,6 +95,16 @@ impl AskCard {
         for (index, row) in rows.into_iter().enumerate() {
             arguments = arguments.child(self.argument_row(panel, index, row, window, cx));
         }
+        if let Some(context) = panel.ask_native_body(self, window, cx) {
+            arguments = arguments
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(Theme::global().TEXT_DIM)
+                        .child("Agent context"),
+                )
+                .child(context);
+        }
         let enabled = !self.submitting();
         let focused = panel.focus_handle.is_focused(window);
         let always: Vec<_> = [
@@ -325,6 +335,7 @@ impl AskCard {
             PillVariant::Secondary
         };
         let on_cursor = focused && self.cursor_option == option;
+        let snapshot = self.snapshot_key();
         Some(
             Pill::new(variant, ("approval-choice", option), label)
                 .debug_selector(selector)
@@ -338,10 +349,14 @@ impl AskCard {
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    if let Some(card) = this.ask_card.as_mut() {
+                    if let Some(card) = this
+                        .ask_card
+                        .as_mut()
+                        .filter(|card| card.is_snapshot(&snapshot))
+                    {
                         card.pick(option);
+                        this.advance_ask(window, cx);
                     }
-                    this.advance_ask(window, cx);
                 })),
         )
     }

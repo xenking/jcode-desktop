@@ -292,8 +292,9 @@ fn reconnect_retires_missing_asks_and_late_ack_cannot_close_the_current_attempt(
         let live = "ask-cold-wake-live";
         let live_pending = [live.into()];
         panel.reconcile_asks(1, None, cx);
-        panel.show_live_ask(expired, expired, &[question(false)], AskKind::Question, cx);
-        panel.show_live_ask(live, live, &[question(true)], AskKind::Question, cx);
+        for (id, multi) in [(expired, false), (live, true)] {
+            panel.apply(&serde_json::from_value(serde_json::json!({"ev":"ask_request", "session_id":"session-a", "request_id":id, "tool_call_id":id, "questions":[question(multi)]})).unwrap(), cx);
+        }
         panel.answer_ask(AskResponse::declined(), cx);
         let expired_attempt = panel.ask_card.as_ref().unwrap().attempt_id.unwrap();
         panel.reconcile_asks(2, Some(&live_pending), cx);
@@ -319,6 +320,46 @@ fn reconnect_retires_missing_asks_and_late_ack_cannot_close_the_current_attempt(
         })
         .collect();
     assert_eq!(answer_attachments, [1, 2, 3]);
+}
+
+#[gpui::test]
+fn live_ask_survives_open_completion_and_replaces_the_rendered_revision(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        workspace.set_test_bridge(bridge);
+        workspace.push_test_panel("session-a", cx);
+        workspace
+    });
+    let panel = workspace.read_with(vcx, |w, _| w.test_panel(0)).unwrap();
+    let snapshot = |revision, text: &str| {
+        serde_json::from_value::<ApiEvent>(serde_json::json!({
+        "ev":"ask_request", "session_id":"session-a", "request_id":"ask-live", "tool_call_id":"live",
+        "questions":[question(false)], "revision":revision, "body":{"type":"markdown", "text":text}
+    })).unwrap()
+    };
+    panel.update(vcx, |panel, cx| {
+        panel.apply(&snapshot(0, "Initial layout"), cx);
+        panel.apply(&serde_json::from_value(serde_json::json!({"ev":"tool_done", "session_id":"session-a", "call_id":"live", "name":"ask", "output":"opened"})).unwrap(), cx);
+        panel.ask_card.as_mut().expect("tool done must not close a live ask").toggle(0, 0);
+        panel.apply(&snapshot(1, "New layout"), cx);
+        panel.apply(&snapshot(0, "Delayed old layout"), cx);
+        let card = panel.ask_card.as_ref().unwrap();
+        assert!(card.chosen[0].is_empty(), "a changed revision needs a new choice");
+        assert_eq!(card.revision, Some(1));
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("ask-native-body").is_some());
+    panel.update(vcx, |panel, cx| {
+        panel.answer_ask(AskResponse::declined(), cx);
+        panel.ask_closed("ask-live", &AskClosure::Withdrawn { reason: "Decision no longer needed.".into() }, cx);
+        assert!(panel.ask_card.is_none());
+        assert!(panel.items.iter().any(|item| matches!(item, Item::SwarmWorkerNotice(reason) if reason == "Decision no longer needed.")));
+    });
+    assert!(commands.try_iter().any(|command| matches!(command, Command::AskResponse { response, .. } if response.revision == Some(1))));
 }
 
 #[gpui::test]

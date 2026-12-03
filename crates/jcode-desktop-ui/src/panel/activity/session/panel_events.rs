@@ -67,10 +67,22 @@ impl Panel {
                 tool_call_id,
                 questions,
                 kind,
+                revision,
+                body,
                 ..
             } => {
                 self.continuing_after_reload = false;
-                self.show_live_ask(request_id, tool_call_id, questions, *kind, cx);
+                self.show_live_ask(
+                    ask::QueuedAsk {
+                        request_id: request_id.clone(),
+                        tool_call_id: tool_call_id.clone(),
+                        questions: questions.clone(),
+                        kind: *kind,
+                        revision: *revision,
+                        body: body.clone(),
+                    },
+                    cx,
+                );
             }
             ApiEvent::AskClosed {
                 request_id,
@@ -367,6 +379,7 @@ impl Panel {
                     .1 = response_stats::now_ms();
                 let completed_ask = self.ask_card.as_ref().is_some_and(|card| {
                     name == "ask"
+                        && card.revision.is_none()
                         && (card.tool_call_id == *call_id
                             || (card.tool_call_id.is_empty()
                                 && card.request_id.strip_prefix("ask-") == Some(call_id)))

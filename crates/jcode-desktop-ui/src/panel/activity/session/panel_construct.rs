@@ -280,10 +280,18 @@ impl Panel {
         {
             let panel = cx.weak_entity();
             let applet = fixture.as_deref() == Some("ask-applet");
+            let live = fixture.as_deref() == Some("ask-live");
             let opened = fixture.as_deref() == Some("ask");
             let kind = ask_fixtures::kind(fixture.as_deref().unwrap_or_default());
             cx.defer(move |cx| {
-                let event = serde_json::json!({"ev":"ask_request", "session_id":"screenshot-fixture", "request_id":"screenshot-ask", "tool_call_id": ask_fixtures::TOOL_CALL, "questions":questions, "kind": kind});
+                let mut event = serde_json::json!({"ev":"ask_request", "session_id":"screenshot-fixture", "request_id":"screenshot-ask", "tool_call_id": ask_fixtures::TOOL_CALL, "questions":questions, "kind": kind});
+                if live {
+                    event["revision"] = 1.into();
+                    event["body"] = serde_json::json!({"type":"stack", "gap":"sm", "children":[
+                        {"type":"markdown", "text":"**Updated context**\n\nThe managed plan now includes point-in-time recovery."},
+                        {"type":"progress", "label":"Evaluation complete", "value":1.0}
+                    ]});
+                }
                 if applet {
                     crate::applet_runtime::get(cx).sync_agent("screenshot-fixture", &ask_fixtures::applet("screenshot-fixture"));
                 }

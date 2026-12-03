@@ -46,6 +46,8 @@ impl AskDraft {
 pub(crate) struct AskCard {
     pub request_id: String,
     pub tool_call_id: String,
+    pub(super) revision: Option<u64>,
+    body: Option<Box<jcode_applet_types::View>>,
     /// Who may answer; only a plain question may be answered by automation.
     pub kind: AskKind,
     pub questions: Vec<AskQuestion>,
@@ -92,6 +94,14 @@ impl std::fmt::Debug for LabelLayouts {
 }
 
 impl AskCard {
+    fn snapshot_key(&self) -> (String, Option<u64>) {
+        (self.request_id.clone(), self.revision)
+    }
+
+    fn is_snapshot(&self, key: &(String, Option<u64>)) -> bool {
+        self.request_id == key.0 && self.revision == key.1
+    }
+
     /// The editor dictation should land in while this card is waiting.
     pub(super) fn voice_input(&self) -> Option<Entity<PromptInput>> {
         let (q, option) = self.voice_target?;
@@ -106,6 +116,8 @@ impl AskCard {
         let mut card = Self {
             request_id,
             tool_call_id: String::new(),
+            revision: None,
+            body: None,
             kind: AskKind::default(),
             comments: questions
                 .iter()
@@ -374,10 +386,12 @@ fn question_without_header<'a>(question: &'a str, header: Option<&str>) -> &'a s
 /// A question that arrived while another card was on screen.
 #[derive(Clone, Debug)]
 pub(super) struct QueuedAsk {
-    request_id: String,
-    tool_call_id: String,
-    kind: AskKind,
-    questions: Vec<AskQuestion>,
+    pub(super) request_id: String,
+    pub(super) tool_call_id: String,
+    pub(super) kind: AskKind,
+    pub(super) questions: Vec<AskQuestion>,
+    pub(super) revision: Option<u64>,
+    pub(super) body: Option<Box<jcode_applet_types::View>>,
 }
 
 #[derive(Deserialize)]
@@ -389,35 +403,39 @@ const ASK_CONNECTION_CHANGED: &str =
     "The connection changed. Your answer is retained here and was not resent.";
 
 impl Panel {
-    pub(super) fn show_live_ask(
-        &mut self,
-        request_id: &str,
-        tool_call_id: &str,
-        questions: &[AskQuestion],
-        kind: AskKind,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn show_live_ask(&mut self, snapshot: QueuedAsk, cx: &mut Context<Self>) {
         if self
             .unavailable_asks
-            .get(request_id)
+            .get(&snapshot.request_id)
             .is_some_and(|id| *id != self.ask_attachment_id)
         {
-            self.unavailable_asks.remove(request_id);
+            self.unavailable_asks.remove(&snapshot.request_id);
         }
-        self.show_ask(request_id, tool_call_id, questions, kind, cx);
+        self.show_ask_snapshot(snapshot, cx);
     }
 
     pub(super) fn dismiss_stopped_asks(&mut self, cx: &mut Context<Self>) {
         self.ask_recovery = None;
         self.pending_ask_draft = None;
-        self.answered_asks
-            .extend(self.queued_asks.drain(..).map(|ask| ask.request_id));
-        if self.ask_card.is_some() {
+        self.queued_asks.retain(|ask| {
+            if ask.revision.is_some() {
+                true
+            } else {
+                self.answered_asks.insert(ask.request_id.clone());
+                false
+            }
+        });
+        if self
+            .ask_card
+            .as_ref()
+            .is_some_and(|card| card.revision.is_none())
+        {
             self.cancel_ask_voice(cx);
             if let Some(card) = self.ask_card.take() {
                 self.ask_focus_return = card.focus_scope;
                 self.answered_asks.insert(card.request_id);
             }
+            self.show_next_queued_ask(cx);
         }
     }
 
@@ -429,6 +447,22 @@ impl Panel {
         kind: AskKind,
         cx: &mut Context<Self>,
     ) {
+        self.show_ask_snapshot(
+            QueuedAsk {
+                request_id: request_id.to_owned(),
+                tool_call_id: tool_call_id.to_owned(),
+                kind,
+                questions: questions.to_vec(),
+                revision: None,
+                body: None,
+            },
+            cx,
+        );
+    }
+
+    fn show_ask_snapshot(&mut self, snapshot: QueuedAsk, cx: &mut Context<Self>) {
+        let request_id = snapshot.request_id.as_str();
+        let tool_call_id = snapshot.tool_call_id.as_str();
         if self.answered_asks.contains(request_id) || self.unavailable_asks.contains_key(request_id)
         {
             return;
@@ -436,12 +470,23 @@ impl Panel {
         self.ask_recovery = None;
         if let Some(card) = self.ask_card.as_mut()
             && card.request_id == request_id
-            && card.questions == questions
         {
-            if !tool_call_id.is_empty() {
-                tool_call_id.clone_into(&mut card.tool_call_id);
+            if snapshot.revision < card.revision {
+                return;
             }
-            return;
+            if snapshot.revision == card.revision
+                && snapshot.questions == card.questions
+                && snapshot.body == card.body
+            {
+                if !tool_call_id.is_empty() {
+                    tool_call_id.clone_into(&mut card.tool_call_id);
+                }
+                return;
+            }
+            if snapshot.revision.is_some() {
+                self.pending_ask_draft = None;
+                self.cancel_ask_voice(cx);
+            }
         }
         // Several questions can wait at once, such as an `ask` and a
         // computer-use consent prompt, and a reconnect replays all of them.
@@ -451,34 +496,31 @@ impl Panel {
             && card.request_id != request_id
             && (tool_call_id.is_empty() || card.tool_call_id != tool_call_id)
         {
-            let queued = QueuedAsk {
-                request_id: request_id.to_owned(),
-                tool_call_id: tool_call_id.to_owned(),
-                kind,
-                questions: questions.to_vec(),
-            };
             match self
                 .queued_asks
                 .iter_mut()
                 .find(|ask| ask.request_id == request_id)
             {
-                Some(existing) => *existing = queued,
-                None => self.queued_asks.push_back(queued),
+                Some(existing) if snapshot.revision >= existing.revision => *existing = snapshot,
+                Some(_) => return,
+                None => self.queued_asks.push_back(snapshot),
             }
             cx.notify();
             return;
         }
-        let mut card = AskCard::new(request_id.to_owned(), questions.to_vec());
-        tool_call_id.clone_into(&mut card.tool_call_id);
-        card.kind = kind;
+        let mut card = AskCard::new(snapshot.request_id, snapshot.questions);
+        card.tool_call_id = snapshot.tool_call_id;
+        card.kind = snapshot.kind;
+        card.revision = snapshot.revision;
+        card.body = snapshot.body;
         self.ask_card = Some(card);
         self.prepare_ask_inputs(cx);
-        if self
-            .pending_ask_draft
-            .as_ref()
-            .is_some_and(|draft| draft.matches_questions(questions))
-            && let (Some(draft), Some(card)) =
-                (self.pending_ask_draft.take(), self.ask_card.as_mut())
+        if self.pending_ask_draft.as_ref().is_some_and(|draft| {
+            self.ask_card
+                .as_ref()
+                .is_some_and(|card| draft.matches_questions(&card.questions))
+        }) && let (Some(draft), Some(card)) =
+            (self.pending_ask_draft.take(), self.ask_card.as_mut())
         {
             card.restore_draft(draft, cx);
         }
@@ -674,19 +716,21 @@ impl Panel {
         let Some(card) = self.ask_card.as_ref() else {
             return;
         };
-        let request_id = card.request_id.clone();
+        let snapshot = card.snapshot_key();
         let counts: Vec<usize> = card.questions.iter().map(|q| q.options.len()).collect();
         let mut other_inputs = Vec::new();
         let mut comment_inputs = Vec::new();
         for (q, count) in counts.into_iter().enumerate() {
             let panel = cx.weak_entity();
-            let id = request_id.clone();
+            let snapshot_key = snapshot.clone();
             other_inputs.push(cx.new(|cx| {
                 PromptInput::embedded_editor(cx, "Your own answer…").with_on_change(
                     move |text, app| {
                         let _ = panel.update(app, |panel, cx| {
-                            if let Some(card) =
-                                panel.ask_card.as_mut().filter(|card| card.request_id == id)
+                            if let Some(card) = panel
+                                .ask_card
+                                .as_mut()
+                                .filter(|card| card.is_snapshot(&snapshot_key))
                             {
                                 card.set_other(q, text);
                                 cx.notify();
@@ -698,13 +742,15 @@ impl Panel {
             let mut inputs = Vec::new();
             for o in 0..count {
                 let panel = cx.weak_entity();
-                let id = request_id.clone();
+                let snapshot_key = snapshot.clone();
                 inputs.push(cx.new(|cx| {
                     PromptInput::embedded_editor(cx, "Add a comment…").with_on_change(
                         move |text, app| {
                             let _ = panel.update(app, |panel, cx| {
-                                if let Some(card) =
-                                    panel.ask_card.as_mut().filter(|card| card.request_id == id)
+                                if let Some(card) = panel
+                                    .ask_card
+                                    .as_mut()
+                                    .filter(|card| card.is_snapshot(&snapshot_key))
                                 {
                                     card.set_comment(q, o, text);
                                     cx.notify();
@@ -882,7 +928,9 @@ impl Panel {
     /// Retire a queued question whose tool finished without it being shown.
     pub(super) fn forget_queued_ask(&mut self, call_id: &str) {
         self.queued_asks.retain(|ask| {
-            ask.tool_call_id != call_id && ask.request_id.strip_prefix("ask-") != Some(call_id)
+            ask.revision.is_some()
+                || (ask.tool_call_id != call_id
+                    && ask.request_id.strip_prefix("ask-") != Some(call_id))
         });
     }
 
@@ -892,13 +940,7 @@ impl Panel {
             let Some(next) = self.queued_asks.pop_front() else {
                 return;
             };
-            self.show_ask(
-                &next.request_id,
-                &next.tool_call_id,
-                &next.questions,
-                next.kind,
-                cx,
-            );
+            self.show_ask_snapshot(next, cx);
         }
     }
 }
@@ -1083,6 +1125,7 @@ impl AskCard {
             .collect();
         AskResponse {
             answers: Some(answers),
+            revision: self.revision,
         }
     }
 
@@ -1127,7 +1170,7 @@ impl AskCard {
 }
 
 impl Panel {
-    pub(super) fn answer_ask(&mut self, response: AskResponse, cx: &mut Context<Self>) {
+    pub(super) fn answer_ask(&mut self, mut response: AskResponse, cx: &mut Context<Self>) {
         self.cancel_ask_voice(cx);
         let Some(card) = self.ask_card.as_mut() else {
             return;
@@ -1139,6 +1182,7 @@ impl Panel {
         let attempt_id = NEXT_ATTEMPT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         card.attempt_id = Some(attempt_id);
         card.submit_error = None;
+        response.revision = card.revision;
         self.bridge.send(Command::AskResponse {
             session_id: self.session_id.clone(),
             request_id: card.request_id.clone(),
@@ -1322,7 +1366,16 @@ impl Panel {
             })
             .child(
                 ask_action(id, label, icon, true, enabled, submit_stop).when(enabled, |el| {
-                    el.on_click(cx.listener(|this, _, window, cx| this.advance_ask(window, cx)))
+                    let snapshot = card.snapshot_key();
+                    el.on_click(cx.listener(move |this, _, window, cx| {
+                        if this
+                            .ask_card
+                            .as_ref()
+                            .is_some_and(|card| card.is_snapshot(&snapshot))
+                        {
+                            this.advance_ask(window, cx);
+                        }
+                    }))
                 }),
             )
     }
@@ -1658,16 +1711,23 @@ impl Panel {
                         .child(desc.to_owned()),
                 )
             })
-            .on_click(cx.listener(move |this, event, window, cx| {
-                cx.stop_propagation();
-                if let Some(card) = this.ask_card.as_mut() {
-                    card.cursor_question = q;
-                    card.cursor_option = o;
-                    card.toggle(q, o);
-                    if !matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                        window.focus(&this.focus_handle, cx);
+            .on_click(cx.listener({
+                let snapshot = card.snapshot_key();
+                move |this, event, window, cx| {
+                    cx.stop_propagation();
+                    if let Some(card) = this
+                        .ask_card
+                        .as_mut()
+                        .filter(|card| card.is_snapshot(&snapshot))
+                    {
+                        card.cursor_question = q;
+                        card.cursor_option = o;
+                        card.toggle(q, o);
+                        if !matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                            window.focus(&this.focus_handle, cx);
+                        }
+                        cx.notify();
                     }
-                    cx.notify();
                 }
             }));
         let editor = card
@@ -1869,8 +1929,15 @@ impl Panel {
                         false,
                     )
                     .when(enabled, |el| {
-                        el.on_click(cx.listener(|this, _, _, cx| {
-                            this.answer_ask(AskResponse::declined(), cx);
+                        let snapshot = card.snapshot_key();
+                        el.on_click(cx.listener(move |this, _, _, cx| {
+                            if this
+                                .ask_card
+                                .as_ref()
+                                .is_some_and(|card| card.is_snapshot(&snapshot))
+                            {
+                                this.answer_ask(AskResponse::declined(), cx);
+                            }
                         }))
                     }),
                 ),
@@ -1882,7 +1949,8 @@ impl Panel {
             .flex_col()
             .gap_1()
             .min_w_0()
-            .min_h_0();
+            .min_h_0()
+            .children(self.ask_native_body(card, window, cx));
         let mut reply = None;
         let focused = self.focus_handle.is_focused(window);
         for (q, question) in card
@@ -1995,6 +2063,40 @@ impl Panel {
         let id = crate::applet_runtime::get(cx)
             .tool_card_instance_id(&self.session_id, &card.tool_call_id)?;
         crate::applet_surface::card(&id, false, &self.applet_selection, window, cx)
+    }
+
+    fn ask_native_body(
+        &self,
+        card: &AskCard,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        let document = jcode_applet_types::Document {
+            revision: card.revision.unwrap_or(0),
+            title: String::new(),
+            view: card.body.as_deref()?.clone(),
+            state: serde_json::json!({}),
+            assets: vec![],
+        };
+        let scope = format!("ask:{}:{}", card.request_id, document.revision);
+        let render = crate::applet_view::RenderCx {
+            scope: &scope,
+            document: &document,
+            assets: &Default::default(),
+            selection: &self.applet_selection,
+            emit: Rc::new(|_, _| {}),
+            compact: true,
+            control_session: None,
+            granted: &[],
+            session_tasks: None,
+        };
+        Some(
+            div()
+                .debug_selector(|| "ask-native-body".into())
+                .min_w_0()
+                .px_1()
+                .child(crate::applet_view::render(&render, window, cx)),
+        )
     }
 }
 

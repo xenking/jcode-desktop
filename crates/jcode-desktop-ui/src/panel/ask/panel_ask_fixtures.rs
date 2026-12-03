@@ -29,7 +29,7 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
                 )
             })
             .collect(),
-        "ask-single" => vec![question(
+        "ask-single" | "ask-live" => vec![question(
             "Database",
             "Which database should the new web service use?",
             false,
