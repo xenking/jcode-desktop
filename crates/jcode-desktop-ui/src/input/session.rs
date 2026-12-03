@@ -752,18 +752,15 @@ impl PromptInput {
                 n += 1;
             }
             let image = file_drop::image_media_type(path).and_then(|media_type| {
-                if !size.is_some_and(|size| size <= 20 * 1024 * 1024) {
+                let Ok(image) = crate::clipboard_image::from_bytes(media_type.to_owned(), bytes)
+                else {
+                    self.attachment_notice = Some(paste_preview::PREVIEW_ERROR.into());
                     return None;
-                }
-                let image =
-                    crate::clipboard_image::from_bytes(media_type.to_owned(), bytes.clone())
-                        .ok()?;
-                let preview = preview_image(&image.media_type, image.bytes.clone())?;
+                };
+                let preview = preview_image(&image.media_type, image.bytes)?;
                 Some(FileImage {
-                    media_type: image.media_type,
-                    encoded: base64::engine::general_purpose::STANDARD
-                        .encode(image.bytes)
-                        .into(),
+                    media_type: preview.format().mime_type().into(),
+                    encoded: file.data.as_str().into(),
                     preview,
                 })
             });

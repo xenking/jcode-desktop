@@ -333,6 +333,47 @@ fn session_image_marker_is_a_chip() {
 }
 
 #[gpui::test]
+fn pasted_image_file_decodes_by_content_and_explains_decode_failure(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("renamed.jpg");
+    let png = include_bytes!("../../../../../assets/previews/image-preview.png");
+    let idat = png.windows(4).position(|chunk| chunk == b"IDAT").unwrap();
+
+    for (bytes, corrupt) in [(png.as_slice(), false), (&png[..idat + 8], true)] {
+        std::fs::write(&path, bytes).unwrap();
+        let (input, vcx) = cx.add_window_view(|window, cx| {
+            let mut input = PromptInput::new(cx, "test", |_, _, _, _| {});
+            input.attach_pasted_files(std::slice::from_ref(&path), window, cx);
+            input
+        });
+        vcx.run_until_parked();
+        let thumb = vcx
+            .debug_bounds("composer-image-thumbnail")
+            .expect("image chip");
+        vcx.simulate_click(thumb.center(), Default::default());
+        vcx.run_until_parked();
+
+        assert!(vcx.debug_bounds("paste-image-preview-dialog").is_some());
+        assert_eq!(
+            vcx.debug_bounds("paste-image-preview-error").is_some(),
+            corrupt
+        );
+        if !corrupt {
+            input.read_with(vcx, |input, cx| {
+                let AttachmentPayload::File {
+                    image: Some(image), ..
+                } = &input.attachments[0].payload
+                else {
+                    panic!("the pasted file has no image");
+                };
+                assert!(image.preview.to_image_data(cx.svg_renderer()).is_ok());
+                assert_eq!(image.media_type, "image/png");
+            });
+        }
+    }
+}
+
+#[gpui::test]
 fn image_paste_is_an_inline_chip_at_the_cursor_and_backspace_removes_it(cx: &mut TestAppContext) {
     cx.update(bind_keys);
     let (input, vcx) = cx.add_window_view(|window, cx| {

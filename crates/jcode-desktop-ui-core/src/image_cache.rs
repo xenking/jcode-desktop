@@ -11,6 +11,10 @@ use std::sync::Arc;
 /// alias the same decoder cache entry. Content identity is stable across all
 /// these paths and also avoids decoding the same attachment again on submit.
 pub fn encoded(format: gpui::ImageFormat, bytes: Vec<u8>) -> Arc<Image> {
+    let format = image::guess_format(&bytes)
+        .ok()
+        .and_then(|actual| gpui::ImageFormat::from_mime_type(actual.to_mime_type()))
+        .unwrap_or(format);
     Arc::new(Image::from_bytes(format, bytes))
 }
 

@@ -2,6 +2,9 @@
 use super::*;
 use std::{cell::Cell, rc::Rc};
 
+pub(super) const PREVIEW_ERROR: &str =
+    "Cannot preview this image. The file may be damaged or in an unsupported format.";
+
 pub(super) type MeasuredBounds = Rc<Cell<Option<Bounds<Pixels>>>>;
 
 pub(super) struct Preview {
@@ -141,6 +144,18 @@ impl PromptInput {
             .child(
                 img(crate::image_cache::source(image))
                     .debug_selector(|| "paste-image-preview-content".into())
+                    .with_fallback(|| {
+                        div()
+                            .debug_selector(|| "paste-image-preview-error".into())
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_center()
+                            .text_color(Theme::global().TEXT_DIM)
+                            .child(PREVIEW_ERROR)
+                            .into_any_element()
+                    })
                     .w_full()
                     .flex_1()
                     .min_h_0()
