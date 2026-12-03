@@ -586,6 +586,11 @@ mod catalog_tests {
             .expect("project skills are listed");
         assert_eq!(quiet["description"], "Keep output brief");
         assert_eq!(quiet["mode"], true);
+        assert_eq!(quiet["source"], "project");
+        assert_eq!(
+            quiet["path"],
+            serde_json::json!(home.path().join("project/.jcode/skills/quiet/SKILL.md"))
+        );
     }
 
     #[test]

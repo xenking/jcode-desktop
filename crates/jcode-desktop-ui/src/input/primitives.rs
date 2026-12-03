@@ -916,14 +916,9 @@ impl PromptInput {
     }
 
     pub(super) fn toggle_mode_row(&self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let command = if name == "off" {
-            "/mode off".to_owned()
-        } else {
-            format!("/mode toggle {name}")
-        };
         (self.on_submit)(
             SubmissionKind::Command,
-            command,
+            format!("/mode toggle {name}"),
             Vec::new(),
             Vec::new(),
             false,

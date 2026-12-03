@@ -446,16 +446,10 @@ pub(super) fn local_skill_catalog(home: &Path, session_id: &str) -> Option<serde
         .and_then(|record| record.working_dir.as_deref())
         .map(Path::new);
     let registry = jcode_base::skill::SkillRegistry::load_for_working_dir(working_dir).ok()?;
-    let mut skills = registry.list();
-    skills.sort_by(|a, b| a.name.cmp(&b.name));
-    let skills: Vec<_> = skills
+    let skills: Vec<_> = registry
+        .list()
         .into_iter()
-        .map(|skill| {
-            serde_json::json!({
-                "name": skill.name, "description": skill.description,
-                "icon": skill.icon, "mode": skill.is_mode(),
-            })
-        })
+        .map(jcode_base::skill::Skill::listing_entry)
         .collect();
     let pinned = record
         .map(|record| record.pinned_modes())

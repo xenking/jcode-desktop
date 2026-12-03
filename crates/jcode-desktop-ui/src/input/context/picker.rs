@@ -252,6 +252,7 @@ impl PromptInput {
                 &self.command_skills,
                 &self.current_modes,
                 &self.mode_catalog,
+                false,
             )
             .into_iter()
             .map(|mut row| {
@@ -347,14 +348,14 @@ impl PromptInput {
             // A mode pins; any other skill becomes a chip for the next message.
             // Alt takes the other one.
             Action::Skill(name)
-                if name == "off"
-                    || crate::mode_catalog::is_mode(&name, self.mode_catalog.get(&name))
-                        != alternate =>
+                if (self.current_modes.contains(&name)
+                    || crate::mode_catalog::is_mode(&name, self.mode_catalog.get(&name)))
+                    != alternate =>
             {
                 self.toggle_mode_row(&name, window, cx);
-                None
+                return;
             }
-            action => Some(action),
+            action => action,
         };
         if let Some(target) = self
             .context_picker
@@ -369,13 +370,11 @@ impl PromptInput {
             {
                 draft.update(cx, |input, cx| {
                     window.focus(&input.focus_handle, cx);
-                    if let Some(action) = draft_action {
-                        input.apply_to_draft(action, alternate, false, window, cx);
-                    }
+                    input.apply_to_draft(draft_action, alternate, false, window, cx);
                 });
             }
-        } else if let Some(action) = draft_action {
-            self.apply_to_draft(action, alternate, true, window, cx);
+        } else {
+            self.apply_to_draft(draft_action, alternate, true, window, cx);
         }
     }
 
