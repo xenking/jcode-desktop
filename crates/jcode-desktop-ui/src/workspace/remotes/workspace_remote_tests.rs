@@ -116,6 +116,14 @@ fn settings_machine_entry_opens_the_connectable_picker(cx: &mut gpui::TestAppCon
         w.sidebar_view = SidebarView::Settings;
         w
     });
+    let height = px(1200.);
+    vcx.simulate_resize(gpui::size(px(1200.), height));
+    vcx.run_until_parked();
+    let entry = vcx.debug_bounds("settings-machines").unwrap();
+    assert!(
+        entry.center().y < height,
+        "Machines row must be visible to click"
+    );
     click(vcx, "settings-machines");
     assert!(vcx.debug_bounds("machines-picker").is_some());
     assert!(vcx.debug_bounds("machine-host-input").is_some());
