@@ -52,6 +52,7 @@ impl Panel {
         let theme = Theme::global();
         Some(
             div()
+                .id("egress-wait")
                 .debug_selector(|| "egress-wait".into())
                 .role(gpui::Role::Status)
                 .flex()
