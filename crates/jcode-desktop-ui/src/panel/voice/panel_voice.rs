@@ -255,33 +255,10 @@ impl Panel {
         // handshake runs in the background while PCM buffers. The press is
         // the start of recording, so the UI shows Listening immediately.
         let attempt = self.voice.attempt();
-        let (backend, _) = voice::configured_backend();
-        match backend {
-            voice::DictationBackend::Command => return self.start_command_voice(&attempt, cx),
-            voice::DictationBackend::Subscription => {
-                voice_log(format_args!(
-                    "subscription backend has no streaming capture"
-                ));
-                self.voice.fail(
-                    "Jcode subscription voice is not streamed yet. Pick Nari, Soniox, or an external command in Settings."
-                        .into(),
-                );
-                cx.notify();
-                return;
-            }
-            _ => {}
+        if voice::configured_backend().0 == voice::DictationBackend::Command {
+            return self.start_command_voice(&attempt, cx);
         }
-        // `[dictation] backend` and `model` decide the provider. Only `auto`
-        // chooses (Nari, else Soniox), and the label says so.
-        let result =
-            NariRecording::start_configured_plan(attempt.clone()).map(|(recording, plan)| {
-                let provider = if plan.auto {
-                    format!("auto: {}", plan.label())
-                } else {
-                    plan.label()
-                };
-                (recording, provider)
-            });
+        let result = NariRecording::start_configured_capture(attempt.clone());
         self.finish_voice_startup(&attempt, result, cx);
     }
 
@@ -704,10 +681,8 @@ impl Panel {
                 self.voice.settle();
                 self.focus_composer_after_voice(cx);
             }
-            Ok(_) => self
-                .voice
-                .fail("No speech was detected. Try recording again.".into()),
-            Err(error) => self.voice.fail(error.to_string()),
+            Ok(_) => self.voice.no_speech(),
+            Err(error) => self.voice.fail_capture(&error),
         }
         if self.voice.is_global()
             && let Some(error) = self.voice.error()

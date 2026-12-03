@@ -285,7 +285,7 @@ impl Workspace {
         }
         let detail: String = match selected {
             DictationBackend::Auto => {
-                "Uses a Nari key if present, else a Soniox key. Pick one to choose its model."
+                "Uses Nari or Soniox when a key is set. Otherwise, a signed-in Jcode account transcribes after you stop recording."
                     .into()
             }
             DictationBackend::ElevenLabs => {
@@ -316,7 +316,7 @@ impl Workspace {
                     .filter(|base| !base.trim().is_empty())
                 {
                     Some(base) => format!(
-                        "Jcode account voice via {base} (JCODE_API_BASE). Desktop streaming support is pending."
+                        "Records for up to 5 minutes, then sends the recording to your Jcode account server at {base} for transcription."
                     ),
                     None => "Jcode account voice is not configured. Set JCODE_API_BASE to a Jcode backend."
                         .to_string(),
@@ -668,7 +668,7 @@ mod tests {
                     assert_eq!(plan.effective_model(), "chosen-model");
                 }
                 DictationBackend::Subscription | DictationBackend::Command => {
-                    assert!(plan.is_err(), "{slug} has no live capture")
+                    assert!(plan.is_err(), "{slug} is not a streaming provider")
                 }
             }
             // A saved command must never start for a streaming backend.

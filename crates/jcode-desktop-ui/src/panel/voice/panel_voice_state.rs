@@ -148,7 +148,7 @@ pub(super) struct VoiceState {
     started: Option<Instant>,
     // Audio length at stop, so final transcription latency is not billed as audio.
     audio: Option<Duration>,
-    error: Option<String>,
+    error: Option<Failure>,
     task: Option<Task<()>>,
     timer: Option<Task<()>>,
     sessions: Option<Vec<jcode_sdk::SessionInfo>>,
@@ -167,6 +167,40 @@ pub(super) struct VoiceState {
     provider: Option<String>,
     /// Why the provider stream stopped early. The words so far are kept.
     interrupted: Option<VoiceError>,
+}
+
+struct Failure {
+    message: String,
+    action: Option<Recovery>,
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            action: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Recovery {
+    Retry,
+    SignIn,
+}
+
+fn recovery(error: &VoiceError) -> Option<Recovery> {
+    match error {
+        VoiceError::AudioKept { cause, .. } => recovery(cause),
+        VoiceError::SignInRequired => Some(Recovery::SignIn),
+        VoiceError::Timeout
+        | VoiceError::Network
+        | VoiceError::MicrophoneUnavailable
+        | VoiceError::CaptureFailed
+        | VoiceError::InvalidResponse
+        | VoiceError::Http(429 | 500..=599) => Some(Recovery::Retry),
+        _ => None,
+    }
 }
 
 impl Drop for VoiceState {
@@ -206,7 +240,14 @@ impl VoiceState {
     }
 
     pub(super) fn error(&self) -> Option<&str> {
-        self.error.as_deref()
+        self.error.as_ref().map(|error| error.message.as_str())
+    }
+
+    pub(super) fn recovery(&self) -> Option<Recovery> {
+        if self.phase != Phase::Idle {
+            return None;
+        }
+        self.error.as_ref()?.action
     }
 
     pub(super) fn decision(&self) -> Option<&str> {
@@ -271,7 +312,7 @@ impl VoiceState {
             return None;
         }
         let (title, decided) = match self.phase {
-            Phase::Idle => match (&self.error, &self.decision) {
+            Phase::Idle => match (self.error(), &self.decision) {
                 (Some(error), _) => (global_pill_error(error), true),
                 (None, Some(decision)) => (global_pill_decision(decision), true),
                 (None, None) => ("Added to draft".into(), true),
@@ -347,9 +388,21 @@ impl VoiceState {
 
     /// The panel's own window is closing a finished or failed attempt.
     pub(super) fn fail(&mut self, message: String) {
+        self.fail_with_action(message, None);
+    }
+
+    pub(super) fn fail_capture(&mut self, error: &VoiceError) {
+        self.fail_with_action(error.to_string(), recovery(error));
+    }
+
+    pub(super) fn no_speech(&mut self) {
+        self.fail_with_action("No speech was detected.".into(), Some(Recovery::Retry));
+    }
+
+    fn fail_with_action(&mut self, message: String, action: Option<Recovery>) {
         self.phase = Phase::Idle;
         self.hold_capture = false;
-        self.error = Some(message);
+        self.error = Some(Failure { message, action });
     }
 
     /// The provider could not start. Names the backend and model that failed.
@@ -358,9 +411,10 @@ impl VoiceState {
         if self.global_capture {
             eprintln!("global voice: recording failed to start: {error}");
         }
-        self.phase = Phase::Idle;
-        self.hold_capture = false;
-        self.error = Some(format!("{}: {error}", voice::configured_label()));
+        self.fail_with_action(
+            format!("{}: {error}", voice::configured_label()),
+            recovery(error),
+        );
     }
 
     /// An external dictation command owns the microphone. A managed
@@ -466,7 +520,7 @@ impl VoiceState {
         self.phase = Phase::Recording;
         self.audio = None;
         self.stop_reason = None;
-        self.error = Some(message);
+        self.error = Some(message.into());
         true
     }
 
@@ -562,7 +616,7 @@ impl VoiceState {
     pub(super) fn note_interruption(&mut self, note: String) -> bool {
         voice_log(format_args!("kept transcript after interruption: {note}"));
         if self.phase == Phase::Idle && self.error.is_none() {
-            self.error = Some(note);
+            self.error = Some(note.into());
             return true;
         }
         false
@@ -692,7 +746,7 @@ impl VoiceState {
             )),
         };
         let text = std::mem::take(&mut self.live_transcript);
-        self.error = error;
+        self.error = error.map(Failure::from);
         if coding_agent {
             self.decision = Some("Jev chose: Coding agent · Sent now".into());
             Route::CodingAgent(text)
@@ -712,7 +766,7 @@ impl VoiceState {
         match outcome {
             Outcome::Error(message) => {
                 self.decision = None;
-                self.error = Some(message);
+                self.error = Some(message.into());
             }
             Outcome::Decision(message) => {
                 self.error = None;
@@ -746,7 +800,7 @@ impl VoiceState {
         *self = VoiceState::default();
         match scene {
             Preview::TimedOut => {
-                self.error = Some("Voice transcription request timed out".into());
+                self.fail_capture(&VoiceError::Timeout);
             }
             Preview::Routing(trace) => {
                 self.trace = Some(trace);
@@ -803,7 +857,7 @@ impl VoiceState {
     }
 
     pub(super) fn set_error(&mut self, error: Option<String>) {
-        self.error = error;
+        self.error = error.map(Failure::from);
     }
 
     pub(super) fn set_decision(&mut self, decision: Option<String>) {
