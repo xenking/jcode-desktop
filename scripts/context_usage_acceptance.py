@@ -168,11 +168,14 @@ class ContextUsage(VERIFY.Instance):
             conversation = next(bucket["tokens"] for bucket in expected[index]["categories"]
                                 if bucket["kind"] == "conversation")
             text = text.lower()
+            # OCR may break a label across lines at some panel positions; match
+            # labels on collapsed whitespace, not the raw line layout.
+            flat = re.sub(r"\s+", " ", text)
             required = ("context usage", "compact now", "shake tools", "conversation", "to compact")
             if index == 1 and self.manifest["snapcompact"]:
                 required += ("snapcompact checkpoint", compact_count(checkpoint))
-            seen_conversation = re.search(rf"\b{re.escape(compact_count(conversation))}\b", text)
-            if (all(label in text for label in required) and seen_conversation
+            seen_conversation = re.search(rf"\b{re.escape(compact_count(conversation))}\b", flat)
+            if (all(label in flat for label in required) and seen_conversation
                     and meter_value(index) in re.sub(r"\s+", "", text)):
                 assert all(label not in text for label in (
                     "estimated breakdown", "model window", "of current context", "higher rates",
@@ -190,12 +193,11 @@ class ContextUsage(VERIFY.Instance):
 
         def hovered():
             frame, text = self.capture_text("hover.png")
-            labels = [line for line in text.lower().splitlines() if "context usage" in line]
-            if not labels:
+            flat = re.sub(r"\s+", " ", text.lower())
+            if flat.count("context usage") != 1:
                 return None
-            assert len(labels) == 1, text
-            hover_copy = text.lower()[text.lower().index("context usage"):]
-            normalized = re.sub(r"\s+", "", hover_copy).replace("|", "/")
+            hover_copy = flat[flat.index("context usage"):]
+            normalized = hover_copy.replace(" ", "").replace("|", "/")
             if meter_value(0) not in normalized:
                 return None
             assert "auto-compaction" not in text.lower(), text
