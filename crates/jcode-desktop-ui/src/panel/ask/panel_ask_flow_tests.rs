@@ -672,3 +672,60 @@ fn cancelled_turn_leaves_no_ask_even_if_the_request_replays(cx: &mut gpui::TestA
     assert!(vcx.debug_bounds("ask-card").is_none());
     assert!(vcx.debug_bounds("composer-text-slot").is_some());
 }
+
+#[gpui::test]
+fn a_question_answered_on_another_client_closes_here_and_says_where(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        workspace.push_test_panel("session-a", cx);
+        workspace
+    });
+    let panel = workspace
+        .read_with(vcx, |workspace, _| workspace.test_panel(0))
+        .unwrap();
+    let event = panel.update(vcx, |panel, cx| {
+        panel.test_settled_conversation(1, cx);
+        let event = stream_ask(panel, cx);
+        panel.apply(&event, cx);
+        event
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("ask-card").is_some());
+    let ApiEvent::AskRequest { request_id, .. } = &event else {
+        unreachable!()
+    };
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &serde_json::from_value(serde_json::json!({
+                "ev": "ask_closed", "session_id": "session-a", "request_id": request_id,
+                "closure": {"outcome": "answered", "by": "Jcode Desktop on a remote machine"}
+            }))
+            .unwrap(),
+            cx,
+        );
+    });
+    vcx.executor().advance_clock(Duration::from_secs(2));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("ask-card").is_none(),
+        "a card answered elsewhere must not stay answerable here"
+    );
+    panel.read_with(vcx, |panel, _| {
+        assert!(panel.items.iter().any(|item| matches!(item,
+            super::super::Item::SwarmWorkerNotice(text)
+                if text == "This question was answered from Jcode Desktop on a remote machine.")));
+        assert!(
+            !panel
+                .items
+                .iter()
+                .any(|item| matches!(item, super::super::Item::Error(_))),
+            "an answer elsewhere is not an error"
+        );
+    });
+    // A late replay of the same request must not reopen it.
+    panel.update(vcx, |panel, cx| panel.apply(&event, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("ask-card").is_none());
+}
