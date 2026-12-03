@@ -50,7 +50,6 @@ impl Panel {
             row,
             pooled,
             visible,
-            position,
             pick,
             default: pick.is_none() && self.is_default_account(&row.key, position),
             live_error: self
@@ -115,7 +114,6 @@ struct AccountRowView<'a> {
     row: &'a AccountRow,
     pooled: Option<bool>,
     visible: &'a Rc<Vec<String>>,
-    position: Option<usize>,
     pick: Option<PickerChoice>,
     default: bool,
     live_error: Option<&'a str>,
@@ -273,7 +271,6 @@ impl AccountRowView<'_> {
             row,
             pooled,
             visible,
-            position,
             pick,
             default,
             live_error,
@@ -373,23 +370,21 @@ impl AccountRowView<'_> {
                     .child(first_line(error)),
             );
         }
-        // Meters sit on their own line inside the text column. Beside the
-        // name they overlapped the plan and reset chips on narrow panels.
-        if !row.limits.is_empty() || row.credit.is_some() {
-            let mut meters = div().flex().items_center().gap_4().w_full().pt(px(2.));
+        if let Some(credit) = &row.credit {
+            text = text.child(super::meter::credit_meter_compact(
+                format!("login-credit-{key}"),
+                format!("login-credit-bar-{key}"),
+                credit,
+                theme,
+            ));
+        }
+        if !row.limits.is_empty() {
+            let mut meters = div().flex().flex_wrap().items_center().gap_2();
             // OpenCode reports three windows (rolling, weekly, monthly); every
             // reported one stays visible rather than silently dropping the
             // monthly cap.
             for limit in row.limits.iter().take(3) {
                 meters = meters.child(limit_meter(limit));
-            }
-            if let Some(credit) = &row.credit {
-                meters = meters.child(super::meter::credit_meter_compact(
-                    format!("login-credit-{key}"),
-                    format!("login-credit-bar-{key}"),
-                    credit,
-                    theme,
-                ));
             }
             text = text.child(meters);
         }
@@ -398,16 +393,16 @@ impl AccountRowView<'_> {
             .debug_selector(move || provider_selector.clone())
             .flex()
             .items_center()
-            .gap(px(if selecting { 8. } else { 12. }))
-            .pl(px(if selecting { 8. } else { 10. }))
-            .pr(px(if selecting { 8. } else { 10. }))
-            .py(px(if selecting { 4. } else { 6. }))
+            .gap_2()
+            .px_2()
+            .py_1()
             .min_h(px(match (selecting, connected) {
                 (true, _) => 36.,
-                (false, true) => 56.,
-                (false, false) => 44.,
+                (false, true) => 42.,
+                (false, false) => 38.,
             }))
-            .rounded(px(if selecting { 8. } else { 12. }))
+            .when(selecting, |row| row.rounded(px(8.)))
+            .when(!selecting, |row| row.rounded_full())
             // Picker rows are all connected credentials: full strength unless
             // the picker marks one unavailable below.
             .bg(if connected || selecting {
@@ -417,6 +412,7 @@ impl AccountRowView<'_> {
             })
             .cursor_pointer()
             .hover(|el| el.bg(theme.ACCENT_DIM));
+        let mut leading = div().flex_none().flex().items_center();
         if connected {
             let handle_id = format!("login-drag-handle-{key}");
             let selector = handle_id.clone();
@@ -427,13 +423,13 @@ impl AccountRowView<'_> {
                     None => title.clone(),
                 },
             };
-            element = element.child(
+            leading = leading.child(
                 div()
                     .id(SharedString::from(handle_id))
                     .debug_selector(move || selector.clone())
                     .flex_none()
-                    .w(px(28.))
-                    .h(px(40.))
+                    .w(px(18.))
+                    .h(px(30.))
                     .flex()
                     .flex_col()
                     .items_center()
@@ -444,7 +440,7 @@ impl AccountRowView<'_> {
                     .hover(|el| el.bg(theme.ACCENT_DIM))
                     .children(
                         (0..3)
-                            .map(|_| div().w(px(14.)).h(px(2.)).rounded_full().bg(theme.TEXT_DIM)),
+                            .map(|_| div().w(px(10.)).h(px(2.)).rounded_full().bg(theme.TEXT_DIM)),
                     )
                     .tooltip(|_, cx| {
                         cx.new(|_| {
@@ -461,95 +457,18 @@ impl AccountRowView<'_> {
                     .on_click(|_, _, cx| cx.stop_propagation()),
             );
         }
-        // Auto-switch order reads left to right, before the provider.
-        if let Some(position) = position {
-            let mut controls = div().flex().flex_col().flex_none().gap(px(2.));
-            for (direction, label, enabled, target) in [
-                ("up", "↑", position > 0, position.saturating_sub(1)),
-                ("down", "↓", position + 1 < visible.len(), position + 2),
-            ] {
-                let id = format!("login-order-{direction}-{key}");
-                let selector = id.clone();
-                let move_key = key.clone();
-                let visible = visible.clone();
-                let before = visible.get(target).cloned();
-                controls = controls.child(
-                    div()
-                        .id(SharedString::from(id))
-                        .debug_selector(move || selector.clone())
-                        .w(px(28.))
-                        .h(px(24.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(theme.PANEL_BG)
-                        .text_size(px(14.))
-                        .text_color(theme.TEXT_DIM)
-                        .when(enabled, |el| {
-                            el.cursor_pointer()
-                                .hover(|el| el.bg(theme.ACCENT_DIM).text_color(theme.ACCENT))
-                        })
-                        .when(!enabled, |el| el.opacity(0.3))
-                        .child(label)
-                        .tooltip(move |_, cx| {
-                            cx.new(|_| {
-                                super::meter::MeterTooltip(format!(
-                                    "Move {direction} in auto-switch order"
-                                ))
-                            })
-                            .into()
-                        })
-                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            if enabled {
-                                handle(
-                                    this,
-                                    RowAction::Place {
-                                        key: &move_key,
-                                        pooled: true,
-                                        before: before.as_deref(),
-                                        visible: &visible,
-                                    },
-                                    window,
-                                    cx,
-                                );
-                            }
-                        })),
-                );
-            }
-            element = element.child(controls);
-            element = element.child(
-                div()
-                    .flex_none()
-                    .size(px(20.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(theme.wash(crate::theme::Ink::Accent, 0.16))
-                    .text_size(px(10.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.ACCENT)
-                    .child(format!("{}", position + 1)),
-            );
-        } else if connected {
-            // Manual rows keep the same logo column as ordered rows.
-            element = element.child(div().flex_none().size(px(20.)));
-        }
         element = element
-            .child(
+            .child(leading.child(
                 div()
                     .flex_none()
-                    .size(px(if connected { 34. } else { 28. }))
+                    .size(px(if connected { 28. } else { 26. }))
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded_full()
                     .bg(theme.PANEL_BG)
                     .child(login_logo(&provider)),
-            )
+            ))
             .child(text);
         if connected || status != ConnectionStatus::NotConnected {
             let tip = if !row.has_labelled_keys {
@@ -710,8 +629,8 @@ impl Panel {
             .debug_selector(move || id.into())
             .flex()
             .flex_col()
-            .gap_2()
-            .p_2()
+            .gap_1()
+            .p_1()
             .rounded_xl()
             .drag_over::<DraggedAccount>(|style, _, _, _| {
                 style.bg(Theme::global().wash(crate::theme::Ink::AccentDim, 0.35))
@@ -726,9 +645,9 @@ impl Panel {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
+                    .gap_0p5()
                     .px_2()
-                    .pb_1()
+                    .pb_0p5()
                     .child(
                         div()
                             .flex()
@@ -741,10 +660,18 @@ impl Panel {
                                     .text_color(theme.TEXT)
                                     .child(title),
                             )
-                            .child(chip(rows.len().to_string(), theme.TEXT_DIM))
-                            .children(pooled.then(|| {
-                                div().ml_auto().child(self.render_auto_switch_toggle(cx))
-                            })),
+                            .children(pooled.then(|| self.render_auto_switch_toggle(cx)))
+                            .child(
+                                div()
+                                    .ml_auto()
+                                    .text_size(px(11.))
+                                    .text_color(theme.TEXT_DIM)
+                                    .child(format!(
+                                        "{} {}",
+                                        rows.len(),
+                                        if rows.len() == 1 { "account" } else { "accounts" }
+                                    )),
+                            ),
                     )
                     .child(
                         div()
@@ -801,9 +728,9 @@ impl Panel {
                 "login-group-auto",
                 "Auto-switch",
                 if state.accounts.pool.auto_switch() {
-                    "The first account is the default for new sessions. The rest take over in order when one runs out or fails. Drag the ≡ handle or use ↑ ↓ to reorder."
+                    "Falls back in list order. Drag to reorder."
                 } else {
-                    "Off: no session moves to another account by itself. A session stays on its account, and when that account is blocked the request fails and names it."
+                    "Sessions stay on the selected account."
                 },
                 &groups.pooled,
                 true,
@@ -813,7 +740,7 @@ impl Panel {
             out.push(self.render_account_group(
                 "login-group-manual",
                 "Manual",
-                "Never switched to automatically. Used only when you pick it.",
+                "Only used when selected.",
                 &groups.manual,
                 false,
                 &visible,

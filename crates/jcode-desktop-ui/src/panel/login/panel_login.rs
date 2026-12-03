@@ -467,7 +467,14 @@ impl Panel {
                 ("gemini".into(), ConnectionStatus::Unverified),
                 ("copilot".into(), ConnectionStatus::Failed),
             ]));
-            state.accounts = accounts::offline_data();
+            state.accounts = if crate::harness::screenshot_mode()
+                && std::env::var_os("JCODE_DESKTOP_SCREENSHOT_ACCOUNT_BUDGETS").is_some()
+            {
+                state.statuses.as_mut().unwrap().insert("cursor".into(), ConnectionStatus::Connected);
+                accounts::offline_budgets()
+            } else {
+                accounts::offline_data()
+            };
             cx.notify();
             return;
         }
@@ -1047,7 +1054,8 @@ impl Panel {
         let state = self.login.as_ref()?;
         let theme = Theme::global();
         let remote = self.login_is_remote();
-        let mut body = div().flex().flex_col().gap_3();
+        let show_catalog = state.provider.is_none() && !state.complete && !remote;
+        let mut body = div().flex().flex_col().gap_2();
         // An in-progress sign-in shows its error inside the failed step.
         if let Some(error) = state
             .error
@@ -1178,23 +1186,34 @@ impl Panel {
                 .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
                 .flex()
                 .flex_col()
-                .p_4()
-                .gap_3()
+                .p_3()
+                .gap_2()
                 .text_size(px(14.))
                 .text_color(theme.TEXT)
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .gap_2()
                         .child(
                             div()
-                                .flex_1()
+                                .when(!show_catalog, |el| el.flex_1())
+                                .whitespace_nowrap()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child("Accounts"),
                         )
+                        .when(show_catalog, |el| {
+                            el.child(
+                                div()
+                                    .debug_selector(|| "login-search".into())
+                                    .flex_1()
+                                    .min_w(px(144.))
+                                    .child(state.search.clone()),
+                            )
+                        })
                         .when(
-                            state.provider.is_none() && !state.complete && !remote,
+                            show_catalog,
                             |el| {
                                 let running = state.live_test_all;
                                 el.child(
@@ -1237,17 +1256,6 @@ impl Panel {
                                 },
                             )),
                         ),
-                )
-                .when(
-                    state.provider.is_none() && !state.complete && !remote,
-                    |el| {
-                        el.child(
-                            div()
-                                .debug_selector(|| "login-search".into())
-                                .flex_none()
-                                .child(state.search.clone()),
-                        )
-                    },
                 )
                 .child(
                     div()

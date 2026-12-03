@@ -202,16 +202,11 @@ pub(crate) fn credit_meter_compact(
         .flex()
         .flex_col()
         .gap(px(3.))
-        .flex_1()
-        .min_w(px(160.))
-        .max_w(px(320.))
+        .max_w(px(400.))
         .child(
             div()
                 .text_size(px(10.))
                 .text_color(theme.TEXT_DIM)
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis()
                 .child(caption),
         )
         .child(usage_bar(
