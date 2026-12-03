@@ -71,6 +71,7 @@ pub(super) enum SessionCommand {
     },
     ReplaySideQuestionHistory,
     Cancel,
+    RetryEgress,
     ForceStopTurn,
     BackgroundTool,
     WatchBackgroundTaskOutput(Option<String>),

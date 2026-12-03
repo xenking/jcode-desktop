@@ -481,6 +481,11 @@ pub(super) fn run_with_transports(
                     let _ = worker.send(SessionCommand::ForceStopTurn);
                 }
             }
+            Command::RetryEgress { session_id } => {
+                if let Some(worker) = workers.get(&session_id) {
+                    let _ = worker.send(SessionCommand::RetryEgress);
+                }
+            }
             Command::BackgroundTool { session_id } => {
                 if let Some(worker) = workers.get(&session_id) {
                     let _ = worker.send(SessionCommand::BackgroundTool);
