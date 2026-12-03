@@ -923,7 +923,16 @@ mod tests {
             cx.notify();
         });
         vcx.run_until_parked();
-        assert_eq!(vcx.debug_bounds("sidebar-session-0").unwrap(), root);
+        // Upstream 54edd334 labels only Past. Once its workers go live the
+        // coordinator leaves Past, so it rises by exactly the dropped caption.
+        let moved = vcx.debug_bounds("sidebar-session-0").unwrap();
+        assert_eq!(moved.size, root.size);
+        assert_eq!(moved.origin.x, root.origin.x);
+        assert!(
+            moved.origin.y < root.origin.y,
+            "Past caption above the coordinator is gone"
+        );
+        let root = moved;
         // Worker rows sit between the coordinator and the next thread.
         let first = vcx.debug_bounds("sidebar-worker-0-0").unwrap();
         let last = vcx.debug_bounds("sidebar-worker-0-3").unwrap();
