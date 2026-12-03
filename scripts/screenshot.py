@@ -45,6 +45,8 @@ def main():
     parser.add_argument("--rig-hud-click", action="store_true", help="click the OpenRig HUD and capture its selected inspector")
     parser.add_argument("--accounts", action="store_true",
                         help="open the Accounts panel with offline multi-account fixtures")
+    parser.add_argument("--accounts-budgets", dest="account_budgets", action="store_true",
+                        help="open Accounts with OpenAI Business, Claude Enterprise, and Cursor budgets")
     parser.add_argument("--sign-in-steps", action="store_true",
                         help="open Accounts mid OAuth sign-in to review the numbered checklist offline")
     parser.add_argument("--release-status", choices=("current", "newer", "checking", "error", "source"),
@@ -471,6 +473,7 @@ def main():
         parser.error("native focus verification needs at least 320px per panel beside the sidebar")
     if args.markdown_file and not args.markdown_file.is_file():
         parser.error("--markdown-file must be a readable file")
+    args.accounts = args.accounts or args.account_budgets
     native_capture = (sys.platform == "darwin" and (args.markdown_file or args.machines or args.accounts or args.composer_picker or args.sidebar_accounts or args.cache_warning or args.paired_update or args.account_menu
                         or args.rig_hud or args.transcript in (
                         "openrig", "openrig-inspector", "image-ordinals", "image-ordinals-resolved",
@@ -534,6 +537,8 @@ def main():
             env["JCODE_DESKTOP_SCREENSHOT_CHANGELOG"] = "1"
         if args.accounts:
             env["JCODE_DESKTOP_SCREENSHOT_ACCOUNTS"] = "1"
+        if args.account_budgets:
+            env["JCODE_DESKTOP_SCREENSHOT_ACCOUNT_BUDGETS"] = "1"
         if args.sign_in_steps:
             env["JCODE_DESKTOP_SCREENSHOT_ACCOUNTS"] = "1"
             env["JCODE_DESKTOP_SCREENSHOT_SIGN_IN_STEPS"] = "1"

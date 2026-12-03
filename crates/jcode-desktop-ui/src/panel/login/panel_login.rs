@@ -467,7 +467,14 @@ impl Panel {
                 ("gemini".into(), ConnectionStatus::Unverified),
                 ("copilot".into(), ConnectionStatus::Failed),
             ]));
-            state.accounts = accounts::offline_data();
+            state.accounts = if crate::harness::screenshot_mode()
+                && std::env::var_os("JCODE_DESKTOP_SCREENSHOT_ACCOUNT_BUDGETS").is_some()
+            {
+                state.statuses.as_mut().unwrap().insert("cursor".into(), ConnectionStatus::Connected);
+                accounts::offline_budgets()
+            } else {
+                accounts::offline_data()
+            };
             cx.notify();
             return;
         }

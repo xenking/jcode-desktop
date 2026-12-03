@@ -757,6 +757,71 @@ pub(super) fn offline_data() -> AccountsData {
     }
 }
 
+pub(super) fn offline_budgets() -> AccountsData {
+    use crate::accounts::{Credits, LoginIdentity, LoginKind};
+    use jcode_base::usage::CreditUnit;
+
+    let cycle_end = || httpdate_rfc3339(
+        std::time::SystemTime::now() + std::time::Duration::from_secs((28 * 24 + 11) * 3600 + 60),
+    );
+    let budget = |unit, balance, used, limit, estimated, summary: &str| Credits {
+        known: true,
+        summary: summary.into(),
+        used_fraction: Some((used / limit) as f32),
+        balance: Some(balance),
+        used: Some(used),
+        limit: Some(limit),
+        unit: Some(unit),
+        resets_at: Some(cycle_end()),
+        resets_estimated: estimated,
+    };
+    let report = |provider: &str, label: &str, display_name: &str, plan: &str, credits| UsageReport {
+        provider_name: provider.into(),
+        account_label: Some(label.into()),
+        limits: vec![],
+        extra_info: vec![("Plan".into(), plan.into())],
+        banked_reset: None,
+        identity: Some(LoginIdentity {
+            label: label.into(), display_name: display_name.into(), icon: None,
+            kind: LoginKind::Credits, active: false,
+        }),
+        credits: Some(credits),
+    };
+    let account = |id: &str, display_name: &str, auth_kind: &str, usage_reports| Account {
+        id: id.into(), display_name: display_name.into(), auth_kind: auth_kind.into(),
+        status: "available".into(), method: "Offline fixture".into(), limits: vec![], usage_reports,
+    };
+    let untested = UsageReport {
+        provider_name: "Anthropic (Claude) (claude-panda)".into(),
+        account_label: Some("claude-panda".into()),
+        limits: vec![],
+        extra_info: ["Today", "Lifetime"].map(|period| (period.into(), "No recorded usage".into())).to_vec(),
+        banked_reset: None, identity: None, credits: None,
+    };
+    let openai = report("OpenAI (ChatGPT)", "openai-business", "v***o@example.com · Business", "business",
+        budget(CreditUnit::Credits, 44047.14, 5952.86, 50000., true, "44047.14 credits left · 5952.86 of 50000 credits used"));
+    let claude = report("Anthropic (Claude)", "claude-enterprise", "Enterprise seat", "Enterprise",
+        budget(CreditUnit::Usd, 130.05, 19.95, 150., true, "$130.05 left · $19.95 of $150.00 used"));
+    let mut cursor = report("Cursor Team", "cursor", "v***o@example.com · Team", "Team",
+        budget(CreditUnit::Usd, 573.12, 126.88, 700., false, "$573.12 left · $126.88 of $700.00 used · on-demand $0.00"));
+    cursor.limits.push(UsageLimit { name: "Included".into(), usage_percent: 18.13, reset_in: Some("28d 11h".into()) });
+    AccountsData {
+        accounts: Some(vec![
+            account("openai", "OpenAI", "OAuth", vec![openai]),
+            account("claude", "Anthropic/Claude", "OAuth", vec![untested, claude]),
+            account("cursor", "Cursor", "device code", vec![cursor]),
+        ]),
+        logins: [("openai", "openai-business"), ("claude", "claude-panda"), ("claude", "claude-enterprise")]
+            .map(|(provider, label)| OAuthLogin { provider, label: label.into(), email: None, active: false })
+            .to_vec(),
+        pool: AccountPool {
+            members: ["openai:openai-business", "claude:claude-panda", "claude:claude-enterprise"].map(str::to_owned).to_vec(),
+            ..AccountPool::default()
+        },
+        ..AccountsData::default()
+    }
+}
+
 /// UTC RFC3339 for a wall-clock time (offline fixtures only).
 fn httpdate_rfc3339(at: std::time::SystemTime) -> String {
     let secs = at
