@@ -1,15 +1,15 @@
 # Voice backends
 
 Settings > "Voice backend · all Jcode clients" edits the shared jcode config
-(`$JCODE_HOME/config.toml`, `[dictation]`), so the TUI, CLI and Desktop agree.
+(`$JCODE_HOME/config.toml`, `[dictation]`). This table describes the Desktop microphone.
 
 | Choice | Writes | Recording path |
 | --- | --- | --- |
-| Auto | `backend = "auto"` | Nari key if present, else Soniox key |
+| Auto | `backend = "auto"` | Nari key if present, then Soniox key, then a configured Jcode account |
 | Nari | `backend = "nari"` | `NariRecording::start_configured`, Nari realtime |
 | Soniox | `backend = "soniox"` | same handle, Soniox realtime (`run_nari_events`) |
 | ElevenLabs Scribe | `backend = "elevenlabs"` | same handle, Scribe V2 Realtime with an ElevenLabs API key |
-| Jcode subscription | `backend = "subscription"` | not streamed yet in Desktop, shows an explanatory error. Endpoint is `JCODE_API_BASE` / `jcode-subscription.env` |
+| Jcode subscription | `backend = "subscription"` | records locally and sends audio to the configured Jcode account server when you stop |
 | External command | `backend = "command"`, `command = "..."` | runs the command, its stdout is the transcript |
 
 Nari and Soniox support a custom endpoint via `[dictation] base_url` (`wss://`,
@@ -26,11 +26,11 @@ The backend picked here is the one that records, and `[dictation] model` (the
 **Model** pill, empty = the provider default such as Soniox `stt-rt-v6`) is the
 model it requests. Nothing else is tried:
 
-- A missing key or a failing provider is an error that names the backend and model.
-  Only **Auto** chooses (Nari first, then Soniox), and the live label says so.
-- `/dictation`, the dictation key and the TUI's `/dictate` follow the same setting.
-  A streaming backend records live. The external command runs only for
-  **External command** (or **Auto** when a command is set).
+- An explicitly selected provider never falls back to another one. **Auto** can
+  use the Jcode account only when neither direct provider key nor a custom streaming
+  endpoint or model is configured. The recording label names the provider.
+- The Desktop microphone runs an external command only for **External command**.
+  The slash commands can also use an existing command in **Auto**.
 - Picking another backend clears the saved model, since a model name belongs to
   one provider.
 
@@ -51,6 +51,8 @@ deletes it, and unrecovered files are removed after two weeks.
 In the chat composer, Nari, Soniox, and Scribe show live text at the caret in `insert`
 mode. Stop voice (square button or Ctrl+Shift+V) finishes the recording and
 keeps the result in the draft. Other delivery modes keep their existing behavior.
+Jcode account dictation shows text after you stop. It holds a recording of up to
+five minutes in memory and sends it to your configured account endpoint.
 
 ### Verify Soniox on macOS
 

@@ -1,4 +1,5 @@
 //! A bottom-of-window microphone meter, independent of the draft composer.
+use super::voice_state::Recovery;
 use super::*;
 use jcode_base::voice_intent::SessionCandidate;
 
@@ -55,15 +56,12 @@ impl Panel {
             Phase::Routing => "Jev is choosing…",
         };
         let viewport = window.viewport_size();
-        // Every state is one pill that hugs its content: status or waveform
-        // plus a round control. Results and errors use short wording, with
-        // the full message kept in the tooltip.
-        let full_status = self.voice.error().map(str::to_owned);
+        let error = self.voice.error();
         let card = div()
             .id("voice-overlay")
             .debug_selector(|| "voice-overlay".into())
             .max_w((viewport.width - px(32.)).max(px(1.)))
-            .h(px(30.))
+            .min_h(px(30.))
             .pl(px(12.))
             .pr(px(4.))
             .flex()
@@ -71,6 +69,7 @@ impl Panel {
             .justify_center()
             .gap(px(6.))
             .rounded_full()
+            .when(error.is_some(), |el| el.rounded_xl().py(px(4.)))
             .border_1()
             .border_color(theme.wash(Ink::Accent, 0.25))
             .bg(theme.PANEL_BG)
@@ -78,15 +77,6 @@ impl Panel {
             .text_color(theme.TEXT)
             .text_size(px(11.))
             .occlude()
-            .when_some(full_status, |el, full| {
-                el.tooltip(move |_, cx| {
-                    cx.new(|_| {
-                        crate::components::Tooltip::header_text(full.clone())
-                            .debug_selector("voice-shortcut-tooltip")
-                    })
-                    .into()
-                })
-            })
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
             .when(phase == Phase::Recording, |el| {
@@ -145,32 +135,63 @@ impl Panel {
                 },
             )
             .when(
-                phase != Phase::Recording
-                    && (phase != Phase::Idle
-                        || self.voice.error().is_some()
-                        || self.voice.decision().is_none()),
+                error.is_some()
+                    || (phase != Phase::Recording
+                        && (phase != Phase::Idle || self.voice.decision().is_none())),
                 |el| {
                     el.child(
                         div()
+                            .id("voice-status")
                             .debug_selector(|| "voice-status".into())
                             .min_w_0()
-                            .whitespace_nowrap()
-                            .truncate()
-                            .text_color(if self.voice.error().is_some() {
+                            .when(error.is_some(), |el| el.max_h(px(96.)).overflow_y_scroll())
+                            .when(error.is_none(), |el| el.whitespace_nowrap().truncate())
+                            .text_color(if error.is_some() {
                                 theme.TEXT
                             } else {
                                 theme.TEXT_DIM
                             })
                             .child(
-                                self.voice
-                                    .error()
-                                    .map(global_pill_error)
-                                    .or_else(|| self.voice.decision().map(str::to_owned))
-                                    .unwrap_or_else(|| title.into()),
+                                error
+                                    .or_else(|| self.voice.decision())
+                                    .unwrap_or(title)
+                                    .to_owned(),
                             ),
                     )
                 },
             )
+            .when_some(self.voice.recovery(), |el, action| {
+                let (id, label) = match action {
+                    Recovery::Retry => ("voice-retry", "Retry"),
+                    Recovery::SignIn => ("voice-sign-in", "Accounts"),
+                };
+                el.child(
+                    div()
+                        .id(id)
+                        .debug_selector(move || id.into())
+                        .flex_none()
+                        .px(px(8.))
+                        .py(px(3.))
+                        .rounded_full()
+                        .cursor_pointer()
+                        .bg(theme.wash(Ink::Accent, 0.15))
+                        .hover(|el| el.bg(theme.wash(Ink::Accent, 0.3)))
+                        .on_click(cx.listener(move |panel, _, window, cx| {
+                            match action {
+                                Recovery::Retry => panel.toggle_voice(cx),
+                                Recovery::SignIn => window.dispatch_action(
+                                    Box::new(crate::ui_actions::OpenAccounts {
+                                        source: cx.entity_id(),
+                                        login_command: None,
+                                    }),
+                                    cx,
+                                ),
+                            }
+                            cx.stop_propagation();
+                        }))
+                        .child(label),
+                )
+            })
             .when(phase == Phase::Recording, |el| {
                 // While listening, the only control finishes the capture and
                 // sends the transcription, so a mouse-started recording can end.
@@ -774,32 +795,52 @@ mod tests {
     }
 
     #[gpui::test]
-    fn voice_errors_render_as_short_single_line_pills(cx: &mut gpui::TestAppContext) {
+    fn composer_voice_failure_shows_the_reason_and_retry_without_hover(
+        cx: &mut gpui::TestAppContext,
+    ) {
         let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
         let handle = vcx.update(|window, _| window.window_handle());
-        vcx.simulate_window_resize(handle, gpui::size(px(1000.), px(700.)));
-        for (error, label) in [
+        vcx.simulate_window_resize(handle, gpui::size(px(240.), px(600.)));
+        for (error, advice, retry) in [
             (
-                "Voice transcription request timed out",
-                "Transcription timed out",
+                VoiceError::SignInRequired,
+                "Sign in to your Jcode account",
+                false,
             ),
             (
-                "No speech was detected. Try recording again.",
-                "No speech detected",
+                VoiceError::MicrophoneUnavailable,
+                "system privacy settings",
+                true,
             ),
         ] {
             panel.update(vcx, |panel, cx| {
-                panel.seed_voice_preview(PreviewState::Empty);
-                panel.voice.set_error(Some(error.into()));
+                panel.voice.fail_capture(&error);
                 cx.notify();
             });
             vcx.run_until_parked();
             let card = vcx.debug_bounds("voice-overlay").unwrap();
-            // One pill-height row that hugs its text, never a wide box.
-            assert_eq!(card.size.height, px(30.), "{error}");
-            assert!(card.size.width < px(240.), "{error}: {card:?}");
-            assert_eq!(super::global_pill_error(error), label);
+            let status = vcx.debug_bounds("voice-status").unwrap();
+            assert!(
+                status.size.height > px(18.),
+                "the cause must wrap, not truncate: {status:?}"
+            );
+            assert!(card.left() >= px(0.) && card.right() <= px(240.));
+            assert_eq!(vcx.debug_bounds("voice-retry").is_some(), retry);
+            assert_eq!(vcx.debug_bounds("voice-sign-in").is_some(), !retry);
+            panel.read_with(vcx, |panel, _| {
+                assert!(panel.voice.error().unwrap().contains(advice))
+            });
         }
+        let retry = vcx.debug_bounds("voice-retry").unwrap();
+        vcx.simulate_click(retry.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| {
+            assert_eq!(
+                panel.voice.error(),
+                Some("Microphone access is disabled in offline previews.")
+            );
+        });
+        assert!(vcx.debug_bounds("voice-retry").is_none());
     }
 
     #[gpui::test]
