@@ -778,14 +778,17 @@ impl Panel {
         closure: &AskClosure,
         cx: &mut Context<Self>,
     ) {
-        let on_screen = self
+        let screen_kind = self
             .ask_card
             .as_ref()
-            .is_some_and(|card| card.request_id == request_id);
-        let queued = self
-            .queued_asks
-            .iter()
-            .any(|ask| ask.request_id == request_id);
+            .filter(|card| card.request_id == request_id)
+            .map(|card| card.kind);
+        let kind = screen_kind.or_else(|| {
+            self.queued_asks
+                .iter()
+                .find(|ask| ask.request_id == request_id)
+                .map(|ask| ask.kind)
+        });
         match closure {
             AskClosure::Answered { .. } => {
                 self.answered_asks.insert(request_id.to_owned());
@@ -797,11 +800,11 @@ impl Panel {
             }
         }
         self.queued_asks.retain(|ask| ask.request_id != request_id);
-        if on_screen || queued {
+        if let Some(kind) = kind {
             self.items
-                .push(super::Item::SwarmWorkerNotice(closure.notice()));
+                .push(super::Item::SwarmWorkerNotice(closure.notice(kind)));
         }
-        if on_screen {
+        if screen_kind.is_some() {
             self.close_ask_card(cx);
         }
         cx.notify();

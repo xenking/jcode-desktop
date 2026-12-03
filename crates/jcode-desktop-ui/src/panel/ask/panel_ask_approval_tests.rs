@@ -129,7 +129,7 @@ fn approval_keys_land_on_allow_once_and_digits_pick_by_option(cx: &mut gpui::Tes
 }
 
 #[gpui::test]
-fn an_approval_answered_on_another_client_closes_here_with_the_reason(
+fn an_approval_closed_elsewhere_says_whether_it_was_answered_or_withdrawn(
     cx: &mut gpui::TestAppContext,
 ) {
     let (bridge, commands) = crate::harness::spawn_recording();
@@ -141,32 +141,42 @@ fn an_approval_answered_on_another_client_closes_here_with_the_reason(
         workspace
     });
     let panel = workspace.read_with(vcx, |w, _| w.test_panel(0)).unwrap();
-    let event = approval_event("ask-mcp-approval-3", "short");
-    panel.update(vcx, |panel, cx| {
-        panel.test_settled_conversation(1, cx);
-        panel.apply(&event, cx);
-    });
-    vcx.run_until_parked();
-    assert!(vcx.debug_bounds("approval-allow-once").is_some());
-    panel.update(vcx, |panel, cx| {
-        panel.apply(
-            &serde_json::from_value(serde_json::json!({
-                "ev": "ask_closed", "session_id": "session-a", "request_id": "ask-mcp-approval-3",
-                "closure": {"outcome": "withdrawn", "reason": "The turn that asked this question stopped before anyone answered."}
-            }))
-            .unwrap(),
-            cx,
-        );
-    });
-    vcx.run_until_parked();
-    assert!(vcx.debug_bounds("approval-allow-once").is_none());
-    panel.read_with(vcx, |panel, _| {
-        assert!(panel.items.iter().any(|item| matches!(item,
-            Item::SwarmWorkerNotice(text) if text.contains("stopped before anyone answered"))));
-    });
-    // A replay of the withdrawn approval on the same attachment stays closed.
-    panel.update(vcx, |panel, cx| panel.apply(&event, cx));
-    vcx.run_until_parked();
-    assert!(vcx.debug_bounds("approval-allow-once").is_none());
-    assert!(answers(&commands).is_empty(), "nothing was answered from here");
+    panel.update(vcx, |panel, cx| panel.test_settled_conversation(1, cx));
+    let withdrawn = "This approval was withdrawn because the turn stopped before anyone answered.";
+    for (request_id, closure, expected) in [
+        (
+            "ask-mcp-approval-answered",
+            serde_json::json!({"outcome": "answered", "by": "the terminal"}),
+            "This approval was answered from the terminal.",
+        ),
+        (
+            "ask-mcp-approval-withdrawn",
+            serde_json::json!({"outcome": "withdrawn", "reason": withdrawn}),
+            withdrawn,
+        ),
+    ] {
+        let event = approval_event(request_id, "short");
+        panel.update(vcx, |panel, cx| panel.apply(&event, cx));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("approval-allow-once").is_some());
+        let closed = serde_json::from_value(serde_json::json!({
+            "ev": "ask_closed", "session_id": "session-a", "request_id": request_id,
+            "closure": closure,
+        }))
+        .unwrap();
+        panel.update(vcx, |panel, cx| panel.apply(&closed, cx));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("approval-allow-once").is_none());
+        panel.read_with(vcx, |panel, _| {
+            assert!(panel.items.iter().any(|item| matches!(item,
+                Item::SwarmWorkerNotice(text) if text == expected)));
+        });
+        panel.update(vcx, |panel, cx| panel.apply(&event, cx));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("approval-allow-once").is_none());
+    }
+    assert!(
+        answers(&commands).is_empty(),
+        "nothing was answered from here"
+    );
 }
