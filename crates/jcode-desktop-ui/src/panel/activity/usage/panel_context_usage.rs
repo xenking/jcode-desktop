@@ -3,8 +3,9 @@ use crate::fixture_control_targets::marker;
 use crate::harness::ContextBreakdownTarget;
 use jcode_sdk::api::{
     ContextActionForecast, ContextActionMeasurement, ContextActionSavings, ContextActionStatus,
-    ContextBreakdown, ContextBreakdownKind, ContextMeter, ContextMeterState,
-    ContextOccupancySource, ShakeToolsAction, ShakeToolsResult, ShakeToolsStats,
+    ContextBreakdown, ContextBreakdownKind, ContextConversationPart, ContextConversationTool,
+    ContextMeter, ContextMeterState, ContextOccupancySource, ConversationPart, ShakeToolsAction,
+    ShakeToolsResult, ShakeToolsStats,
 };
 
 #[derive(Default)]
@@ -138,6 +139,79 @@ fn legend_row(label: &'static str, color: gpui::Rgba, value: String, theme: &Pal
                 .font_family(theme.FONT_MONO)
                 .text_color(theme.composer_secondary())
                 .child(value),
+        )
+}
+
+fn conversation_part_label(kind: ConversationPart) -> &'static str {
+    match kind {
+        ConversationPart::ToolResults => "Tool results",
+        ConversationPart::Reasoning => "Reasoning",
+        ConversationPart::ToolCalls => "Tool calls",
+        ConversationPart::AssistantText => "Assistant text",
+        ConversationPart::UserMessages => "User messages",
+        ConversationPart::Reminders => "Injected reminders",
+        ConversationPart::Images => "Images",
+        ConversationPart::ProviderNative => "Provider-side items",
+    }
+}
+
+fn conversation_part_row(part: &ContextConversationPart, theme: &Palette) -> gpui::Div {
+    let label = conversation_part_label(part.kind);
+    let selector = format!("context-usage-conversation-{label}");
+    div()
+        .debug_selector(move || format!("context-usage-row-{label}"))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .pl_4()
+        .child(div().flex_none().size(px(6.)).rounded_sm().bg(theme.TEXT_DIM))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(11.))
+                .text_color(theme.composer_secondary())
+                .child(label),
+        )
+        .child(
+            div()
+                .debug_selector(move || selector)
+                .flex_none()
+                .font_family(theme.FONT_MONO)
+                .text_size(px(11.))
+                .text_color(theme.composer_secondary())
+                .child(format!("~{}", format_context_tokens(part.tokens))),
+        )
+}
+
+fn conversation_tool_row(tool: &ContextConversationTool, theme: &Palette) -> gpui::Div {
+    let name = tool.name.clone();
+    let selector = format!("context-usage-conversation-tool-{name}");
+    div()
+        .debug_selector(move || selector)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .pl_4()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(11.))
+                .text_color(theme.TEXT_FAINT)
+                .child(format!("· {name}")),
+        )
+        .child(
+            div()
+                .flex_none()
+                .font_family(theme.FONT_MONO)
+                .text_size(px(11.))
+                .text_color(theme.TEXT_FAINT)
+                .child(format!("~{}", format_context_tokens(tool.tokens))),
         )
 }
 
@@ -776,7 +850,7 @@ impl Panel {
             })
             .map(|bucket| {
                 let (label, color) = category(bucket.kind, theme);
-                (label, color, bucket.tokens)
+                (bucket.kind, label, color, bucket.tokens)
             })
             .collect();
         let scale = display.scale();
@@ -793,12 +867,23 @@ impl Panel {
         });
         let sum = categories
             .iter()
-            .filter_map(|(_, _, tokens)| *tokens)
+            .filter_map(|(_, _, _, tokens)| *tokens)
             .fold(0u64, u64::saturating_add);
+        // Only a material provider-vs-estimate difference is surfaced. Across
+        // 752 recorded sessions the p90 of the signed residual is 3.8%
+        // (Anthropic) and -2.6% (OpenAI); 8% is twice that noise band. Below
+        // it the difference is estimator rounding, not content the owner can
+        // act on. Above it, the difference is provider-billed request content
+        // the transcript does not carry (for example server-side web search),
+        // so name it instead of hiding it.
         let unmatched = display
             .meter
             .occupied_tokens
-            .map(|used| used.saturating_sub(sum));
+            .map(|used| used.saturating_sub(sum))
+            .filter(|&tokens| {
+                let floor = display.meter.occupied_tokens.unwrap_or_default() * 2 / 25;
+                tokens > floor.max(4_000)
+            });
         // Keep any unmatched occupancy neutral. If estimates overshoot, scale them to fit.
         let category_extent = display
             .meter
@@ -898,7 +983,7 @@ impl Panel {
                             .flex_none()
                             .flex()
                             .bg(theme.TEXT_FAINT)
-                            .children(categories.iter().filter_map(|(label, color, tokens)| {
+                            .children(categories.iter().filter_map(|(_, label, color, tokens)| {
                                 let tokens = tokens.filter(|&tokens| tokens > 0)?;
                                 let label = *label;
                                 Some(
@@ -946,21 +1031,51 @@ impl Panel {
                         .flex_col()
                         .gap_1()
                         .text_size(px(12.))
-                        .children(categories.iter().map(|(label, color, tokens)| {
+                        .children(categories.iter().flat_map(|(kind, label, color, tokens)| {
                             let value = tokens.map_or_else(
                                 || "—".into(),
                                 |tokens| format!("~{}", format_context_tokens(tokens)),
                             );
-                            legend_row(label, *color, value, theme)
+                            let mut rows = vec![legend_row(label, *color, value, theme)];
+                            if *kind == ContextBreakdownKind::Conversation
+                                && let Some(conversation) = &self
+                                    .context_usage
+                                    .breakdown
+                                    .as_ref()
+                                    .and_then(|snapshot| snapshot.conversation.as_ref())
+                            {
+                                for part in &conversation.parts {
+                                    rows.push(conversation_part_row(part, theme));
+                                    for tool in &part.tools {
+                                        rows.push(conversation_tool_row(tool, theme));
+                                    }
+                                }
+                            }
+                            rows
                         }))
                         .children(unmatched.filter(|&tokens| tokens > 0).map(|tokens| {
                             legend_row(
-                                "Unmatched estimate",
-                                theme.TEXT_FAINT,
+                                "Provider-side content",
+                                theme.WARN,
                                 format_context_tokens(tokens),
                                 theme,
                             )
                         }))
+                        .when(unmatched.is_some(), |column| {
+                            column.child(
+                                div()
+                                    .debug_selector(|| {
+                                        "context-usage-provider-side-note".into()
+                                    })
+                                    .pl_4()
+                                    .text_size(px(11.))
+                                    .text_color(theme.TEXT_FAINT)
+                                    .child(
+                                        "Billed in the request but not stored in the \
+                                         transcript, such as server-side web search results.",
+                                    ),
+                            )
+                        })
                         .children(remaining.map(|tokens| {
                             legend_row(
                                 "Remaining",

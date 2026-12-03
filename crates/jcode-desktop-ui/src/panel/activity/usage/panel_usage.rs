@@ -1187,6 +1187,7 @@ mod tests {
                 }),
                 residual_tokens: None,
                 action_forecast: status.map(ContextActionForecast::unavailable),
+                conversation: None,
             }),
             shake_supported: true,
         };
@@ -1329,6 +1330,24 @@ mod tests {
                         ..Default::default()
                     }),
                     residual_tokens: Some(-3_000),
+                    conversation: Some(jcode_sdk::api::ContextConversationBreakdown {
+                        total_tokens: Some(25_000),
+                        parts: vec![
+                            jcode_sdk::api::ContextConversationPart {
+                                kind: jcode_sdk::api::ConversationPart::ToolResults,
+                                tokens: 20_000,
+                                tools: vec![jcode_sdk::api::ContextConversationTool {
+                                    name: "bash".into(),
+                                    tokens: 12_000,
+                                }],
+                            },
+                            jcode_sdk::api::ContextConversationPart {
+                                kind: jcode_sdk::api::ConversationPart::ToolCalls,
+                                tokens: 5_000,
+                                tools: Vec::new(),
+                            },
+                        ],
+                    }),
                     session_id: Some("usage-session".into()),
                     model: Some("claude-sonnet-4-6".into()),
                     total_tokens: Some(41_000),
@@ -1362,6 +1381,10 @@ mod tests {
             .unwrap();
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("context-usage-breakdown").is_some());
+        assert!(vcx.debug_bounds("context-usage-conversation-Tool results").is_some());
+        assert!(vcx.debug_bounds("context-usage-conversation-tool-bash").is_some());
+        assert!(vcx.debug_bounds("context-usage-conversation-Tool calls").is_some());
+        assert!(vcx.debug_bounds("context-usage-provider-side-note").is_none());
         assert!(vcx.debug_bounds("context-usage-value-41k / 65k").is_some());
         let percent = vcx.debug_bounds("context-pill-value-63%").unwrap();
         let ring = vcx.debug_bounds("panel-context-ring").unwrap();
@@ -1631,6 +1654,7 @@ mod tests {
                 estimated: true,
                 residual_tokens: None,
                 action_forecast: None,
+                conversation: None,
                 categories: vec![],
             }),
             shake_supported: false,
