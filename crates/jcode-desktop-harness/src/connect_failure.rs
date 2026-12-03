@@ -76,6 +76,10 @@ impl ConnectFailure {
             FailureKind::Paired(PairedFailure::UpgradeRejected) => {
                 format!("{label} rejected the connection. Try again in a moment.")
             }
+            FailureKind::Paired(PairedFailure::AtCapacity) => format!(
+                "{label} has all its Desktop connections in use. Close some {label} tabs, \
+                 or raise max_harness_connections in the [gateway] config on {label}."
+            ),
             FailureKind::Paired(PairedFailure::TooOld) => {
                 format!("{label} runs a Jcode too old for Desktop. Update Jcode there.")
             }
@@ -106,6 +110,7 @@ mod tests {
             PairedFailure::Revoked,
             PairedFailure::WrongOrigin,
             PairedFailure::UpgradeRejected,
+            PairedFailure::AtCapacity,
             PairedFailure::TooOld,
             PairedFailure::NoToken,
         ];
@@ -149,6 +154,16 @@ mod tests {
         ] {
             assert_eq!(failure(kind).action(), FailureAction::Retry);
         }
+    }
+
+    #[test]
+    fn a_full_machine_names_the_limit_instead_of_asking_to_wait() {
+        let f = failure(PairedFailure::AtCapacity);
+        let line = f.summary("WORK");
+        assert!(!line.contains("Try again in a moment"), "{line}");
+        assert!(line.contains("max_harness_connections"), "{line}");
+        assert!(line.contains("Close some WORK tabs"), "{line}");
+        assert_eq!(f.action(), FailureAction::Retry);
     }
 
     #[test]
