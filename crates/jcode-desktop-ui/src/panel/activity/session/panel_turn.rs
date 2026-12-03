@@ -26,6 +26,9 @@ pub struct StopNotice {
     /// is being retried has not stopped the response.
     #[serde(default, skip_serializing_if = "AutoRetry::is_transient")]
     pub(super) retry: AutoRetry,
+    /// The owner dismissed the notice; it no longer renders.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) dismissed: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -87,6 +90,7 @@ impl StopNotice {
             provisional: false,
             raw: None,
             retry: AutoRetry::None,
+            dismissed: false,
         }
     }
 
@@ -101,6 +105,7 @@ impl StopNotice {
             provisional: true,
             raw: None,
             retry: AutoRetry::None,
+            dismissed: false,
         }
     }
 

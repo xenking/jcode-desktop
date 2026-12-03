@@ -76,14 +76,14 @@ impl Panel {
             return false;
         }
         if ladder.is_empty() {
-            self.items.push(Item::Error(format!(
+            self.items.push(Item::error(format!(
                 "Reasoning effort is not available for {}.",
                 self.model.as_deref().unwrap_or("this model")
             )));
             return false;
         }
         let Some(level) = ladder.iter().copied().find(|candidate| *candidate == level) else {
-            self.items.push(Item::Error(format!(
+            self.items.push(Item::error(format!(
                 "Usage: `/effort <{}>`",
                 ladder.join("|")
             )));
@@ -158,7 +158,7 @@ impl Panel {
     ) {
         let Some(pending) = self.pending_effort.as_mut() else {
             if let Some(error) = error {
-                self.items.push(Item::Error(format!(
+                self.items.push(Item::error(format!(
                     "Failed to set effort `{effort}`: {error}"
                 )));
             }
@@ -170,7 +170,7 @@ impl Panel {
         }
         let settled = pending.requested.is_empty();
         if let Some(error) = error {
-            self.items.push(Item::Error(format!(
+            self.items.push(Item::error(format!(
                 "Failed to set effort `{effort}`: {error}"
             )));
             crate::sounds::play(crate::sounds::Cue::Error, cx);
@@ -493,7 +493,7 @@ mod tests {
             panel.effort_settled("high", None, cx);
             panel.effort_settled("xhigh", Some("not supported"), cx);
             assert_eq!(panel.reasoning_effort.as_deref(), Some("high"));
-            assert!(matches!(panel.items.last(), Some(Item::Error(error)) if error.contains("not supported")));
+            assert!(matches!(panel.items.last(), Some(Item::Error(error)) if error.message.contains("not supported")));
             // Settled: later identity is authoritative again.
             panel.apply(
                 &ApiEvent::ModelInfo {
@@ -524,7 +524,7 @@ mod tests {
         );
         assert!(panel.read_with(vcx, |panel, _| matches!(
             panel.items.last(),
-            Some(Item::Error(error)) if error.contains("low|medium|high")
+            Some(Item::Error(error)) if error.message.contains("low|medium|high")
         )));
 
         panel.update(vcx, |panel, cx| {

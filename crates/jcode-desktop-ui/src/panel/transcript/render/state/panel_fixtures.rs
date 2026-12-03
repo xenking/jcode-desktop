@@ -353,6 +353,9 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("gmail-read") {
         return gmail_read_card::fixture_items();
     }
+    if crate::harness::screenshot_mode() && fixture.as_deref() == Some("errors") {
+        return recovery::screenshot_fixture();
+    }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("tool-icons") {
         return [
             "read",
@@ -730,6 +733,6 @@ pub(super) fn demo_item_fixtures() -> Vec<Item> {
                 .into(),
         ),
         Item::ResponseStats(response_stats::fixture()),
-        Item::Error("provider returned 429: rate limited, retrying".into()),
+        Item::error("provider returned 429: rate limited, retrying".into()),
     ]
 }

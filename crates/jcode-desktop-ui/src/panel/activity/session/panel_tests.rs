@@ -224,7 +224,7 @@ fn minimap_state_covers_session_lifecycle_and_latest_todo_progress(cx: &mut gpui
         assert_eq!(panel.latest_todo_progress(), Some((1, 1)));
         assert_eq!(panel.minimap_state(), MinimapSessionState::Complete);
 
-        panel.items.push(Item::Error("provider failed".into()));
+        panel.items.push(Item::error("provider failed".into()));
         assert_eq!(panel.minimap_state(), MinimapSessionState::Error);
 
         // A coarse crash status must win even when no error transcript row
@@ -286,7 +286,7 @@ fn minimap_paints_live_state_and_todo_progress_through_the_workspace_surface(
 
     panel.update(vcx, |panel, cx| {
         panel.status = "idle".into();
-        panel.items.push(Item::Error("visible failure".into()));
+        panel.items.push(Item::error("visible failure".into()));
         cx.notify();
     });
     workspace.update(vcx, |_, cx| cx.notify());
@@ -1826,7 +1826,7 @@ fn queued_compaction_settles_one_row_with_result_or_error(cx: &mut gpui::TestApp
             detail: None,
             done: true,
         }, cx);
-        assert!(matches!(&panel.items[initial..], [Item::Compaction(row), Item::Error(error)] if !row.state.is_running() && error == "Compaction failed: provider unavailable"));
+        assert!(matches!(&panel.items[initial..], [Item::Compaction(row), Item::Error(error)] if !row.state.is_running() && error.message == "Compaction failed: provider unavailable"));
     });
 }
 

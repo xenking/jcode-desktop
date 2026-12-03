@@ -82,17 +82,13 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
                 option("SQLite", "Embedded, zero-ops, single node"),
             ],
         )],
-        "ask-mcp" => vec![question(
-            "MCP approval",
-            "Allow MCP tool \"write-item\" on server \"fixture\" with arguments {\"n\":1}?",
-            false,
-            vec![
-                option("Deny", "Do not run this call"),
-                option("Allow once", "Run this one call only"),
-                option("Always allow this tool", "Run it now and never ask for this tool again"),
-                option("Always allow every tool on this server", "Run it now and never ask for this server again"),
-            ],
-        )],
+        "ask-mcp" => vec![approval(json!({"ref": "#release", "dryRun": true, "count": 1}))],
+        // The owner's report: a Slack post whose text is long Russian markdown.
+        "ask-mcp-long" => vec![approval(json!({
+            "dryRun": true,
+            "ref": "@vladislav.tishchenko",
+            "text": "## Итоги ревью MR !412\n\nПривет! Прошёлся по изменениям, вот что нашёл:\n\n- **Блокер:** `tournament_id` не попадает в ключ сортировки, поэтому MV считает дубликаты\n- Миграция `0042` без отката\n- Тесты на лидерборд зелёные, но не покрывают ничьи\n\nПодробности в [треде ревью](https://gitlab.example.com/orc/peon/-/merge_requests/412).\n\n### Что нужно сделать\n\n1. Добавить `tournament_id` в `ORDER BY`\n2. Написать down-миграцию\n3. Добавить кейс с ничьей\n\nЕсли что, пиши, созвонимся после обеда.\n\n_Отправлено из jcode_"
+        }))],
         "ask-many" => vec![question(
             "Region",
             "Which region should host the new cluster?",
@@ -107,6 +103,36 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
         )],
         _ => return None,
     })
+}
+
+/// An MCP approval for `slack_post` on `xdev`, as the harness sends it: the
+/// prose fallback, the four options, and the typed approval the card renders.
+fn approval(arguments: Value) -> Value {
+    json!({
+        "header": "MCP approval",
+        "question": format!("Allow MCP tool \"slack_post\" on server \"xdev\" with arguments {arguments}?"),
+        "options": [
+            option("Deny", "Do not run this call"),
+            option("Allow once", "Run this one call only"),
+            option("Always allow this tool", "Run it now; never ask again"),
+            option("Always allow every tool on this server", "Run it now; never ask again"),
+        ],
+        "approval": {
+            "server": "xdev",
+            "tool": "slack_post",
+            "arguments": arguments,
+            "choices": ["deny", "allow_once", "always_allow_tool", "always_allow_server"],
+        },
+    })
+}
+
+/// Who may answer the fixture card: approvals are approvals.
+pub(in crate::panel) fn kind(fixture: &str) -> &'static str {
+    if fixture.starts_with("ask-mcp") {
+        "mcp_approval"
+    } else {
+        "question"
+    }
 }
 
 /// The applet `ask-applet` mounts on the ask call, as an agent applet snapshot.

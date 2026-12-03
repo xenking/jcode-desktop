@@ -151,10 +151,7 @@ impl Regions {
                     keys.insert(call_id.clone());
                 }
                 Item::AgentMessage { message, .. } if super::classify::is_external(message) => {}
-                Item::Error(_)
-                | Item::RuntimeError { .. }
-                | Item::AgentMessage { .. }
-                | Item::SideQuestion(_) => {
+                Item::Error(_) | Item::AgentMessage { .. } | Item::SideQuestion(_) => {
                     keys.insert(Key::details(index));
                 }
                 Item::Stopped(_) | Item::CacheMiss(_) => {
@@ -334,7 +331,7 @@ mod tests {
                 error: None,
                 ask: None,
             },
-            Item::Error("boom".into()),
+            Item::error("boom".into()),
             Item::BackgroundTask {
                 task_id: "task".into(),
                 label: "Label".into(),

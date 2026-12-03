@@ -48,7 +48,7 @@ impl Panel {
             }
             ModelSwitchState::Failed => {
                 self.pending_model = None;
-                self.items.push(Item::Error(format!(
+                self.items.push(Item::error(format!(
                     "The queued model switch failed: {}",
                     error.unwrap_or("the model was not accepted")
                 )));

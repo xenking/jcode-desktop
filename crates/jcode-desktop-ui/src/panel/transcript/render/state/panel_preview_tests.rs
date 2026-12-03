@@ -35,7 +35,7 @@ fn assert_preview(state: PreviewState, cx: &mut gpui::TestAppContext) {
                     _ => unreachable!("unsupported preview fixture"),
                 };
                 assert!(panel.items.iter().any(|item| {
-                    matches!(item, Item::RuntimeError { code: jcode_sdk::api::ErrorCode::Internal, message } if message == detail)
+                    matches!(item, Item::Error(row) if row.source == ErrorSource::Runtime(jcode_sdk::api::ErrorCode::Internal) && row.message == detail)
                 }));
             }
         }

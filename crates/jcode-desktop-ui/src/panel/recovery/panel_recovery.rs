@@ -11,23 +11,13 @@ pub(super) enum CacheResume {
     Failed(String),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RecoveryKind {
-    Auth,
-    Model,
-    Quota,
-    Failover,
-    CachePause,
-    Other,
-}
-
-fn recovery_kind(message: &str) -> RecoveryKind {
+fn recovery_kind(message: &str) -> FailureKind {
     if jcode_base::provider::parse_failover_prompt_message(message).is_some() {
-        return RecoveryKind::Failover;
+        return FailureKind::Failover;
     }
     let message = message.to_ascii_lowercase();
     if message.contains("paused by cache protection:") {
-        return RecoveryKind::CachePause;
+        return FailureKind::CachePause;
     }
     if [
         "token refresh failed",
@@ -69,7 +59,7 @@ fn recovery_kind(message: &str) -> RecoveryKind {
     .iter()
     .any(|term| message.contains(term))
     {
-        RecoveryKind::Auth
+        FailureKind::Auth
     } else if [
         "quota",
         "rate limit",
@@ -88,7 +78,7 @@ fn recovery_kind(message: &str) -> RecoveryKind {
     .iter()
     .any(|term| message.contains(term))
     {
-        RecoveryKind::Quota
+        FailureKind::Quota
     } else if message.contains("model")
         && [
             "not currently usable",
@@ -111,9 +101,9 @@ fn recovery_kind(message: &str) -> RecoveryKind {
         .iter()
         .any(|term| message.contains(term))
     {
-        RecoveryKind::Model
+        FailureKind::Model
     } else {
-        RecoveryKind::Other
+        FailureKind::Other
     }
 }
 
@@ -131,24 +121,24 @@ pub(super) fn native_error_message(message: &str) -> String {
         );
     }
     match recovery_kind(message) {
-        RecoveryKind::Auth => "Account authentication failed. Log in again or choose another model.",
-        RecoveryKind::Model => "This model is unavailable for the current account. Choose another model.",
-        RecoveryKind::Quota => "The provider's usage or rate limit was reached. Choose another model or log in to a different account.",
-        RecoveryKind::Failover => unreachable!("parsed above"),
-        RecoveryKind::CachePause => return message.replace(
+        FailureKind::Auth => "Account authentication failed. Log in again or choose another model.",
+        FailureKind::Model => "This model is unavailable for the current account. Choose another model.",
+        FailureKind::Quota => "The provider's usage or rate limit was reached. Choose another model or log in to a different account.",
+        FailureKind::Failover => unreachable!("parsed above"),
+        FailureKind::CachePause => return message.replace(
             "Use /cache resume to allow a new attempt.",
             "Resuming clears the pause. Queued messages may run afterward.",
         ),
-        RecoveryKind::Other => return crate::friendly_error::summarize(message),
+        FailureKind::Other => return crate::friendly_error::summarize(message),
     }.to_string()
 }
 
 impl Panel {
+    /// The row is the failure that ended the latest turn: nothing but stats
+    /// follows it and the session is idle, not retrying or sending.
     fn is_current_failure(&self, index: usize, message: &str) -> bool {
         let confirmed_failure = match self.items.get(index) {
-            Some(Item::RuntimeError {
-                message: current, ..
-            }) => current == message,
+            Some(Item::Error(row)) => row.is_turn_failure() && row.message == message,
             Some(Item::Stopped(notice)) => {
                 notice.shows_error() && !notice.provisional && notice.detail == message
             }
@@ -165,19 +155,14 @@ impl Panel {
                 .all(|item| matches!(item, Item::ResponseStats(_)))
     }
 
-    fn can_resume_error(&self, index: usize, message: &str) -> bool {
-        let retryable = match jcode_sdk::classify_failure(message, None) {
-            jcode_sdk::FailureKind::Transient => true,
-            jcode_sdk::FailureKind::RateLimited { retry_after } => {
-                retry_after.is_none_or(|wait| wait <= jcode_sdk::turn_retry::MAX_RATE_LIMIT_WAIT)
-            }
-            jcode_sdk::FailureKind::Permanent => false,
-        };
-        retryable
-            && recovery_kind(message) != RecoveryKind::CachePause
-            // Queued user requests take priority over a synthetic continuation.
-            && !self.has_queued_prompts()
-            && self.is_current_failure(index, message)
+    fn error_actions(&self, index: usize, row: &ErrorRow) -> Vec<ErrorAction> {
+        row.actions(
+            failure_kind(row),
+            ErrorContext {
+                current: self.is_current_failure(index, &row.message),
+                queued_prompts: self.has_queued_prompts(),
+            },
+        )
     }
 
     fn resume_cache_pause(&mut self, index: usize, message: &str, cx: &mut Context<Self>) {
@@ -199,7 +184,7 @@ impl Panel {
             if matches!(self.cache_resume, CacheResume::Pending) {
                 self.cache_resume = CacheResume::Failed(message.to_owned());
             } else {
-                self.items.push(Item::Error(message.to_owned()));
+                self.items.push(Item::error(message.to_owned()));
             }
             cx.notify();
             return true;
@@ -210,10 +195,11 @@ impl Panel {
         false
     }
 
-    fn resume_failed_turn(&mut self, index: usize, message: &str, cx: &mut Context<Self>) {
-        // Recheck at click time: the runtime may have started retrying since
-        // this pill was painted. Never replay the original user payload.
-        if self.can_resume_error(index, message) {
+    /// Continue the failed turn. Recheck at click time: the runtime may have
+    /// started retrying since the pill was painted. Never replay the original
+    /// user payload.
+    fn retry_failed_turn(&mut self, index: usize, row: &ErrorRow, cx: &mut Context<Self>) {
+        if self.error_actions(index, row).contains(&ErrorAction::Retry) {
             self.submit_or_queue(
                 "Continue the task from where you left off. Do not repeat tool calls or edits that already completed.".into(),
                 Vec::new(),
@@ -223,28 +209,107 @@ impl Panel {
         }
     }
 
-    pub(super) fn render_recovery_error(
+    /// Hide an error row or stop notice. It stays in the transcript's data, so
+    /// copying the conversation still includes it.
+    fn dismiss_error(&mut self, index: usize, cx: &mut Context<Self>) {
+        match self.items.get_mut(index) {
+            Some(Item::Error(row)) => row.dismissed = true,
+            Some(Item::Stopped(notice)) => notice.dismissed = true,
+            _ => return,
+        }
+        self.transcript_measurements.invalidate();
+        cx.notify();
+    }
+
+    /// The one error card. `row` is the item's own error, or the failure a
+    /// stop notice carries.
+    pub(super) fn render_error_card(
         &self,
         index: usize,
-        message: &str,
-        runtime_error: bool,
+        row: &ErrorRow,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let kind = if runtime_error {
-            recovery_kind(message)
-        } else {
-            RecoveryKind::Other
-        };
-        let details = message.to_string();
-        let current_cache_pause =
-            kind == RecoveryKind::CachePause && self.is_current_failure(index, message);
-        // The native summary above is a rewrite of the provider's text. Keep
-        // the original one click away, in full, instead of only on the
-        // clipboard.
+        let actions = self.error_actions(index, row);
+        let message = row.message.clone();
+        // The native summary is a rewrite of the runtime's text. Keep the
+        // original one click away, in full, instead of only on the clipboard.
         let key = expandable::Key::details(index);
         let expanded = self.expanded_regions.contains(&key);
-        let raw_truncated = expandable::preview(&details, expandable::NOTICE).is_some();
+        let raw_truncated = expandable::preview(&message, expandable::NOTICE).is_some();
+        let summary = match row.source {
+            ErrorSource::Runtime(_) => native_error_message(&message),
+            ErrorSource::Local | ErrorSource::RecoveryPaused { .. } => message.clone(),
+        };
+        let current_cache_pause = actions.contains(&ErrorAction::ResumeSession);
+        let mut pills = div().flex().flex_wrap().items_center().gap_1p5();
+        for action in actions {
+            pills = pills.child(match action {
+                ErrorAction::Retry => {
+                    let row = row.clone();
+                    action_pill("recovery-retry", index, "Retry")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.retry_failed_turn(index, &row, cx);
+                            cx.stop_propagation();
+                        }))
+                        .into_any_element()
+                }
+                ErrorAction::ResumeSession => {
+                    if matches!(self.cache_resume, CacheResume::Pending) {
+                        div().child("Resuming session…").into_any_element()
+                    } else {
+                        let message = message.clone();
+                        action_pill("recovery-cache-resume", index, "Resume session")
+                            .relative()
+                            .children(crate::fixture_control_targets::marker(
+                                || "recovery-cache-resume".into(),
+                                || Some(self.session_id.clone()),
+                            ))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.resume_cache_pause(index, &message, cx);
+                                cx.stop_propagation();
+                            }))
+                            .into_any_element()
+                    }
+                }
+                ErrorAction::ChooseModel => {
+                    action_pill("recovery-choose-model", index, "Choose model")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_recovery_models(cx);
+                            cx.stop_propagation();
+                        }))
+                        .into_any_element()
+                }
+                ErrorAction::LogIn => action_pill("recovery-login", index, "Log in")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_login_picker(cx);
+                        cx.stop_propagation();
+                    }))
+                    .into_any_element(),
+                ErrorAction::Copy => quiet_pill(copy_pill("recovery-copy", index, message.clone())),
+                ErrorAction::Dismiss => {
+                    quiet_pill(action_pill("recovery-dismiss", index, "Dismiss").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.dismiss_error(index, cx);
+                            cx.stop_propagation();
+                        }),
+                    ))
+                }
+            });
+        }
+        if raw_truncated {
+            let key = key.clone();
+            pills = pills.child(expandable::Disclosure::toggle(
+                format!("{index}-error-expand").into(),
+                expanded,
+                "▸ Show details",
+                "▾ Hide details",
+                cx.listener(move |this, _event, _window, cx| {
+                    cx.stop_propagation();
+                    this.toggle_line(&key, cx);
+                }),
+            ));
+        }
         div()
             .debug_selector(|| "recovery-error".into())
             .flex()
@@ -259,11 +324,7 @@ impl Panel {
             .child(text_selection::plain(
                 self.transcript_selection.clone(),
                 format!("{index}-error"),
-                if runtime_error {
-                    native_error_message(message)
-                } else {
-                    message.to_owned()
-                },
+                summary,
                 window,
                 cx,
             ))
@@ -282,84 +343,58 @@ impl Panel {
                     text_selection::plain(
                         self.transcript_selection.clone(),
                         format!("{index}-error-raw"),
-                        details.clone(),
+                        message.clone(),
                         window,
                         cx,
                     ),
                 ))
             })
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_1p5()
-                    .when(raw_truncated, |el| {
-                        let key = key.clone();
-                        el.child(expandable::Disclosure::toggle(
-                            format!("{index}-error-expand").into(),
-                            expanded,
-                            "▸ Show details",
-                            "▾ Hide details",
-                            cx.listener(move |this, _event, _window, cx| {
-                                cx.stop_propagation();
-                                this.toggle_line(&key, cx);
-                            }),
-                        ))
-                    })
-                    .child(copy_pill("recovery-copy", index, details))
-                    .when(current_cache_pause, |el| {
-                        if matches!(self.cache_resume, CacheResume::Pending) {
-                            return el.child(div().child("Resuming session…"));
-                        }
-                        let message = message.to_owned();
-                        el.child(
-                            action_pill("recovery-cache-resume", index, "Resume session")
-                                .relative()
-                                .children(crate::fixture_control_targets::marker(
-                                    || "recovery-cache-resume".into(),
-                                    || Some(self.session_id.clone()),
-                                ))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.resume_cache_pause(index, &message, cx);
-                                    cx.stop_propagation();
-                                })),
-                        )
-                    })
-                    .when(self.can_resume_error(index, message), |el| {
-                        let message = message.to_owned();
-                        el.child(action_pill("recovery-resume", index, "Resume").on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.resume_failed_turn(index, &message, cx);
-                                cx.stop_propagation();
-                            }),
-                        ))
-                    })
-                    .when(
-                        !matches!(kind, RecoveryKind::Other | RecoveryKind::CachePause),
-                        |el| {
-                            el.child(
-                                action_pill("recovery-choose-model", index, "Choose model")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.open_recovery_models(cx);
-                                        cx.stop_propagation();
-                                    })),
-                            )
-                        },
-                    )
-                    .when(
-                        matches!(kind, RecoveryKind::Auth | RecoveryKind::Quota),
-                        |el| {
-                            el.child(action_pill("recovery-login", index, "Log in").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.open_login_picker(cx);
-                                    cx.stop_propagation();
-                                }),
-                            ))
-                        },
-                    ),
-            )
+            .child(pills)
             .into_any_element()
     }
+}
+
+/// Secondary error actions read quieter than the recovery that fixes it.
+fn quiet_pill(pill: gpui::Stateful<gpui::Div>) -> AnyElement {
+    pill.bg(Theme::global().TOOL_BG)
+        .text_color(Theme::global().TEXT_DIM)
+        .into_any_element()
+}
+
+/// What a turn failure is about. A local error's text is the Desktop's own,
+/// so it is never read as a provider failure; paused recovery is about its
+/// last failure, not its own advice.
+fn failure_kind(row: &ErrorRow) -> FailureKind {
+    match &row.source {
+        ErrorSource::Runtime(_) => recovery_kind(&row.message),
+        ErrorSource::RecoveryPaused { last_failure } => recovery_kind(last_failure),
+        ErrorSource::Local => FailureKind::Other,
+    }
+}
+
+/// The `errors` screenshot transcript: one row of each error kind, as the
+/// owner met them. Only the last, paused recovery, is current and retryable.
+pub(super) fn screenshot_fixture() -> Vec<Item> {
+    let refused = "The projected request to claude-opus-5-5 still needs ~154K tokens (target <150K); refusing to send it";
+    vec![
+        Item::User("Answer the open question from the review.".into()),
+        Item::error("This question is no longer pending. Your answer was not accepted.".into()),
+        Item::User("так какие мры нужны тебе ещ?".into()),
+        Item::Stopped(turn::StopNotice::from_event(
+            &jcode_sdk::TurnStopReason::Failure,
+            refused,
+            None,
+        )),
+        Item::User("Continue with the migration.".into()),
+        Item::Error(ErrorRow::runtime(
+            jcode_sdk::api::ErrorCode::Internal,
+            "401 Unauthorized: token refresh failed",
+        )),
+        Item::Error(ErrorRow::recovery_paused(
+            3,
+            "stream error: connection reset by peer".into(),
+        )),
+    ]
 }
 
 #[cfg(test)]

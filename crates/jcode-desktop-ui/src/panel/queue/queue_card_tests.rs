@@ -191,7 +191,7 @@ fn queue_card_remote_outcomes_and_keyboard(cx: &mut gpui::TestAppContext) {
     });
     panel.read_with(vcx, |p, cx| {
         assert_eq!(p.input.read(cx).content, "also update the changelog before you finish");
-        assert!(matches!(p.items.last(), Some(Item::Error(message)) if message.contains("could not be confirmed")));
+        assert!(matches!(p.items.last(), Some(Item::Error(message)) if message.message.contains("could not be confirmed")));
     });
 }
 

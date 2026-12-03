@@ -141,7 +141,7 @@ impl Panel {
         if let Some(command) = queue::PokeCommand::parse(trimmed) {
             match command {
                 Ok(command) => self.handle_poke_command(command, cx),
-                Err(usage) => self.items.push(Item::Error(usage)),
+                Err(usage) => self.items.push(Item::error(usage)),
             }
             cx.notify();
             return true;
@@ -187,7 +187,7 @@ impl Panel {
             }
         } else if let Some(title) = trimmed.strip_prefix("/rename ").map(str::trim) {
             if title.is_empty() {
-                self.items.push(Item::Error(
+                self.items.push(Item::error(
                     "Usage: `/rename <session name>` or `/rename --clear`.".into(),
                 ));
             } else {
@@ -206,7 +206,7 @@ impl Panel {
             } else if let Ok(index) = target.parse::<usize>() {
                 if index == 0 {
                     self.items
-                        .push(Item::Error("Rewind numbering starts at 1.".into()));
+                        .push(Item::error("Rewind numbering starts at 1.".into()));
                 } else {
                     self.run_session_operation(
                         SessionOperation::Rewind(index),
@@ -214,7 +214,7 @@ impl Panel {
                     );
                 }
             } else {
-                self.items.push(Item::Error(
+                self.items.push(Item::error(
                     "Usage: `/rewind <message number|undo>`.".into(),
                 ));
             }
@@ -291,7 +291,7 @@ impl Panel {
                                     let _ = this.update(cx, |panel, cx| {
                                         panel.items.push(match result {
                                             Ok(message) => Item::Assistant(message),
-                                            Err(message) => Item::Error(message),
+                                            Err(message) => Item::error(message),
                                         });
                                         cx.notify();
                                     });
@@ -319,7 +319,7 @@ impl Panel {
                         )
                     }));
                 }
-                "/rename" => self.items.push(Item::Error(
+                "/rename" => self.items.push(Item::error(
                     "Usage: `/rename <session name>` or `/rename --clear`.".into(),
                 )),
                 "/commit" => self.submit_command_prompt(
@@ -331,7 +331,7 @@ impl Panel {
                         Some(_) => Item::Assistant(
                             "Opened the publish tracker. Commit, push, release, and publish progress appears in its panel.".into(),
                         ),
-                        None => Item::Error(
+                        None => Item::error(
                             "`/publish` is only available in Jcode Desktop self-development sessions.".into(),
                         ),
                     };
@@ -345,7 +345,7 @@ impl Panel {
                         } else {
                             "Restarting every Desktop window. Windows, sessions, drafts, and layout come back in a few seconds.".into()
                         }),
-                        Err(error) => Item::Error(format!("Could not start the restart: {error}")),
+                        Err(error) => Item::error(format!("Could not start the restart: {error}")),
                     });
                 }
                 "/commit-push" | "/commit-and-push" => self.submit_command_prompt(
@@ -353,7 +353,7 @@ impl Panel {
                     cx,
                 ),
                 _ if trimmed.split_whitespace().next().and_then(registered_command).is_some()
-                    || jcode_base::skill::SkillRegistry::parse_invocation(trimmed).is_some() => self.items.push(Item::Error(command_unavailable_message(trimmed))),
+                    || jcode_base::skill::SkillRegistry::parse_invocation(trimmed).is_some() => self.items.push(Item::error(command_unavailable_message(trimmed))),
                 _ => return false,
             }
         }
@@ -461,8 +461,8 @@ impl Panel {
         }
         self.pending_save_requests -= 1;
         self.items.push(match (error, saved, label) {
-            (Some(error), true, _) => Item::Error(format!("Failed to save session: {error}")),
-            (Some(error), false, _) => Item::Error(format!("Failed to unsave session: {error}")),
+            (Some(error), true, _) => Item::error(format!("Failed to save session: {error}")),
+            (Some(error), false, _) => Item::error(format!("Failed to unsave session: {error}")),
             (None, true, Some(label)) => Item::Assistant(format!(
                 "📌 Session saved as \"{label}\". It will appear at the top of /resume."
             )),

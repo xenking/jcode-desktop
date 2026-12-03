@@ -159,13 +159,11 @@ pub enum Item {
         done: bool,
     },
     Todos(TodoCardPayload),
-    /// A local UI/command failure, whose text is not a provider error.
-    Error(String),
-    /// A structured error reported by the runtime API.
-    RuntimeError {
-        code: jcode_sdk::api::ErrorCode,
-        message: String,
-    },
+    /// Every error row: a local UI or command failure, a turn the runtime
+    /// failed, or paused recovery. Older snapshots stored runtime failures as
+    /// `RuntimeError`, which still loads into this variant.
+    #[serde(alias = "RuntimeError")]
+    Error(ErrorRow),
     Stopped(turn::StopNotice),
     SwarmWorkerNotice(String),
     ProviderGuardrailRetry {
@@ -597,6 +595,20 @@ pub enum AssistantOutputPhase {
 }
 
 impl Item {
+    /// A local UI or command failure.
+    pub(crate) fn error(message: String) -> Self {
+        Self::Error(ErrorRow::local(message))
+    }
+
+    /// An error row or stop notice the owner dismissed: it no longer renders.
+    pub(super) fn dismissed(&self) -> bool {
+        match self {
+            Self::Error(row) => row.dismissed,
+            Self::Stopped(notice) => notice.dismissed,
+            _ => false,
+        }
+    }
+
     pub(super) fn assistant_text(&self) -> Option<&str> {
         match self {
             Self::Assistant(text) | Self::AssistantOutput { text, .. } => Some(text),

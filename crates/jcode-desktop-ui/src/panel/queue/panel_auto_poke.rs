@@ -274,7 +274,7 @@ impl Panel {
             });
         }
         if let Some(notice) = decision.notice {
-            self.items.push(Item::Error(notice));
+            self.items.push(Item::error(notice));
         }
         if let Some(follow_up) = decision.follow_up {
             // Keep the cycle state. This is not a new user request.

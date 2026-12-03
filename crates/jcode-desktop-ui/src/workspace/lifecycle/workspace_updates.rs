@@ -918,8 +918,12 @@ impl Workspace {
                         slot.panel.update_chat(cx, |panel, cx| {
                             if !panel.session_saved_settled(saved, None, Some(&error)) {
                                 let verb = if saved { "save" } else { "unsave" };
-                                panel
-                                    .report_error(format!("Failed to {verb} session: {error}"), cx);
+                                panel.report_error(
+                                    crate::panel::ErrorRow::local(format!(
+                                        "Failed to {verb} session: {error}"
+                                    )),
+                                    cx,
+                                );
                             }
                             crate::sounds::play(crate::sounds::Cue::Error, cx);
                             cx.notify();
@@ -1131,9 +1135,30 @@ impl Workspace {
                             if panel.is_pending_session() {
                                 panel.set_status("Session creation failed · draft retained", cx);
                             }
-                            panel.report_error(reason.clone(), cx);
+                            panel.report_error(crate::panel::ErrorRow::local(reason.clone()), cx);
                             crate::sounds::play(crate::sounds::Cue::Error, cx);
                             cx.notify();
+                        });
+                        break;
+                    }
+                }
+            }
+            Update::RecoveryPaused {
+                session_id,
+                attempts,
+                last_failure,
+            } => {
+                for slot in &self.slots {
+                    if slot.panel.session_id(cx) == session_id {
+                        slot.panel.update_chat(cx, |panel, cx| {
+                            panel.report_error(
+                                crate::panel::ErrorRow::recovery_paused(
+                                    attempts,
+                                    last_failure.clone(),
+                                ),
+                                cx,
+                            );
+                            crate::sounds::play(crate::sounds::Cue::Error, cx);
                         });
                         break;
                     }

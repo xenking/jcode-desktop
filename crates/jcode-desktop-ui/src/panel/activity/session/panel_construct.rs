@@ -281,8 +281,9 @@ impl Panel {
             let panel = cx.weak_entity();
             let applet = fixture.as_deref() == Some("ask-applet");
             let opened = fixture.as_deref() == Some("ask");
+            let kind = ask_fixtures::kind(fixture.as_deref().unwrap_or_default());
             cx.defer(move |cx| {
-                let event = serde_json::json!({"ev":"ask_request", "session_id":"screenshot-fixture", "request_id":"screenshot-ask", "tool_call_id": ask_fixtures::TOOL_CALL, "questions":questions});
+                let event = serde_json::json!({"ev":"ask_request", "session_id":"screenshot-fixture", "request_id":"screenshot-ask", "tool_call_id": ask_fixtures::TOOL_CALL, "questions":questions, "kind": kind});
                 if applet {
                     crate::applet_runtime::get(cx).sync_agent("screenshot-fixture", &ask_fixtures::applet("screenshot-fixture"));
                 }

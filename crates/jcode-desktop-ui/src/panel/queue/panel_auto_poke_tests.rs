@@ -321,7 +321,9 @@ fn stop_and_poke_off_suppress_follow_ups(cx: &mut gpui::TestAppContext) {
         assert!(matches!(p.items.last(), Some(Item::Assistant(text)) if text.contains("off")));
         assert!(p.handle_slash_command("/poke on", cx));
         assert!(p.handle_slash_command("/poke maybe", cx));
-        assert!(matches!(p.items.last(), Some(Item::Error(text)) if text.contains("Usage")));
+        assert!(
+            matches!(p.items.last(), Some(Item::Error(text)) if text.message.contains("Usage"))
+        );
     });
 }
 

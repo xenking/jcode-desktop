@@ -340,7 +340,7 @@ fn save_with_label_names_the_session_in_tabs_and_resume(cx: &mut gpui::TestAppCo
 fn last_item_text(workspace: &Workspace, cx: &gpui::App) -> Option<(bool, String)> {
     match workspace.slots[0].panel.read(cx).items.last()? {
         crate::panel::Item::Assistant(text) => Some((false, text.clone())),
-        crate::panel::Item::Error(text) => Some((true, text.clone())),
+        crate::panel::Item::Error(row) => Some((true, row.message.clone())),
         _ => None,
     }
 }

@@ -258,6 +258,8 @@ mod latest;
 mod login;
 #[cfg(test)]
 pub(crate) use login::EmptyModels;
+#[path = "panel/recovery/panel_error_row.rs"]
+mod error_row;
 #[path = "panel/transcript/render/state/panel_preview.rs"]
 mod preview;
 #[path = "panel/composer/panel_prompt.rs"]
@@ -266,6 +268,8 @@ mod prompt;
 mod queue;
 #[path = "panel/recovery/panel_recovery.rs"]
 mod recovery;
+pub(crate) use error_row::{ErrorAction, ErrorContext, FailureKind};
+pub use error_row::{ErrorRow, ErrorSource};
 #[cfg(test)]
 #[path = "panel/scroll/panel_scroll_momentum_tests.rs"]
 mod scroll_momentum_tests;
@@ -1356,7 +1360,7 @@ impl Panel {
 
     #[cfg(test)]
     pub fn append_test_error(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
-        self.items.push(Item::Error(message.into()));
+        self.items.push(Item::error(message.into()));
         cx.notify();
     }
 }

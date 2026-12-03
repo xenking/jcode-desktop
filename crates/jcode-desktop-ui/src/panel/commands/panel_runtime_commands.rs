@@ -71,7 +71,7 @@ impl Panel {
             return false;
         };
         if self.is_side_document() || self.preview_state.is_some() {
-            self.items.push(Item::Error(
+            self.items.push(Item::error(
                 "Runtime commands require a live session.".into(),
             ));
         } else {

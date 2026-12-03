@@ -195,7 +195,7 @@ impl super::Panel {
     }
 
     pub(super) fn fail_compaction(&mut self, message: &str) {
-        let error = Item::Error(message.into());
+        let error = Item::error(message.into());
         if let Some(running) = self
             .items
             .iter_mut()

@@ -503,7 +503,7 @@ impl Panel {
         let text = run.text.trim();
         if text.is_empty() {
             self.items
-                .push(Item::Error("Dictation command returned no words.".into()));
+                .push(Item::error("Dictation command returned no words.".into()));
             return;
         }
         match run.mode {

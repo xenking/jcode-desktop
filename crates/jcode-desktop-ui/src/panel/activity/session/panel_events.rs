@@ -852,10 +852,8 @@ impl Panel {
                 self.turn_outcome = Some(turn::TurnOutcome::Error);
                 if !matches!(self.items.last(), Some(Item::Stopped(notice)) if notice.detail == *message)
                 {
-                    self.items.push(Item::RuntimeError {
-                        code: *code,
-                        message: message.clone(),
-                    });
+                    self.items
+                        .push(Item::Error(ErrorRow::runtime(*code, message.clone())));
                 }
             }
             ApiEvent::SoftInterruptInjected { .. } => {
@@ -954,7 +952,7 @@ impl Panel {
         }
         self.finish_response();
         self.turn_outcome = Some(turn::TurnOutcome::Error);
-        self.items.push(Item::Error(message));
+        self.items.push(Item::error(message));
         self.status = "idle".into();
         self.connection_phase.clear();
         self.stick_to_bottom = true;

@@ -334,6 +334,9 @@ impl Panel {
             if !clean_chat && matches!(item, Item::SideQuestion(_)) {
                 continue;
             }
+            if item.dismissed() {
+                continue;
+            }
             if clean_chat {
                 if !clean_chat::conversation_item(item)
                     && !matches!(item, Item::Tool { name, input, output, call_id, done: true, error, .. }
@@ -557,23 +560,16 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        if display.screenshot_mode
-            && matches!(
-                item,
-                Item::Error(_) | Item::RuntimeError { .. } | Item::BackgroundTask { .. }
-            )
-        {
+        if display.screenshot_mode && matches!(item, Item::Error(_) | Item::BackgroundTask { .. }) {
             return div()
                 .px_1()
                 .text_size(px(11.))
                 .text_color(Theme::global().TEXT_DIM)
-                .child(
-                    if matches!(item, Item::Error(_) | Item::RuntimeError { .. }) {
-                        "Error details hidden"
-                    } else {
-                        "Background task"
-                    },
-                )
+                .child(if matches!(item, Item::Error(_)) {
+                    "Error details hidden"
+                } else {
+                    "Background task"
+                })
                 .into_any_element();
         }
         let notice_title = match item {
@@ -1436,10 +1432,7 @@ impl Panel {
                     })
                     .into_any_element()
             }
-            Item::Error(message) => self.render_recovery_error(index, message, false, window, cx),
-            Item::RuntimeError { message, .. } => {
-                self.render_recovery_error(index, message, true, window, cx)
-            }
+            Item::Error(row) => self.render_error_card(index, row, window, cx),
         }
     }
 

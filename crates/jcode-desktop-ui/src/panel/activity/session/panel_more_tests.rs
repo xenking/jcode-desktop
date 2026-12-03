@@ -1421,7 +1421,7 @@ fn update_command_submits_through_the_prompt_and_reports_platform_availability(
         vcx.run_until_parked();
         panel.read_with(vcx, |panel, _| {
             assert!(matches!(panel.items.last(), Some(Item::Error(message))
-                if message == "Update failed: checksum mismatch."));
+                if message.message == "Update failed: checksum mismatch."));
         });
         assert!(
             commands.try_recv().is_err(),

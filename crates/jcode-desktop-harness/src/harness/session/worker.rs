@@ -1787,9 +1787,12 @@ pub(in crate::harness) fn session_worker_with_connector(
                         exhausted: true,
                     } if attempts > 0 => {
                         send_retry_phase(&updates, &session_id, String::new());
-                        let _ = updates.send(Update::CommandFailed {
+                        let _ = updates.send(Update::RecoveryPaused {
                             session_id: session_id.clone(),
-                            reason: format!("Automatic recovery paused after {attempts} retries. Check the connection or provider account, choose another model if needed, then send a message to continue. Last failure: {}", retry_failure.as_deref().unwrap_or("unknown provider failure")),
+                            attempts,
+                            last_failure: retry_failure
+                                .clone()
+                                .unwrap_or_else(|| "unknown provider failure".into()),
                         });
                     }
                     jcode_sdk::RetryDecision::Cancelled => {

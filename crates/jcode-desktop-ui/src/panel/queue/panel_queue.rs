@@ -627,7 +627,7 @@ impl Panel {
             match Files::restorable(&prompt.attachments) {
                 Some(files) => files,
                 None => {
-                    self.items.push(Item::Error("The queued message contains unsupported attachments and could not be restored. Check the conversation before retrying.".into()));
+                    self.items.push(Item::error("The queued message contains unsupported attachments and could not be restored. Check the conversation before retrying.".into()));
                     cx.notify();
                     return;
                 }
@@ -648,7 +648,7 @@ impl Panel {
                     });
                 }
             }
-            Ok(outcome) => self.items.push(Item::Error(format!(
+            Ok(outcome) => self.items.push(Item::error(format!(
                 "Could not remove queued message: {outcome:?}"
             ))),
             Err(reason) => {
@@ -658,9 +658,9 @@ impl Panel {
                         input.recall_prompt(&prompt.content, prompt.images, cx);
                         input.append_queued_files(files, cx);
                     });
-                    self.items.push(Item::Error(format!("Queue removal could not be confirmed: {reason}. A copy is in the composer; check whether the original was delivered before sending.")));
+                    self.items.push(Item::error(format!("Queue removal could not be confirmed: {reason}. A copy is in the composer; check whether the original was delivered before sending.")));
                 } else {
-                    self.items.push(Item::Error(format!(
+                    self.items.push(Item::error(format!(
                         "Queue removal could not be confirmed: {reason}"
                     )));
                 }
@@ -676,7 +676,7 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         if edit && Files::restorable(&prompt.attachments).is_none() {
-            self.items.push(Item::Error("This queued message has attachments that cannot be edited here; it remains queued.".into()));
+            self.items.push(Item::error("This queued message has attachments that cannot be edited here; it remains queued.".into()));
             cx.notify();
             return;
         }
@@ -2018,7 +2018,7 @@ impl Panel {
             .is_some_and(|prompt| prompt.active_skill.is_some())
             && self.activity_active()
         {
-            self.items.push(Item::Error(
+            self.items.push(Item::error(
                 "Skill prompts wait until the current turn finishes.".into(),
             ));
             cx.notify();

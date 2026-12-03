@@ -389,7 +389,7 @@ fn pending_failure_is_visible_and_keeps_draft_unsent(cx: &mut gpui::TestAppConte
         w.apply(Update::CommandFailed { session_id: id, reason: "agent init failed".into() }, cx);
         let p = w.slots[w.active].panel.read(cx);
         assert!(p.status.contains("failed"));
-        assert!(p.items.iter().any(|item| matches!(item, crate::panel::Item::Error(reason) if reason == "agent init failed")));
+        assert!(p.items.iter().any(|item| matches!(item, crate::panel::Item::Error(reason) if reason.message == "agent init failed")));
     });
     vcx.simulate_input(" still editable");
     vcx.simulate_keystrokes("enter");

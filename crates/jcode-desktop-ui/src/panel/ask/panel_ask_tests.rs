@@ -28,6 +28,7 @@ fn question(multi: bool) -> AskQuestion {
         ],
         multi_select: multi,
         allow_other: true,
+        approval: None,
     }
 }
 
@@ -308,10 +309,15 @@ fn question_name_is_in_the_tab_strip(cx: &mut gpui::TestAppContext) {
     });
     vcx.run_until_parked();
     let tabs = vcx.debug_bounds("ask-tabs").unwrap();
-    let label = vcx
-        .debug_bounds("ask-tab-label-1 Database")
-        .expect("question name is rendered in the tab strip");
-    assert!(tabs.contains(&label.center()));
+    let title = vcx
+        .debug_bounds("ask-title")
+        .expect("the question's name is the card's title");
+    assert!(tabs.contains(&title.center()));
+    assert!(
+        vcx.debug_bounds("ask-tab-0").is_none(),
+        "no tab strip for one question"
+    );
+    assert!(vcx.debug_bounds("ask-tab-label-1 Database").is_none());
     let question = vcx.debug_bounds("ask-question-0").unwrap();
     assert!(
         question.top() - tabs.bottom() < px(20.),

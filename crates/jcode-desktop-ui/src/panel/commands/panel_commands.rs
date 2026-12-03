@@ -55,7 +55,7 @@ impl Panel {
             "default" => self.set_clean_chat(None, cx),
             _ => {
                 self.items
-                    .push(Item::Error("Usage: `/clean-chat [on|off|default]`.".into()));
+                    .push(Item::error("Usage: `/clean-chat [on|off|default]`.".into()));
                 cx.notify();
             }
         }
@@ -86,7 +86,7 @@ impl Panel {
                         setting_choices(key)
                     )));
                 }
-                Err(error) => self.items.push(Item::Error(format!(
+                Err(error) => self.items.push(Item::error(format!(
                     "{error} Usage: `{command} <{}>`.",
                     setting_choices(key)
                 ))),
@@ -106,9 +106,9 @@ impl Panel {
                 let diff = command == "/diff";
                 let staged = args == "--staged" || args == "--cached";
                 if !args.is_empty() && (!diff || !staged) {
-                    self.items.push(Item::Error(format!("Usage: `{command}{}`.", if diff { " [--staged]" } else { "" })));
+                    self.items.push(Item::error(format!("Usage: `{command}{}`.", if diff { " [--staged]" } else { "" })));
                 } else if crate::harness::remote_host(&self.session_id).is_some() {
-                    self.items.push(Item::Error(format!("{command} cannot inspect the remote checkout from this Desktop. Open the session's remote terminal to run `git {}` there.", if diff { "diff" } else { "status" })));
+                    self.items.push(Item::error(format!("{command} cannot inspect the remote checkout from this Desktop. Open the session's remote terminal to run `git {}` there.", if diff { "diff" } else { "status" })));
                 } else if let Some(directory) = self.working_dir.clone().filter(|dir| !dir.trim().is_empty()) {
                     self.items.push(Item::Assistant(format!("Reading {} in `{directory}`…", if diff { "git diff" } else { "git status" })));
                     cx.spawn(async move |this, cx| {
@@ -116,27 +116,27 @@ impl Panel {
                         let _ = this.update(cx, |panel, cx| {
                             panel.items.push(match result {
                                 Ok(text) => Item::Assistant(text),
-                                Err(error) => Item::Error(error),
+                                Err(error) => Item::error(error),
                             });
                             panel.transcript_measurements.invalidate();
                             cx.notify();
                         });
                     }).detach();
                 } else {
-                    self.items.push(Item::Error("This session has no working directory to inspect.".into()));
+                    self.items.push(Item::error("This session has no working directory to inspect.".into()));
                 }
             }
             "/transcript" if args.is_empty() => {
                 if crate::harness::remote_host(&self.session_id).is_some() {
-                    self.items.push(Item::Error("The session transcript lives on the remote host, not this Desktop. Use the remote terminal to access its Jcode sessions directory.".into()));
+                    self.items.push(Item::error("The session transcript lives on the remote host, not this Desktop. Use the remote terminal to access its Jcode sessions directory.".into()));
                 } else if valid_session_filename(&self.session_id) {
                     if let Some(home) = crate::harness::jcode_home() {
                         self.open_command_file(home.join("sessions").join(format!("{}.json", self.session_id)), "Session transcript", cx);
                     } else {
-                        self.items.push(Item::Error("Could not locate the Jcode sessions directory.".into()));
+                        self.items.push(Item::error("Could not locate the Jcode sessions directory.".into()));
                     }
                 } else {
-                    self.items.push(Item::Error("The session has not received a persisted session ID yet.".into()));
+                    self.items.push(Item::error("The session has not received a persisted session ID yet.".into()));
                 }
             }
             "/config" if args.is_empty() || args == "show" => {
@@ -175,10 +175,10 @@ impl Panel {
                             self.items.push(Item::Assistant(format!("Desktop theme set to **{}**.", preset.label())));
                             cx.refresh_windows();
                         }
-                        Err(error) => self.items.push(Item::Error(format!("Could not save theme: {error}"))),
+                        Err(error) => self.items.push(Item::error(format!("Could not save theme: {error}"))),
                     }
                 } else {
-                    self.items.push(Item::Error("Unknown Desktop theme. Use `/colors list` to see exact theme IDs.".into()));
+                    self.items.push(Item::error("Unknown Desktop theme. Use `/colors list` to see exact theme IDs.".into()));
                 }
             }
             "/terminal-setup" if args.is_empty() => self.items.push(Item::Assistant(
@@ -186,7 +186,7 @@ impl Panel {
             )),
             "/screenshot" => self.export_debug_snapshot(args, cx),
             "/record" => self.record_debug_demo(args, cx),
-            "/version" | "/transcript" | "/config" | "/log" | "/hotkeys" | "/keys" | "/keybindings" | "/terminal-setup" => self.items.push(Item::Error(format!("Unexpected arguments for `{command}`."))),
+            "/version" | "/transcript" | "/config" | "/log" | "/hotkeys" | "/keys" | "/keybindings" | "/terminal-setup" => self.items.push(Item::error(format!("Unexpected arguments for `{command}`."))),
             _ => return false,
         }
         self.transcript_measurements.invalidate();
@@ -227,7 +227,7 @@ impl Panel {
             .map(str::trim)
             .filter(|path| !path.is_empty());
         if !args.is_empty() && args != "start" && requested_path.is_none() {
-            self.items.push(Item::Error("Usage: `/record [start|stop|status]`. Records a bounded JSON debug-state timeline, not video.".into()));
+            self.items.push(Item::error("Usage: `/record [start|stop|status]`. Records a bounded JSON debug-state timeline, not video.".into()));
             return;
         }
         if running {
@@ -297,7 +297,7 @@ impl Panel {
             let _ = this.update(cx, |panel, cx| {
                 panel.items.push(match result {
                     Ok((samples, bytes)) => Item::Assistant(format!("Saved debug-demo recording: `{}` ({samples} snapshots, {bytes} bytes). This is JSONL debug state, not a screen recording.", path.display())),
-                    Err(error) => Item::Error(format!("Debug-demo recording failed: {error}. Partial file: `{}`.", path.display())),
+                    Err(error) => Item::error(format!("Debug-demo recording failed: {error}. Partial file: `{}`.", path.display())),
                 });
                 panel.transcript_measurements.invalidate();
                 cx.notify();
@@ -324,7 +324,7 @@ impl Panel {
                     Ok(directory) => directory.join(requested),
                     Err(error) => {
                         self.items
-                            .push(Item::Error(format!("Cannot resolve capture path: {error}")));
+                            .push(Item::error(format!("Cannot resolve capture path: {error}")));
                         return;
                     }
                 }
@@ -347,7 +347,7 @@ impl Panel {
             let _ = this.update(cx, |panel, cx| {
                 panel.items.push(match result {
                     Ok(path) => Item::Assistant(format!("Captured Desktop debug state: `{}`. This is a JSON snapshot, not a screen image. It contains the current session transcript and draft, so review it before sharing.", path.display())),
-                    Err(error) => Item::Error(format!("Could not capture Desktop debug state: {error}")),
+                    Err(error) => Item::error(format!("Could not capture Desktop debug state: {error}")),
                 });
                 panel.transcript_measurements.invalidate();
                 cx.notify();
@@ -379,7 +379,7 @@ impl Panel {
                             path.display()
                         )));
                     }
-                    Err(error) => panel.items.push(Item::Error(error)),
+                    Err(error) => panel.items.push(Item::error(error)),
                 }
                 panel.transcript_measurements.invalidate();
                 cx.notify();
