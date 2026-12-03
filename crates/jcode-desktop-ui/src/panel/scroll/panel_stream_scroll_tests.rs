@@ -284,6 +284,73 @@ fn upward_touchpad_between_chunk_and_paint_moves_from_visible_position(
 }
 
 #[gpui::test]
+fn small_upward_wheel_moves_from_the_tail_without_repinning(cx: &mut gpui::TestAppContext) {
+    for streaming in [false, true] {
+        for delta in [
+            gpui::ScrollDelta::Lines(point(0., 0.035)),
+            gpui::ScrollDelta::Pixels(point(px(0.), px(0.75))),
+        ] {
+            let (panel, vcx) = cx.add_window_view(|_, cx| {
+                Panel::new(
+                    "wheel-releases-tail".into(),
+                    None,
+                    None,
+                    crate::harness::spawn_inert(),
+                    cx,
+                )
+            });
+            let handle = vcx.update(|window, _| window.window_handle());
+            vcx.simulate_window_resize(handle, gpui::size(px(600.), px(500.)));
+            panel.update(vcx, |panel, cx| {
+                *panel.items = vec![Item::Assistant("History paragraph.\n\n".repeat(80))];
+                if streaming {
+                    panel.apply(
+                        &ApiEvent::TextDelta {
+                            message_id: None,
+                            session_id: "wheel-releases-tail".into(),
+                            text: "Live reply".into(),
+                        },
+                        cx,
+                    );
+                }
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            scroll_momentum_tests::settle(vcx);
+            let position =
+                |panel: &Panel, _: &App| panel.transcript_list.scroll_px_offset_for_scrollbar().y;
+            let before = panel.read_with(vcx, |panel, cx| {
+                assert!(panel.stick_to_bottom);
+                assert!(position(panel, cx) < px(0.));
+                position(panel, cx)
+            });
+            let transcript = vcx
+                .debug_bounds("transcript-with-response")
+                .or_else(|| vcx.debug_bounds("transcript"))
+                .unwrap();
+            vcx.simulate_event(gpui::ScrollWheelEvent {
+                position: transcript.center(),
+                delta,
+                modifiers: Default::default(),
+                touch_phase: gpui::TouchPhase::Moved,
+            });
+            vcx.run_until_parked();
+            scroll_momentum_tests::settle(vcx);
+            panel.read_with(vcx, |panel, cx| {
+                assert!(
+                    !panel.stick_to_bottom,
+                    "upward wheel must release the tail: {delta:?}, streaming={streaming}"
+                );
+                assert!(
+                    position(panel, cx) > before,
+                    "upward wheel must move the viewport"
+                );
+            });
+        }
+    }
+}
+
+#[gpui::test]
 fn returning_to_bottom_resumes_following_streamed_output(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = cx.add_window_view(|_, cx| {
         Panel::new(

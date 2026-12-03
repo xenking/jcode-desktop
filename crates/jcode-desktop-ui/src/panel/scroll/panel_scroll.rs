@@ -17,7 +17,9 @@ impl Panel {
         {
             self.request_older_history();
         }
-        self.resume_transcript_follow_after_scroll(cx);
+        if delta_y <= 0.0 || self.transcript_list.max_offset_for_scrollbar().y == px(0.) {
+            self.resume_transcript_follow_after_scroll(cx);
+        }
         self.flicker_diagnostics
             .borrow_mut()
             .scroll_applied(f32::from(
@@ -82,7 +84,11 @@ impl Panel {
         if step < 0.0 && target >= 0.0 {
             self.request_older_history();
         }
-        self.resume_transcript_follow_after_scroll(cx);
+        // The first glide step can still be within the bottom tolerance.
+        // Only movement toward the tail should use that tolerance to reattach.
+        if step > 0.0 || max == 0.0 {
+            self.resume_transcript_follow_after_scroll(cx);
+        }
         self.flicker_diagnostics
             .borrow_mut()
             .scroll_applied(f32::from(current.y) - target);
