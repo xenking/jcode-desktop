@@ -284,15 +284,23 @@ pub(super) fn build_rows(
                     report_for(account, label, logins.len())
                 }
             });
-            let limits = match (report, account) {
+            let credit = report
+                .and_then(|report| report.credits.as_ref())
+                .and_then(crate::accounts::Credits::monthly_meter);
+            let mut limits = match (report, account) {
                 (Some(report), _) => report.limits.clone(),
                 (None, Some(account)) if label.is_none() && !split_keys => account.limits.clone(),
                 _ => Vec::new(),
             };
             let (usage, plan) = report.map(usage_summary).unwrap_or_default();
-            let credit = report
-                .and_then(|report| report.credits.as_ref())
-                .and_then(crate::accounts::Credits::meter);
+            let usage = if credit.is_some() {
+                if provider.id == "cursor" {
+                    limits.retain(|limit| limit.name != "Included");
+                }
+                None
+            } else {
+                usage
+            };
             let error = if split_keys {
                 None
             } else {
@@ -1228,10 +1236,7 @@ mod tests {
             Some("today $4.20 · lifetime $84.10 (est.)")
         );
         assert_eq!(otter.plan.as_deref(), Some("plus"));
-        assert_eq!(
-            rows[1].usage.as_deref(),
-            Some("48031.65 credits left · 1968.35 of 50000 credits used · today $0.00 · lifetime $84.10 (est.)")
-        );
+        assert_eq!(rows[1].usage, None, "no second reading above the budget bar");
         assert_eq!(
             rows[2].usage.as_deref(),
             Some("$3.10 today · $41.20 this month")
@@ -1293,9 +1298,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn reorder_controls_and_dragging_move_accounts_without_opening_sign_in(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn dragging_moves_accounts_without_opening_sign_in(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| {
             Panel::new_accounts("pool-test", None, crate::harness::spawn_inert(), cx)
         });
@@ -1335,31 +1338,8 @@ mod tests {
             panel.login.as_ref().unwrap().provider.is_none()
         }));
 
-        let click_order = |vcx: &mut gpui::VisualTestContext, direction: &str, key: &str| {
-            let selector = Box::leak(format!("login-order-{direction}-{key}").into_boxed_str());
-            let bounds = vcx.debug_bounds(selector).unwrap();
-            vcx.simulate_click(bounds.center(), gpui::Modifiers::default());
-            vcx.run_until_parked();
-        };
-        // Boundary controls do nothing, and clicking never opens sign-in.
-        click_order(vcx, "up", &before[0]);
-        click_order(vcx, "down", before.last().unwrap());
-        assert_eq!(pooled(vcx), before);
-        // Move down through the middle to the end, then back to the top.
-        for index in 1..before.len() {
-            click_order(vcx, "down", &before[0]);
-            assert_eq!(pooled(vcx)[index], before[0]);
-        }
-        for index in (0..before.len() - 1).rev() {
-            click_order(vcx, "up", &before[0]);
-            assert_eq!(pooled(vcx)[index], before[0]);
-        }
-        assert_eq!(pooled(vcx), before);
-        assert!(panel.read_with(vcx, |panel, _| {
-            let state = panel.login.as_ref().unwrap();
-            state.provider.is_none() && state.accounts.default_key.as_ref() == Some(&before[0])
-        }));
-        assert!(vcx.debug_bounds("login-order-up-openai-api").is_none());
+        assert!(vcx.debug_bounds("login-order-up-openai:openai-otter").is_none());
+        assert!(vcx.debug_bounds("login-order-down-openai:openai-otter").is_none());
 
         let drag = |vcx: &mut gpui::VisualTestContext, from: &'static str, to: &'static str| {
             let from = vcx.debug_bounds(from).unwrap().center();
@@ -1407,6 +1387,11 @@ mod tests {
             "login-provider-openai-api",
         );
         assert_eq!(pooled(vcx)[0], "openai:openai-fox");
+        assert!(panel.read_with(vcx, |panel, _| {
+            let state = panel.login.as_ref().unwrap();
+            state.provider.is_none()
+                && state.accounts.default_key.as_deref() == Some("openai:openai-fox")
+        }));
         // Out of rotation: drop on the Manual group.
         drag(
             vcx,
@@ -1481,6 +1466,37 @@ mod tests {
         assert!(bar.size.width > px(0.) && bar.size.height > px(0.));
         // A login with no credit allowance draws no credit bar.
         assert!(vcx.debug_bounds("login-credit-bar-openai:openai-otter").is_none());
+    }
+
+    #[gpui::test]
+    fn capped_accounts_render_one_readable_budget(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            Panel::new_accounts("accounts-budget-test", None, crate::harness::spawn_inert(), cx)
+        });
+        panel.update(vcx, |panel, cx| {
+            panel.login.as_mut().unwrap().accounts = offline_budgets();
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        for selector in [
+            "login-credit-bar-openai:openai-business",
+            "login-credit-bar-claude:claude-enterprise",
+            "login-credit-bar-cursor",
+        ] {
+            let bar = vcx.debug_bounds(selector).expect(selector);
+            assert!(bar.size.width > px(140.));
+        }
+        assert!(vcx.debug_bounds("login-credit-bar-claude:claude-panda").is_none());
+        let cursor = panel.read_with(vcx, |panel, _| {
+            let state = panel.login.as_ref().unwrap();
+            state
+                .account_rows(&state.providers)
+                .into_iter()
+                .find(|row| row.key == "cursor")
+                .unwrap()
+        });
+        assert_eq!(cursor.credit.unwrap().reading, "$573.12 of $700 left");
+        assert!(cursor.usage.is_none() && cursor.limits.is_empty());
     }
 
     #[gpui::test]

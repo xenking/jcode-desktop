@@ -95,11 +95,14 @@ fn each_login_shows_its_own_balance_and_leaves_out_what_the_provider_cannot_pric
             .usage
             .clone()
     };
-    // The credits seat shows its balance, not "today n/a · lifetime n/a".
-    assert_eq!(
-        usage("claude-panda").as_deref(),
-        Some("$194.13 left · $105.87 of $300.00 used")
-    );
+    let enterprise = rows
+        .iter()
+        .find(|row| row.label.as_deref() == Some("claude-panda"))
+        .unwrap();
+    let meter = enterprise.credit.as_ref().expect("enterprise cap meter");
+    assert_eq!(meter.reading, "$194.13 of $300 left");
+    assert!((meter.fraction - 105.87 / 300.).abs() < 1e-4);
+    assert_eq!(enterprise.usage, None);
     assert_eq!(
         usage("openai-otter").as_deref(),
         Some("45001.54 credits left")

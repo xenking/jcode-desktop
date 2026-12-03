@@ -140,6 +140,35 @@ pub struct CreditMeter {
 }
 
 impl Credits {
+    /// Remaining room in the monthly cap, which is not the prepaid balance.
+    pub fn monthly_meter(&self) -> Option<CreditMeter> {
+        let (used, limit) = self.used.zip(self.limit)?;
+        if !self.known || !used.is_finite() || used < 0.0 || !limit.is_finite() || limit <= 0.0 {
+            return None;
+        }
+        let remaining = (limit - used).max(0.0);
+        let reading = match self.unit? {
+            jcode_base::usage::CreditUnit::Usd => {
+                let cap = if limit.fract() == 0.0 {
+                    format!("{limit:.0}")
+                } else {
+                    format!("{limit:.2}")
+                };
+                format!("${remaining:.2} of ${cap} left")
+            }
+            jcode_base::usage::CreditUnit::Credits => format!(
+                "{} of {} credits left",
+                grouped_credits(remaining),
+                grouped_credits(limit)
+            ),
+        };
+        Some(CreditMeter {
+            fraction: (used / limit).min(1.0) as f32,
+            reading,
+            reset: self.reset_label(),
+        })
+    }
+
     /// A bar only exists when both spend and allowance are stated: a balance
     /// with no total, or spend with no cap, has nothing to be a fraction of.
     pub fn meter(&self) -> Option<CreditMeter> {
@@ -223,6 +252,18 @@ impl Credits {
                 .unwrap_or(false),
         })
     }
+}
+
+fn grouped_credits(amount: f64) -> String {
+    let rounded = format!("{amount:.0}");
+    let mut grouped = String::new();
+    for (index, digit) in rounded.chars().enumerate() {
+        if index != 0 && (rounded.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
 }
 
 /// Read-only reset availability. Redeeming always needs a fresh, confirmed
@@ -1505,6 +1546,26 @@ mod tests {
         });
         let meter = Credits::parse(&json).expect("credits").meter().expect("meter");
         assert_eq!(meter.reading, "$130.05 left · $19.95 of $150.00 used");
+    }
+
+    #[test]
+    fn monthly_budget_uses_cap_remaining_and_a_single_reading() {
+        let json = serde_json::json!({
+            "state": "known", "unit": "credits", "balance": 50000, "used": 5952.86,
+            "limit": 50000, "resets_at": "2999-01-01T00:00:00Z", "resets_estimated": true,
+            "summary": "50000 credits left · 5952.86 of 50000 credits used",
+        });
+        let meter = Credits::parse(&json).unwrap().monthly_meter().unwrap();
+        assert_eq!(meter.reading, "44,047 of 50,000 credits left");
+        assert!((meter.fraction - 5952.86 / 50000.).abs() < 1e-4);
+        assert!(meter.reset.unwrap().starts_with("resets in ~"));
+
+        let cursor = credits(Some(126.88), Some(700.), None, false)
+            .monthly_meter()
+            .unwrap();
+        assert_eq!(cursor.reading, "$573.12 of $700 left");
+        assert_eq!(cursor.reset, None);
+        assert_eq!(credits(Some(5.0), None, None, false).monthly_meter(), None);
     }
 
     #[test]
