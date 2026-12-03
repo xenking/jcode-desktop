@@ -49,6 +49,133 @@ const FOUR: [(&str, &str); 4] = [
 ];
 
 #[gpui::test]
+fn three_modes_toggle_in_one_visit_without_losing_search_or_selection(
+    cx: &mut gpui::TestAppContext,
+) {
+    use jcode_sdk::api::RuntimeCommand;
+
+    cx.update(crate::input::bind_keys);
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let (panel, vcx) = cx
+        .add_window_view(|_, cx| Panel::new("multi-toggle-picker".into(), None, None, bridge, cx));
+    let names = ["review-alpha", "review-beta", "review-gamma"];
+    let description = "Review the changes for missing requirements, ask for a repro before diagnosing confusing behavior, and verify the result with a test that would have failed before the fix.";
+    panel.update(vcx, |panel, cx| {
+        panel.apply_event(
+            &ApiEvent::RuntimeCommandResult {
+                session_id: panel.session_id.clone(),
+                command: RuntimeCommand::Skills,
+                data: serde_json::json!({"pinned_skills": [], "skills": names.map(|name| {
+                    serde_json::json!({"name": name, "mode": true, "description": description,
+                        "source": "project", "path": format!("/workspace/.jcode/skills/{name}/SKILL.md")})
+                })}),
+                message: String::new(),
+            },
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    let plus = vcx.debug_bounds("composer-context-plus").unwrap();
+    vcx.simulate_click(plus.center(), Default::default());
+    vcx.simulate_input("review-");
+    vcx.run_until_parked();
+    while commands.try_recv().is_ok() {}
+    let rows = names.map(|name| format!("/mode {name}"));
+    let list = vcx.debug_bounds("slash-command-scroll").unwrap();
+    let beta = vcx.debug_bounds("slash-command-row-1").unwrap();
+    vcx.simulate_mouse_move(beta.center(), None, Default::default());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("context-picker-detail-name:review-beta")
+            .is_some()
+    );
+    assert!(vcx.debug_bounds("context-picker-detail-inactive").is_some());
+    assert!(vcx.debug_bounds("context-picker-detail-path").is_some());
+    assert!(
+        vcx.debug_bounds("context-picker-detail-description")
+            .unwrap()
+            .size
+            .height
+            > px(18.)
+    );
+    let detail = vcx.debug_bounds("context-picker-detail").unwrap();
+    assert!(detail.left() > list.right());
+
+    let mut active = Vec::new();
+    for (index, selector, detail_title, checkmark) in [
+        (
+            1,
+            Some("slash-command-row-1"),
+            "context-picker-detail-name:review-beta",
+            "mode-picker-active-1",
+        ),
+        (
+            2,
+            None,
+            "context-picker-detail-name:review-gamma",
+            "mode-picker-active-2",
+        ),
+        (
+            0,
+            Some("slash-command-row-0"),
+            "context-picker-detail-name:review-alpha",
+            "mode-picker-active-0",
+        ),
+    ] {
+        if let Some(selector) = selector {
+            let row = vcx.debug_bounds(selector).unwrap();
+            vcx.simulate_click(row.center(), Default::default());
+        } else {
+            vcx.simulate_keystrokes("down enter");
+        }
+        vcx.run_until_parked();
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::RuntimeCommand { command: RuntimeCommand::Mode, args, .. })
+                if args == ["toggle", names[index]]
+        ));
+        assert!(vcx.debug_bounds("picker-search-field").is_some());
+        active.push(names[index]);
+        panel.update(vcx, |panel, cx| {
+            panel.apply_event(
+                &ApiEvent::RuntimeCommandResult {
+                    session_id: panel.session_id.clone(),
+                    command: RuntimeCommand::Mode,
+                    data: serde_json::json!({"pinned_skills": active}),
+                    message: String::new(),
+                },
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        assert_eq!(values(&panel, vcx), rows);
+        panel.read_with(vcx, |panel, cx| {
+            let (_, search) = panel.picker_search.as_ref().unwrap();
+            let search = search.read(cx);
+            assert_eq!(search.snapshot().content, "review-");
+            assert_eq!(
+                search.selected_command_value().as_deref(),
+                Some(rows[index].as_str())
+            );
+        });
+        assert!(vcx.debug_bounds(checkmark).is_some());
+        assert!(vcx.debug_bounds(detail_title).is_some());
+        assert!(vcx.debug_bounds("context-picker-detail-active").is_some());
+        assert_eq!(vcx.debug_bounds("slash-command-scroll"), Some(list));
+    }
+
+    vcx.simulate_click(detail.center(), Default::default());
+    assert!(vcx.debug_bounds("picker-search-field").is_some());
+    vcx.simulate_keystrokes("escape");
+    assert!(panel.read_with(vcx, |panel, _| panel.picker_search.is_none()));
+    vcx.simulate_click(plus.center(), Default::default());
+    assert!(!values(&panel, vcx).iter().any(|row| row == "/mode off"));
+    vcx.simulate_click(gpui::point(px(1.), px(1.)), Default::default());
+    vcx.run_until_parked();
+    assert!(panel.read_with(vcx, |panel, _| panel.picker_search.is_none()));
+}
+
+#[gpui::test]
 fn every_mode_row_has_its_own_icon_and_the_groups_have_no_titles(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = open_menu(cx, &FOUR, Some(vec![server("alpha", "local server")]));
     vcx.run_until_parked();

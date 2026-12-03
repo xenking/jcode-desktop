@@ -152,6 +152,7 @@ impl PromptInput {
                 &self.command_skills,
                 &self.current_modes,
                 &self.mode_catalog,
+                true,
             );
             if !modes.is_empty() || self.picker_prefix.is_some() {
                 return modes;
@@ -969,16 +970,7 @@ impl PromptInput {
                 // Effort rows keep the level name beside the drawn mark: a
                 // picker has no hover to hide it in.
                 (None, Some(effort)) => effort_row_label(effort),
-                _ => mode.map_or_else(
-                    || suggestion.value.clone(),
-                    |name| {
-                        if name == "off" {
-                            "Clear all".into()
-                        } else {
-                            name.into()
-                        }
-                    },
-                ),
+                _ => mode.unwrap_or(&suggestion.value).to_owned(),
             }
         };
         let speed_tooltip = speed.and(suggestion.detail.clone());

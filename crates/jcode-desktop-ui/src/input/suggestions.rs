@@ -103,6 +103,7 @@ pub(super) fn mode_suggestions(
     skills: &[(String, String)],
     active: &[String],
     catalog: &crate::mode_catalog::ModeCatalog,
+    group_active: bool,
 ) -> Vec<CommandSuggestion> {
     let query = input
         .strip_prefix("/mode")
@@ -128,24 +129,21 @@ pub(super) fn mode_suggestions(
         });
     };
     for name in active {
-        let help = skills
-            .iter()
-            .find(|(skill, _)| skill == name)
-            .map_or("Pinned in this session", |(_, help)| help);
-        push("Active", name, help);
+        let listed = skills.iter().find(|(skill, _)| skill == name);
+        if group_active || listed.is_none() {
+            let help = listed.map_or("Pinned in this session", |(_, help)| help);
+            push("Active", name, help);
+        }
     }
     for (section, modes) in [("Modes", true), ("Skills", false)] {
         for (name, help) in skills {
             if name != "off"
-                && !active.contains(name)
+                && (!group_active || !active.contains(name))
                 && crate::mode_catalog::is_mode(name, catalog.get(name)) == modes
             {
                 push(section, name, help);
             }
         }
-    }
-    if !active.is_empty() {
-        push("Actions", "off", "Clear all active modes");
     }
     rows
 }

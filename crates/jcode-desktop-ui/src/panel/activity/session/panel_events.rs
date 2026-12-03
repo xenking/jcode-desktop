@@ -197,6 +197,8 @@ impl Panel {
                                 crate::mode_catalog::ModeMetadata {
                                     mode: skill["mode"].as_bool(),
                                     icon: skill["icon"].as_str().map(str::to_owned),
+                                    path: skill["path"].as_str().map(Into::into),
+                                    source: serde_json::from_value(skill["source"].clone()).ok(),
                                 },
                             ))
                         })

@@ -10,6 +10,8 @@ const EDGE: f32 = 8.;
 const CHROME: f32 = 10.;
 /// Room for a group header and about three model rows.
 const MIN_ABOVE: f32 = 200.;
+const SIDE_GAP: f32 = 8.;
+const SIDE_WIDTH: f32 = 280.;
 
 pub(crate) fn scroll_height(viewport: Pixels, model: bool) -> Pixels {
     let height = f32::from(viewport);
@@ -54,9 +56,17 @@ fn available_side(composer: Bounds<Pixels>, viewport: Size<Pixels>, gap: Pixels)
 
 pub(crate) struct Popup {
     child: AnyElement,
+    sidecar: Option<Sidecar>,
     gap: Pixels,
     dismiss: Option<Dismiss>,
     anchor: Anchor,
+}
+
+struct Sidecar(Option<AnyElement>);
+
+pub(crate) struct Placement {
+    main: Bounds<Pixels>,
+    side: Option<Bounds<Pixels>>,
 }
 
 enum Anchor {
@@ -70,6 +80,7 @@ impl Popup {
     pub(crate) fn new(child: impl IntoElement, gap: Pixels) -> Self {
         Self {
             child: child.into_any_element(),
+            sidecar: None,
             gap,
             dismiss: None,
             anchor: Anchor::SearchInput,
@@ -85,6 +96,11 @@ impl Popup {
         self.dismiss = dismiss;
         self
     }
+
+    pub(super) fn with_sidecar(mut self, detail: Option<impl IntoElement>) -> Self {
+        self.sidecar = Some(Sidecar(detail.map(IntoElement::into_any_element)));
+        self
+    }
 }
 
 impl IntoElement for Popup {
@@ -96,7 +112,7 @@ impl IntoElement for Popup {
 
 impl Element for Popup {
     type RequestLayoutState = ();
-    type PrepaintState = Bounds<Pixels>;
+    type PrepaintState = Placement;
     fn id(&self) -> Option<ElementId> {
         None
     }
@@ -127,12 +143,18 @@ impl Element for Popup {
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
-    ) -> Bounds<Pixels> {
+    ) -> Placement {
         let viewport = window.viewport_size();
-        let width = bounds
-            .size
-            .width
-            .min((viewport.width - px(2. * EDGE)).max(px(0.)));
+        let usable_width = (viewport.width - px(2. * EDGE)).max(px(0.));
+        // Reserve the same width even when a search has no selected row.
+        let (side_width, reserve) = if self.sidecar.is_some() {
+            let gap = px(SIDE_GAP).min(usable_width);
+            let side_width = ((usable_width - gap) * 0.4).min(px(SIDE_WIDTH));
+            (side_width, side_width + gap)
+        } else {
+            (px(0.), px(0.))
+        };
+        let width = bounds.size.width.min((usable_width - reserve).max(px(0.)));
         let (above, available) = available_side(bounds, viewport, self.gap);
         // max_h_full on the popup resolves against this definite space. Its
         // flex/min_h_0 scroll subtree shrinks without hiding borders or rows.
@@ -149,9 +171,38 @@ impl Element for Popup {
         } else {
             bounds.bottom() + measured.height + self.gap * 2.
         };
-        let origin = origin(point(bounds.left(), y), measured, viewport, self.gap);
+        let origin = origin(
+            point(bounds.left(), y),
+            size(measured.width + reserve, measured.height),
+            viewport,
+            self.gap,
+        );
         self.child.prepaint_at(origin, window, cx);
-        Bounds::new(origin, measured)
+        let side = self.sidecar.as_mut().and_then(|sidecar| {
+            let detail = sidecar.0.as_mut()?;
+            let height = (viewport.height - px(2. * EDGE)).clamp(px(0.), px(300.));
+            let measured_side = detail.layout_as_root(
+                size(
+                    AvailableSpace::Definite(side_width),
+                    AvailableSpace::Definite(height),
+                ),
+                window,
+                cx,
+            );
+            let corner = point(
+                origin.x + measured.width + px(SIDE_GAP),
+                origin
+                    .y
+                    .min(viewport.height - measured_side.height - px(EDGE))
+                    .max(px(EDGE)),
+            );
+            detail.prepaint_at(corner, window, cx);
+            Some(Bounds::new(corner, measured_side))
+        });
+        Placement {
+            main: Bounds::new(origin, measured),
+            side,
+        }
     }
     fn paint(
         &mut self,
@@ -159,20 +210,25 @@ impl Element for Popup {
         _: Option<&InspectorElementId>,
         anchor: Bounds<Pixels>,
         _: &mut (),
-        popup: &mut Bounds<Pixels>,
+        popup: &mut Placement,
         window: &mut Window,
         cx: &mut App,
     ) {
         self.child.paint(window, cx);
+        if let Some(Sidecar(Some(detail))) = &mut self.sidecar {
+            detail.paint(window, cx);
+        }
         if let Some(dismiss) = self.dismiss.clone() {
             let dismiss = move |window: &mut Window, cx: &mut App| dismiss(window, cx);
             match self.anchor {
-                Anchor::SearchInput => {
-                    crate::popover::dismiss_outside(window, [anchor, *popup], dismiss)
-                }
+                Anchor::SearchInput => crate::popover::dismiss_outside(
+                    window,
+                    [anchor, popup.main, popup.side.unwrap_or(popup.main)],
+                    dismiss,
+                ),
                 // The main composer is the positioning reference, not part of
                 // this popover's interactive surface.
-                Anchor::Composer => crate::popover::dismiss_outside(window, [*popup], dismiss),
+                Anchor::Composer => crate::popover::dismiss_outside(window, [popup.main], dismiss),
             }
         }
     }

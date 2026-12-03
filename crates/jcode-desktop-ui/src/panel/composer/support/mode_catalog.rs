@@ -1,11 +1,15 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use gpui::{Rgba, Styled, Svg, px, svg};
+use jcode_base::skill::SkillSource;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ModeMetadata {
     pub icon: Option<String>,
     pub mode: Option<bool>,
+    pub source: Option<SkillSource>,
+    pub path: Option<PathBuf>,
 }
 
 pub(crate) type ModeCatalog = HashMap<String, ModeMetadata>;
@@ -180,7 +184,7 @@ mod tests {
         ] {
             let metadata = ModeMetadata {
                 icon: Some(raw.into()),
-                mode: None,
+                ..ModeMetadata::default()
             };
             assert_eq!(
                 icon("poteto-mode", Some(&metadata)).name(),

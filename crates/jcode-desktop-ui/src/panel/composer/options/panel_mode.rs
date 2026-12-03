@@ -6,10 +6,10 @@ impl Panel {
         self.apply(&ApiEvent::RuntimeCommandResult {
             session_id: self.session_id.clone(), command: jcode_sdk::api::RuntimeCommand::Skills,
             data: serde_json::json!({"pinned_skills": ["selfdev", "swarm", "poteto-mode"], "skills": [
+                {"name": "poteto-mode", "description": "Concise development style with deliberate subagents, plain prose, simple code and verified work. Use for requests to work in this style.", "icon": "crown", "mode": true, "source": "user", "path": "/Users/example/.jcode/skills/poteto-mode/SKILL.md"},
                 {"name": "selfdev", "description": "Work on Jcode"},
                 {"name": "swarm", "description": "Coordinate agents"},
-                {"name": "poteto-mode", "description": "Concise development style with deliberate subagents, plain prose, simple code and verified work. Use for requests to work in this style.", "icon": "crown"},
-                {"name": "plan", "description": "Generate an implementation plan", "mode": true},
+                {"name": "plan", "description": "Generate an implementation plan", "mode": true, "source": "project", "path": "/workspace/.jcode/skills/plan/SKILL.md"},
                 {"name": "debug", "description": "Pinpoint the root cause of an issue", "mode": true},
                 {"name": "multitask", "description": "Orchestrate multiple subagents in parallel", "mode": true},
                 {"name": "ask", "description": "Answer questions without making edits", "mode": true},
@@ -46,7 +46,9 @@ impl Panel {
                             skill.name.clone(),
                             crate::mode_catalog::ModeMetadata {
                                 icon: skill.icon.clone(),
-                                mode: skill.mode,
+                                mode: Some(skill.is_mode()),
+                                source: Some(skill.source()),
+                                path: Some(skill.path.clone()),
                             },
                         );
                     }
@@ -270,12 +272,12 @@ mod tests {
         });
         vcx.simulate_input("Keep this draft");
         let modes = ["selfdev", "swarm", "poteto-mode", "quiet"];
+        let plus = vcx.debug_bounds("composer-context-plus").unwrap();
+        vcx.simulate_click(plus.center(), Default::default());
+        vcx.run_until_parked();
+        vcx.simulate_input("quiet");
         for pinned in [true, false] {
             while commands.try_recv().is_ok() {}
-            let plus = vcx.debug_bounds("composer-context-plus").unwrap();
-            vcx.simulate_click(plus.center(), Default::default());
-            vcx.run_until_parked();
-            vcx.simulate_input("quiet");
             if pinned {
                 vcx.simulate_keystrokes("enter");
             } else {
@@ -288,11 +290,8 @@ mod tests {
                 Ok(Command::RuntimeCommand { command: RuntimeCommand::Mode, args, .. })
                     if args == ["toggle", "quiet"]
             ));
-            assert!(vcx.debug_bounds("picker-search").is_none());
+            assert!(vcx.debug_bounds("picker-search").is_some());
             assert!(vcx.debug_bounds("composer-image-chip").is_none());
-            assert!(vcx.update(|window, app| {
-                panel.read(app).input_focus_handle(app).is_focused(window)
-            }));
             assert_eq!(
                 panel.read_with(vcx, |panel, cx| panel.input.read(cx).content.clone()),
                 "Keep this draft"
@@ -550,7 +549,6 @@ mod tests {
             [
                 "/mode selfdev",
                 "/mode swarm",
-                "/mode off",
                 "Attach…",
                 "/mode verify-jcode"
             ],
@@ -561,9 +559,9 @@ mod tests {
             .expect("search sits in the menu");
         let menu = vcx.debug_bounds("slash-command-overlay").expect("menu");
         let first = vcx.debug_bounds("slash-command-row-0").expect("first row");
-        let attach = vcx.debug_bounds("slash-command-row-3").expect("attach row");
+        let attach = vcx.debug_bounds("slash-command-row-2").expect("attach row");
         let divider = vcx
-            .debug_bounds("picker-separator-3")
+            .debug_bounds("picker-separator-2")
             .expect("a separator before the tools");
         assert!(
             field.top() >= menu.top() && field.bottom() <= first.top(),
@@ -603,6 +601,7 @@ mod tests {
                 crate::mode_catalog::ModeMetadata {
                     icon: Some("crown".into()),
                     mode: Some(true),
+                    ..Default::default()
                 },
             );
             panel.sync_mode_menu(cx);
@@ -616,19 +615,16 @@ mod tests {
         let poteto = vcx
             .debug_bounds("mode-picker-icon-crown-0")
             .expect("poteto has a rendered crown icon, not the frontmatter text");
-        for selector in ["mode-picker-icon-selfdev-1", "mode-picker-icon-trash-2"] {
-            let icon = vcx.debug_bounds(selector).expect("rendered row icon");
-            assert_eq!(icon.origin.x, poteto.origin.x);
-            assert_eq!(icon.size, poteto.size);
-        }
+        let icon = vcx
+            .debug_bounds("mode-picker-icon-selfdev-1")
+            .expect("rendered row icon");
+        assert_eq!(icon.origin.x, poteto.origin.x);
+        assert_eq!(icon.size, poteto.size);
         panel.read_with(vcx, |panel, cx| {
             let (kind, search) = panel.picker_search.as_ref().expect("menu open");
             assert_eq!(*kind, PickerKind::Context);
             let rows = search.read(cx).command_suggestion_values();
-            assert_eq!(
-                rows,
-                ["/mode poteto-mode", "/mode selfdev", "/mode off", "Attach…"]
-            );
+            assert_eq!(rows, ["/mode poteto-mode", "/mode selfdev", "Attach…"]);
             assert_eq!(
                 search.read(cx).selected_command_value().as_deref(),
                 Some("/mode poteto-mode")

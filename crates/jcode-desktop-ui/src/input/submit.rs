@@ -210,7 +210,8 @@ impl PromptInput {
             self.command_suggestions()
                 .iter()
                 .position(|row| row.value.strip_prefix("/mode ") == Some(&name))
-        }) {
+        }) && index != self.command_selection
+        {
             self.command_selection = index;
             self.reveal_command(index);
         }

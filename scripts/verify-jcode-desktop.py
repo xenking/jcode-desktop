@@ -232,10 +232,13 @@ class Instance:
             (self.profile / "00-sample-project").mkdir()
             pinned = self.profile / "99-pinned-project"
             pinned.mkdir()
-            for name in ("footer-alpha", "footer-beta"):
+            for name in ("footer-alpha", "footer-beta", "footer-gamma"):
                 path = self.profile / "jcode" / "skills" / name / "SKILL.md"
                 path.parent.mkdir(parents=True)
-                path.write_text(f"---\nname: {name}\ndescription: Verify mode selection\nmode: true\n---\nFixture mode.\n")
+                path.write_text(f"---\nname: {name}\nmode: true\n"
+                                "description: Verify that the picker keeps its focus and search while toggling modes. "
+                                "This full description should wrap in the details panel beside the rows.\n"
+                                "---\nFixture mode.\n")
             with (self.profile / "desktop.toml").open("a") as config:
                 config.write(f"pinned_working_dir = {json.dumps(str(pinned))}\n")
             modes = []
@@ -1022,13 +1025,13 @@ class Instance:
             if state["panel"]["composer"] != text or state["panel"]["active_modes"] != expected:
                 raise RuntimeError(f"mode-picker fixture or composer mismatch at {stage}")
             rows = state["panel"]["mode_rows"]
-            names = {"before": [], "after": [*expected, "quiet", "verify-jcode", "write-guide", "off"],
+            names = {"before": [], "after": [*expected, "plan", "debug", "multitask", "ask", "quiet", "verify-jcode", "write-guide"],
                      "filtered": ["quiet"], "closed": []}
             if [row["name"] for row in rows] != names[stage]:
                 raise RuntimeError(f"mode-picker rows mismatch at {stage}")
             if stage == "after" and ([row["name"] for row in rows if row["active"]] != expected
-                                     or [row["section"] for row in rows if row["section"]] != ["Active", "Modes", "Skills", "Actions"]
-                                     or [row["icon"] for row in rows] != ["selfdev", "swarm", "crown", "moon", "todo", "pencil", "trash"]):
+                                     or [row["section"] for row in rows if row["section"]] != ["Active", "Modes", "Skills"]
+                                     or [row["icon"] for row in rows] != ["selfdev", "swarm", "crown", "plan", "bug", "multitask", "help", "moon", "todo", "pencil"]):
                 raise RuntimeError("mode-picker active marks, sections or icons mismatch")
             save(self.run / f"{name}-{stage}.json", state)
             frames[stage] = self.screenshot(f"{name}-{stage}.png")
@@ -1057,17 +1060,22 @@ class Instance:
         self.drive("set_composer", {"text": draft})
         before = self.screenshot("composer-footer-before.png")
         click("panel-mode")
-        modes = ["footer-alpha", "footer-beta"]
-        if [row["name"] for row in panel()["mode_rows"]][:2] != modes:
-            raise RuntimeError("mode button did not open the two fixture modes")
-        for navigation in ("tab", "down", "tab"):
+        modes = ["footer-alpha", "footer-beta", "footer-gamma"]
+        if [row["name"] for row in panel()["mode_rows"]][:3] != modes:
+            raise RuntimeError("mode button did not open the three fixture modes")
+        picker_before = self.screenshot("composer-footer-picker-before.png")
+        for navigation in ("enter", "down", "enter", "down", "enter"):
             key(navigation)
         opened = panel()
-        if opened["active_modes"] != modes or not all(row["active"] for row in opened["mode_rows"][:2]):
-            raise RuntimeError("Tab did not toggle and retain both modes")
-        key("enter")
+        if (opened["picker"] != "context" or opened["active_modes"] != modes
+                or not all(row["active"] for row in opened["mode_rows"][:3])):
+            raise RuntimeError("Enter did not toggle and retain three modes in the open picker")
+        picker_after = self.screenshot("composer-footer-picker-after.png")
+        if picker_before["sha256"] == picker_after["sha256"]:
+            raise RuntimeError("mode picker did not visually update after toggles")
+        key("escape")
         if panel()["mode_rows"]:
-            raise RuntimeError("Enter did not close the mode picker")
+            raise RuntimeError("Escape did not close the mode picker")
         key("space")
         if not panel()["mode_rows"]:
             raise RuntimeError("the mode trigger did not regain keyboard focus")

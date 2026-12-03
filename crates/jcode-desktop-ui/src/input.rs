@@ -33,6 +33,8 @@ mod live_dictation;
 mod motion;
 use layout::{PromptLayout, selection_quads};
 
+#[path = "input/context/detail.rs"]
+mod context_detail;
 #[path = "input/context/picker.rs"]
 mod context_picker;
 #[path = "input/context/file_drop.rs"]
@@ -1558,6 +1560,10 @@ impl Render for PromptInput {
                 .size_full()
             })
             .when(command_visible, |el| {
+                let detail = search_hosted
+                    .then(|| suggestions.get(self.command_selection))
+                    .flatten()
+                    .and_then(|row| self.render_context_detail(row));
                 el.child(
                     gpui::deferred(
                         popup::Popup::new(
@@ -1685,7 +1691,8 @@ impl Render for PromptInput {
                                 ),
                             px(4.0 + 6.0 * (1.0 - menu_progress)),
                         )
-                        .dismiss_outside(self.on_picker_outside.clone()),
+                        .dismiss_outside(self.on_picker_outside.clone())
+                        .when(search_hosted, |popup| popup.with_sidecar(detail)),
                     )
                     .with_priority(1),
                 )
