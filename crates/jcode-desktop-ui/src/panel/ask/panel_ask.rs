@@ -6,7 +6,7 @@ use super::*;
 use crate::choice_keys::{self, ChoiceKey, Chord, MAX_NUMBERED, Scope, shown_label};
 use gpui::{FontWeight, StyledText};
 use jcode_sdk::{ApprovalChoice, AskAnswer, AskQuestion, AskResponse, ToolApproval};
-use jcode_session_types::{AskKind, AskRecord};
+use jcode_session_types::{AskClosure, AskKind, AskRecord};
 use std::{cell::Cell, rc::Rc};
 
 /// The typed record of a finished ask, as the daemon sent it, else rebuilt from
@@ -765,6 +765,44 @@ impl Panel {
                 card.attempt_id = None;
                 card.submit_error = Some(error);
             }
+        }
+        cx.notify();
+    }
+
+    /// An ask shown here was answered on another client or the call that asked
+    /// stopped. Drop its card before anyone types an answer that can no longer
+    /// be taken, and say why in its place.
+    pub(crate) fn ask_closed(
+        &mut self,
+        request_id: &str,
+        closure: &AskClosure,
+        cx: &mut Context<Self>,
+    ) {
+        let on_screen = self
+            .ask_card
+            .as_ref()
+            .is_some_and(|card| card.request_id == request_id);
+        let queued = self
+            .queued_asks
+            .iter()
+            .any(|ask| ask.request_id == request_id);
+        match closure {
+            AskClosure::Answered { .. } => {
+                self.answered_asks.insert(request_id.to_owned());
+            }
+            // A replay on a later attachment may ask it again.
+            AskClosure::Withdrawn { .. } => {
+                self.unavailable_asks
+                    .insert(request_id.to_owned(), self.ask_attachment_id);
+            }
+        }
+        self.queued_asks.retain(|ask| ask.request_id != request_id);
+        if on_screen || queued {
+            self.items
+                .push(super::Item::SwarmWorkerNotice(closure.notice()));
+        }
+        if on_screen {
+            self.close_ask_card(cx);
         }
         cx.notify();
     }

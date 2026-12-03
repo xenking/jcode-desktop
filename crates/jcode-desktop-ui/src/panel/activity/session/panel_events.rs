@@ -72,6 +72,11 @@ impl Panel {
                 self.continuing_after_reload = false;
                 self.show_live_ask(request_id, tool_call_id, questions, *kind, cx);
             }
+            ApiEvent::AskClosed {
+                request_id,
+                closure,
+                ..
+            } => self.ask_closed(request_id, closure, cx),
             ApiEvent::RoutingDecision {
                 account,
                 reason,
