@@ -266,8 +266,10 @@ mod tests {
         let routes = dir(home.join(ROUTE_DIR));
         let private = dir(root_path.join("seat"));
         let sessions = dir(private.join("sessions"));
-        let socket_parent = dir(root_path.join("endpoint"));
-        let socket = socket_parent.join("daemon.sock");
+        // Keep the canonical socket path within sockaddr_un even when the
+        // run's isolated temporary directory has a long path on macOS.
+        let socket_parent = dir(root_path.join("e"));
+        let socket = socket_parent.join("s");
         let _daemon = UnixListener::bind(&socket).unwrap();
         mode(&socket, 0o600);
         let socket_metadata = fs::symlink_metadata(&socket).unwrap();
