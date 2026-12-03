@@ -36,8 +36,7 @@ pub(super) fn role_of(item: &Item) -> Option<&'static str> {
         | Item::Memory(_)
         | Item::CacheMiss(_)
         | Item::Applet(_)
-        | Item::Error(_)
-        | Item::RuntimeError { .. } => None,
+        | Item::Error(_) => None,
     }
 }
 

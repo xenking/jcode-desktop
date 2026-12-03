@@ -67,10 +67,7 @@ impl Panel {
         let status = self.lowercase_status();
         if status.contains("error")
             || status.contains("crash")
-            || matches!(
-                self.items.last(),
-                Some(Item::Error(_) | Item::RuntimeError { .. })
-            )
+            || matches!(self.items.last(), Some(Item::Error(_)))
         {
             MinimapSessionState::Error
         } else if !self.streaming_text.is_empty() || !self.streaming_reasoning.is_empty() {

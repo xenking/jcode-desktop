@@ -149,7 +149,7 @@ fn resumed_transcript_keeps_cards_clear_of_the_composer_footer(cx: &mut gpui::Te
                 cx,
             );
             panel.load_history(history(&"Older message\n\n".repeat(100)), Vec::new(), cx);
-            panel.items.push(Item::Error("Last card".into()));
+            panel.items.push(Item::error("Last card".into()));
             panel
         });
         let handle = vcx.update(|window, _| window.window_handle());

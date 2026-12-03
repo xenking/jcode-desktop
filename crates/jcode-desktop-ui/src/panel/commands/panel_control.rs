@@ -122,6 +122,7 @@ impl Panel {
                 ],
                 multi_select: false,
                 allow_other: false,
+                approval: None,
             }],
         ));
     }

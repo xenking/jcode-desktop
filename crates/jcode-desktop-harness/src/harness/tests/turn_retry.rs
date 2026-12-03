@@ -144,9 +144,14 @@ fn transient_turn_failure_is_continued_automatically_until_the_budget_runs_out()
             Instant::now() < deadline,
             "retry exhaustion was not explained"
         );
-        if let Ok(Update::CommandFailed { reason, .. }) = updates.try_recv() {
-            assert!(reason.contains("paused after 2 retries"), "{reason}");
-            assert!(reason.contains("send a message to continue"), "{reason}");
+        if let Ok(Update::RecoveryPaused {
+            attempts,
+            last_failure,
+            ..
+        }) = updates.try_recv()
+        {
+            assert_eq!(attempts, 2);
+            assert!(last_failure.contains("connection reset"), "{last_failure}");
             break;
         }
         std::thread::sleep(Duration::from_millis(5));

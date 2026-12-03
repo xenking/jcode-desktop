@@ -296,6 +296,7 @@ mod tests {
                 .collect(),
             multi_select: true,
             allow_other: true,
+            approval: None,
         }
     }
 

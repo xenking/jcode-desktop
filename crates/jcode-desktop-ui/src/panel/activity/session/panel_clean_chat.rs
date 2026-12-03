@@ -18,7 +18,6 @@ pub(super) fn conversation_item(item: &Item) -> bool {
         | Item::Todos(_)
         | Item::ResponseStats(_)
         | Item::Error(_)
-        | Item::RuntimeError { .. }
         | Item::Stopped(_)
         | Item::ProviderGuardrailRetry { .. }
         | Item::Compaction(_)
@@ -31,8 +30,9 @@ pub(super) fn conversation_item(item: &Item) -> bool {
 pub(super) fn active_error(items: &[Item]) -> Option<usize> {
     for (index, item) in items.iter().enumerate().rev() {
         match item {
-            Item::Error(_) | Item::RuntimeError { .. } => return Some(index),
-            Item::Stopped(_) => return Some(index),
+            // A dismissed error is gone from the pinned blockers too.
+            item if item.dismissed() => {}
+            Item::Error(_) | Item::Stopped(_) => return Some(index),
             Item::User(_) if conversation_item(item) => break,
             item if item
                 .assistant_text()
@@ -397,7 +397,7 @@ mod tests {
             );
             panel.set_clean_chat(Some(true), cx);
             panel.items.push(Item::User("Run".into()));
-            panel.items.push(Item::Error("System error".into()));
+            panel.items.push(Item::error("System error".into()));
             panel
         });
         vcx.run_until_parked();
@@ -700,7 +700,7 @@ mod tests {
                 crate::harness::spawn_inert(),
                 cx,
             );
-            panel.items.push(Item::Error("Already handled".into()));
+            panel.items.push(Item::error("Already handled".into()));
             panel.items.push(Item::User("Can we begin?".into()));
             panel.items.push(Item::Assistant("Ready".into()));
             panel.set_clean_chat(Some(true), cx);
@@ -709,7 +709,7 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("recovery-error").is_none());
         panel.update(vcx, |panel, cx| {
-            panel.items.push(Item::Error("Current failure".into()));
+            panel.items.push(Item::error("Current failure".into()));
             let event = serde_json::from_value(serde_json::json!({
                 "ev":"ask_request", "session_id":"clean-blockers", "tool_call_id":"ask-test",
                 "request_id":"ask-test", "questions":[{"question":"Proceed?", "options":[

@@ -219,8 +219,8 @@ impl Panel {
     }
 
     /// Adds an error row to the transcript.
-    pub(crate) fn report_error(&mut self, message: String, cx: &mut Context<Self>) {
-        self.items.push(Item::Error(message));
+    pub(crate) fn report_error(&mut self, row: ErrorRow, cx: &mut Context<Self>) {
+        self.items.push(Item::Error(row));
         cx.notify();
     }
 

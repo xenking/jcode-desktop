@@ -284,7 +284,7 @@ fn unknown_commands_stay_local_and_do_not_start_model_work(cx: &mut gpui::TestAp
     panel.update(cx, |panel, cx| {
         assert!(panel.handle_slash_command("/not-a-command", cx));
         assert!(panel.pending_users.is_empty());
-        assert!(matches!(panel.items.last(), Some(Item::Error(message)) if message.contains("Unknown command")));
+        assert!(matches!(panel.items.last(), Some(Item::Error(message)) if message.message.contains("Unknown command")));
     });
     assert!(commands.try_recv().is_err());
 }

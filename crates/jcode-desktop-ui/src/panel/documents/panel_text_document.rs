@@ -121,11 +121,9 @@ fn fingerprint(item: &Item, open: Open) -> u64 {
         Item::User(text)
         | Item::Assistant(text)
         | Item::AssistantOutput { text, .. }
-        | Item::Reasoning(text)
-        | Item::Error(text) => text.hash(&mut state),
-        Item::RuntimeError { message, .. } | Item::AgentMessage { message, .. } => {
-            message.hash(&mut state)
-        }
+        | Item::Reasoning(text) => text.hash(&mut state),
+        Item::Error(row) => (&row.message, row.dismissed).hash(&mut state),
+        Item::AgentMessage { message, .. } => message.hash(&mut state),
         Item::SideQuestion(question) => question.hash(&mut state),
         Item::Tool {
             call_id,
@@ -195,11 +193,7 @@ fn segments_with_regions(
 ) -> Segments {
     if display.screenshot_mode {
         match item {
-            Item::Tool { .. }
-            | Item::BackgroundTask { .. }
-            | Item::Image(_)
-            | Item::Error(_)
-            | Item::RuntimeError { .. } => {
+            Item::Tool { .. } | Item::BackgroundTask { .. } | Item::Image(_) | Item::Error(_) => {
                 return Vec::new();
             }
             Item::Stopped(notice) => {
@@ -372,19 +366,14 @@ fn segments_with_regions(
                 );
             }
         }
-        Item::Error(message) => {
-            push(format!("{index}-error"), message.clone());
+        Item::Error(row) => {
+            let summary = match row.source {
+                ErrorSource::Runtime(_) => recovery::native_error_message(&row.message),
+                ErrorSource::Local | ErrorSource::RecoveryPaused { .. } => row.message.clone(),
+            };
+            push(format!("{index}-error"), summary);
             if open.details {
-                push(format!("{index}-error-raw"), message.clone());
-            }
-        }
-        Item::RuntimeError { message, .. } => {
-            push(
-                format!("{index}-error"),
-                recovery::native_error_message(message),
-            );
-            if open.details {
-                push(format!("{index}-error-raw"), message.clone());
+                push(format!("{index}-error-raw"), row.message.clone());
             }
         }
         Item::Stopped(notice) => {

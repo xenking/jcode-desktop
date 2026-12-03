@@ -196,7 +196,7 @@ fn attach_timeout_reconnect_keeps_transcript_free_of_error_cards(cx: &mut gpui::
             !panel
                 .items
                 .iter()
-                .any(|item| matches!(item, Item::Error(_) | Item::RuntimeError { .. }))
+                .any(|item| matches!(item, Item::Error(_)))
         );
         replay_processing_and_usage(panel, cx);
         assert!(notices(panel).is_empty());
@@ -214,6 +214,7 @@ fn provisional_stop(panel: &mut Panel, reason: &str) {
         provisional: true,
         raw: Some(reason.into()),
         retry: AutoRetry::None,
+        dismissed: false,
     });
 }
 

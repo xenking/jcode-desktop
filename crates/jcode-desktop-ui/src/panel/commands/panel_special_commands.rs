@@ -154,7 +154,7 @@ impl Panel {
             return false;
         };
         if self.is_side_document() || self.preview_state.is_some() {
-            self.items.push(Item::Error(
+            self.items.push(Item::error(
                 "Special commands require a regular Desktop session.".into(),
             ));
             cx.notify();
@@ -166,7 +166,7 @@ impl Panel {
                 command,
                 args,
             }),
-            SpecialCommand::Usage(usage) => self.items.push(Item::Error(usage.into())),
+            SpecialCommand::Usage(usage) => self.items.push(Item::error(usage.into())),
             SpecialCommand::Support => {
                 let address = support_address();
                 let (body, url) = support_draft(
@@ -188,7 +188,7 @@ impl Panel {
             }
             SpecialCommand::SwarmPrompt => {
                 if crate::harness::remote_host(&self.session_id).is_some() {
-                    self.items.push(Item::Error("The active swarm prompt belongs to the remote runtime. Edit `.jcode/swarm-prompt.md` in that remote checkout or `~/.jcode/swarm-prompt.md` on that host. Desktop will not open or change a local file on its behalf.".into()));
+                    self.items.push(Item::error("The active swarm prompt belongs to the remote runtime. Edit `.jcode/swarm-prompt.md` in that remote checkout or `~/.jcode/swarm-prompt.md` on that host. Desktop will not open or change a local file on its behalf.".into()));
                 } else {
                     let directory = self.working_dir.clone();
                     let task = cx
@@ -202,7 +202,7 @@ impl Panel {
                                     cx.open_url(&format!("file://{}", percent_encode(&path.to_string_lossy())));
                                     panel.items.push(Item::Assistant(format!("Opened the active swarm prompt: `{}`. Changes apply when new agents load their routing prompt.", path.display())));
                                 }
-                                Err(error) => panel.items.push(Item::Error(format!("Could not open swarm prompt: {error:#}"))),
+                                Err(error) => panel.items.push(Item::error(format!("Could not open swarm prompt: {error:#}"))),
                             }
                             cx.notify();
                         });
@@ -233,7 +233,7 @@ impl Panel {
                             Ok(run) => panel.apply_command_transcript(&run, cx),
                             Err(error) => panel
                                 .items
-                                .push(Item::Error(format!("Dictation failed: {error:#}"))),
+                                .push(Item::error(format!("Dictation failed: {error:#}"))),
                         }
                         cx.notify();
                     });
@@ -274,7 +274,7 @@ impl Panel {
                 let _ = this.update(cx, |panel, cx| {
                     match result {
                         Ok(path) => panel.items.push(Item::Assistant(format!("Saved the full HTML review as a private local artifact: `{}`. It was not opened or executed automatically. Review the source before opening external HTML.", path.display()))),
-                        Err(error) => panel.items.push(Item::Error(format!("Could not save the full HTML review: {error:#}. The task review remains visible above."))),
+                        Err(error) => panel.items.push(Item::error(format!("Could not save the full HTML review: {error:#}. The task review remains visible above."))),
                     }
                     cx.notify();
                 });

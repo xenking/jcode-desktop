@@ -879,7 +879,7 @@ fn recovery_error_reveals_the_raw_provider_message(cx: &mut gpui::TestAppContext
         "provider stream failed: {}",
         "unexpected frame from the upstream gateway ".repeat(10)
     );
-    let (panel, vcx) = panel_with(cx, vec![Item::Error(raw.clone())]);
+    let (panel, vcx) = panel_with(cx, vec![Item::error(raw.clone())]);
     let compact = vcx
         .debug_bounds("recovery-error")
         .expect("error card paints")

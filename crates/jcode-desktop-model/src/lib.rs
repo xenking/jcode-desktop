@@ -36,6 +36,7 @@ pub mod text_buffer;
 #[path = "text/field.rs"]
 pub mod text_field;
 pub mod todoist;
+pub mod tool_approval;
 pub mod window_placement;
 
 #[cfg(test)]

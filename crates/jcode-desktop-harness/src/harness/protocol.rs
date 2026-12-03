@@ -230,6 +230,14 @@ pub enum Update {
         session_id: String,
         reason: String,
     },
+    /// Automatic retry of a failed turn gave up after `attempts` retries. The
+    /// turn stays failed until someone retries or sends a message.
+    RecoveryPaused {
+        session_id: String,
+        attempts: u32,
+        /// The provider failure the last retry ended with.
+        last_failure: String,
+    },
     QueueMutationCapability {
         session_id: String,
         supported: bool,

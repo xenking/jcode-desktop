@@ -9,32 +9,29 @@ fn recovery_classification_avoids_login_for_io_errors() {
         "Unknown command",
         "I/O error reading /tmp/401/429.txt",
     ] {
-        assert_eq!(recovery_kind(message), RecoveryKind::Other, "{message}");
+        assert_eq!(recovery_kind(message), FailureKind::Other, "{message}");
     }
     for message in [
         "401 Unauthorized",
         "Authentication failed",
         "invalid_api_key",
     ] {
-        assert_eq!(recovery_kind(message), RecoveryKind::Auth);
+        assert_eq!(recovery_kind(message), FailureKind::Auth);
     }
-    assert_eq!(
-        recovery_kind("429 rate limit exceeded"),
-        RecoveryKind::Quota
-    );
-    assert_eq!(recovery_kind("model does not exist"), RecoveryKind::Model);
+    assert_eq!(recovery_kind("429 rate limit exceeded"), FailureKind::Quota);
+    assert_eq!(recovery_kind("model does not exist"), FailureKind::Model);
 }
 
 #[test]
 fn recovery_terminal_guidance_is_native_but_diagnostics_are_preserved() {
     let auth = "OpenAI token refresh failed; run /login to re-authenticate: invalid_grant";
-    assert_eq!(recovery_kind(auth), RecoveryKind::Auth);
+    assert_eq!(recovery_kind(auth), FailureKind::Auth);
     let displayed = native_error_message(auth);
     assert!(!displayed.contains("/login"));
     assert!(displayed.contains("Log in again"));
     assert!(displayed.len() < 120);
     let model = "Model is not currently usable. Choose another model from `/model`.";
-    assert_eq!(recovery_kind(model), RecoveryKind::Model);
+    assert_eq!(recovery_kind(model), FailureKind::Model);
     assert!(!native_error_message(model).contains("/model"));
 }
 
@@ -55,7 +52,7 @@ fn tool_output_timeout_does_not_create_a_recovery_card(cx: &mut gpui::TestAppCon
         panel.apply(&ApiEvent::ToolStart { session_id: "tool-test".into(), call_id: "call".into(), name: "bg".into() }, cx);
         panel.apply(&ApiEvent::ToolDone { session_id: "tool-test".into(), call_id: "call".into(), name: "bg".into(), output: "grep: previous request timed out".into(), error: None, codemode: None, ask: None }, cx);
         assert!(panel.items.iter().any(|item| matches!(item, Item::Tool { output, error: None, done: true, .. } if output.contains("timed out"))));
-        assert!(!panel.items.iter().any(|item| matches!(item, Item::Error(_) | Item::RuntimeError { .. } | Item::Stopped(_))));
+        assert!(!panel.items.iter().any(|item| matches!(item, Item::Error(_) | Item::Stopped(_))));
     });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("tool-inline").is_some());
@@ -70,13 +67,16 @@ fn local_error_text_is_not_reclassified_as_a_request_failure(cx: &mut gpui::Test
         cx.add_window_view(|_, cx| Panel::new("local-error".into(), None, None, bridge, cx));
     panel.update(vcx, |panel, cx| {
         panel.load_history(vec![], vec![], cx);
-        panel.items.push(Item::Error(message.into()));
+        panel.items.push(Item::error(message.into()));
         cx.notify();
     });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("recovery-error").is_some());
+    // A local error has nothing to retry, but it can always be dismissed.
+    assert!(vcx.debug_bounds("recovery-retry").is_none());
+    assert!(vcx.debug_bounds("recovery-dismiss").is_some());
     let segments = super::super::text_document::segments_with_display(
-        &Item::Error(message.into()),
+        &Item::error(message.into()),
         0,
         expandable::Open::default(),
         &crate::config::display(),
@@ -95,14 +95,14 @@ fn structured_runtime_failure_still_gets_friendly_summary(cx: &mut gpui::TestApp
         let item = panel
             .items
             .iter()
-            .find(|item| matches!(item, Item::RuntimeError { .. }))
+            .find(|item| matches!(item, Item::Error(_)))
             .unwrap();
         assert!(matches!(
             item,
-            Item::RuntimeError {
-                code: jcode_sdk::api::ErrorCode::Internal,
+            Item::Error(ErrorRow {
+                source: ErrorSource::Runtime(jcode_sdk::api::ErrorCode::Internal),
                 ..
-            }
+            })
         ));
         let segments = super::super::text_document::segments_with_display(
             item,
@@ -129,7 +129,7 @@ fn failed_tool_stays_in_its_row(cx: &mut gpui::TestAppContext) {
         panel.load_history(vec![], vec![], cx);
         panel.apply(&ApiEvent::ToolDone { session_id: "tool-failure".into(), call_id: "call".into(), name: "bash".into(), output: "output".into(), error: Some("command timed out".into()), codemode: None, ask: None }, cx);
         assert!(matches!(panel.items.last(), Some(Item::Tool { error: Some(error), .. }) if error == "command timed out"));
-        assert!(!panel.items.iter().any(|item| matches!(item, Item::Error(_) | Item::RuntimeError { .. } | Item::Stopped(_))));
+        assert!(!panel.items.iter().any(|item| matches!(item, Item::Error(_) | Item::Stopped(_))));
     });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("tool-inline").is_some());
@@ -190,7 +190,7 @@ fn recovery_resume_click_sends_one_fresh_continuation_and_preserves_draft(
         vcx.run_until_parked();
         assert!(commands.try_recv().is_err(), "no automatic replay");
         let resume = vcx
-            .debug_bounds("recovery-resume")
+            .debug_bounds("recovery-retry")
             .expect("explicit Resume pill");
         vcx.simulate_click(resume.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
@@ -200,10 +200,14 @@ fn recovery_resume_click_sends_one_fresh_continuation_and_preserves_draft(
                 && !content.contains("Original request") && images.is_empty())
         );
         assert!(commands.try_recv().is_err());
-        assert!(vcx.debug_bounds("recovery-resume").is_none());
+        assert!(vcx.debug_bounds("recovery-retry").is_none());
         panel.update(vcx, |panel, cx| {
             // A stale painted click cannot submit twice while acceptance is pending.
-            panel.resume_failed_turn(1, "503 Service Unavailable: connection reset", cx);
+            let row = ErrorRow::runtime(
+                jcode_sdk::api::ErrorCode::Internal,
+                "503 Service Unavailable: connection reset",
+            );
+            panel.retry_failed_turn(1, &row, cx);
             assert_eq!(panel.pending_users.len(), 1);
             assert_eq!(panel.input.read(cx).content.as_ref(), "untouched draft");
         });
@@ -237,7 +241,7 @@ fn cache_pause_resume_click_only_clears_the_owning_session_and_preserves_queue(
     });
     vcx.run_until_parked();
     assert!(commands.try_recv().is_err());
-    assert!(vcx.debug_bounds("recovery-resume").is_none());
+    assert!(vcx.debug_bounds("recovery-retry").is_none());
     let selector = "recovery-cache-resume";
     let click_at = vcx
         .debug_bounds(selector)
@@ -335,7 +339,7 @@ fn recovery_resume_never_bypasses_active_retry_or_queued_user_requests(
             panel.apply(&error(message), cx);
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("recovery-resume").is_none(), "{message}");
+        assert!(vcx.debug_bounds("recovery-retry").is_none(), "{message}");
     }
     for provisional in [false, true] {
         panel.update(vcx, |panel, cx| {
@@ -355,7 +359,7 @@ fn recovery_resume_never_bypasses_active_retry_or_queued_user_requests(
         });
         vcx.run_until_parked();
         assert!(
-            vcx.debug_bounds("recovery-resume").is_none(),
+            vcx.debug_bounds("recovery-retry").is_none(),
             "cancellation/provisional loss is not permission to resume"
         );
     }
@@ -371,16 +375,17 @@ fn recovery_resume_never_bypasses_active_retry_or_queued_user_requests(
         );
     });
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("recovery-resume").is_none());
+    assert!(vcx.debug_bounds("recovery-retry").is_none());
     panel.update(vcx, |panel, cx| {
         panel.submit_or_queue("queued user priority".into(), vec![], true, cx);
         panel.apply(&error("connection reset"), cx);
-        panel.resume_failed_turn(0, "connection reset", cx);
+        let row = ErrorRow::runtime(jcode_sdk::api::ErrorCode::Internal, "connection reset");
+        panel.retry_failed_turn(0, &row, cx);
         assert!(panel.has_queued_prompts());
         assert!(panel.prompt_queue.paused);
     });
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("recovery-resume").is_none());
+    assert!(vcx.debug_bounds("recovery-retry").is_none());
     assert!(
         commands.try_recv().is_err(),
         "a synthetic continuation cannot jump the queue"
@@ -419,7 +424,7 @@ fn recovery_failover_preserves_cost_and_requires_model_choice_consent(
         failed_turn(panel, &offer, cx);
     });
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("recovery-resume").is_none());
+    assert!(vcx.debug_bounds("recovery-retry").is_none());
     assert!(
         commands.try_recv().is_err(),
         "failover never switches providers automatically"
@@ -635,7 +640,7 @@ fn recovery_refresh_token_error_and_arbitrary_cli_guidance_use_native_summaries(
         assert!(!native.contains("--"));
         assert!(native.len() < 120);
     }
-    assert_eq!(recovery_kind(REFRESH_TOKEN_ERROR), RecoveryKind::Auth);
+    assert_eq!(recovery_kind(REFRESH_TOKEN_ERROR), FailureKind::Auth);
     assert_eq!(
         native_error_message("I/O failure: read only"),
         "I/O failure: read only"
@@ -693,4 +698,61 @@ fn recovery_many_routes_stay_compact_until_choose_model_is_clicked(cx: &mut gpui
     panel.read_with(vcx, |panel, cx| {
         assert_eq!(panel.input.read(cx).content.as_ref(), "preserve draft")
     });
+}
+
+#[gpui::test]
+fn every_error_card_dismisses_and_a_stopped_failure_goes_with_it(cx: &mut gpui::TestAppContext) {
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let (panel, vcx) =
+        cx.add_window_view(|_, cx| Panel::new("dismiss-test".into(), None, None, bridge, cx));
+    let refused = "The projected request to claude-opus-5-5 still needs ~154K tokens (target <150K); refusing to send it";
+    panel.update(vcx, |panel, cx| {
+        panel.load_history(vec![], vec![], cx);
+        panel.items.push(Item::User("Long request".into()));
+        failed_turn(panel, refused, cx);
+    });
+    vcx.run_until_parked();
+    // Sending the same request again is refused the same way: no Retry.
+    assert!(vcx.debug_bounds("recovery-retry").is_none());
+    let dismiss = vcx
+        .debug_bounds("recovery-dismiss")
+        .expect("a failed turn can be dismissed");
+    vcx.simulate_click(dismiss.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("recovery-error").is_none());
+    assert!(vcx.debug_bounds("response-stop-notice").is_none());
+    panel.read_with(vcx, |panel, _| {
+        assert!(matches!(panel.items.last(), Some(Item::Stopped(notice)) if notice.dismissed));
+        assert_eq!(super::super::clean_chat::active_error(&panel.items), None);
+    });
+    assert!(commands.try_recv().is_err(), "dismissing sends nothing");
+}
+
+#[gpui::test]
+fn paused_recovery_offers_retry_which_continues_the_turn(cx: &mut gpui::TestAppContext) {
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let (panel, vcx) =
+        cx.add_window_view(|_, cx| Panel::new("paused-test".into(), None, None, bridge, cx));
+    panel.update(vcx, |panel, cx| {
+        panel.load_history(vec![], vec![], cx);
+        panel.items.push(Item::User("Original request".into()));
+        failed_turn(panel, "stream error: connection reset by peer", cx);
+        panel.report_error(
+            ErrorRow::recovery_paused(3, "stream error: connection reset by peer".into()),
+            cx,
+        );
+        panel.status = "idle".into();
+    });
+    vcx.run_until_parked();
+    let retries = vcx
+        .debug_bounds("recovery-retry")
+        .expect("paused recovery can be retried");
+    assert!(vcx.debug_bounds("recovery-dismiss").is_some());
+    vcx.simulate_click(retries.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::Send { content, .. })
+        if content.starts_with("Continue the task from where you left off."))
+    );
+    assert!(commands.try_recv().is_err());
 }

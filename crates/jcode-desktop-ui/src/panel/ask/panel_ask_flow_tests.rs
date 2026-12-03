@@ -223,7 +223,7 @@ fn stale_cold_wake_releases_composer_without_another_response(cx: &mut gpui::Tes
             cx,
         );
         assert!(panel.ask_card.is_none(), "a stale answer must not leave a blocking card");
-        assert!(panel.items.iter().any(|item| matches!(item, super::super::Item::Error(message) if message.contains("Your answer was not accepted"))));
+        assert!(panel.items.iter().any(|item| matches!(item, super::super::Item::Error(message) if message.message.contains("Your answer was not accepted"))));
         assert_eq!(panel.input.read(cx).snapshot().content, "draft to keep");
     });
     vcx.run_until_parked();

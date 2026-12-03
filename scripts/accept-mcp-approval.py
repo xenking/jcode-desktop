@@ -78,9 +78,15 @@ class Fixture(VERIFY.Instance):
         assert question.get("header") == "MCP approval", question
         assert '"write-item"' in question["question"] and '"fixture"' in question["question"], question
         assert [o["label"] for o in question["options"]] == CARD_OPTIONS, question["options"]
-        assert len(ask["option_selectors"]) == len(CARD_OPTIONS), ask["option_selectors"]
+        approval = question.get("approval") or {}
+        assert approval.get("tool") == "write-item" and approval.get("server") == "fixture", approval
+        assert approval.get("arguments") == {"n": index}, approval
+        # The card lands on Allow once.
+        assert ask["cursor_option"] == ALLOW, ask["cursor_option"]
         self.screenshot(f"approval-{index}-{label}.png")
-        self.drive("click", {"selector": ask["option_selectors"][option]})
+        # Automation may not click a human approval; answer with the keys a
+        # person would press: the option's digit, then Enter.
+        self.drive("press_key", {"key": f"fixture:{option + 1}"})
         chosen = self.drive("state")["panel"]["ask"]["chosen"]
         assert chosen and chosen[0] == [option], chosen
         self.drive("press_key", {"key": "fixture:enter"})

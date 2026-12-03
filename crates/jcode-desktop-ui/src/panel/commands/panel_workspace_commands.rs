@@ -85,9 +85,8 @@ impl Panel {
                         fenced(input),
                         fenced(output)
                     )),
-                    Item::Error(text) => content.push_str(&format!("## Error\n\n{text}\n\n")),
-                    Item::RuntimeError { message, .. } => {
-                        content.push_str(&format!("## Error\n\n{message}\n\n"))
+                    Item::Error(row) => {
+                        content.push_str(&format!("## Error\n\n{}\n\n", row.message))
                     }
                     Item::Image(_) => content.push_str("*[Image in source conversation]*\n\n"),
                     Item::Todos(payload) => content.push_str(&format!(

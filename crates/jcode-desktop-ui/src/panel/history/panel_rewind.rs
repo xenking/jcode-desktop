@@ -48,7 +48,7 @@ impl Panel {
             return;
         }
         if self.activity_active() {
-            self.items.push(Item::Error(
+            self.items.push(Item::error(
                 "Wait for the current turn before rewinding.".into(),
             ));
         } else if let Some(selected) = self.rewind_candidates(Target::Message).last().copied() {
@@ -65,7 +65,7 @@ impl Panel {
             self.cancel_transcript_momentum();
         } else {
             self.items
-                .push(Item::Error("There are no messages to rewind to.".into()));
+                .push(Item::error("There are no messages to rewind to.".into()));
         }
         cx.notify();
     }

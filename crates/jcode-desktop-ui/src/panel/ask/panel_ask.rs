@@ -5,7 +5,7 @@ use super::chrome::{CardActionTooltip, embedded_reply_frame};
 use super::*;
 use crate::choice_keys::{self, ChoiceKey, Chord, MAX_NUMBERED, Scope, shown_label};
 use gpui::{FontWeight, StyledText};
-use jcode_sdk::{AskAnswer, AskQuestion, AskResponse};
+use jcode_sdk::{ApprovalChoice, AskAnswer, AskQuestion, AskResponse, ToolApproval};
 use jcode_session_types::{AskClosure, AskKind, AskRecord};
 use std::{cell::Cell, rc::Rc};
 
@@ -69,6 +69,8 @@ pub(crate) struct AskCard {
     scroll: gpui::ScrollHandle,
     /// Where the open question's options last painted, to keep the cursor row in view.
     option_bounds: std::rc::Rc<std::cell::RefCell<HashMap<usize, gpui::Bounds<gpui::Pixels>>>>,
+    /// Argument values of an approval the user unfolded, by key.
+    expanded_arguments: HashSet<String>,
     /// What each option label last painted, so tests can compare the wrapped
     /// lines with the box the layout gave them.
     #[cfg(test)]
@@ -129,6 +131,7 @@ impl AskCard {
             submit_error: None,
             scroll: gpui::ScrollHandle::new(),
             option_bounds: Default::default(),
+            expanded_arguments: HashSet::new(),
             #[cfg(test)]
             label_layouts: Default::default(),
         };
@@ -136,9 +139,12 @@ impl AskCard {
         card
     }
 
-    /// Where the cursor starts on tab `q`: a question's recommended option, else its first;
-    /// the review's submit stop.
+    /// Where the cursor starts on tab `q`: an approval's one-call allow, a
+    /// question's recommended option, else its first; the review's submit stop.
     fn landing_cursor(&self, q: usize) -> usize {
+        if let Some(option) = self.approval_landing() {
+            return option;
+        }
         match self.questions.get(q) {
             Some(question) => crate::choice_keys::recommended_option(
                 question.options.iter().map(|option| option.label.as_str()),
@@ -149,12 +155,13 @@ impl AskCard {
     }
 
     /// The rows the cursor walks on tab `q`: a question's options and its own-answer
-    /// row, or the review's questions and its submit stop.
+    /// row, or the review's questions and its submit stop. An approval has no
+    /// own-answer row.
     fn row_count(&self, q: usize) -> usize {
         self.questions
             .get(q)
             .map_or(self.questions.len(), |question| question.options.len())
-            + 1
+            + usize::from(self.approval().is_none())
     }
 
     /// Whether the cursor is on the own-answer row of its question.
@@ -745,7 +752,7 @@ impl Panel {
             Err(AskResponseError::Stale) => {
                 self.unavailable_asks
                     .insert(request_id.to_owned(), self.ask_attachment_id);
-                self.items.push(super::Item::Error(
+                self.items.push(super::Item::error(
                     "This question is no longer pending. Your answer was not accepted.".into(),
                 ));
                 self.close_ask_card(cx);
@@ -859,7 +866,7 @@ impl Panel {
             {
                 self.unavailable_asks
                     .insert(card.request_id.clone(), previous_attachment);
-                self.items.push(super::Item::Error(
+                self.items.push(super::Item::error(
                     "This question is no longer pending. No answer was sent on reconnect.".into(),
                 ));
                 self.close_ask_card(cx);
@@ -959,6 +966,10 @@ impl Panel {
                 self.confirm_ask_row(window, cx);
                 return true;
             }
+            Some(ChoiceKey::PrevGroup) if card.approval().is_some() => card.step_cursor(-1),
+            Some(ChoiceKey::NextGroup) if card.approval().is_some() && key != "tab" => {
+                card.step_cursor(1)
+            }
             Some(ChoiceKey::PrevGroup) => card.switch_tab(q.saturating_sub(1)),
             Some(ChoiceKey::NextGroup) => {
                 self.next_ask_tab(key == "tab", window, cx);
@@ -977,7 +988,7 @@ impl Panel {
                     card.select(q, option);
                 }
             }
-            None if key == "n" && at < count => {
+            None if key == "n" && at < count && card.approval().is_none() => {
                 card.open_comment(q, at);
                 if let Some(input) = card.comment_inputs.get(q).and_then(|inputs| inputs.get(at)) {
                     let focus = input.read(cx).editor_focus();
@@ -1345,6 +1356,34 @@ impl Panel {
             .items_center()
             .gap_1()
             .overflow_hidden();
+        // One question is a card with a title, not a strip with one numbered tab.
+        if card.tab_count() == 1 {
+            let title = card
+                .questions
+                .first()
+                .and_then(|question| question.header.as_deref())
+                .map(str::trim)
+                .filter(|header| !header.is_empty())
+                .unwrap_or("Question")
+                .to_owned();
+            return tabs
+                .child(
+                    div()
+                        .debug_selector(|| "ask-title".into())
+                        .min_w_0()
+                        // As tall as the discard button beside it, like the tab strip.
+                        .min_h(px(26.))
+                        .flex()
+                        .items_center()
+                        .px_1()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.TEXT_DIM)
+                        .child(title),
+                )
+                .child(div().flex_1())
+                .children(self.ask_queue_note());
+        }
         for q in 0..card.tab_count() {
             let label = match card.questions.get(q) {
                 Some(question) => match question.header.as_deref().filter(|s| !s.trim().is_empty())
@@ -1416,7 +1455,7 @@ impl Panel {
                     })),
             );
         }
-        tabs
+        tabs.children(self.ask_queue_note())
     }
 
     fn render_ask_mark(card: &AskCard, q: usize, o: usize) -> gpui::Div {
@@ -1806,6 +1845,9 @@ impl Panel {
                     .as_ref()
                     .map(|error| div().text_color(theme.TEXT_DIM).child(error.clone())),
             );
+        if let Some(approval) = card.approval() {
+            return Some(card.render_approval(self, body, approval, window, cx));
+        }
         let enabled = !card.submitting();
         body = body.child(
             div()
@@ -1953,6 +1995,8 @@ impl Panel {
     }
 }
 
+#[path = "panel_ask_approval.rs"]
+mod approval;
 #[cfg(test)]
 #[path = "panel_ask_tests.rs"]
 mod tests;
