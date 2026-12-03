@@ -247,6 +247,10 @@ pub(super) fn parse_document(
         let depth = indent_depth(line);
 
         if let Some(mut content) = jcode_render_core::reasoning_line_content(trimmed) {
+            if content == jcode_render_core::REASONING_PART_BOUNDARY {
+                reasoning_block(line, lines.peek().copied());
+                continue;
+            }
             // Rendered history embeds the terminal's escaped reasoning lines.
             // Decode only that explicit format, before inline emphasis sees
             // its escaped asterisks. Fenced code is consumed separately below.
@@ -267,6 +271,10 @@ pub(super) fn parse_document(
                 for _ in 0..=blank_lines {
                     lines.next();
                     content.push('\n');
+                }
+                if next == jcode_render_core::REASONING_PART_BOUNDARY {
+                    content.pop();
+                    break;
                 }
                 content.push_str(&next);
             }

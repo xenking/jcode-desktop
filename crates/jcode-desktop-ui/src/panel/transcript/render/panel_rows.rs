@@ -430,28 +430,6 @@ impl Panel {
                 continue;
             }
 
-            if let Item::Reasoning(text) = item
-                && let Some(previous) = rows.last_mut()
-            {
-                match &mut previous.source {
-                    TranscriptRowSource::Settled(previous_index) => {
-                        if let Item::Reasoning(existing) = &self.items[*previous_index] {
-                            let mut joined = existing.clone();
-                            append_reasoning_text(&mut joined, text);
-                            previous.source =
-                                TranscriptRowSource::Owned(Box::new(Item::Reasoning(joined)));
-                            continue;
-                        }
-                    }
-                    TranscriptRowSource::Owned(item) => {
-                        if let Item::Reasoning(existing) = item.as_mut() {
-                            append_reasoning_text(existing, text);
-                            continue;
-                        }
-                    }
-                }
-            }
-
             let role = role_of(item);
             rows.push(TranscriptRenderRow {
                 index,

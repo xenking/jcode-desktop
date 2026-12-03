@@ -1361,9 +1361,6 @@ impl Panel {
     }
 }
 
-/// Keep provider-level reasoning segments in one visual block. Some providers
-/// emit `ReasoningDone` between segments even though they belong to the same
-/// uninterrupted thinking phase.
 impl Panel {
     /// A prompt's number counting the turns paged out of the loaded window.
     pub(super) fn absolute_prompt_number(&self, index: usize) -> Option<usize> {
@@ -1377,14 +1374,6 @@ impl Panel {
     /// The ask editor dictation is aimed at, when an ask card is showing one.
     pub(super) fn ask_voice_input(&self) -> Option<Entity<PromptInput>> {
         self.ask_card.as_ref()?.voice_input()
-    }
-}
-
-fn append_reasoning(items: &mut Vec<Item>, text: String) {
-    if let Some(Item::Reasoning(existing)) = items.last_mut() {
-        append_reasoning_text(existing, &text);
-    } else {
-        items.push(Item::Reasoning(text));
     }
 }
 
@@ -1418,37 +1407,6 @@ fn first_prompt_title(prompt: &str) -> Option<String> {
     } else {
         title
     })
-}
-
-/// Defensive render-time grouping for transcripts assembled from more than one
-/// event source. Streaming normally merges reasoning as it arrives, but a
-/// reconnect or provider boundary can leave adjacent reasoning items behind.
-/// They are one uninterrupted visual phase and should therefore paint as one
-/// card. Keep the first index so expansion state remains stable.
-#[cfg(test)]
-fn coalesce_reasoning_rows(rows: Vec<(usize, Item)>) -> Vec<(usize, Item)> {
-    let mut grouped: Vec<(usize, Item)> = Vec::with_capacity(rows.len());
-    for (index, item) in rows {
-        match (grouped.last_mut(), item) {
-            (Some((_, Item::Reasoning(existing))), Item::Reasoning(text)) => {
-                append_reasoning_text(existing, &text);
-            }
-            (_, item) => grouped.push((index, item)),
-        }
-    }
-    grouped
-}
-
-fn append_reasoning_text(existing: &mut String, text: &str) {
-    let separated = existing
-        .chars()
-        .next_back()
-        .is_some_and(char::is_whitespace)
-        || text.chars().next().is_some_and(char::is_whitespace);
-    if !separated {
-        existing.push_str("\n\n");
-    }
-    existing.push_str(text);
 }
 
 impl Panel {
@@ -1495,10 +1453,9 @@ impl Panel {
     pub(super) fn flush_reasoning(&mut self) {
         if !self.streaming_reasoning.trim().is_empty() {
             self.transcript_measurements.invalidate();
-            append_reasoning(
-                &mut self.items,
-                std::mem::take(&mut self.streaming_reasoning),
-            );
+            self.items.push(Item::Reasoning(std::mem::take(
+                &mut self.streaming_reasoning,
+            )));
         } else {
             self.streaming_reasoning.clear();
         }
