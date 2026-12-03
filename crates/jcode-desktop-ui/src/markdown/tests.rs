@@ -402,6 +402,29 @@ fn restored_reasoning_preserves_intentional_escapes_and_fenced_examples() {
 }
 
 #[test]
+fn unclosed_restored_reasoning_fence_does_not_consume_the_next_part() {
+    let mut source: String = ["Opening", "", "```js", "const x = 1;"]
+        .into_iter()
+        .map(jcode_render_core::reasoning_line_markup)
+        .collect();
+    source.push_str(&jcode_render_core::reasoning_line_markup(
+        jcode_render_core::REASONING_PART_BOUNDARY,
+    ));
+    source.push('\n');
+    source.push_str(&jcode_render_core::reasoning_line_markup(
+        "Следующая мысль.",
+    ));
+    let blocks = parse(&source);
+    assert!(
+        matches!(blocks.as_slice(), [Block::Reasoning(first), Block::Reasoning(next)]
+        if parse(first) == [Block::Paragraph("Opening".into()), Block::Code {
+            lang: "js".into(), body: "const x = 1;".into(),
+        }] && parse(next) == [Block::Paragraph("Следующая мысль.".into())])
+    );
+    assert!(public_transcript(&source).trim().is_empty());
+}
+
+#[test]
 fn restored_reasoning_preserves_multiline_markdown_blocks() {
     let original = "## Plan\n\n- Read `code`\n- Test\n\n```rust\nlet x = 1;\n```";
     let encoded: String = original

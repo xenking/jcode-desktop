@@ -828,16 +828,42 @@ fn full_live_reasoning_is_preserved_after_it_settles(cx: &mut gpui::TestAppConte
     });
 }
 
-#[test]
-fn adjacent_reasoning_segments_share_one_visual_block() {
-    let mut items = vec![Item::Reasoning("first thought".into())];
-    append_reasoning(&mut items, "second thought".into());
-
-    assert_eq!(items.len(), 1);
-    assert!(matches!(
-        &items[0],
-        Item::Reasoning(text) if text == "first thought\n\nsecond thought"
-    ));
+#[gpui::test]
+fn unclosed_live_reasoning_fence_does_not_consume_the_next_part(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let styles = markdown::capture_painted_font_styles();
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        workspace.push_test_panel("session-a", cx);
+        workspace
+    });
+    let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0).unwrap());
+    panel.update(vcx, |panel, cx| {
+        panel.items.clear();
+        for text in ["```js\nconst x = 1;", "Проверяю регулярное выражение."]
+        {
+            panel.apply(
+                &ApiEvent::ReasoningDelta {
+                    session_id: "session-a".into(),
+                    text: text.into(),
+                },
+                cx,
+            );
+            panel.apply(
+                &ApiEvent::ReasoningDone {
+                    session_id: "session-a".into(),
+                    duration_secs: None,
+                },
+                cx,
+            );
+        }
+    });
+    vcx.run_until_parked();
+    assert_eq!(
+        styles.borrow().get("Проверяю регулярное выражение."),
+        Some(&gpui::FontStyle::Italic)
+    );
 }
 
 #[gpui::test]
@@ -866,27 +892,31 @@ fn transcript_rows_stay_compact_and_preserve_sources(cx: &mut gpui::TestAppConte
         panel.streaming_reasoning = "Live δ".into();
         panel.streaming_text = "Live answer".into();
         let rows = panel.transcript_render_rows();
-        assert_eq!(rows.len(), 6);
+        assert_eq!(rows.len(), 8);
         assert!(matches!(rows[0].source, TranscriptRowSource::Settled(0)));
         assert_eq!(rows[0].role, Some("you"));
         assert!(rows[0].show_label);
         assert_eq!(rows[1].index, 1);
-        assert!(matches!(&rows[1].source, TranscriptRowSource::Owned(item)
-            if matches!(item.as_ref(), Item::Reasoning(text) if text == "First α\n\nSecond β\n\nThird γ")));
-        assert!(matches!(rows[2].source, TranscriptRowSource::Settled(5)));
-        assert!(rows[2].show_label);
-        assert!(matches!(rows[3].source, TranscriptRowSource::Settled(6)));
-        assert_eq!(rows[4].index, usize::MAX - 1);
-        assert!(matches!(&rows[4].source, TranscriptRowSource::Owned(item)
+        assert!(matches!(rows[1].source, TranscriptRowSource::Settled(1)));
+        assert!(matches!(rows[2].source, TranscriptRowSource::Settled(3)));
+        assert!(matches!(rows[3].source, TranscriptRowSource::Settled(4)));
+        assert!(matches!(rows[4].source, TranscriptRowSource::Settled(5)));
+        assert!(rows[4].show_label);
+        assert!(matches!(rows[5].source, TranscriptRowSource::Settled(6)));
+        assert_eq!(rows[6].index, usize::MAX - 1);
+        assert!(matches!(&rows[6].source, TranscriptRowSource::Owned(item)
             if matches!(item.as_ref(), Item::Reasoning(text) if text == "Live δ")));
-        assert_eq!(rows[5].index, usize::MAX);
-        assert!(matches!(&rows[5].source, TranscriptRowSource::Owned(item)
+        assert_eq!(rows[7].index, usize::MAX);
+        assert!(matches!(&rows[7].source, TranscriptRowSource::Owned(item)
             if matches!(item.as_ref(), Item::Assistant(text) if text == "Live answer")));
-        for index in [1, 3, 4] {
+        for index in [1, 2, 3, 5, 6] {
             assert_eq!(rows[index].role, None);
             assert!(!rows[index].show_label);
         }
-        assert!(!rows[5].show_label, "same speaker after reasoning stays unlabelled");
+        assert!(
+            !rows[7].show_label,
+            "same speaker after reasoning stays unlabelled"
+        );
         assert!(matches!(&panel.items[1], Item::Reasoning(text) if text == "First α"));
     });
 }
@@ -927,7 +957,7 @@ fn reasoning_rows_never_get_role_captions(cx: &mut gpui::TestAppContext) {
                 assert!(row.show_label, "normal speaker labels are preserved");
             }
         }
-        assert_eq!(thoughts, 4);
+        assert_eq!(thoughts, 5);
     });
 }
 
@@ -1019,23 +1049,6 @@ fn inline_reasoning_paints_full_markdown_live_and_settled(cx: &mut gpui::TestApp
     );
 }
 
-#[test]
-fn adjacent_reasoning_rows_are_coalesced_before_rendering() {
-    let rows = vec![
-        (4, Item::Reasoning("first thought".into())),
-        (5, Item::Reasoning("second thought".into())),
-        (usize::MAX - 1, Item::Reasoning("live thought".into())),
-    ];
-
-    let grouped = coalesce_reasoning_rows(rows);
-    assert_eq!(grouped.len(), 1);
-    assert!(matches!(
-        &grouped[0],
-        (4, Item::Reasoning(text))
-            if text == "first thought\n\nsecond thought\n\nlive thought"
-    ));
-}
-
 #[gpui::test]
 fn reasoning_after_streamed_text_starts_a_new_block_below_it(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
@@ -1103,15 +1116,6 @@ fn reasoning_after_streamed_text_starts_a_new_block_below_it(cx: &mut gpui::Test
                 if a == "first thought" && b == "partial answer" && c == "second thought"
         ));
     });
-}
-
-#[test]
-fn reasoning_after_another_item_starts_a_new_block() {
-    let mut items = vec![Item::Assistant("answer".into())];
-    append_reasoning(&mut items, "new thought".into());
-
-    assert_eq!(items.len(), 2);
-    assert!(matches!(&items[1], Item::Reasoning(text) if text == "new thought"));
 }
 
 #[test]
