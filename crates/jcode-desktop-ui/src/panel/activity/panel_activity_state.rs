@@ -146,6 +146,31 @@ mod tests {
     }
 
     #[gpui::test]
+    fn required_egress_wait_is_not_a_stopped_turn(cx: &mut gpui::TestAppContext) {
+        let panel = cx.new(|cx| {
+            Panel::new(
+                "egress-recovery".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            )
+        });
+        let wait = "waiting for egress proxy 'corp': connection refused";
+        panel.update(cx, |panel, cx| {
+            panel.apply(&event(json!({"ev": "connection_phase", "phase": wait})), cx);
+            assert!(panel.activity_active());
+            assert_eq!(panel.status_line().to_lowercase(), wait);
+            assert!(panel.render_egress_wait(cx).is_some());
+
+            panel.apply(&event(json!({"ev": "text_delta", "text": "Recovered"})), cx);
+            assert!(panel.activity_active());
+            assert_eq!(panel.status_line(), "Responding");
+            assert!(panel.render_egress_wait(cx).is_none());
+        });
+    }
+
+    #[gpui::test]
     fn failure_being_retried_is_not_reported_as_a_stopped_response(cx: &mut gpui::TestAppContext) {
         let failed = json!({"ev":"turn_stopped", "reason":"failure",
             "message":"Anthropic API error (503 Service Unavailable): credential validation failed"});
