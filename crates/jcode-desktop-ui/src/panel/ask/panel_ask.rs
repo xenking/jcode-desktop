@@ -50,6 +50,9 @@ pub(crate) struct AskCard {
     body: Option<Box<jcode_applet_types::View>>,
     /// Who may answer; only a plain question may be answered by automation.
     pub kind: AskKind,
+    /// The worker that asked, when this is a descendant's question shown on its
+    /// root. `None` for the session's own question.
+    pub(super) requester_label: Option<String>,
     pub questions: Vec<AskQuestion>,
     pub chosen: Vec<Vec<usize>>,
     pub other: Vec<Option<String>>,
@@ -119,6 +122,7 @@ impl AskCard {
             revision: None,
             body: None,
             kind: AskKind::default(),
+            requester_label: None,
             comments: questions
                 .iter()
                 .map(|q| vec![String::new(); q.options.len()])
@@ -389,6 +393,7 @@ pub(super) struct QueuedAsk {
     pub(super) request_id: String,
     pub(super) tool_call_id: String,
     pub(super) kind: AskKind,
+    pub(super) requester_label: Option<String>,
     pub(super) questions: Vec<AskQuestion>,
     pub(super) revision: Option<u64>,
     pub(super) body: Option<Box<jcode_applet_types::View>>,
@@ -445,6 +450,7 @@ impl Panel {
         tool_call_id: &str,
         questions: &[AskQuestion],
         kind: AskKind,
+        requester_label: Option<&str>,
         cx: &mut Context<Self>,
     ) {
         self.show_ask_snapshot(
@@ -452,6 +458,7 @@ impl Panel {
                 request_id: request_id.to_owned(),
                 tool_call_id: tool_call_id.to_owned(),
                 kind,
+                requester_label: requester_label.map(str::to_owned),
                 questions: questions.to_vec(),
                 revision: None,
                 body: None,
@@ -481,6 +488,7 @@ impl Panel {
                 if !tool_call_id.is_empty() {
                     tool_call_id.clone_into(&mut card.tool_call_id);
                 }
+                card.requester_label = snapshot.requester_label;
                 return;
             }
             if snapshot.revision.is_some() {
@@ -511,6 +519,7 @@ impl Panel {
         let mut card = AskCard::new(snapshot.request_id, snapshot.questions);
         card.tool_call_id = snapshot.tool_call_id;
         card.kind = snapshot.kind;
+        card.requester_label = snapshot.requester_label;
         card.revision = snapshot.revision;
         card.body = snapshot.body;
         self.ask_card = Some(card);
@@ -580,6 +589,7 @@ impl Panel {
                             &call_id,
                             &questions,
                             AskKind::Question,
+                            None,
                             cx,
                         );
                     }
@@ -1902,6 +1912,27 @@ impl Panel {
                 )
                 .absolute()
                 .inset_0(),
+            )
+            .children(
+                card.requester_label
+                    .as_ref()
+                    .filter(|requester| {
+                        // A worker's ask sent to an older daemon names the worker in the
+                        // question itself; that text is the label, so do not repeat it.
+                        let legacy_prefix = format!("Worker \"{requester}\": ");
+                        !card
+                            .questions
+                            .iter()
+                            .all(|q| q.question.starts_with(&legacy_prefix))
+                    })
+                    .map(|requester| {
+                        div()
+                            .debug_selector(|| "ask-requester".into())
+                            .min_w_0()
+                            .whitespace_normal()
+                            .text_color(theme.TEXT_DIM)
+                            .child(format!("From {requester}"))
+                    }),
             )
             .children(
                 card.submit_error

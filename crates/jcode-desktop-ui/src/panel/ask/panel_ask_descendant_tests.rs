@@ -64,7 +64,12 @@ fn root_turn_stop_keeps_a_descendants_live_questions_on_the_root_tab(
             );
         }
     });
+    vcx.run_until_parked();
     assert!(leaf.read_with(vcx, |panel, _| panel.ask_card.is_none()));
+    assert!(
+        vcx.debug_bounds("ask-requester").is_some(),
+        "the descendant's card names the worker that asked"
+    );
     root.update(vcx, |panel, cx| {
         for (id, kind) in [
             ("ask-leaf", AskKind::Question),
@@ -76,6 +81,7 @@ fn root_turn_stop_keeps_a_descendants_live_questions_on_the_root_tab(
                 .expect("the descendant can still be answered");
             assert_eq!(card.request_id, id);
             assert_eq!(card.kind, kind);
+            assert_eq!(card.requester_label.as_deref(), Some(requester));
             panel.answer_ask(AskResponse::declined(), cx);
             settle_test_ask(panel, id, Ok(()), cx);
         }

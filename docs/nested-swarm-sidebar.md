@@ -64,4 +64,16 @@ Use `--no-build` only after a current paired Desktop build. Native acceptance dr
 
 GPUI tests cover exact nesting geometry, all four status glyphs, the fold count, the composer pill's presence and absence, the activity icon's four states, and every entry point that opens a worker (sidebar row, composer list row, transcript card).
 
+A nested spawn that exceeds the root's default depth asks the owner first, and a
+worker's own question reaches the root as a card labelled with the worker. Both
+are checked end to end against a private daemon:
+
+```sh
+python3 scripts/accept-descendant-ask.py --desktop target/verify-build/debug/jcode-desktop \
+  --jcode ../jcode/target/verify-jcode/selfdev/jcode --evidence target/verify-descendant-ask
+```
+
+The script approves the depth card, answers the worker's question with the keys
+a person presses, and requires the worker's next request to contain the answer.
+
 The session catalog remains bounded. A child whose parent is outside the loaded catalog stays visible independently until its parent is available.

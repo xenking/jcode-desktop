@@ -67,6 +67,7 @@ impl Panel {
                 tool_call_id,
                 questions,
                 kind,
+                requester_label,
                 revision,
                 body,
                 ..
@@ -78,6 +79,7 @@ impl Panel {
                         tool_call_id: tool_call_id.clone(),
                         questions: questions.clone(),
                         kind: *kind,
+                        requester_label: requester_label.clone(),
                         revision: *revision,
                         body: body.clone(),
                     },

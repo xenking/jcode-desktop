@@ -287,10 +287,10 @@ class Instance:
                        JCODE_DESKTOP_SCREENSHOT_HIDE_BETA="1",
                        JCODE_DESKTOP_SCREENSHOT_SWARM="nested")
             modes = []
-        if self.manifest["fixture"] in ("background-jobs", "swarm-dm", "side-question-history"):
+        if self.manifest["fixture"] in ("background-jobs", "swarm-dm", "side-question-history", "descendant-ask"):
             self.start_background_runtime(env)
             modes = []
-        if self.manifest["fixture"] in ("swarm-dm", "side-question-history"):
+        if self.manifest["fixture"] in ("swarm-dm", "side-question-history", "descendant-ask"):
             env.update(JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT="empty",
                        JCODE_DESKTOP_SCREENSHOT_HIDE_BETA="1")
         if self.manifest["fixture"] == "side-question-history":
@@ -336,7 +336,7 @@ class Instance:
                         state = self.native({"action": "state", "target": self.target})
                     fixture = self.manifest["fixture"]
                     if (state["panel"].get("visible_transcript_items")
-                            or fixture in ("empty", "mode-picker", "draft-session", "background-jobs", "swarm-dm", "side-question-history", "voice-rt")
+                            or fixture in ("empty", "mode-picker", "draft-session", "background-jobs", "swarm-dm", "side-question-history", "descendant-ask", "voice-rt")
                             or (fixture in ("openrig", "openrig-live", "openrig-live-split")
                                 and len(panels) == (2 if fixture == "openrig-live-split" else 1))
                             or (fixture == "tabbar" and state["navigation"]["visible_panels"] == 12)):
@@ -1823,7 +1823,7 @@ def main():
         if command == "launch":
             child.add_argument("--theme", choices=("neutral-dark", "neutral-light"),
                                help="override the theme in this private profile")
-            child.add_argument("--fixture", choices=("all", "empty", "expandable", "reasoning", *ASK_FIXTURES, "errors", "decision", "decision-legacy", "swarm-worktree", "swarm-nested", "image-prompt", "gallery-preload", "gallery-navigation", "compaction", "orb-todos", "tabbar", "tab-statuses", "sidebar-todos", "mode-picker", "transcript-scroll", "draft-session", "background-tasks", "background-jobs", "swarm-dm", "side-question-history", "cache-card", "resume-preview", "voice-rt", "openrig", "openrig-live", "openrig-live-split", "files-panel"), default="expandable")
+            child.add_argument("--fixture", choices=("all", "empty", "expandable", "reasoning", *ASK_FIXTURES, "errors", "decision", "decision-legacy", "swarm-worktree", "swarm-nested", "image-prompt", "gallery-preload", "gallery-navigation", "compaction", "orb-todos", "tabbar", "tab-statuses", "sidebar-todos", "mode-picker", "transcript-scroll", "draft-session", "background-tasks", "background-jobs", "swarm-dm", "side-question-history", "descendant-ask", "cache-card", "resume-preview", "voice-rt", "openrig", "openrig-live", "openrig-live-split", "files-panel"), default="expandable")
             child.add_argument("--fullscreen-layout", action="store_true",
                                help="render the tabbar fixture without traffic-light insets, without entering a macOS Space")
             child.add_argument("--no-sidebar", action="store_true",
