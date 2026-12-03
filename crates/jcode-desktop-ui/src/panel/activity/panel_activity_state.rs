@@ -82,6 +82,7 @@ pub(super) fn is_request_phase(phase: &str) -> bool {
         phase.as_str(),
         "authenticating" | "connecting" | "sending request" | "waiting for response"
     ) || phase.starts_with("retrying")
+        || jcode_sdk::api::is_waiting_for_egress_phase(&phase)
 }
 
 pub(super) fn phase_label(phase: &str) -> String {

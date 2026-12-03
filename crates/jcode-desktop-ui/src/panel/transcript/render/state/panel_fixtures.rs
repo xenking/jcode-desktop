@@ -461,7 +461,13 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
         && matches!(
             fixture.as_deref(),
             Some(
-                "empty" | "compaction" | "mode-picker" | "draft-session" | "voice-rt" | "soniox-rt"
+                "empty"
+                    | "compaction"
+                    | "mode-picker"
+                    | "draft-session"
+                    | "voice-rt"
+                    | "soniox-rt"
+                    | "egress-wait"
             )
         )
     {

@@ -480,6 +480,9 @@ pub enum Command {
     Cancel {
         session_id: String,
     },
+    RetryEgress {
+        session_id: String,
+    },
     ForceStopTurn {
         session_id: String,
     },

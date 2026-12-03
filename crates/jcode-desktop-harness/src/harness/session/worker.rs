@@ -1138,6 +1138,13 @@ pub(in crate::harness) fn session_worker_with_connector(
                             let _ = client.cancel(&real_id);
                         });
                     }
+                    SessionCommand::RetryEgress => {
+                        let client = client.clone();
+                        let real_id = real_id.to_owned();
+                        std::thread::spawn(move || {
+                            let _ = client.retry_egress(&real_id);
+                        });
+                    }
                     SessionCommand::ForceStopTurn => {
                         recovery.supersede();
                         let client = client.clone();

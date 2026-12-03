@@ -43,6 +43,54 @@ impl FooterStatus {
 }
 
 impl Panel {
+    pub(super) fn render_egress_wait(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        if !jcode_sdk::api::is_waiting_for_egress_phase(&self.connection_phase)
+            || self.has_unconfirmed_stop()
+        {
+            return None;
+        }
+        let theme = Theme::global();
+        Some(
+            div()
+                .debug_selector(|| "egress-wait".into())
+                .role(gpui::Role::Status)
+                .flex()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .py_1()
+                .text_size(px(12.))
+                .text_color(theme.composer_secondary())
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .child(self.connection_phase.clone()),
+                )
+                .child(
+                    div()
+                        .id("retry-egress")
+                        .debug_selector(|| "retry-egress".into())
+                        .role(gpui::Role::Button)
+                        .flex_none()
+                        .px_2()
+                        .py_1()
+                        .rounded_full()
+                        .bg(theme.chip_background())
+                        .hover(|el| el.bg(theme.chip_active_background()))
+                        .cursor_pointer()
+                        .child("Retry now")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.bridge.send(Command::RetryEgress {
+                                session_id: this.session_id.clone(),
+                            });
+                            cx.stop_propagation();
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn finished_turn_outcome(&self) -> TurnOutcome {
         if let Some(outcome @ (TurnOutcome::Stopped | TurnOutcome::Error)) = self.turn_outcome {
             return outcome;

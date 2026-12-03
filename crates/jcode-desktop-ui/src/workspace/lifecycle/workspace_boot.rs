@@ -660,6 +660,16 @@ impl Workspace {
             if std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref() == Ok("applet") {
                 workspace.open_applet_fixture(cx);
             }
+            if std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref() == Ok("egress-wait")
+                && let Some(slot) = workspace.slots.first()
+            {
+                let event = jcode_sdk::ApiEvent::ConnectionPhase {
+                    session_id: workspace.sessions[0].session_id.clone(),
+                    phase: "waiting for egress proxy 'corp': connection refused".into(),
+                };
+                slot.panel
+                    .update_chat(cx, |panel, cx| panel.apply(&event, cx));
+            }
             let panel_count = std::env::var("JCODE_DESKTOP_SCREENSHOT_PANELS")
                 .ok()
                 .and_then(|value| value.parse::<usize>().ok())

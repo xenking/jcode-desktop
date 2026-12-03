@@ -346,6 +346,7 @@ impl Panel {
             .children(self.render_swarm_list(window, cx))
             .children(self.render_routing_popover(cx))
             .children(strips)
+            .children(self.render_egress_wait(cx))
             .children(ask)
             .when(
                 self.ask_card.is_none() && self.routing_gate.is_none(),
