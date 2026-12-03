@@ -48,6 +48,8 @@ mod chrome_view;
 mod menu;
 #[path = "workspace/navigation/workspace_navigation.rs"]
 mod navigation;
+#[path = "workspace/sessions/workspace_nested_swarm_fixture.rs"]
+mod nested_swarm_fixture;
 #[path = "workspace/layout/panels/workspace_panels.rs"]
 mod panels;
 #[path = "workspace/remotes/workspace_remotes_fixtures.rs"]

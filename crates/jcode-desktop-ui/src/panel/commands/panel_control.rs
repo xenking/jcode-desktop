@@ -273,6 +273,8 @@ impl Panel {
                     "name": worker.name,
                     "label": worker.row_title(),
                     "state": worker.state_label(),
+                    "depth": worker.depth(),
+                    "grant": worker.grant_text(),
                     "age_ms": worker.age_ms,
                     "meta": worker.meta,
                 }

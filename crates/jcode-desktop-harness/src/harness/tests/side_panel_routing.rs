@@ -10,6 +10,7 @@ fn swarm_status_namespaces_members_and_preserves_daemon_order() {
             session_id: "lead".into(),
             updated_at_unix_ms: 1_065,
             members: vec![jcode_sdk::SwarmMemberInfo {
+                spawn_grant: None,
                 model: None,
                 provider: None,
                 effort: None,

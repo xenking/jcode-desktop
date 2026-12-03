@@ -16,7 +16,13 @@ pub mod paired;
 pub mod platform;
 pub mod remote_targets;
 pub mod routing;
+#[path = "swarm/grants.rs"]
+pub mod swarm_grants;
+#[path = "swarm/status.rs"]
 pub mod swarm_status;
+#[path = "swarm/tree.rs"]
+pub mod swarm_tree;
+#[path = "swarm/usage.rs"]
 pub mod swarm_usage;
 pub mod todo_summary;
 

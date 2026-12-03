@@ -23,6 +23,16 @@ closes after the click. Inspect the before/after PNGs and JSON in each run.
 This exercises GPUI layout, hit testing and production click handlers. It does
 not inject operating system mouse events or start a Jcode daemon or a worker.
 
+## Inspect a three-level swarm
+
+Run the same two journeys with `--fixture swarm-nested` and `--journey
+swarm-nested-sidebar` or `--journey swarm-nested-status`, each in a fresh run.
+The fixture puts a live leaf beneath a finished ancestor and includes a sibling
+with no grant. Inspect `swarm-nested-*.png` for indentation and grant text.
+The journey checks the roster depths and opens the leaf by clicking its row.
+Run the original `swarm-worktree` journeys to check the flat list and its
+separate finished section.
+
 ## Direct messages in the transcript
 
 Use `launch --fixture swarm-dm --window-width 420 --jcode-bin "$JCODE" --bridge-bin "$BRIDGE"`

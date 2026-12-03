@@ -761,6 +761,7 @@ pub fn merge_persisted_sessions(
                 parent_session_id,
                 agent_label,
                 swarm_status: None,
+                spawn_grant: None,
                 edit_stats: None,
                 context,
             },

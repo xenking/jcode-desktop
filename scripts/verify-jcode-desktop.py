@@ -28,7 +28,7 @@ SPEC = importlib.util.spec_from_file_location("accept_native_control", REPO / "s
 NATIVE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(NATIVE)
 ACTIONS = ("list", "state", "open_session", "set_composer", "send", "press_key", "search", "click", "expand_tool", "wait_for", "focus", "reveal")
-SWARM_JOURNEYS = ("swarm-sidebar", "swarm-status")
+SWARM_JOURNEYS = ("swarm-sidebar", "swarm-status", "swarm-nested-sidebar", "swarm-nested-status")
 ASK_FIXTURES = ("ask", "ask-single", "ask-multi", "ask-rich", "ask-applet", "ask-many", "ask-mcp", "ask-mcp-long", "ask-worker", "routing-gate", "routing-wait", "routing-structured", "routing-confirmed", "routing-journey")
 SWARM_WORKER = "swarm-fixture-0"
 SCHEMA = 1
@@ -186,7 +186,8 @@ class Instance:
         theme = self.manifest.get("theme")
         theme_line = f'theme = "{theme}"\n' if theme else ""
         layout_line = 'layout_mode = "normal"\n' if self.manifest["fixture"] in ("openrig-live-split", "gallery-navigation") else ""
-        (self.profile / "desktop.toml").write_text(f'[appearance]\n{theme_line}{layout_line}reduce_motion = {reduce_motion}\n[workspace]\ncoaching_hints = false\n')
+        sidebar_line = "sidebar = true\n" if self.manifest["fixture"] in ("swarm-worktree", "swarm-nested") else ""
+        (self.profile / "desktop.toml").write_text(f'[appearance]\n{theme_line}{layout_line}reduce_motion = {reduce_motion}\n[workspace]\n{sidebar_line}coaching_hints = false\n')
         env = environment(self.profile, self.control)
         if self.manifest.get("persist_restart_manifest"):
             env["JCODE_DESKTOP_RESTART_DIR"] = str(self.profile / "restart")
@@ -280,6 +281,11 @@ class Instance:
             env.update(JCODE_DESKTOP_WORKING_DIR=str(lead),
                        JCODE_DESKTOP_CONTROL_SWARM_WORKTREE=str(worker),
                        JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT="expandable")
+            modes = []
+        if self.manifest["fixture"] == "swarm-nested":
+            env.update(JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT="expandable",
+                       JCODE_DESKTOP_SCREENSHOT_HIDE_BETA="1",
+                       JCODE_DESKTOP_SCREENSHOT_SWARM="nested")
             modes = []
         if self.manifest["fixture"] in ("background-jobs", "swarm-dm", "side-question-history"):
             self.start_background_runtime(env)
@@ -1536,6 +1542,9 @@ class Instance:
         return report
 
     def swarm_journey(self, name):
+        if name.startswith("swarm-nested-"):
+            return self.nested_swarm_journey(name)
+
         def open_panels(state):
             return [panel for row in state["navigation"]["rows"]
                     for panel in row["panels"] if not panel["closing"]]
@@ -1559,6 +1568,8 @@ class Instance:
         if name == "swarm-status":
             click("swarm-status")
         before = self.drive("state")
+        if not all(row["depth"] == 1 and row["grant"] is None for row in before["panel"]["workers"]):
+            raise RuntimeError("the flat fixture must remain flat and show no grant details")
         if name == "swarm-status":
             if not before["panel"]["workers_open"]:
                 raise RuntimeError("status pill did not open the worker list")
@@ -1590,6 +1601,36 @@ class Instance:
             if expanded["sha256"] == first["sha256"]:
                 raise RuntimeError("opening the finished section did not change the native frame")
             report["expanded"] = expanded
+        save(self.run / f"{name}-proof.json", report)
+        return report
+
+    def nested_swarm_journey(self, name):
+        if self.manifest["fixture"] != "swarm-nested":
+            raise RuntimeError("journey requires the swarm-nested fixture")
+        source = name.removeprefix("swarm-nested-")
+        leaf = "session_fox_102_fixture"
+        if source == "status":
+            self.drive("click", {"selector": "swarm-status"})
+        state = self.drive("state")
+        rows = [(row["session_id"], row["depth"], row["grant"]) for row in state["panel"]["workers"]]
+        expected = [
+            ("session_heron_100_fixture", 1, "/poteto-mode, /swarm · task · Spawn depth 2"),
+            ("session_owl_103_fixture", 2, "/swarm · task · Spawn depth 1"),
+            (leaf, 3, "scout · No spawn"),
+            ("session_robin_101_fixture", 1, None),
+        ]
+        if rows != expected or state["panel"]["workers_open"] != (source == "status"):
+            raise RuntimeError(f"unexpected nested roster: {rows}")
+        save(self.run / f"{name}-before.json", state)
+        frame = self.screenshot(f"{name}.png")
+        self.drive("click", {"selector": f"{source}-worker:{leaf}"})
+        after = self.drive("state", session=leaf)
+        focused = [panel["session"] for row in after["navigation"]["rows"]
+                   for panel in row["panels"] if panel["focused"] and not panel["closing"]]
+        if focused != [leaf]:
+            raise RuntimeError(f"depth-three row did not focus its own session: {focused}")
+        save(self.run / f"{name}-after.json", after)
+        report = {"journey": name, "passed": True, "frame": frame, "focused_session": leaf}
         save(self.run / f"{name}-proof.json", report)
         return report
 
@@ -1782,7 +1823,7 @@ def main():
         if command == "launch":
             child.add_argument("--theme", choices=("neutral-dark", "neutral-light"),
                                help="override the theme in this private profile")
-            child.add_argument("--fixture", choices=("all", "empty", "expandable", "reasoning", *ASK_FIXTURES, "errors", "decision", "decision-legacy", "swarm-worktree", "image-prompt", "gallery-preload", "gallery-navigation", "compaction", "orb-todos", "tabbar", "tab-statuses", "sidebar-todos", "mode-picker", "transcript-scroll", "draft-session", "background-tasks", "background-jobs", "swarm-dm", "side-question-history", "cache-card", "resume-preview", "voice-rt", "openrig", "openrig-live", "openrig-live-split", "files-panel"), default="expandable")
+            child.add_argument("--fixture", choices=("all", "empty", "expandable", "reasoning", *ASK_FIXTURES, "errors", "decision", "decision-legacy", "swarm-worktree", "swarm-nested", "image-prompt", "gallery-preload", "gallery-navigation", "compaction", "orb-todos", "tabbar", "tab-statuses", "sidebar-todos", "mode-picker", "transcript-scroll", "draft-session", "background-tasks", "background-jobs", "swarm-dm", "side-question-history", "cache-card", "resume-preview", "voice-rt", "openrig", "openrig-live", "openrig-live-split", "files-panel"), default="expandable")
             child.add_argument("--fullscreen-layout", action="store_true",
                                help="render the tabbar fixture without traffic-light insets, without entering a macOS Space")
             child.add_argument("--no-sidebar", action="store_true",
