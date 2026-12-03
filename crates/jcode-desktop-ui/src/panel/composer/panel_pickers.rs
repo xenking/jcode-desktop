@@ -43,6 +43,7 @@ impl Panel {
                                 } else {
                                     panel.handle_runtime_command(&content, cx);
                                 }
+                                panel.composer_popover_trigger = None;
                             }
                             return;
                         }

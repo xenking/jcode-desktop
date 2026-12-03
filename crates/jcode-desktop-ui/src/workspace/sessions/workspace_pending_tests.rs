@@ -1050,7 +1050,11 @@ fn draft_pickers_show_the_selected_fable_low_and_mode_before_the_first_prompt(
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("panel-mode-icon-moon-0").is_some());
+    assert!(vcx.debug_bounds("picker-search").is_some());
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
     assert!(vcx.debug_bounds("picker-search").is_none());
+    assert!(vcx.update(|window, cx| panel.read(cx).input_focus_handle(cx).is_focused(window)));
     assert!(commands.try_recv().is_err());
 
     vcx.simulate_input("first prompt");

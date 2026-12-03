@@ -457,12 +457,17 @@ mod tests {
                 if args == ["toggle", "verify-jcode"]
         ));
         assert!(vcx.debug_bounds("composer-image-chip").is_none());
+        assert!(vcx.debug_bounds("picker-search").is_some());
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("picker-search").is_none());
         pick(vcx, "quiet", "alt-enter");
         assert!(
             commands.try_recv().is_err(),
             "a mode used once is a chip, not a pin"
         );
         assert!(vcx.debug_bounds("composer-image-chip").is_some());
+        assert!(vcx.debug_bounds("picker-search").is_none());
     }
 
     /// While a turn runs the daemon cannot apply a pin, so the picker shows
@@ -503,11 +508,20 @@ mod tests {
             "{} commands",
             sent.len()
         );
-        pick(vcx, "quiet");
+        assert!(vcx.debug_bounds("picker-search").is_some());
+        vcx.simulate_keystrokes("tab");
+        vcx.run_until_parked();
         assert!(
             !panel.read_with(vcx, |panel, _| pins(panel)),
             "a second pick unpins it"
         );
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::RuntimeCommand { command: RuntimeCommand::Mode, args, .. })
+                if args == ["toggle", "quiet"]
+        ));
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
         pick(vcx, "verify-jcode");
         assert!(vcx.debug_bounds("composer-image-chip").is_some());
         assert!(panel.read_with(vcx, |panel, _| {
