@@ -770,3 +770,6 @@ fn a_question_answered_on_another_client_closes_here_and_says_where(cx: &mut gpu
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("ask-card").is_none());
 }
+
+#[path = "panel_ask_descendant_tests.rs"]
+mod descendant;
