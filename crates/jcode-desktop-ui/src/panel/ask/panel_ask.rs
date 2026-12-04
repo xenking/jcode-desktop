@@ -9,6 +9,9 @@ use jcode_sdk::{ApprovalChoice, AskAnswer, AskQuestion, AskResponse, ToolApprova
 use jcode_session_types::{AskClosure, AskKind, AskRecord};
 use std::{cell::Cell, rc::Rc};
 
+#[path = "panel_ask_form.rs"]
+mod form;
+
 /// The typed record of a finished ask, as the daemon sent it, else rebuilt from
 /// the prose of a session saved before records existed. `None` for other tools
 /// and for asks that ended without an answer or a decline (cancelled, failed).
@@ -48,6 +51,8 @@ pub(crate) struct AskCard {
     pub tool_call_id: String,
     pub(super) revision: Option<u64>,
     body: Option<Box<jcode_applet_types::View>>,
+    form: form::FormDraft,
+    legacy_draft_reset: bool,
     /// Who may answer; only a plain question may be answered by automation.
     pub kind: AskKind,
     /// The worker that asked, when this is a descendant's question shown on its
@@ -121,6 +126,8 @@ impl AskCard {
             tool_call_id: String::new(),
             revision: None,
             body: None,
+            form: form::FormDraft::default(),
+            legacy_draft_reset: false,
             kind: AskKind::default(),
             requester_label: None,
             comments: questions
@@ -516,15 +523,37 @@ impl Panel {
             cx.notify();
             return;
         }
+        let previous = self
+            .ask_card
+            .as_ref()
+            .filter(|card| card.request_id == request_id);
+        let form = form::FormDraft::revise(
+            snapshot.body.as_deref(),
+            previous.map(|card| (&card.form, card.body.as_deref())),
+        );
+        let draft = previous
+            .filter(|card| card.questions == snapshot.questions)
+            .map(|card| card.draft(cx));
+        let legacy_draft_reset = previous.is_some_and(|card| {
+            card.legacy_draft_reset
+                || (card.questions != snapshot.questions
+                    && (card.chosen.iter().any(|items| !items.is_empty())
+                        || card.other.iter().any(Option::is_some)
+                        || card.comments.iter().flatten().any(|text| !text.is_empty())))
+        });
         let mut card = AskCard::new(snapshot.request_id, snapshot.questions);
         card.tool_call_id = snapshot.tool_call_id;
         card.kind = snapshot.kind;
         card.requester_label = snapshot.requester_label;
         card.revision = snapshot.revision;
         card.body = snapshot.body;
+        card.form = form;
+        card.legacy_draft_reset = legacy_draft_reset;
         self.ask_card = Some(card);
         self.prepare_ask_inputs(cx);
-        if self.pending_ask_draft.as_ref().is_some_and(|draft| {
+        if let (Some(draft), Some(card)) = (draft, self.ask_card.as_mut()) {
+            card.restore_draft(draft, cx);
+        } else if self.pending_ask_draft.as_ref().is_some_and(|draft| {
             self.ask_card
                 .as_ref()
                 .is_some_and(|card| draft.matches_questions(&card.questions))
@@ -967,6 +996,9 @@ impl Panel {
         let Some(card) = self.ask_card.as_ref().filter(|card| !card.submitting()) else {
             return false;
         };
+        if card.questions.is_empty() {
+            return false;
+        }
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
         let chord = Chord {
@@ -1134,7 +1166,10 @@ impl AskCard {
             })
             .collect();
         AskResponse {
-            answers: Some(answers),
+            answers: (!self.questions.is_empty()).then_some(answers),
+            fields: self
+                .form
+                .submission(self.body.as_deref(), self.kind.is_human_approval()),
             revision: self.revision,
         }
     }
@@ -1920,10 +1955,11 @@ impl Panel {
                         // A worker's ask sent to an older daemon names the worker in the
                         // question itself; that text is the label, so do not repeat it.
                         let legacy_prefix = format!("Worker \"{requester}\": ");
-                        !card
-                            .questions
-                            .iter()
-                            .all(|q| q.question.starts_with(&legacy_prefix))
+                        card.questions.is_empty()
+                            || !card
+                                .questions
+                                .iter()
+                                .all(|q| q.question.starts_with(&legacy_prefix))
                     })
                     .map(|requester| {
                         div()
@@ -1938,41 +1974,56 @@ impl Panel {
                 card.submit_error
                     .as_ref()
                     .map(|error| div().text_color(theme.TEXT_DIM).child(error.clone())),
-            );
+            )
+            .children(
+                card.form
+                    .notice()
+                    .map(|notice| div().text_color(theme.TEXT_DIM).child(notice)),
+            )
+            .when(card.legacy_draft_reset, |el| {
+                el.child(
+                    div()
+                        .text_color(theme.TEXT_DIM)
+                        .child("The questions changed. Review your cleared answers."),
+                )
+            });
         if let Some(approval) = card.approval() {
             return Some(card.render_approval(self, body, approval, window, cx));
         }
         let enabled = !card.submitting();
-        body = body.child(
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(self.render_ask_tabs(card, cx))
-                .child(
-                    ask_action(
-                        "ask-decline",
-                        "Discard",
-                        include_bytes!("../../../../../assets/icons/close.svg"),
-                        false,
-                        enabled,
-                        false,
-                    )
-                    .when(enabled, |el| {
-                        let snapshot = card.snapshot_key();
-                        el.on_click(cx.listener(move |this, _, _, cx| {
-                            if this
-                                .ask_card
-                                .as_ref()
-                                .is_some_and(|card| card.is_snapshot(&snapshot))
-                            {
-                                this.answer_ask(AskResponse::declined(), cx);
-                            }
-                        }))
-                    }),
-                ),
-        );
+        let form_only = card.questions.is_empty();
+        body = body.when(!form_only, |body| {
+            body.child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(self.render_ask_tabs(card, cx))
+                    .child(
+                        ask_action(
+                            "ask-decline",
+                            "Discard",
+                            include_bytes!("../../../../../assets/icons/close.svg"),
+                            false,
+                            enabled,
+                            false,
+                        )
+                        .when(enabled, |el| {
+                            let snapshot = card.snapshot_key();
+                            el.on_click(cx.listener(move |this, _, _, cx| {
+                                if this
+                                    .ask_card
+                                    .as_ref()
+                                    .is_some_and(|card| card.is_snapshot(&snapshot))
+                                {
+                                    this.answer_ask(AskResponse::declined(), cx);
+                                }
+                            }))
+                        }),
+                    ),
+            )
+        });
         let mut questions = div()
             .id("ask-scroll")
             .debug_selector(|| "ask-scroll".into())
@@ -2045,7 +2096,7 @@ impl Panel {
             }
             questions = questions.child(block);
         }
-        if card.cursor_question == card.questions.len() {
+        if !form_only && card.cursor_question == card.questions.len() {
             questions = questions.child(self.render_ask_review(card, window));
         }
         body = body.child(
@@ -2075,7 +2126,11 @@ impl Panel {
                     .justify_end()
                     .gap_1()
                     .children(reply)
-                    .child(self.render_ask_nav(card, window, cx))
+                    .child(if form_only {
+                        self.render_form_actions(card, cx)
+                    } else {
+                        self.render_ask_nav(card, window, cx)
+                    })
                     .when(card.submitting(), |el| {
                         el.child(div().absolute().inset_0().occlude())
                     }),
@@ -2106,16 +2161,46 @@ impl Panel {
             revision: card.revision.unwrap_or(0),
             title: String::new(),
             view: card.body.as_deref()?.clone(),
-            state: serde_json::json!({}),
+            state: card.form.state(),
             assets: vec![],
         };
-        let scope = format!("ask:{}:{}", card.request_id, document.revision);
+        let scope = format!("ask:{}", card.request_id);
+        let panel = cx.weak_entity();
+        let snapshot = card.snapshot_key();
+        let rendered_view = document.view.clone();
         let render = crate::applet_view::RenderCx {
             scope: &scope,
             document: &document,
             assets: &Default::default(),
             selection: &self.applet_selection,
-            emit: Rc::new(|_, _| {}),
+            emit: Rc::new(move |event, app| {
+                let crate::applet_view::ViewEvent::SetState { key, value, .. } = event else {
+                    return;
+                };
+                let _ = panel.update(app, |panel, cx| {
+                    let Some(card) = panel
+                        .ask_card
+                        .as_mut()
+                        .filter(|card| card.request_id == snapshot.0 && !card.submitting())
+                    else {
+                        return;
+                    };
+                    let current = form::fields(card.body.as_deref());
+                    let field = current.iter().find(|field| field.id == key);
+                    let rendered = form::fields(Some(&rendered_view));
+                    // An editor can deliver its deferred keystroke just after a revision arrives.
+                    if field.is_some_and(|field| {
+                        card.is_snapshot(&snapshot) || rendered.contains(field)
+                    }) {
+                        card.form.set(key, value);
+                        card.submit_error = None;
+                        cx.notify();
+                    } else if let Some(old) = rendered.iter().find(|field| field.id == key) {
+                        card.form.note_reset(&old.props.label);
+                        cx.notify();
+                    }
+                });
+            }),
             compact: true,
             control_session: None,
             granted: &[],
@@ -2128,6 +2213,49 @@ impl Panel {
                 .px_1()
                 .child(crate::applet_view::render(&render, window, cx)),
         )
+    }
+
+    fn render_form_actions(&self, card: &AskCard, cx: &mut Context<Self>) -> gpui::Div {
+        use crate::components::Pill;
+        let action = |label, id, submit, cx: &mut Context<Self>| {
+            let snapshot = card.snapshot_key();
+            let pill = if submit {
+                Pill::primary(id, label)
+            } else {
+                Pill::secondary(id, label)
+            };
+            pill.debug_selector(id)
+                .disabled(card.submitting())
+                .on_click(cx.listener(move |panel, _, _, cx| {
+                    let Some(card) = panel
+                        .ask_card
+                        .as_ref()
+                        .filter(|card| card.is_snapshot(&snapshot))
+                    else {
+                        return;
+                    };
+                    let response = if submit {
+                        card.response()
+                    } else {
+                        AskResponse::declined()
+                    };
+                    panel.answer_ask(response, cx);
+                }))
+        };
+        div()
+            .flex()
+            .gap_1()
+            .child(action("Discard", "ask-decline", false, cx))
+            .child(action(
+                if card.submitting() {
+                    "Sending…"
+                } else {
+                    "Submit"
+                },
+                "ask-submit",
+                true,
+                cx,
+            ))
     }
 }
 

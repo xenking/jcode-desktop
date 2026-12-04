@@ -1,0 +1,14 @@
+{"type":"stack", "gap":"md", "children":[
+  {"type":"markdown", "text":"## Configure a preview\nChoose what should happen when the preview is ready."},
+  {"type":"stack", "direction":"horizontal", "align":"stretch", "gap":"md", "children":[
+    {"type":"input", "bind":"name", "placeholder":"e.g. Preview build", "field":{"label":"Name", "required":true, "min_length":2}},
+    {"type":"input", "bind":"replicas", "field":{"label":"Replicas", "mode":"number", "default":2, "required":true, "min":1, "max":8}}
+  ]},
+  {"type":"input", "bind":"notes", "multiline":true, "placeholder":"Anything else?", "field":{"label":"Notes", "max_length":200}},
+  {"type":"stack", "direction":"horizontal", "align":"between", "gap":"md", "children":[
+    {"type":"select", "bind":"strategy", "options":[{"label":"Rolling", "value":"rolling"}, {"label":"Replace", "value":"replace"}], "field":{"label":"Strategy", "default":"rolling"}},
+    {"type":"select", "bind":"checks", "options":[{"label":"Lint", "value":"lint"}, {"label":"Tests", "value":"test"}, {"label":"Smoke", "value":"smoke"}], "field":{"label":"Checks", "mode":"multiple", "default":["lint"]}},
+    {"type":"select", "bind":"region", "options":[{"label":"US East", "value":"us-east"}, {"label":"US West", "value":"us-west"}, {"label":"Europe", "value":"eu"}, {"label":"Asia Pacific", "value":"apac"}, {"label":"Canada", "value":"ca"}, {"label":"Australia", "value":"au"}, {"label":"South America", "value":"sa"}, {"label":"India", "value":"in"}], "field":{"label":"Region", "mode":"dropdown", "required":true}}
+  ]},
+  {"type":"toggle", "bind":"notify", "label":"Notify me", "field":{"label":"Notify me"}}
+]}

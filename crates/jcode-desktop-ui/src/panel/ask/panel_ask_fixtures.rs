@@ -4,6 +4,10 @@ use serde_json::{Value, json};
 /// The ask call id the fixture cards carry, so a fixture applet can mount on it.
 pub(in crate::panel) const TOOL_CALL: &str = "screenshot-tool";
 
+pub(in crate::panel) fn form_body() -> Value {
+    serde_json::from_str(include_str!("ask_form_fixture.json")).expect("ask form fixture")
+}
+
 fn option(label: &str, description: &str) -> Value {
     json!({"label": label, "description": description})
 }
@@ -12,6 +16,7 @@ fn option(label: &str, description: &str) -> Value {
 pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
     let question = |header: &str, text: &str, multi: bool, options: Vec<Value>| json!({"header": header, "question": text, "multi_select": multi, "options": options});
     Some(match fixture {
+        "ask-form" => Vec::new(),
         "ask" => (0..4)
             .map(|i| {
                 question(

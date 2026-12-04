@@ -23,6 +23,7 @@ def isolated_env(root):
         "XDG_DATA_HOME": str(root / "data"),
         "XDG_STATE_HOME": str(root / "logs"),
         "JCODE_HOME": str(root / "jcode"),
+        "JCODE_TEST_SESSION": "1",
         "JCODE_DESKTOP_SCREENSHOT": "1",
         "JCODE_DESKTOP_STATE": str(root / "state"),
         "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + str(root / "no-dbus"),
@@ -137,7 +138,7 @@ def main():
                         help="verify visible slash menu selection and overflow scrolling on the private display")
     parser.add_argument("--default-directory-interact", action="store_true",
                         help="verify native default-directory selection, TOML persistence, validation, cancellation, and new drafts")
-    parser.add_argument("--transcript", choices=("all", "empty", "background-tasks", "reasoning", "streaming", "orb-working", "orb-thinking", "orb-tools", "orb-todos", "tool-streaming", "tool-icons", "tool-cards", "tool-cards-details", "external-dm", "external-dm-clean", "egress-wait", "btw-normal", "btw-clean", "btw-clean-expanded", "file-mentions", "prompts", "html", "image", "image-prompt", "image-ordinals", "image-ordinals-resolved", "mermaid", "tokens", "diff", "diff-rich", "todos", "todos-completed", "todos-swarm", "gmail-draft", "gmail-read", "user-response", "user-response-short", "user-response-long", "mcp-list", "publish", "openrig", "openrig-inspector", "orchestration", "applet", "errors", "ask-single", "ask-live", "ask-mcp", "ask-mcp-long"), default="all",
+    parser.add_argument("--transcript", choices=("all", "empty", "background-tasks", "reasoning", "streaming", "orb-working", "orb-thinking", "orb-tools", "orb-todos", "tool-streaming", "tool-icons", "tool-cards", "tool-cards-details", "external-dm", "external-dm-clean", "egress-wait", "btw-normal", "btw-clean", "btw-clean-expanded", "file-mentions", "prompts", "html", "image", "image-prompt", "image-ordinals", "image-ordinals-resolved", "mermaid", "tokens", "diff", "diff-rich", "todos", "todos-completed", "todos-swarm", "gmail-draft", "gmail-read", "user-response", "user-response-short", "user-response-long", "mcp-list", "publish", "openrig", "openrig-inspector", "orchestration", "applet", "errors", "ask-single", "ask-live", "ask-form", "ask-mcp", "ask-mcp-long"), default="all",
                         help="choose the isolated transcript fixture")
     parser.add_argument("--todos-file", type=Path,
                         help="with --transcript todos-swarm: the todo store's JSON array to pin")
@@ -480,7 +481,7 @@ def main():
                         "openrig", "openrig-inspector", "image-ordinals", "image-ordinals-resolved",
                         "tool-cards", "tool-cards-details", "file-mentions", "external-dm", "external-dm-clean",
                         "btw-normal", "btw-clean", "btw-clean-expanded", "todos-swarm", "egress-wait",
-                        "errors", "ask-single", "ask-live", "ask-mcp", "ask-mcp-long",
+                        "errors", "ask-single", "ask-live", "ask-form", "ask-mcp", "ask-mcp-long",
                      ))
                     and not any(value for key, value in vars(args).items() if key.endswith("_interact"))
                     and not (args.record or args.focus_panel is not None or args.scroll_up or args.selection_drag))

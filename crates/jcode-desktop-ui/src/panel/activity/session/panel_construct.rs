@@ -281,6 +281,7 @@ impl Panel {
             let panel = cx.weak_entity();
             let applet = fixture.as_deref() == Some("ask-applet");
             let live = fixture.as_deref() == Some("ask-live");
+            let form = fixture.as_deref() == Some("ask-form");
             let opened = fixture.as_deref() == Some("ask");
             let kind = ask_fixtures::kind(fixture.as_deref().unwrap_or_default());
             let fixture_session = session_id.clone();
@@ -292,6 +293,10 @@ impl Panel {
                         {"type":"markdown", "text":"**Updated context**\n\nThe managed plan now includes point-in-time recovery."},
                         {"type":"progress", "label":"Evaluation complete", "value":1.0}
                     ]});
+                }
+                if form {
+                    event["revision"] = 0.into();
+                    event["body"] = ask_fixtures::form_body();
                 }
                 if applet {
                     crate::applet_runtime::get(cx).sync_agent("screenshot-fixture", &ask_fixtures::applet("screenshot-fixture"));

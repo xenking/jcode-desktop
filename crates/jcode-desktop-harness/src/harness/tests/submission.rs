@@ -703,6 +703,7 @@ mod socket_tests {
     fn ask_response_reaches_socket_with_all_fields_and_waits_for_ack() {
         let worker = Worker::new(|_| vec![]);
         let response = jcode_sdk::AskResponse {
+            fields: None,
             revision: None,
             answers: Some(vec![jcode_sdk::AskAnswer {
                 selected: vec!["B".into()],

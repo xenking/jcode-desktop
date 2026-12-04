@@ -348,7 +348,7 @@ fn live_ask_survives_open_completion_and_replaces_the_rendered_revision(
         panel.apply(&snapshot(1, "New layout"), cx);
         panel.apply(&snapshot(0, "Delayed old layout"), cx);
         let card = panel.ask_card.as_ref().unwrap();
-        assert!(card.chosen[0].is_empty(), "a changed revision needs a new choice");
+        assert_eq!(card.chosen[0], vec![0], "a context-only update keeps the existing choice");
         assert_eq!(card.revision, Some(1));
     });
     vcx.run_until_parked();
@@ -360,6 +360,97 @@ fn live_ask_survives_open_completion_and_replaces_the_rendered_revision(
         assert!(panel.items.iter().any(|item| matches!(item, Item::SwarmWorkerNotice(reason) if reason == "Decision no longer needed.")));
     });
     assert!(commands.try_iter().any(|command| matches!(command, Command::AskResponse { response, .. } if response.revision == Some(1))));
+}
+
+#[gpui::test]
+fn native_form_types_clicks_and_submits_latest_revision(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        workspace.set_test_bridge(bridge);
+        workspace.push_test_panel("session-a", cx);
+        workspace
+    });
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, gpui::size(px(1120.), px(1400.)));
+    let panel = workspace.read_with(vcx, |w, _| w.test_panel(0)).unwrap();
+    let snapshot = |revision, text: &str| {
+        let mut body: serde_json::Value =
+            serde_json::from_str(include_str!("ask_form_fixture.json")).unwrap();
+        body["children"][0]["text"] = text.into();
+        serde_json::from_value::<ApiEvent>(serde_json::json!({
+            "ev":"ask_request", "session_id":"session-a", "request_id":"ask-native-form", "tool_call_id":"form",
+            "questions":[], "revision":revision, "body":body,
+        })).unwrap()
+    };
+    panel.update(vcx, |panel, cx| {
+        panel.test_settled_conversation(1, cx);
+        panel.apply(&snapshot(0, "## Preview"), cx);
+    });
+    vcx.run_until_parked();
+    let click = |vcx: &mut gpui::VisualTestContext, selector: &'static str| {
+        let point = vcx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} not painted"))
+            .center();
+        vcx.simulate_click(point, gpui::Modifiers::default());
+        vcx.run_until_parked();
+    };
+    click(vcx, "applet-field-name");
+    vcx.simulate_input("Preview");
+    vcx.run_until_parked();
+    panel.update(vcx, |panel, cx| {
+        panel.apply(&snapshot(1, "## Updated preview"), cx)
+    });
+    vcx.run_until_parked();
+    vcx.simulate_input(" build");
+    vcx.run_until_parked();
+    click(vcx, "applet-field-notes");
+    vcx.simulate_input("Line one");
+    vcx.simulate_keystrokes("shift-enter");
+    vcx.simulate_input("Line two");
+    vcx.run_until_parked();
+    click(vcx, "applet-field-replicas");
+    vcx.simulate_keystrokes("backspace");
+    vcx.simulate_input("3");
+    vcx.run_until_parked();
+    for selector in [
+        "applet-field-strategy-option-1",
+        "applet-field-checks-option-1",
+        "applet-field-notify",
+        "applet-field-region",
+        "applet-field-region-option-2",
+        "ask-submit",
+    ] {
+        click(vcx, selector);
+    }
+    let (request, response) = commands
+        .try_iter()
+        .find_map(|command| match command {
+            Command::AskResponse {
+                request_id,
+                response,
+                ..
+            } => Some((request_id, response)),
+            _ => None,
+        })
+        .expect("native submit should send the answer");
+    assert_eq!(request, "ask-native-form");
+    assert_eq!(response.revision, Some(1));
+    assert_eq!(
+        serde_json::to_value(response).unwrap()["fields"],
+        serde_json::json!({
+            "name":"Preview build", "notes":"Line one\nLine two", "replicas":3,
+            "strategy":"replace", "checks":["lint","test"], "notify":true, "region":"eu",
+        })
+    );
+    panel.update(vcx, |panel, cx| {
+        settle_test_ask(panel, &request, Ok(()), cx)
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("ask-card").is_none());
 }
 
 #[gpui::test]

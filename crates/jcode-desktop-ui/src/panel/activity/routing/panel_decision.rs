@@ -15,6 +15,31 @@ fn questions(
     error: Option<&str>,
 ) -> Vec<DecisionQuestion> {
     if let Some(record) = ask.filter(|record| !record.declined()) {
+        if record.questions.is_empty()
+            && let Some(fields) = &record.response.fields
+        {
+            if fields.is_empty() {
+                return vec![DecisionQuestion {
+                    title: "Form submitted".into(),
+                    answer: "No fields filled".into(),
+                }];
+            }
+            return fields
+                .iter()
+                .map(|(id, value)| DecisionQuestion {
+                    title: id.clone(),
+                    answer: match value {
+                        serde_json::Value::String(text) => text.clone(),
+                        serde_json::Value::Array(items) => items
+                            .iter()
+                            .map(|item| item.as_str().unwrap_or_default())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        value => value.to_string(),
+                    },
+                })
+                .collect();
+        }
         let answers = record.response.answers.as_deref().unwrap_or_default();
         let skipped = AskAnswer::default();
         return record
@@ -317,6 +342,7 @@ mod tests {
                 question("When?", &["Now", "Later"]),
             ],
             AskResponse {
+                fields: None,
                 revision: None,
                 answers: Some(vec![first, second]),
             },
@@ -373,6 +399,7 @@ mod tests {
         let skipped = AskRecord::new(
             vec![question("Which?", &["A", "B"])],
             AskResponse {
+                fields: None,
                 revision: None,
                 answers: Some(vec![AskAnswer::default()]),
             },
