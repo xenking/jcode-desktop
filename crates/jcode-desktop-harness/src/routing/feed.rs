@@ -81,7 +81,12 @@ impl Feed {
     /// Start `tx` on its views: the fixture offline, else the shared poller.
     fn start(tx: Sender<RoutingView>) {
         if crate::platform::screenshot_mode() {
-            let _ = tx.send(fixture());
+            let name = std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").unwrap_or_default();
+            let _ = tx.send(if name.starts_with("routing-panel") {
+                panel_fixture()
+            } else {
+                fixture()
+            });
         } else {
             shared_poller().subscribe(tx);
         }
@@ -231,6 +236,43 @@ pub fn fixture() -> RoutingView {
                 ),
             ],
         }],
+    }
+}
+
+/// Two claude logins for the routing panel's offline screenshots: a serving
+/// account with a real quota reading, and the account that takes over.
+pub fn panel_fixture() -> RoutingView {
+    use jcode_session_types::routing::{RoutingAccountView, RoutingWindowView};
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |now| now.as_secs() as i64);
+    let account =
+        |id: &str, icon: &str, priority: u32, used: f64, resets_in: i64| RoutingAccountView {
+            id: id.into(),
+            icon: Some(icon.into()),
+            kind: "subscription".into(),
+            priority: Some(priority),
+            class_priority: Default::default(),
+            models: Vec::new(),
+            egress: None,
+            on_limit: "switch".into(),
+            windows: vec![RoutingWindowView {
+                window: "5h".into(),
+                unit: "percent".into(),
+                used,
+                limit: None,
+                resets_at: Some(now + resets_in),
+                model_class: None,
+            }],
+        };
+    RoutingView {
+        mode: "auto".into(),
+        paid: "off".into(),
+        accounts: vec![
+            account("claude:claude-fox", "🦊", 1, 72.0, 9_000),
+            account("claude:claude-otter", "🦦", 2, 41.0, 15_000),
+        ],
+        ..RoutingView::default()
     }
 }
 

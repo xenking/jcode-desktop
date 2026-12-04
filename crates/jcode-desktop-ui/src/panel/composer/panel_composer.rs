@@ -348,7 +348,7 @@ impl Panel {
             .flex_col()
             .children(self.render_context_usage(cx))
             .children(self.render_swarm_list(window, cx))
-            .children(self.render_routing_popover(cx))
+            .children(self.render_routing_panel(cx))
             .children(strips)
             .children(self.render_egress_wait(cx))
             .children(ask)
@@ -408,13 +408,42 @@ impl Panel {
             .items_center()
             .gap_1()
             .min_w_0()
-            .overflow_hidden()
             .whitespace_nowrap()
             .children(account_icon.map(|icon| {
+                // The serving account's icon is the routing entry point: it
+                // opens the routing panel and carries any pending alert.
+                let alert = self
+                    .routing_chip
+                    .as_ref()
+                    .is_some_and(crate::routing::RoutingChip::is_alert);
                 div()
+                    .id("panel-model-account-icon")
                     .debug_selector(|| "panel-model-account-icon".into())
+                    .relative()
                     .flex_none()
+                    .cursor_pointer()
+                    .children(crate::fixture_control_targets::marker(
+                        || "panel-model-account-icon".into(),
+                        {
+                            let session = self.session_id.clone();
+                            move || Some(session.clone())
+                        },
+                    ))
                     .child(icon)
+                    .children(alert.then(|| {
+                        div()
+                            .debug_selector(|| "panel-model-account-badge".into())
+                            .absolute()
+                            .top(px(-6.))
+                            .right(px(-5.))
+                            .text_size(px(9.))
+                            .text_color(Theme::global().WARN)
+                            .child("⚠")
+                    }))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.toggle_routing_panel(window, cx);
+                    }))
             }))
             .child(
                 div()

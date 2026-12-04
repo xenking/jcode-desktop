@@ -153,6 +153,7 @@ impl Workspace {
                         if workspace.routing_view.as_ref() != Some(&view) {
                             workspace.routing_view = Some(view);
                             workspace.accounts_layout_pending = true;
+                            workspace.sync_panel_routing_views(cx);
                             cx.notify();
                         }
                     });
@@ -782,6 +783,7 @@ impl Workspace {
                 // The routing section below the logins: labelled API keys with
                 // their icons, and budgets.
                 workspace.routing_view = Some(crate::routing::feed::fixture());
+                workspace.sync_panel_routing_views(cx);
                 // Past the end: the list clamps it, so the routing rows show.
                 workspace
                     .accounts_scroll
@@ -1102,8 +1104,13 @@ impl Workspace {
 
     /// Seed the routing view for tests, bypassing the runtime.
     #[cfg(test)]
-    pub fn set_test_routing_view(&mut self, view: jcode_session_types::routing::RoutingView) {
-        self.routing_view = Some(view);
+    pub fn set_test_routing_view(
+        &mut self,
+        view: jcode_session_types::routing::RoutingView,
+        cx: &mut Context<Self>,
+    ) {
+        self.routing_view = Some(view.clone());
+        self.sync_panel_routing_views(cx);
     }
 
     /// Seed accounts for tests, bypassing the CLI.

@@ -670,6 +670,11 @@ impl PromptInput {
         }
     }
 
+    /// The account the session runs on, as the picker resolved it.
+    pub(crate) fn current_account(&self) -> Option<&str> {
+        self.current_account.as_deref()
+    }
+
     /// The picker spec of the serving model. A model several accounts offer
     /// resolves to the route of the account the session runs on.
     pub(super) fn current_model_spec(&self) -> Option<String> {

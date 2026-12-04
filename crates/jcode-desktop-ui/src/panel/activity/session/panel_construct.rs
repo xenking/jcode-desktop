@@ -379,6 +379,66 @@ impl Panel {
                 }
             });
         }
+        if crate::harness::screenshot_mode()
+            && matches!(
+                fixture.as_deref(),
+                Some("routing-panel" | "routing-panel-alert")
+            )
+        {
+            let panel = cx.weak_entity();
+            let alert = fixture.as_deref() == Some("routing-panel-alert");
+            cx.defer(move |cx| {
+                let _ = panel.update(cx, |panel, cx| {
+                    panel.set_routing_view(Some(crate::routing::feed::panel_fixture()), cx);
+                    let runtime = serde_json::json!({
+                        "ev": "runtime_info", "session_id": "screenshot-fixture",
+                        "provider": "Anthropic", "model": "claude-opus-4-8",
+                        "account_label": "claude-fox", "auth_method": "oauth",
+                        "routes": [
+                            {
+                                "account": "claude:claude-fox", "icon": "🦊",
+                                "model": "claude-opus-4-8", "provider": "Anthropic",
+                                "api_method": "claude-oauth@claude-fox", "available": true,
+                                "detail": ""
+                            },
+                            {
+                                "account": "claude:claude-otter", "icon": "🦦",
+                                "model": "claude-opus-4-8", "provider": "Anthropic",
+                                "api_method": "claude-oauth@claude-otter", "available": true,
+                                "detail": ""
+                            }
+                        ],
+                    });
+                    if let Ok(event) = serde_json::from_value::<ApiEvent>(runtime) {
+                        panel.apply(&event, cx);
+                    }
+                    // A moved session opens on the panel's Why; an idle one just
+                    // shows the icon the panel hangs off.
+                    let decisions = if alert {
+                        vec![
+                            ("claude:claude-otter", "priority 2"),
+                            (
+                                "claude:claude-fox",
+                                "claude-fox resets sooner and its room would be lost",
+                            ),
+                        ]
+                    } else {
+                        vec![("claude:claude-fox", "priority 1")]
+                    };
+                    for (account, reason) in decisions {
+                        let event = serde_json::json!({
+                            "ev": "routing_decision", "session_id": "screenshot-fixture",
+                            "account": account, "reason": reason,
+                            "warnings": if alert { vec!["5h window at 72%"] } else { Vec::new() },
+                            "pending": null,
+                        });
+                        if let Ok(event) = serde_json::from_value::<ApiEvent>(event) {
+                            panel.apply(&event, cx);
+                        }
+                    }
+                });
+            });
+        }
         if crate::harness::screenshot_mode() && fixture.as_deref() == Some("mode-picker") {
             let panel = cx.weak_entity();
             cx.defer(move |cx| {
@@ -534,6 +594,9 @@ impl Panel {
             },
             pending_approval: None,
             routing_chip: None,
+            routing_view: None,
+            routing_pending: None,
+            auto_switch: true,
             routing_popover: None,
             routing_popover_focus: cx.focus_handle(),
             routing_trigger_focus: cx.focus_handle(),

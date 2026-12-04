@@ -95,8 +95,9 @@ impl Panel {
                 account,
                 reason,
                 warnings,
+                pending,
                 ..
-            } => self.routing_decision(account, reason, warnings, cx),
+            } => self.routing_decision(account, reason, warnings, pending.as_deref(), cx),
             ApiEvent::RoutingGate {
                 gate_id,
                 reason,

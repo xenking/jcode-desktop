@@ -65,6 +65,9 @@ impl Workspace {
         let is_startup = session_id == Panel::STARTUP_SESSION_ID;
         let panel = cx.new(|cx| Panel::new(session_id.clone(), title, working_dir, bridge, cx));
         Self::wire_session_panel(&panel, cx);
+        if let Some(view) = self.routing_view.clone() {
+            panel.update(cx, |panel, cx| panel.set_routing_view(Some(view), cx));
+        }
         if !Panel::is_pending_session_id(&session_id) {
             panel.update(cx, |panel, cx| panel.prefetch_persisted_history(cx));
             self.bridge.send(Command::Watch { session_id });
@@ -127,6 +130,16 @@ impl Workspace {
             crate::sounds::play(crate::sounds::Cue::PanelOpen, cx);
         }
         insert_at
+    }
+
+    /// Give every panel the runtime's routing configuration, which the routing
+    /// panel reads for the serving account's account and its successors.
+    pub(super) fn sync_panel_routing_views(&mut self, cx: &mut Context<Self>) {
+        let view = self.routing_view.clone();
+        for slot in self.slots.iter().filter(|slot| !slot.closing) {
+            slot.panel
+                .update_chat(cx, |panel, cx| panel.set_routing_view(view.clone(), cx));
+        }
     }
 
     /// Push each coordinator panel its swarm workers for the composer

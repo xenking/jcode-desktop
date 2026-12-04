@@ -131,6 +131,15 @@ fn window_row(window: &RoutingWindowView, now_unix: i64) -> BarRow {
     }
 }
 
+/// One account's usage windows, as the accounts sidebar and the routing panel
+/// both draw them: a caption with the reading and reset over the same bar.
+pub fn account_windows(windows: &[RoutingWindowView], now_unix: i64) -> Vec<BarRow> {
+    windows
+        .iter()
+        .map(|window| window_row(window, now_unix))
+        .collect()
+}
+
 fn budget_row(budget: &RoutingBudgetView) -> BudgetRow {
     let window = match budget.window.as_str() {
         "calendar-month" => "month",

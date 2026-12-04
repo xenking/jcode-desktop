@@ -551,11 +551,12 @@ fn after_a_move_the_chip_opens_a_short_popover_and_goes_once_it_was_seen(
 ) {
     let (panel, vcx, commands) = panel_with_bridge(cx);
     panel.update(vcx, |panel, cx| {
+        panel.set_routing_view(Some(super::popover_tests::two_account_view()), cx);
         panel.apply(&decision("claude:claude-otter", &[], None), cx);
         panel.apply(&decision("claude:claude-fox", &[], None), cx);
     });
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("routing-popover").is_none());
+    assert!(vcx.debug_bounds("routing-panel").is_none());
 
     let chip = vcx
         .debug_bounds("composer-routing-chip")
@@ -568,8 +569,8 @@ fn after_a_move_the_chip_opens_a_short_popover_and_goes_once_it_was_seen(
             .all(|command| !matches!(command, Bridge::RoutingIntent { .. })),
         "the popover needs no status table"
     );
-    assert!(vcx.debug_bounds("routing-popover").is_some());
-    assert!(vcx.debug_bounds("routing-popover-manage").is_some());
+    assert!(vcx.debug_bounds("routing-panel").is_some());
+    assert!(vcx.debug_bounds("routing-panel-manage").is_some());
     panel.read_with(vcx, |panel, _| {
         let rows = panel
             .routing_popover
@@ -593,7 +594,7 @@ fn after_a_move_the_chip_opens_a_short_popover_and_goes_once_it_was_seen(
     vcx.simulate_click(chip.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     assert!(
-        vcx.debug_bounds("routing-popover").is_none(),
+        vcx.debug_bounds("routing-panel").is_none(),
         "a second click closes it"
     );
     assert!(
@@ -651,12 +652,14 @@ fn a_local_session_has_no_idle_serving_account_pill(cx: &mut gpui::TestAppContex
                     {
                         "account": "claude:claude-otter", "icon": "🦦",
                         "model": "claude-opus-4-8", "provider": "Anthropic",
-                        "api_method": "claude-oauth@claude-otter", "available": true
+                        "api_method": "claude-oauth@claude-otter", "available": true,
+                        "detail": ""
                     },
                     {
                         "account": "claude:claude-fox", "icon": "🦊",
                         "model": "claude-opus-4-8", "provider": "Anthropic",
-                        "api_method": "claude-oauth@claude-fox", "available": true
+                        "api_method": "claude-oauth@claude-fox", "available": true,
+                        "detail": ""
                     }
                 ],
             })),
@@ -672,5 +675,155 @@ fn a_local_session_has_no_idle_serving_account_pill(cx: &mut gpui::TestAppContex
     assert!(
         vcx.debug_bounds("composer-serving-account").is_none(),
         "no idle pill repeating the icon"
+    );
+}
+
+/// A session on claude-fox with two claude logins and the account icons the
+/// runtime sends when a provider has several: the model chip leads with the
+/// icon, which is the routing panel's entry point.
+fn routed_panel<'a>(cx: &'a mut gpui::TestAppContext, reason: &str) -> Harness<'a> {
+    let (panel, vcx, commands) = panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.set_routing_view(Some(super::popover_tests::two_account_view()), cx);
+        panel.apply(
+            &event(serde_json::json!({
+                "ev": "runtime_info", "session_id": "session-a",
+                "provider": "Anthropic", "model": "claude-opus-4-8",
+                "account_label": "claude-fox", "auth_method": "oauth",
+                "routes": [
+                    {
+                        "account": "claude:claude-otter", "icon": "🦦",
+                        "model": "claude-opus-4-8", "provider": "Anthropic",
+                        "api_method": "claude-oauth@claude-otter", "available": true,
+                        "detail": ""
+                    },
+                    {
+                        "account": "claude:claude-fox", "icon": "🦊",
+                        "model": "claude-opus-4-8", "provider": "Anthropic",
+                        "api_method": "claude-oauth@claude-fox", "available": true,
+                        "detail": ""
+                    }
+                ],
+            })),
+            cx,
+        );
+        panel.apply(
+            &event(serde_json::json!({
+                "ev": "routing_decision", "session_id": "session-a",
+                "account": "claude:claude-fox", "reason": reason,
+                "warnings": [], "pending": null,
+            })),
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    (panel, vcx, commands)
+}
+
+fn intents(commands: &std::sync::mpsc::Receiver<Bridge>) -> Vec<RoutingIntentAction> {
+    commands
+        .try_iter()
+        .filter_map(|command| match command {
+            Bridge::RoutingIntent { session_id, action } if session_id == "session-a" => {
+                Some(action)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[gpui::test]
+fn the_model_chips_account_icon_opens_the_routing_panel(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _commands) = routed_panel(cx, "priority 1");
+    let icon = vcx
+        .debug_bounds("panel-model-account-icon")
+        .expect("the serving account's icon");
+    vcx.simulate_click(icon.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-panel").is_some(),
+        "the icon opens the routing panel"
+    );
+    assert!(
+        vcx.debug_bounds("routing-panel-now").is_some(),
+        "the panel names the serving account"
+    );
+    assert!(
+        panel.read_with(vcx, |panel, _| panel.picker_search.is_none()),
+        "the model picker stays closed"
+    );
+}
+
+#[gpui::test]
+fn each_routing_control_dispatches_its_command(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, commands) = routed_panel(cx, "priority 1");
+    let icon = vcx.debug_bounds("panel-model-account-icon").unwrap();
+    vcx.simulate_click(icon.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+
+    let choice = vcx
+        .debug_bounds("routing-panel-choice-1")
+        .expect("the second account in auto-switch order");
+    vcx.simulate_click(choice.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(
+        intents(&commands),
+        vec![RoutingIntentAction::Pin {
+            account: Some("claude:claude-otter".into())
+        }],
+        "a choice pins the session to that account"
+    );
+
+    let auto = vcx.debug_bounds("routing-panel-auto").expect("auto pill");
+    assert!(panel.read_with(vcx, |panel, _| panel.auto_switch));
+    vcx.simulate_click(auto.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        panel.read_with(vcx, |panel, _| !panel.auto_switch),
+        "the auto-switch pill flips the setting"
+    );
+    assert!(
+        intents(&commands).is_empty(),
+        "auto-switch is a local pool setting, not a routing intent"
+    );
+
+    let seen = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let counter = seen.clone();
+    vcx.update(|_, cx| {
+        cx.on_action(move |_: &crate::ui_actions::OpenAccounts, _| {
+            counter.set(counter.get() + 1);
+        });
+    });
+    let manage = vcx
+        .debug_bounds("routing-panel-manage")
+        .expect("manage pill");
+    vcx.simulate_click(manage.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(seen.get(), 1, "Manage accounts opens the accounts page");
+    assert!(
+        panel.read_with(vcx, |panel, _| panel.routing_popover.is_none()),
+        "the panel closes behind it"
+    );
+}
+
+#[gpui::test]
+fn the_panel_releases_a_pin_back_to_auto(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, commands) = routed_panel(cx, "pinned to claude:claude-fox");
+    let icon = vcx.debug_bounds("panel-model-account-icon").unwrap();
+    vcx.simulate_click(icon.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-panel-now-reason").is_some(),
+        "the panel says why the session is on this account"
+    );
+    let release = vcx
+        .debug_bounds("routing-panel-release")
+        .expect("a pinned session can go back to auto");
+    vcx.simulate_click(release.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(
+        intents(&commands),
+        vec![RoutingIntentAction::Pin { account: None }],
+        "releasing the pin clears it"
     );
 }

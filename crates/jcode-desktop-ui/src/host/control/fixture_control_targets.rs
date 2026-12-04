@@ -187,6 +187,9 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         )
         || selector.starts_with("routing-gate-row-")
         || selector == "routing-chip"
+        // The account icon and the routing panel's controls.
+        || selector == "panel-model-account-icon"
+        || selector.starts_with("routing-panel-")
         || selector.starts_with("status-worker:")
         || selector.starts_with("background-job:")
         || selector.starts_with("agent-message:")

@@ -1263,7 +1263,7 @@ fn accounts_oauth_history_renders_named_periods_and_unavailable_state(
                 ..template.clone()
             })
             .collect();
-        w.set_test_routing_view(view);
+        w.set_test_routing_view(view, cx);
         cx.notify();
     });
     vcx.run_until_parked();

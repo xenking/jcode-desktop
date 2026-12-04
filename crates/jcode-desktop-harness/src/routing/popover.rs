@@ -40,6 +40,11 @@ impl RoutingPopover {
         self.reply = Some(reply);
     }
 
+    /// Whether the daemon's answer to an `/acct` command is what to show.
+    pub fn has_reply(&self) -> bool {
+        self.reply.is_some()
+    }
+
     pub fn rows(&self, chip: Option<&RoutingChip>) -> Vec<Row> {
         match &self.reply {
             Some(Ok(text)) => text
