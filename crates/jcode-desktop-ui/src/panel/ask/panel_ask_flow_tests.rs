@@ -390,42 +390,14 @@ fn native_form_types_clicks_and_submits_latest_revision(cx: &mut gpui::TestAppCo
         panel.apply(&snapshot(0, "## Preview"), cx);
     });
     vcx.run_until_parked();
-    let click = |vcx: &mut gpui::VisualTestContext, selector: &'static str| {
-        let point = vcx
-            .debug_bounds(selector)
-            .unwrap_or_else(|| panic!("{selector} not painted"))
-            .center();
-        vcx.simulate_click(point, gpui::Modifiers::default());
-        vcx.run_until_parked();
-    };
-    click(vcx, "applet-field-name");
+    click_form(vcx, "applet-field-name");
     vcx.simulate_input("Preview");
     vcx.run_until_parked();
     panel.update(vcx, |panel, cx| {
         panel.apply(&snapshot(1, "## Updated preview"), cx)
     });
     vcx.run_until_parked();
-    vcx.simulate_input(" build");
-    vcx.run_until_parked();
-    click(vcx, "applet-field-notes");
-    vcx.simulate_input("Line one");
-    vcx.simulate_keystrokes("shift-enter");
-    vcx.simulate_input("Line two");
-    vcx.run_until_parked();
-    click(vcx, "applet-field-replicas");
-    vcx.simulate_keystrokes("backspace");
-    vcx.simulate_input("3");
-    vcx.run_until_parked();
-    for selector in [
-        "applet-field-strategy-option-1",
-        "applet-field-checks-option-1",
-        "applet-field-notify",
-        "applet-field-region",
-        "applet-field-region-option-2",
-        "ask-submit",
-    ] {
-        click(vcx, selector);
-    }
+    complete_and_submit_form(vcx);
     let (request, response) = commands
         .try_iter()
         .find_map(|command| match command {
@@ -451,6 +423,147 @@ fn native_form_types_clicks_and_submits_latest_revision(cx: &mut gpui::TestAppCo
     });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("ask-card").is_none());
+}
+
+fn click_form(vcx: &mut gpui::VisualTestContext, selector: &'static str) {
+    let point = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} not painted"))
+        .center();
+    vcx.simulate_click(point, gpui::Modifiers::default());
+    vcx.run_until_parked();
+}
+
+fn complete_and_submit_form(vcx: &mut gpui::VisualTestContext) {
+    vcx.simulate_input(" build");
+    vcx.run_until_parked();
+    click_form(vcx, "applet-field-notes");
+    vcx.simulate_input("Line one");
+    vcx.simulate_keystrokes("shift-enter");
+    vcx.simulate_input("Line two");
+    vcx.run_until_parked();
+    click_form(vcx, "applet-field-replicas");
+    vcx.simulate_keystrokes("backspace");
+    vcx.simulate_input("3");
+    vcx.run_until_parked();
+    for selector in [
+        "applet-field-strategy-option-1",
+        "applet-field-checks-option-1",
+        "applet-field-notify",
+        "applet-field-region",
+    ] {
+        click_form(vcx, selector);
+    }
+    let option = "applet-field-region-option-2";
+    let option_y = vcx.debug_bounds(option).unwrap().center().y;
+    let footer = vcx.debug_bounds("ask-reply-row").unwrap();
+    if option_y >= footer.top() {
+        let position = footer.center();
+        vcx.simulate_mouse_move(position, None, gpui::Modifiers::default());
+        vcx.simulate_event(gpui::ScrollWheelEvent {
+            position,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(
+                px(0.),
+                footer.top() - option_y - px(16.),
+            )),
+            modifiers: gpui::Modifiers::default(),
+            touch_phase: gpui::TouchPhase::Started,
+        });
+        vcx.run_until_parked();
+    }
+    assert!(vcx.debug_bounds(option).unwrap().center().y < footer.top());
+    click_form(vcx, option);
+    click_form(vcx, "ask-submit");
+}
+
+#[gpui::test]
+#[ignore = "requires the isolated daemon from accept_ask_multi_client.py"]
+fn native_form_live_daemon(cx: &mut gpui::TestAppContext) {
+    use std::time::{Duration, Instant};
+
+    use crate::harness::Update;
+
+    let socket =
+        crate::harness::controlled_runtime_socket().expect("private test runtime required");
+    let home = socket.parent().unwrap();
+    let session_id = std::fs::read_to_string(home.join("native-session")).unwrap();
+    cx.update(crate::bind_workspace_keys);
+    let bridge = crate::harness::spawn();
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        workspace.set_test_bridge(bridge.clone());
+        workspace.push_test_panel(&session_id, cx);
+        workspace
+    });
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, gpui::size(px(1120.), px(1400.)));
+    let panel = workspace.read_with(vcx, |w, _| w.test_panel(0)).unwrap();
+    panel.update(vcx, |panel, cx| panel.test_settled_conversation(1, cx));
+    bridge.send(Command::Watch { session_id });
+
+    let mut acknowledged = false;
+    let mut pump = |vcx: &mut gpui::VisualTestContext| {
+        for update in bridge.drain_up_to(128) {
+            // Only dispatch the ask lifecycle. Model and connection updates run
+            // context-meter RPCs that wake the deterministic GPUI test scheduler
+            // from real worker threads.
+            match &update {
+                Update::AskResponseSettled { result, .. } => {
+                    assert!(result.is_ok(), "native answer rejected: {result:?}");
+                    acknowledged = true;
+                }
+                Update::AskAttachment { .. }
+                | Update::Event {
+                    event: ApiEvent::AskRequest { .. } | ApiEvent::AskClosed { .. },
+                    ..
+                } => {}
+                _ => continue,
+            }
+            workspace.update(vcx, |workspace, cx| {
+                workspace.apply(update, cx);
+                cx.notify();
+            });
+        }
+        vcx.run_until_parked();
+        acknowledged
+    };
+    let mut wait_for_revision = |vcx: &mut gpui::VisualTestContext, revision| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            pump(vcx);
+            if panel.read_with(vcx, |panel, _| {
+                panel.ask_card.as_ref().and_then(|card| card.revision) == Some(revision)
+            }) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no native form at revision {revision}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+
+    wait_for_revision(vcx, 0);
+    click_form(vcx, "applet-field-name");
+    vcx.simulate_input("Preview");
+    vcx.run_until_parked();
+    std::fs::write(home.join("native-draft"), []).unwrap();
+    wait_for_revision(vcx, 1);
+    complete_and_submit_form(vcx);
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if pump(vcx) && vcx.debug_bounds("ask-card").is_none() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "native form did not acknowledge and close"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[gpui::test]
