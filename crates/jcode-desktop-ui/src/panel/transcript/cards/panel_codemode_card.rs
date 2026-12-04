@@ -69,11 +69,11 @@ impl Panel {
             None => report,
         };
         let error = separate_error(report, error);
+        let stored = body.starts_with("Result stored (")
+            || body.starts_with("console:\nResult stored (");
         let heading = if failed && error.is_none() {
             "Codemode error"
-        } else if body.starts_with("Result stored (")
-            || body.starts_with("console:\nResult stored (")
-        {
+        } else if stored {
             "Stored result"
         } else {
             "Result"
@@ -105,6 +105,8 @@ impl Panel {
                     self.codemode_section(
                         if failed && error.is_none() {
                             "codemode-error"
+                        } else if stored {
+                            "codemode-stored-result"
                         } else {
                             "codemode-result"
                         },
@@ -570,6 +572,23 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("swarm-codemode-provenance").is_some());
         assert!(vcx.debug_bounds("tool-icon-failed").is_some());
+
+        let mut stored = screenshot_history().pop().unwrap();
+        let stored_tool = stored.tool.as_mut().unwrap();
+        stored_tool.name = "exec".into();
+        let body = "result:\nResult stored (605000 bytes). Use read_result.\n";
+        let summary = stored_tool.codemode.as_mut().unwrap();
+        summary.status = CodemodeStatus::Success;
+        summary.report_body_bytes = Some(body.len());
+        stored.content = format!("{body}\n[2 tool calls, 0.1s]");
+        let (panel, vcx) = test_panel(cx);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(vec![stored], vec![], cx);
+            panel.toggle_line("fixture-codemode-multi", cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("codemode-stored-result").is_some());
+        assert!(vcx.debug_bounds("codemode-error").is_none());
     }
 
     #[gpui::test]
