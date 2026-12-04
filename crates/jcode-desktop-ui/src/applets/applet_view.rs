@@ -10,6 +10,7 @@ use crate::input::PromptInput;
 use crate::text_selection::{self, TextSelection};
 use crate::theme::Theme;
 use gpui::{prelude::*, *};
+use jcode_applet_types::form::FieldMode;
 use jcode_applet_types::{
     Document, ImageFit, ImageSource,
     view::{
@@ -18,6 +19,9 @@ use jcode_applet_types::{
 };
 use serde_json::Value;
 use std::{cell::RefCell, rc::Rc};
+
+#[path = "applet_view_choices.rs"]
+mod choices;
 
 /// User intents raised by rendered nodes.
 #[derive(Clone, Debug, PartialEq)]
@@ -190,7 +194,7 @@ fn node(
 ) -> AnyElement {
     let theme = Theme::global();
     let key = format!("{}:t:{path}", cx.scope);
-    match &node_ref.kind {
+    let element = match &node_ref.kind {
         NodeKind::Stack {
             direction,
             gap,
@@ -702,41 +706,48 @@ fn node(
             let emit = cx.emit.clone();
             let bind = bind.clone();
             let then = on_change.clone();
-            div()
-                .id(id(cx, path, node_ref))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .cursor_pointer()
-                .on_click(move |_, _, app| {
-                    app.stop_propagation();
-                    emit(
-                        ViewEvent::SetState {
-                            key: bind.clone(),
-                            value: Value::Bool(!on),
-                            then: then.clone(),
-                        },
-                        app,
-                    )
-                })
-                .child(
-                    div()
-                        .w(px(30.))
-                        .h(px(18.))
-                        .p(px(2.))
-                        .rounded_full()
-                        .flex()
-                        .when(on, |el| el.justify_end())
-                        .bg(if on {
-                            theme.ACCENT
-                        } else {
-                            theme.INLINE_CODE_BG
-                        })
-                        .child(div().size(px(14.)).rounded_full().bg(theme.PANEL_BG)),
+            let (label, selector) = node_ref.field.as_ref().map_or_else(
+                || (label.clone(), "applet-toggle".into()),
+                |field| (field_label(field), format!("applet-field-{bind}")),
+            );
+            crate::keyboard::button(
+                div()
+                    .id(id(cx, path, node_ref))
+                    .debug_selector(move || selector)
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .cursor_pointer(),
+            )
+            .on_click(move |_, _, app| {
+                app.stop_propagation();
+                emit(
+                    ViewEvent::SetState {
+                        key: bind.clone(),
+                        value: Value::Bool(!on),
+                        then: then.clone(),
+                    },
+                    app,
                 )
-                .child(div().text_size(px(13.)).child(label.clone()))
-                .into_any_element()
+            })
+            .child(
+                div()
+                    .w(px(30.))
+                    .h(px(18.))
+                    .p(px(2.))
+                    .rounded_full()
+                    .flex()
+                    .when(on, |el| el.justify_end())
+                    .bg(if on {
+                        theme.ACCENT
+                    } else {
+                        theme.INLINE_CODE_BG
+                    })
+                    .child(div().size(px(14.)).rounded_full().bg(theme.PANEL_BG)),
+            )
+            .child(div().text_size(px(13.)).child(label.clone()))
+            .into_any_element()
         }
         NodeKind::Input {
             bind,
@@ -754,37 +765,7 @@ fn node(
             window,
             app,
         ),
-        NodeKind::Select {
-            bind,
-            options,
-            on_change,
-        } => {
-            // A segmented pill row: every option is visible and one click away.
-            let selected = state_str(cx, bind);
-            let mut row = div().flex().flex_row().flex_wrap().gap_1();
-            for (index, option) in options.iter().enumerate() {
-                let emit = cx.emit.clone();
-                let bind = bind.clone();
-                let value = option.value.clone();
-                let then = on_change.clone();
-                row = row.child(segment(
-                    ElementId::Name(format!("{}:opt:{path}:{index}", cx.scope).into()),
-                    &option.label,
-                    option.value == selected,
-                    move |_, _, app| {
-                        emit(
-                            ViewEvent::SetState {
-                                key: bind.clone(),
-                                value: Value::String(value.clone()),
-                                then: then.clone(),
-                            },
-                            app,
-                        )
-                    },
-                ));
-            }
-            row.into_any_element()
-        }
+        NodeKind::Select { .. } => choices::render(cx, path, node_ref, window, app),
         NodeKind::List { children: kids } => div()
             .flex()
             .flex_col()
@@ -896,6 +877,36 @@ fn node(
                     .unwrap_or_else(|| format!("Unsupported applet element: {type_name}")),
             )
             .into_any_element(),
+    };
+    if let Some(field) = &node_ref.field
+        && matches!(
+            node_ref.kind,
+            NodeKind::Input { .. } | NodeKind::Select { .. }
+        )
+    {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .min_w_0()
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme.TEXT_DIM)
+                    .child(field_label(field)),
+            )
+            .child(element)
+            .into_any_element()
+    } else {
+        element
+    }
+}
+
+fn field_label(field: &jcode_applet_types::form::FieldProps) -> String {
+    if field.required {
+        format!("{} (required)", field.label)
+    } else {
+        field.label.clone()
     }
 }
 
@@ -1120,38 +1131,63 @@ fn text_input(
     app: &mut App,
 ) -> AnyElement {
     let theme = Theme::global();
-    let state_key = match &node_ref.key {
-        Some(key) => format!("{}:input:k:{key}", cx.scope),
-        None => format!("{}:input:{bind}:{path}", cx.scope),
+    let state_key = match (&node_ref.field, &node_ref.key) {
+        (Some(field), _) => {
+            let definition = serde_json::to_string(field).expect("field JSON");
+            format!(
+                "{}:input:field:{bind}:{multiline}:{}",
+                cx.scope,
+                stable_row(&definition)
+            )
+        }
+        (None, Some(key)) => format!("{}:input:k:{key}", cx.scope),
+        (None, None) => format!("{}:input:{bind}:{path}", cx.scope),
     };
-    let initial = state_str(cx, bind);
+    let number = node_ref
+        .field
+        .as_ref()
+        .is_some_and(|field| field.mode == FieldMode::Number);
+    let shown = || {
+        let value = cx.document.state.get(bind);
+        match value {
+            Some(Value::Number(number_value)) if number => number_value.to_string(),
+            Some(Value::String(text)) => text.clone(),
+            _ => String::new(),
+        }
+    };
+    let initial = shown();
     let emit = cx.emit.clone();
     let bind_owned = bind.to_owned();
     let placeholder = placeholder.to_owned();
+    let form_field = node_ref.field.is_some() && on_submit.is_none();
     let input = window.use_keyed_state(ElementId::Name(state_key.into()), app, move |_, icx| {
         let submit_emit = emit.clone();
         let submit_bind = bind_owned.clone();
         let change_emit = emit.clone();
         let change_bind = bind_owned.clone();
-        let mut input = PromptInput::new(icx, placeholder, move |text, _, _, app| {
-            // Deferred: the field is still mid-update when Enter fires.
-            let emit = submit_emit.clone();
-            let bind = submit_bind.clone();
-            let then = on_submit.clone();
-            app.defer(move |app| {
-                emit(
-                    ViewEvent::SetState {
-                        key: bind,
-                        value: Value::String(text),
-                        then,
-                    },
-                    app,
-                )
-            });
-        })
-        .without_command_completion()
-        .without_chrome()
-        .with_on_change(move |text, app| {
+        let editor = if form_field {
+            PromptInput::embedded_editor(icx, placeholder).text_only()
+        } else {
+            PromptInput::new(icx, placeholder, move |text, _, _, app| {
+                // Deferred: the field is still mid-update when Enter fires.
+                let emit = submit_emit.clone();
+                let bind = submit_bind.clone();
+                let then = on_submit.clone();
+                app.defer(move |app| {
+                    emit(
+                        ViewEvent::SetState {
+                            key: bind,
+                            value: Value::String(text),
+                            then,
+                        },
+                        app,
+                    )
+                });
+            })
+            .without_command_completion()
+            .without_chrome()
+        };
+        let mut input = editor.with_on_change(move |text, app| {
             let emit = change_emit.clone();
             let bind = change_bind.clone();
             let text = text.to_owned();
@@ -1172,12 +1208,17 @@ fn text_input(
         input
     });
     // Provider-driven resets (e.g. clearing a field after submit) flow back in.
-    let current = state_str(cx, bind);
+    let current = shown();
     if input.read(app).text() != current {
         input.update(app, |input, icx| input.set_content(current, icx));
     }
+    let selector = if node_ref.field.is_some() {
+        format!("applet-field-{bind}")
+    } else {
+        "applet-input".into()
+    };
     div()
-        .debug_selector(|| "applet-input".into())
+        .debug_selector(move || selector)
         .px_3()
         // The inner editor already carries its own vertical padding.
         .py(px(if multiline { 6. } else { 0. }))

@@ -566,7 +566,10 @@ impl PromptInput {
         self
     }
 
-    pub(crate) fn embedded_editor(cx: &mut Context<Self>, placeholder: &'static str) -> Self {
+    pub(crate) fn embedded_editor(
+        cx: &mut Context<Self>,
+        placeholder: impl Into<SharedString>,
+    ) -> Self {
         let mut editor = Self::new(cx, placeholder, |_, _, _, _| {})
             .without_command_completion()
             .without_chrome()
