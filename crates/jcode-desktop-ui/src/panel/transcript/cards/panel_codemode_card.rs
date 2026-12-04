@@ -71,6 +71,10 @@ impl Panel {
         let error = separate_error(report, error);
         let heading = if failed && error.is_none() {
             "Codemode error"
+        } else if body.starts_with("Result stored (")
+            || body.starts_with("console:\nResult stored (")
+        {
+            "Stored result"
         } else {
             "Result"
         };

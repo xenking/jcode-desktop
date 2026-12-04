@@ -56,7 +56,7 @@ pub(super) fn is_swarm(name: &str) -> bool {
 }
 
 pub(super) fn is_codemode(name: &str) -> bool {
-    name.trim_start_matches("functions.") == "codemode"
+    matches!(name.trim_start_matches("functions."), "codemode" | "exec")
 }
 
 pub(super) fn wrapper_failed(
