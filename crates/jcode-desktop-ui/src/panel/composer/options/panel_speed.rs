@@ -83,6 +83,7 @@ impl Panel {
                 match fixture {
                     "accounts" => self.open_picker_search(PickerKind::Model, cx),
                     "routing-popover" | "routing-warning" => {
+                        self.load_auto_switch();
                         self.routing_popover = Some(Default::default());
                         cx.notify();
                     }
