@@ -13,8 +13,9 @@ use super::chrome::{
 };
 use super::*;
 
-/// Gap between the input and the pill row below it.
-const PILL_GAP: f32 = 6.;
+/// Gap between the input and the pill row below it. The fork's 4pt; upstream's
+/// 6pt grew the composer by another 2pt for no visible gain.
+const PILL_GAP: f32 = 4.;
 /// Distance from the input's right edge to the in-box voice button.
 const VOICE_INSET: f32 = 8.;
 /// Height of the soft ramp above the floating composer.
