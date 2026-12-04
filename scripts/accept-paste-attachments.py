@@ -162,8 +162,10 @@ class Fixture(VERIFY.Instance):
         assert wire["content"] == compact and wire["attachments"] == attachments, wire
         assert captured.encode() == (PROSE + fenced(1, "javascript", JS) + BETWEEN
                                      + fenced(2, "markdown", MARKDOWN)).encode(), captured
+        session = {"session_id": self.target["session_id"]}
+
         def persisted_user():
-            history, = self.harness_requests([("get_history", {"session_id": self.target["session_id"]})])
+            _, history = self.harness_requests([("attach_session", session), ("get_history", session)])
             return next((message for message in history["messages"] if message.get("role") == "user"), None)
 
         user = self.runtime_wait(persisted_user, "persisted user attachment history")
