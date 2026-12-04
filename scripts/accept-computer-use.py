@@ -175,7 +175,7 @@ def baseline(run, peer):
     print(f"FAIL check_permissions {elapsed:.0f} ms {output['reason']} (baseline reproduced)", flush=True)
 
 
-def native_matrix(run, scope, fixture):
+def permissions_and_consent(run):
     status = run.check("check_permissions", "check_permissions", "ok")
     assert "Accessibility (input + AX control):" in status and "Screen Recording (screenshots/OCR):" in status, status
     guidance = run.check("setup", "setup", "ok")
@@ -202,7 +202,10 @@ def native_matrix(run, scope, fixture):
     assert "Running apps (" in apps, apps
     output = run.check("set_clipboard_dry_run", "set_clipboard", "ok", text="unused fixture value", dry_run=True)
     assert "no action taken" in output, output
+    return ax, screen
 
+
+def native_matrix(run, scope, fixture, ax, screen):
     ax_reason = "ok" if ax else "accessibility_permission_required"
     snap = run.check("observe_ax", "observe", ax_reason, view="ax", **scope)
     if ax:
@@ -220,12 +223,6 @@ def native_matrix(run, scope, fixture):
     wait = run.check("wait", "wait", ax_reason, predicate="exists", query="First input", timeout_ms=1000,
                      snapshot_id=finder.get("snapshot_id", "unused"))
     assert wait["matched"] == ax, wait
-    # An invalid snapshot exercises the native guard without sending input.
-    for verb, fields in (("set_value", {"value": "unused"}),
-                         ("type", {"text": "unused"}), ("menu_path", {"menu_path": ["File", "Unused"]})):
-        expected = "stale_ref" if ax else ax_reason
-        result = run.check(f"act_{verb}", "act", expected, verb=verb, snapshot_id="unused", element_ref="unused", **fields)
-        assert result["delivery"] == "not_sent", result
     assert COMPUTER.state(fixture) == ["first-original"]
     if ax:
         button = run.check("find_press_target", "find_element", "ok", query="Fixture button", **scope)
@@ -238,7 +235,6 @@ def native_matrix(run, scope, fixture):
     else:
         result = run.check("act_press", "act", ax_reason, verb="press", snapshot_id="unused", element_ref="unused")
         assert result["delivery"] == "not_sent", result
-    assert "Windows (" in run.check("list_windows", "list_windows", "ok")
     if not (ax and screen):
         print("LIMIT macOS denied the isolated binary permission; native effects requiring it were not attempted.", flush=True)
 
@@ -249,18 +245,33 @@ def candidate(run):
                                       input={"action": "check_permissions"}, **progress)
     assert denied.get("code") == "desktop_unavailable", denied
     print("PASS direct non-daemon caller rejected", flush=True)
+    ax, screen = permissions_and_consent(run)
+    # An invalid snapshot exercises the native guard without sending input.
+    for verb, fields in (("set_value", {"value": "unused"}),
+                         ("type", {"text": "unused"}), ("menu_path", {"menu_path": ["File", "Unused"]})):
+        expected = "stale_ref" if ax else "accessibility_permission_required"
+        result = run.check(f"act_{verb}", "act", expected, verb=verb, snapshot_id="unused", element_ref="unused", **fields)
+        assert result["delivery"] == "not_sent", result
+    assert "Windows (" in run.check("list_windows", "list_windows", "ok")
+    run.duplicate_desktop()
     fixture_source = Path(__file__).with_name("fixtures") / "computer-use.m"
     fixture_bin = run.profile / "ax-fixture"
     if shutil.disk_usage("/System/Volumes/Data").free <= 25 * (1 << 30):
         raise RuntimeError("25 GiB disk floor reached before building the scratch window fixture")
-    subprocess.run(["/usr/bin/clang", "-fobjc-arc", "-framework", "AppKit", fixture_source, "-o", fixture_bin],
+    subprocess.run(["/usr/bin/clang", "-fobjc-arc", "-framework", "AppKit", "-framework", "CoreGraphics",
+                    fixture_source, "-o", fixture_bin],
                    check=True, timeout=90, env=run.desktop_env)
+    aqua = subprocess.run([fixture_bin, "--check-aqua"], timeout=10, env=run.desktop_env)
+    if aqua.returncode == COMPUTER.BLOCKED:
+        print("LIMIT observe_ax, observe_image, find_element, wait, act_press: macOS GUI is locked or unavailable.", flush=True)
+        return COMPUTER.BLOCKED
+    aqua.check_returncode()
     with COMPUTER.child([fixture_bin], env=run.desktop_env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as fixture:
         window = int(COMPUTER.fixture_line(fixture))
         assert window > 0, window
         scope = {"app": f"pid:{fixture.pid}", "window_id": window}
-        native_matrix(run, scope, fixture)
-    run.duplicate_desktop()
+        native_matrix(run, scope, fixture, ax, screen)
+    return 0
 
 
 def main():
@@ -291,11 +302,12 @@ def main():
             run.runtime_wait(lambda: run.drive("state")["panel"]["title"] == CONSENT.TITLE, "session panel")
             if args.baseline:
                 baseline(run, run.paired())
+                return 0
             else:
-                candidate(run)
+                return candidate(run)
         finally:
             run.cleanup("computer-use acceptance finished")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

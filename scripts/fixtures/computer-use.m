@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
+#import <CoreGraphics/CoreGraphics.h>
 #include <stdio.h>
+#include <string.h>
 
 @interface Fixture : NSObject
 @property NSTextField *value;
@@ -12,8 +14,13 @@
 }
 @end
 
-int main(void) {
+int main(int argc, char **argv) {
     @autoreleasepool {
+        if (argc == 2 && strcmp(argv[1], "--check-aqua") == 0) {
+            NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+            return [session[@"kCGSessionLoginDoneKey"] boolValue] &&
+                   ![session[@"CGSSessionScreenIsLocked"] boolValue] ? 0 : 77;
+        }
         NSApplication *app = NSApplication.sharedApplication;
         [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(170, 150, 450, 180)
