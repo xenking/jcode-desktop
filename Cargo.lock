@@ -3616,7 +3616,6 @@ dependencies = [
  "jcode-config-types",
  "jcode-core",
  "jcode-gateway-types",
- "jcode-harness-api-server",
  "jcode-import-core",
  "jcode-logging",
  "jcode-memory-types",
@@ -3996,26 +3995,6 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "jcode-harness-api-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "jcode-build-meta",
- "jcode-build-support",
- "jcode-harness-api",
- "jcode-provider-metadata",
- "jcode-session-types",
- "jcode-todo-policy",
- "jcode-transport",
- "libc",
- "rusqlite",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]
