@@ -125,8 +125,7 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
     })
 }
 
-/// An MCP approval for `slack_post` on `xdev`, as the harness sends it: the
-/// prose fallback, the four options, and the typed approval the card renders.
+/// An MCP approval with the five choices available under annotation policy.
 fn approval(arguments: Value) -> Value {
     json!({
         "header": "MCP approval",
@@ -134,6 +133,7 @@ fn approval(arguments: Value) -> Value {
         "options": [
             option("Deny", "Do not run this call"),
             option("Allow once", "Run this one call only"),
+            option("Allow for this session", "Run uses of this tool in this session"),
             option("Always allow this tool", "Run it now; never ask again"),
             option("Always allow every tool on this server", "Run it now; never ask again"),
         ],
@@ -141,7 +141,7 @@ fn approval(arguments: Value) -> Value {
             "server": "xdev",
             "tool": "slack_post",
             "arguments": arguments,
-            "choices": ["deny", "allow_once", "always_allow_tool", "always_allow_server"],
+            "choices": ["deny", "allow_once", "allow_for_session", "always_allow_tool", "always_allow_server"],
         },
     })
 }
