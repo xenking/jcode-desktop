@@ -359,7 +359,7 @@ mod tests {
             let mut view = crate::routing::feed::fixture();
             view.accounts[0].id = "claude:claude-fox".into();
             view.accounts[0].icon = Some("🚀".into());
-            w.set_test_routing_view(view);
+            w.set_test_routing_view(view, cx);
             cx.notify();
         });
         vcx.run_until_parked();

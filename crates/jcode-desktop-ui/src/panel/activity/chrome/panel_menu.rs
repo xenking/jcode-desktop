@@ -52,7 +52,7 @@ impl Panel {
         } else if self.swarm_list_open {
             self.close_swarm_to_trigger(window, cx);
         } else if self.routing_popover.is_some() {
-            self.close_routing_popover(window, cx);
+            self.close_routing_panel(window, cx);
         } else if self.login.is_some() {
             self.close_login_picker(cx);
             self.focus_input(window, cx);

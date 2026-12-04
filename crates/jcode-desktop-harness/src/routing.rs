@@ -4,6 +4,7 @@
 
 pub mod feed;
 pub mod gate;
+pub mod panel;
 pub mod popover;
 pub mod rows;
 

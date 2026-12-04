@@ -25,12 +25,14 @@ impl Panel {
         account: &str,
         reason: &str,
         warnings: &[String],
+        pending: Option<&str>,
         cx: &mut Context<Self>,
     ) {
         let Some(chip) = RoutingChip::new(account.to_owned(), reason.to_owned(), warnings.to_vec())
         else {
             return;
         };
+        self.routing_pending = pending.map(str::to_owned);
         let mut chip = self.with_account_icons(chip, cx);
         let previous = self.routing_chip.as_ref();
         let left = previous
@@ -59,6 +61,18 @@ impl Panel {
         self.set_picker_serving_account(Some(chip.account.clone()), cx);
         if self.routing_chip.as_ref() != Some(&chip) {
             self.routing_chip = Some(chip);
+            cx.notify();
+        }
+    }
+
+    /// The workspace's latest routing view feeds every panel's routing panel.
+    pub(crate) fn set_routing_view(
+        &mut self,
+        view: Option<jcode_session_types::routing::RoutingView>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.routing_view != view {
+            self.routing_view = view;
             cx.notify();
         }
     }
@@ -351,113 +365,192 @@ impl Panel {
         cx.notify();
     }
 
-    /// The chip click: open the popover, or close it.
-    fn toggle_routing_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The account icon or the alert chip: open the routing panel, or close it.
+    pub(crate) fn toggle_routing_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.routing_popover.is_some() {
-            self.close_routing_popover(window, cx);
+            self.close_routing_panel(window, cx);
             return;
         }
         if self.picker_search.take().is_some() {
             self.model_picker_open = false;
         }
         self.swarm_list_open = false;
+        let offline =
+            self.preview_state.is_some() || cfg!(test) || crate::harness::screenshot_mode();
+        self.auto_switch =
+            offline || jcode_base::auth::account_pool::AccountPool::load().auto_switch();
         self.composer_popover_trigger = Some(self.routing_trigger_focus.clone());
         self.routing_popover = Some(RoutingPopover::default());
         window.focus(&self.routing_popover_focus, cx);
         cx.notify();
     }
 
-    pub(super) fn close_routing_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_routing_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.dismiss_composer_popover(&self.routing_popover_focus.clone(), false, window, cx);
         window.focus(&self.routing_trigger_focus, cx);
     }
 
-    /// The popover above the composer: a definite width so a long row wraps
-    /// onto more lines instead of being cut, and a scroll when it outgrows the window.
-    pub(super) fn render_routing_popover(
+    /// What the routing panel shows, or `None` before the runtime reports any
+    /// routing configuration.
+    pub(super) fn routing_panel(&self, cx: &App) -> Option<crate::routing::panel::RoutingPanel> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |now| now.as_secs() as i64);
+        let serving = self.serving_account_id(cx);
+        crate::routing::panel::RoutingPanel::new(
+            self.routing_view.as_ref(),
+            self.routing_chip.as_ref(),
+            self.routing_pending.as_deref(),
+            serving.as_deref(),
+            self.auto_switch,
+            now,
+        )
+    }
+
+    /// The account that serves this session: the daemon's decision, else what
+    /// the model picker resolved from the runtime's routes.
+    pub(super) fn serving_account_id(&self, cx: &App) -> Option<String> {
+        if let Some(chip) = &self.routing_chip {
+            return Some(chip.account.clone());
+        }
+        self.input.read(cx).current_account().map(str::to_owned)
+    }
+
+    /// Pin this session (and its children) to another account.
+    fn pin_routing_account(&mut self, account: &str, cx: &mut Context<Self>) {
+        self.send_routing_intent(
+            RoutingIntentAction::Pin {
+                account: Some(account.to_owned()),
+            },
+            cx,
+        );
+    }
+
+    /// Let automatic routing choose this session's account again.
+    fn release_routing_pin(&mut self, cx: &mut Context<Self>) {
+        self.send_routing_intent(RoutingIntentAction::Pin { account: None }, cx);
+    }
+
+    /// Turn automatic moves between accounts on or off for every session.
+    fn toggle_routing_auto_switch(&mut self, cx: &mut Context<Self>) {
+        let offline =
+            self.preview_state.is_some() || cfg!(test) || crate::harness::screenshot_mode();
+        self.auto_switch = !self.auto_switch;
+        if !offline {
+            let on = self.auto_switch;
+            cx.background_executor()
+                .spawn(async move {
+                    let mut pool = jcode_base::auth::account_pool::AccountPool::load();
+                    pool.manual = !on;
+                    if let Err(error) = pool.save() {
+                        eprintln!("[routing] could not save the auto-switch setting: {error}");
+                    }
+                })
+                .detach();
+        }
+        cx.notify();
+    }
+
+    /// The routing panel above the composer. It borrows the context popover's
+    /// container, typography and row rhythm, and the usage panel's per-window
+    /// bars, so routing never invents a second popover style.
+    pub(super) fn render_routing_panel(
         &mut self,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let popover = self.routing_popover.as_ref()?;
-        let chip = self
-            .routing_chip
-            .clone()
-            .map(|chip| self.with_account_icons(chip, cx));
-        let rows = popover.rows(chip.as_ref());
+        let reply = popover.rows(None);
+        let panel = self.routing_panel(cx);
         let theme = Theme::global();
         let owner = cx.weak_entity();
         let focus = self.routing_popover_focus.clone();
+        let mut sections: Vec<gpui::AnyElement> = Vec::new();
+        if popover.has_reply() {
+            sections.extend(routing_reply_block(reply, theme));
+        } else if let Some(panel) = &panel {
+            sections.push(routing_now_block(panel, theme));
+            sections.push(routing_next_block(panel, theme));
+            if panel.why.is_some() || !panel.warnings.is_empty() {
+                sections.push(
+                    div()
+                        .debug_selector(|| "routing-panel-why-section".into())
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(routing_heading("routing-panel-why-heading", "Why", theme))
+                        .children(panel.why.clone().map(|why| {
+                            div()
+                                .debug_selector(|| "routing-panel-why".into())
+                                .whitespace_normal()
+                                .text_size(px(12.))
+                                .text_color(theme.composer_secondary())
+                                .child(why)
+                        }))
+                        .children(panel.warnings.iter().enumerate().map(|(index, warning)| {
+                            div()
+                                .debug_selector(move || format!("routing-panel-warning-{index}"))
+                                .whitespace_normal()
+                                .text_size(px(12.))
+                                .text_color(theme.WARN)
+                                .child(format!("⚠ {warning}"))
+                        }))
+                        .into_any_element(),
+                );
+            }
+        } else {
+            sections.push(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme.composer_secondary())
+                    .child("Waiting for the runtime's routing settings.")
+                    .into_any_element(),
+            );
+        }
+        let controls = panel.as_ref().map(|panel| self.routing_controls(panel, cx));
         Some(
             gpui::deferred(
                 Popup::new(
                     div()
-                        .id("routing-popover")
-                        .debug_selector(|| "routing-popover".into())
+                        .id("routing-panel")
+                        .debug_selector(|| "routing-panel".into())
                         .track_focus(&self.routing_popover_focus)
                         .key_context(crate::menu::CONTEXT)
-                        .w(px(460.))
+                        .w(px(420.))
                         .max_w_full()
                         .max_h_full()
-                        .px_3()
-                        .py_2()
+                        .p_3()
                         .flex()
                         .flex_col()
-                        .gap_1()
+                        .gap_2()
                         .rounded_xl()
-                        .bg(theme.HEADER_BG)
                         .border_1()
-                        .border_color(theme.PANEL_BORDER_FOCUS)
+                        .border_color(theme.INPUT_BORDER)
+                        .bg(theme.popover_background())
                         .shadow_lg()
                         .occlude()
-                        .text_size(px(11.))
+                        .font_family(theme.FONT_UI)
+                        .text_size(px(13.))
+                        .text_color(theme.TEXT)
                         .child(
                             div()
-                                .id("routing-popover-rows")
-                                .debug_selector(|| "routing-popover-rows".into())
-                                .min_h_0()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .overflow_y_scroll()
-                                .children(rows.into_iter().enumerate().map(|(index, row)| {
-                                    div()
-                                        .debug_selector(move || {
-                                            format!("routing-popover-row-{index}")
-                                        })
-                                        .flex_none()
-                                        .min_w_0()
-                                        .line_height(px(16.))
-                                        .whitespace_normal()
-                                        .font_family(theme.FONT_MONO)
-                                        .text_color(match row.tone {
-                                            Tone::Plain => theme.TEXT_DIM,
-                                            Tone::Warn => theme.WARN,
-                                        })
-                                        .child(row.text)
-                                })),
+                                .debug_selector(|| "routing-panel-title".into())
+                                .flex_none()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Routing"),
                         )
                         .child(
                             div()
-                                .id("routing-popover-manage")
-                                .debug_selector(|| "routing-popover-manage".into())
-                                .flex_none()
-                                .line_height(px(16.))
-                                .text_color(theme.ACCENT)
-                                .cursor_pointer()
-                                .hover(|el| el.underline())
-                                .child("Manage accounts")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.close_routing_popover(window, cx);
-                                    window.dispatch_action(
-                                        Box::new(crate::ui_actions::OpenAccounts {
-                                            source: cx.entity_id(),
-                                            login_command: None,
-                                        }),
-                                        cx,
-                                    );
-                                })),
-                        ),
+                                .id("routing-panel-body")
+                                .debug_selector(|| "routing-panel-body".into())
+                                .min_h_0()
+                                .flex_1()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .overflow_y_scroll()
+                                .children(sections),
+                        )
+                        .children(controls),
                     px(5.),
                 )
                 .at_composer()
@@ -472,6 +565,103 @@ impl Panel {
         )
     }
 
+    /// The panel's controls, all pills: pin this session to an account, go back
+    /// to auto, switch automatic moves on or off, and open the accounts page.
+    fn routing_controls(
+        &self,
+        panel: &crate::routing::panel::RoutingPanel,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let theme = Theme::global();
+        let session = self.session_id.clone();
+        let choices = panel.accounts.iter().enumerate().map(|(index, choice)| {
+            let account = choice.account.clone();
+            routing_pill(
+                format!("routing-panel-choice-{index}"),
+                choice.text.clone(),
+                choice.serving,
+            )
+            .children(crate::fixture_control_targets::marker(
+                move || format!("routing-panel-choice-{index}"),
+                {
+                    let session = session.clone();
+                    move || Some(session.clone())
+                },
+            ))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.pin_routing_account(&account, cx);
+            }))
+        });
+        let release = panel.pinned.is_some().then(|| {
+            routing_pill("routing-panel-release".into(), "Back to auto".into(), false)
+                .children(crate::fixture_control_targets::marker(
+                    || "routing-panel-release".into(),
+                    {
+                        let session = session.clone();
+                        move || Some(session.clone())
+                    },
+                ))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.release_routing_pin(cx);
+                }))
+        });
+        let auto = routing_pill(
+            "routing-panel-auto".into(),
+            if panel.auto {
+                "Auto-switch On".into()
+            } else {
+                "Auto-switch Off".into()
+            },
+            panel.auto,
+        )
+        .children(crate::fixture_control_targets::marker(
+            || "routing-panel-auto".into(),
+            {
+                let session = session.clone();
+                move || Some(session.clone())
+            },
+        ))
+        .on_click(cx.listener(|this, _, _, cx| {
+            cx.stop_propagation();
+            this.toggle_routing_auto_switch(cx);
+        }));
+        div()
+            .debug_selector(|| "routing-panel-controls".into())
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .children(choices)
+            .children(panel.offers_pin().then_some(release).flatten())
+            .child(auto)
+            .child(
+                routing_pill(
+                    "routing-panel-manage".into(),
+                    "Manage accounts".into(),
+                    false,
+                )
+                .children(crate::fixture_control_targets::marker(
+                    || "routing-panel-manage".into(),
+                    move || Some(session.clone()),
+                ))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.close_routing_panel(window, cx);
+                    window.dispatch_action(
+                        Box::new(crate::ui_actions::OpenAccounts {
+                            source: cx.entity_id(),
+                            login_command: None,
+                        }),
+                        cx,
+                    );
+                })),
+            )
+            .into_any_element()
+    }
+
     /// The account chip: only while the daemon moved the session or warns about
     /// its account. A local session's model chip already leads with the serving
     /// account's icon, so repeating its name there is noise. A paired session's
@@ -481,10 +671,11 @@ impl Panel {
         &mut self,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
+        let icon = self.serving_account_icon(cx);
         let Some(chip) = self.routing_chip.clone().filter(RoutingChip::is_alert) else {
-            if self.serving_api_key_provider().is_some()
+            if icon.is_some()
+                || self.serving_api_key_provider().is_some()
                 || !crate::harness::is_remote_session(&self.session_id)
-                || self.serving_account_icon(cx).is_some()
             {
                 return None;
             }
@@ -498,6 +689,12 @@ impl Panel {
                     .into_any_element()
             });
         };
+        // The alert moves onto the model chip's account icon as a badge, whose
+        // click opens the same routing panel. Only a provider with a single
+        // account, which has no icon, still needs the pill.
+        if icon.is_some() {
+            return None;
+        }
         let chip = self.with_account_icons(chip, cx);
         let theme = Theme::global();
         let marker = chip.warning_marker();
@@ -520,7 +717,7 @@ impl Panel {
             .gap_1()
             .on_click(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();
-                this.toggle_routing_popover(window, cx);
+                this.toggle_routing_panel(window, cx);
             }))
             .child(
                 div()
@@ -701,6 +898,201 @@ impl Panel {
                 .into_any_element(),
         )
     }
+}
+
+/// One pill control: rounded, subtle fill, accent ink for the current state.
+/// The design rules make every button a pill, never a box.
+fn routing_pill(selector: String, text: String, active: bool) -> gpui::Stateful<gpui::Div> {
+    let theme = Theme::global();
+    div()
+        .id(gpui::SharedString::from(selector.clone()))
+        .debug_selector(move || selector.clone())
+        .h(px(22.))
+        .px_2()
+        .flex()
+        .items_center()
+        .gap_1()
+        .min_w_0()
+        .rounded_full()
+        .cursor_pointer()
+        .text_size(px(12.))
+        .whitespace_nowrap()
+        .bg(theme.chip_background())
+        .text_color(if active { theme.ACCENT } else { theme.TEXT })
+        .hover(|el| el.bg(theme.chip_active_background()))
+        .child(text)
+}
+
+fn routing_heading(
+    selector: &'static str,
+    text: &'static str,
+    theme: &crate::theme::Palette,
+) -> gpui::Div {
+    div()
+        .debug_selector(move || selector.into())
+        .flex_none()
+        .text_size(px(11.))
+        .text_color(theme.TEXT_DIM)
+        .child(text)
+}
+
+fn routing_tone_color(
+    tone: crate::routing::rows::Tone,
+    theme: &crate::theme::Palette,
+) -> gpui::Rgba {
+    match tone {
+        crate::routing::rows::Tone::Accent => theme.ACCENT,
+        crate::routing::rows::Tone::Warn => theme.WARN,
+        crate::routing::rows::Tone::Error => theme.ERROR,
+    }
+}
+
+/// One usage window: its reading over the same thin bar the usage panel draws.
+fn routing_window_row(
+    index: usize,
+    row: &crate::routing::rows::BarRow,
+    theme: &crate::theme::Palette,
+) -> gpui::Div {
+    div()
+        .debug_selector(move || format!("routing-panel-window-{index}"))
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .min_w_0()
+        .child(
+            div()
+                .truncate()
+                .text_size(px(12.))
+                .text_color(theme.composer_secondary())
+                .child(row.label.clone()),
+        )
+        .children(row.fraction.map(|fraction| {
+            super::meter::usage_bar(
+                format!("routing-panel-window-bar-{index}"),
+                fraction * 100.,
+                routing_tone_color(row.tone, theme),
+                theme,
+            )
+        }))
+}
+
+/// Who serves the session now, why, and the quota the next move depends on.
+fn routing_now_block(
+    panel: &crate::routing::panel::RoutingPanel,
+    theme: &crate::theme::Palette,
+) -> gpui::AnyElement {
+    div()
+        .debug_selector(|| "routing-panel-now".into())
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(routing_heading("routing-panel-now-heading", "Now", theme))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .text_color(theme.TEXT)
+                .children(
+                    panel
+                        .now
+                        .icon
+                        .clone()
+                        .map(|icon| div().flex_none().child(icon)),
+                )
+                .child(div().min_w_0().truncate().child(panel.now.account.clone())),
+        )
+        .child(
+            div()
+                .debug_selector(|| "routing-panel-now-reason".into())
+                .text_size(px(12.))
+                .text_color(theme.composer_secondary())
+                .whitespace_normal()
+                .child(panel.now.reason.clone()),
+        )
+        .children(
+            panel
+                .now
+                .windows
+                .iter()
+                .enumerate()
+                .map(|(index, row)| routing_window_row(index, row, theme)),
+        )
+        .into_any_element()
+}
+
+/// The account that takes over, and when.
+fn routing_next_block(
+    panel: &crate::routing::panel::RoutingPanel,
+    theme: &crate::theme::Palette,
+) -> gpui::AnyElement {
+    let body = match &panel.next {
+        Some(next) => div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .debug_selector(|| "routing-panel-next-account".into())
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .text_color(theme.TEXT)
+                    .children(next.icon.clone().map(|icon| div().flex_none().child(icon)))
+                    .child(div().min_w_0().truncate().child(next.account.clone())),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "routing-panel-next-trigger".into())
+                    .text_size(px(12.))
+                    .text_color(theme.composer_secondary())
+                    .whitespace_normal()
+                    .child(next.trigger.clone()),
+            ),
+        None if !panel.auto => div()
+            .debug_selector(|| "routing-panel-next-trigger".into())
+            .text_size(px(12.))
+            .text_color(theme.composer_secondary())
+            .child("No automatic moves: auto-switch is off."),
+        None => div()
+            .debug_selector(|| "routing-panel-next-trigger".into())
+            .text_size(px(12.))
+            .text_color(theme.composer_secondary())
+            .child("No automatic move: this account fails the turn instead of switching."),
+    };
+    div()
+        .debug_selector(|| "routing-panel-next".into())
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(routing_heading("routing-panel-next-heading", "Next", theme))
+        .child(body)
+        .into_any_element()
+}
+
+/// The daemon's answer to an `/acct` command, in its own monospace table.
+fn routing_reply_block(
+    rows: Vec<crate::routing::popover::Row>,
+    theme: &crate::theme::Palette,
+) -> Vec<gpui::AnyElement> {
+    rows.into_iter()
+        .enumerate()
+        .map(|(index, row)| {
+            div()
+                .debug_selector(move || format!("routing-panel-reply-{index}"))
+                .min_w_0()
+                .line_height(px(16.))
+                .whitespace_normal()
+                .font_family(theme.FONT_MONO)
+                .text_size(px(11.))
+                .text_color(match row.tone {
+                    Tone::Plain => theme.TEXT_DIM,
+                    Tone::Warn => theme.WARN,
+                })
+                .child(row.text)
+                .into_any_element()
+        })
+        .collect()
 }
 
 #[cfg(test)]

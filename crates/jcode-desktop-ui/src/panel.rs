@@ -528,6 +528,12 @@ pub struct Panel {
     pending_approval: Option<clean_chat::PendingApproval>,
     /// The account serving this session, from the daemon's latest decision.
     routing_chip: Option<crate::routing::RoutingChip>,
+    /// The runtime's routing configuration, for the routing panel.
+    routing_view: Option<jcode_session_types::routing::RoutingView>,
+    /// The account a warm session would move to at its next cache-cold seam.
+    routing_pending: Option<String>,
+    /// Whether the account pool may move sessions between accounts by itself.
+    auto_switch: bool,
     /// The account popover opened from the chip, or by an `/acct` reply.
     /// Routing text lives here, never in the transcript.
     routing_popover: Option<crate::routing::popover::RoutingPopover>,

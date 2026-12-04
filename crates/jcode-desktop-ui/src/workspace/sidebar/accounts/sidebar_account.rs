@@ -505,7 +505,7 @@ mod tests {
         });
         let (_workspace, vcx) = cx.add_window_view(|_, cx| {
             let mut w = crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
-            w.set_test_routing_view(claude_view(&["claude-otter"]));
+            w.set_test_routing_view(claude_view(&["claude-otter"]), cx);
             w
         });
         vcx.run_until_parked();
@@ -635,7 +635,7 @@ mod tests {
         });
         let (_workspace, vcx) = cx.add_window_view(|_, cx| {
             let mut w = crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
-            w.set_test_routing_view(claude_view(&["claude-otter", "claude-fox"]));
+            w.set_test_routing_view(claude_view(&["claude-otter", "claude-fox"]), cx);
             w
         });
         vcx.run_until_parked();
@@ -674,7 +674,7 @@ mod tests {
         let (_workspace, vcx) = cx.add_window_view(|_, cx| {
             let mut w = crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
             w.sidebar_custom_width = 400.0;
-            w.set_test_routing_view(claude_view(&["claude-otter", "claude-fox"]));
+            w.set_test_routing_view(claude_view(&["claude-otter", "claude-fox"]), cx);
             w
         });
         vcx.run_until_parked();

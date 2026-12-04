@@ -21,14 +21,29 @@ A session running on another machine (paired, SSH or cloud) is the exception:
 that machine's accounts are not in this machine's routing view, so the model chip
 has no account icon to carry and the pill keeps the account's name visible.
 
-Click the pill to open the popover above the composer. It has at most three
-lines: where the session runs, one plain reason when a move happened (otherwise
-the first warning), and **Manage accounts**, which opens the accounts page. There
-is no table, mode or config note in it. Click again or press `Esc` to close it;
-once a move has been looked at the pill goes. Routing text never enters the
-transcript: the full table is `/acct status`, whose answer (like every `/acct`
-answer, errors included) replaces the popover's lines. When a decision moves the
-session to another account, a one-line notice row says so once, with the reason.
+## Routing panel
+
+Click the serving account's icon on the model chip to open the routing panel above
+the composer. It is the routing entry point while you work; when something needs a
+look the icon carries a small `⚠` badge instead of a text pill. Click again, or
+press `Esc`, to close it. The panel is styled and sized like the context popover
+behind the context ring.
+
+- **Now**: the account serving this session and why (default, moved because …, or
+  pinned by you), then its quota windows with the same bars the usage panel draws.
+- **Next**: the account automatic routing moves to when this one runs out or a
+  request fails, and the trigger in plain words.
+- **Why**: the last routing decision in one sentence, with any warning after it.
+
+The controls are pills. One per account in auto-switch order pins this session and
+its children to that account; **Back to auto** releases the pin; **Auto-switch
+On/Off** turns every automatic move off and on; **Manage accounts** opens the
+accounts page. With a single account there is no icon and no panel.
+
+Routing text never enters the transcript. The full table is `/acct status`, whose
+answer (like every `/acct` answer, errors included) replaces the panel's facts
+while keeping its controls. When a decision moves the session to another account,
+a one-line notice row says so once, with the reason.
 
 ## Auto-switch on the accounts page
 
@@ -75,7 +90,7 @@ Type `/acct` in the composer.
 ```
 
 Durations look like `30m`, `2h`, `1h30m` or `1d`. The answer shows in the account
-popover, not the transcript. A bad command explains the usage there instead of
+panel, not the transcript. A bad command explains the usage there instead of
 being sent.
 
 ## Model picker
