@@ -65,16 +65,33 @@ impl Panel {
         }
     }
 
+    /// Whether this panel's session is served by this desktop's runtime. The
+    /// routing view, the panel's facts and its controls all describe this
+    /// machine's daemon and pool, so a session on a paired, SSH or cloud
+    /// machine must not show them.
+    pub(crate) fn owns_local_routing(&self) -> bool {
+        !crate::harness::is_remote_session(&self.session_id)
+    }
+
     /// The workspace's latest routing view feeds every panel's routing panel.
     pub(crate) fn set_routing_view(
         &mut self,
         view: Option<jcode_session_types::routing::RoutingView>,
         cx: &mut Context<Self>,
     ) {
+        // The feed reads this machine's daemon; another machine's session is
+        // not in it, and its accounts and pool are not ours to steer.
+        let view = view.filter(|_| self.owns_local_routing());
         if self.routing_view != view {
             self.routing_view = view;
             cx.notify();
         }
+    }
+
+    /// Whether the workspace handed this panel the runtime's routing view.
+    #[cfg(test)]
+    pub(crate) fn test_has_routing_view(&self) -> bool {
+        self.routing_view.is_some()
     }
 
     pub(super) fn serving_api_key_provider(&self) -> Option<&str> {
@@ -367,6 +384,9 @@ impl Panel {
 
     /// The account icon or the alert chip: open the routing panel, or close it.
     pub(crate) fn toggle_routing_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.owns_local_routing() {
+            return;
+        }
         if self.routing_popover.is_some() {
             self.close_routing_panel(window, cx);
             return;
@@ -460,13 +480,18 @@ impl Panel {
     ) -> Option<gpui::AnyElement> {
         let popover = self.routing_popover.as_ref()?;
         let reply = popover.rows(None);
-        let panel = self.routing_panel(cx);
+        // A session served by another machine keeps the reply its own runtime
+        // sent, but this machine's routing facts and controls are not about it.
+        let local = self.owns_local_routing();
+        let panel = local.then(|| self.routing_panel(cx)).flatten();
         let theme = Theme::global();
         let owner = cx.weak_entity();
         let focus = self.routing_popover_focus.clone();
         let mut sections: Vec<gpui::AnyElement> = Vec::new();
         if popover.has_reply() {
             sections.extend(routing_reply_block(reply, theme));
+        } else if !local {
+            return None;
         } else if let Some(panel) = &panel {
             sections.push(routing_now_block(panel, theme));
             sections.push(routing_next_block(panel, theme));
@@ -515,7 +540,7 @@ impl Panel {
                     .into_any_element(),
             );
         }
-        let controls = self.routing_controls(panel.as_ref(), cx);
+        let controls = local.then(|| self.routing_controls(panel.as_ref(), cx));
         Some(
             gpui::deferred(
                 Popup::new(
@@ -559,7 +584,7 @@ impl Panel {
                                 .overflow_y_scroll()
                                 .children(sections),
                         )
-                        .child(controls),
+                        .children(controls),
                     px(5.),
                 )
                 .at_composer()
@@ -581,9 +606,8 @@ impl Panel {
         panel: Option<&crate::routing::panel::RoutingPanel>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let theme = Theme::global();
         let session = self.session_id.clone();
-        let mut controls = div()
+        let controls = div()
             .debug_selector(|| "routing-panel-controls".into())
             .flex_none()
             .flex()
@@ -685,13 +709,20 @@ impl Panel {
     /// its account. A local session's model chip already leads with the serving
     /// account's icon, so repeating its name there is noise. A paired session's
     /// account is not in this machine's routing view and has no icon to carry,
-    /// so its name stays visible.
+    /// so its name stays visible. Its chip is the other machine's decision, and
+    /// this machine has no routing controls to open for it, so only the name
+    /// shows there, never the alert pill.
     pub(super) fn render_routing_chip(
         &mut self,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let icon = self.serving_account_icon(cx);
-        let Some(chip) = self.routing_chip.clone().filter(RoutingChip::is_alert) else {
+        let alert = self
+            .routing_chip
+            .clone()
+            .filter(RoutingChip::is_alert)
+            .filter(|_| self.owns_local_routing());
+        let Some(chip) = alert else {
             if icon.is_some()
                 || self.serving_api_key_provider().is_some()
                 || !crate::harness::is_remote_session(&self.session_id)

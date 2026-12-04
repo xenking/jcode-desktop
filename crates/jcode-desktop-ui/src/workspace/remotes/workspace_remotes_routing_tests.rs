@@ -258,6 +258,53 @@ fn remote_project_picker_keeps_its_machine_after_reload(cx: &mut gpui::TestAppCo
     )));
 }
 
+/// The routing view speaks for this desktop's daemon. A panel whose session
+/// belongs to a paired machine must not receive it, while a local panel still
+/// does, so the paired panel never offers this machine's accounts or pool.
+#[gpui::test]
+fn paired_panels_never_receive_this_machines_routing_view(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx, _commands) = paired_workspace(cx);
+    let remote_id = harness::remote_session_id(WORK_HOST, "session_work");
+    let late_remote_id = harness::remote_session_id(WORK_HOST, "session_late");
+    workspace.update(vcx, |w, cx| {
+        w.open_session(session(&remote_id), cx);
+        w.open_session(session("session_local"), cx);
+        w.set_test_routing_view(crate::routing::feed::panel_fixture(), cx);
+        w.open_session(session(&late_remote_id), cx);
+    });
+    vcx.run_until_parked();
+    workspace.read_with(vcx, |w, cx| {
+        assert!(
+            w.routing_view.is_some(),
+            "the local daemon reported a routing view"
+        );
+        let panel = |id: &str| {
+            w.slots
+                .iter()
+                .find(|slot| slot.panel.session_id(cx) == id)
+                .unwrap_or_else(|| panic!("no slot for {id}"))
+        };
+        assert!(
+            !panel(&remote_id).panel.read(cx).test_has_routing_view(),
+            "a paired session is served by its own runtime"
+        );
+        assert!(
+            !panel(&late_remote_id)
+                .panel
+                .read(cx)
+                .test_has_routing_view(),
+            "a paired session opened after the view arrived"
+        );
+        assert!(
+            panel("session_local")
+                .panel
+                .read(cx)
+                .test_has_routing_view(),
+            "a local session still reads the view"
+        );
+    });
+}
+
 fn paired_workspace(
     cx: &mut gpui::TestAppContext,
 ) -> (
