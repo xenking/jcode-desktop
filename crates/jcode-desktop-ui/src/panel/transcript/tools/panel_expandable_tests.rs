@@ -74,9 +74,9 @@ fn expanded_arguments_render_after_an_omitted_null(cx: &mut gpui::TestAppContext
         vec![Item::Tool {
             call_id: "nullable-arguments".into(),
             name: "bash".into(),
-            input: r#"{"command":"echo привет\n世界","notify":null,"timeout":0,"wake":false}"#
+            input: r#"{"command":"echo γειά\n世界","notify":null,"timeout":0,"wake":false}"#
                 .into(),
-            output: "привет".into(),
+            output: "γειά".into(),
             done: true,
             error: None,
             ask: None,
@@ -85,7 +85,7 @@ fn expanded_arguments_render_after_an_omitted_null(cx: &mut gpui::TestAppContext
     click(vcx, "tool-header");
     assert!(vcx.debug_bounds("selectable-text-tool-detail-0").is_some());
     assert!(
-        document_text(&panel, vcx).contains("command: echo привет\n世界\ntimeout: 0\nwake: false")
+        document_text(&panel, vcx).contains("command: echo γειά\n世界\ntimeout: 0\nwake: false")
     );
 }
 
@@ -219,7 +219,7 @@ fn background_header_keeps_a_single_title_budget_when_expanded(cx: &mut gpui::Te
         cx,
         vec![Item::BackgroundTask {
             task_id: "task-1".into(),
-            label: "Сверить установленную пару daemon и Desktop".into(),
+            label: "Check the installed daemon and Desktop pair".into(),
             summary: format!("35% · {}", "Very long progress details ".repeat(20)),
             detail: Some("```text\nactual output\n```".into()),
             percent: Some(35.0),

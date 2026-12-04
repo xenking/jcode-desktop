@@ -841,7 +841,7 @@ fn unclosed_live_reasoning_fence_does_not_consume_the_next_part(cx: &mut gpui::T
     let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0).unwrap());
     panel.update(vcx, |panel, cx| {
         panel.items.clear();
-        for text in ["```js\nconst x = 1;", "Проверяю регулярное выражение."]
+        for text in ["```js\nconst x = 1;", "Checking the regular expression."]
         {
             panel.apply(
                 &ApiEvent::ReasoningDelta {
@@ -861,7 +861,7 @@ fn unclosed_live_reasoning_fence_does_not_consume_the_next_part(cx: &mut gpui::T
     });
     vcx.run_until_parked();
     assert_eq!(
-        styles.borrow().get("Проверяю регулярное выражение."),
+        styles.borrow().get("Checking the regular expression."),
         Some(&gpui::FontStyle::Italic)
     );
 }

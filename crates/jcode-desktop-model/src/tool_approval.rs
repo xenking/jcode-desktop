@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn scalars_sit_inline_and_long_text_keeps_its_line_breaks() {
-        let text = "## Итоги\n\n- первый пункт\n- [ссылка](https://example.com)\n";
+        let text = "## Summary\n\n- first item\n- [link](https://example.com)\n";
         let rows =
             argument_rows(&json!({"dryRun": true, "ref": "@vlad", "count": 3, "text": text}));
         let row = |key: &str| {

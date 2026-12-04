@@ -512,7 +512,7 @@ fn clean_chat_filters_mixed_transcript_and_clipboard(cx: &mut gpui::TestAppConte
         );
         let history = serde_json::from_value(serde_json::json!([
             {"role":"user","content":"Real question","timestamp_ms":1795326000000_i64},
-            {"role":"assistant","content":format!("{}Public progress with no final marker", jcode_render_core::reasoning_line_markup("## Приватный заголовок"))},
+            {"role":"assistant","content":format!("{}Public progress with no final marker", jcode_render_core::reasoning_line_markup("## Private heading"))},
             {"role":"tool","content":"private output","tool":{"id":"tool","name":"bash","input":{"command":"printf hidden"}}},
             {"role":"user","content":"DM from Worker: private coordination"},
             {"role":"memory","content":"private recall"},

@@ -880,7 +880,7 @@ pub(super) fn inline_spans_impl<const BULK_TEXT: bool>(source: &str) -> Inline {
 }
 
 /// Only a URL with a scheme is handed to the OS. A link target such as
-/// `сессия и TLDR видео` or `crates/foo.rs` is not openable, and macOS answers
+/// `session and video summary` or `crates/foo.rs` is not openable, and macOS answers
 /// it with a modal "The application can't be opened. -50".
 pub(super) fn openable_url(url: &str) -> Option<&str> {
     let url = url.trim();

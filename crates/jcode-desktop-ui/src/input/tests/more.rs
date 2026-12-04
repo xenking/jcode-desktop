@@ -168,20 +168,20 @@ fn slash_draft_hides_existing_ghost_and_does_not_request_completion(cx: &mut Tes
 #[gpui::test]
 fn ghost_completion_tab_accepts_escape_dismisses(cx: &mut TestAppContext) {
     let window = input_window(cx);
-    cx.simulate_input(*window, "исправь баг");
+    cx.simulate_input(*window, "διόρθωσε λάθος");
     window
-        .update(cx, |input, _, _| show_ghost(input, " в композере"))
+        .update(cx, |input, _, _| show_ghost(input, " στο πεδίο"))
         .unwrap();
     cx.run_until_parked();
     window
         .update(cx, |input, _, _| {
-            assert_eq!(input.ghost_text(), Some(" в композере"))
+            assert_eq!(input.ghost_text(), Some(" στο πεδίο"))
         })
         .unwrap();
     cx.simulate_keystrokes(*window, "tab");
     window
         .update(cx, |input, _, _| {
-            assert_eq!(input.content.as_ref(), "исправь баг в композере");
+            assert_eq!(input.content.as_ref(), "διόρθωσε λάθος στο πεδίο");
             assert_eq!(input.ghost_text(), None);
         })
         .unwrap();
@@ -193,7 +193,7 @@ fn ghost_completion_tab_accepts_escape_dismisses(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(*window, "escape");
     window
         .update(cx, |input, _, _| {
-            assert_eq!(input.content.as_ref(), "исправь баг в композере");
+            assert_eq!(input.content.as_ref(), "διόρθωσε λάθος στο πεδίο");
             assert_eq!(input.ghost_text(), None);
         })
         .unwrap();

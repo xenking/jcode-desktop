@@ -1304,7 +1304,7 @@ mod tests {
 
     #[test]
     fn inline_replacements_keep_cyrillic_and_original_copy_ranges() {
-        let source = "до [#image 123456789] и [#image 2] после";
+        let source = "αβ [#image 123456789] γ [#image 2] τέλος";
         let first = source.find('[').unwrap()..source.find(']').unwrap() + 1;
         let second = source.rfind('[').unwrap()..source.rfind(']').unwrap() + 1;
         let map = LayoutOffsets::new(0, vec![(first.clone(), 5..13), (second.clone(), 17..29)]);
@@ -1314,7 +1314,7 @@ mod tests {
         assert_eq!(map.source_index(12, source.len()), first.end);
         let start = map.source_index(30, source.len());
         let end = map.source_index(40, source.len());
-        assert_eq!(&source[start..end], "после");
+        assert_eq!(&source[start..end], "τέλος");
     }
 
     #[test]

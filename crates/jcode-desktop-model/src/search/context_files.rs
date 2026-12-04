@@ -203,7 +203,7 @@ mod tests {
         for path in [
             "untracked.rs",
             "nested/hello world.rs",
-            "nested/Привет.txt",
+            "nested/Γειά.txt",
             "ignored/a.rs",
             "debug.log",
             ".hidden/secret",
@@ -215,12 +215,9 @@ mod tests {
         let index = FileIndex::scan(root);
         assert_eq!(
             index.search("", 20),
-            ["nested/hello world.rs", "nested/Привет.txt", "untracked.rs"].map(PathBuf::from)
+            ["nested/hello world.rs", "nested/Γειά.txt", "untracked.rs"].map(PathBuf::from)
         );
-        assert_eq!(
-            index.search("прив", 5),
-            [PathBuf::from("nested/Привет.txt")]
-        );
+        assert_eq!(index.search("γει", 5), [PathBuf::from("nested/Γειά.txt")]);
         assert_eq!(
             index.search("hello world", 5),
             [PathBuf::from("nested/hello world.rs")]

@@ -101,7 +101,7 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
         "ask-mcp-long" => vec![approval(json!({
             "dryRun": true,
             "ref": "@vladislav.tishchenko",
-            "text": "## Итоги ревью MR !412\n\nПривет! Прошёлся по изменениям, вот что нашёл:\n\n- **Блокер:** `tournament_id` не попадает в ключ сортировки, поэтому MV считает дубликаты\n- Миграция `0042` без отката\n- Тесты на лидерборд зелёные, но не покрывают ничьи\n\nПодробности в [треде ревью](https://gitlab.example.com/orc/peon/-/merge_requests/412).\n\n### Что нужно сделать\n\n1. Добавить `tournament_id` в `ORDER BY`\n2. Написать down-миграцию\n3. Добавить кейс с ничьей\n\nЕсли что, пиши, созвонимся после обеда.\n\n_Отправлено из jcode_"
+            "text": "## Review summary\n\nThree findings:\n\n- **Blocker:** The missing sort key can duplicate rows.\n- The migration needs a rollback.\n- The tests do not cover ties.\n\nSee the [review thread](https://example.com/review).",
         }))],
         "ask-many" => vec![question(
             "Region",

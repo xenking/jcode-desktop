@@ -25,7 +25,7 @@ fn opened_file_accepts_native_input_and_saves_atomically(cx: &mut gpui::TestAppC
         gpui::Modifiers::default(),
     );
     vcx.simulate_keystrokes("end enter");
-    vcx.simulate_input("println!(\"Привет\");");
+    vcx.simulate_input("println!(\"Γειά\");");
     vcx.run_until_parked();
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
@@ -39,7 +39,7 @@ fn opened_file_accepts_native_input_and_saves_atomically(cx: &mut gpui::TestAppC
     vcx.run_until_parked();
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
-        "fn main() {\r\n    println!(\"Привет\");\r\n}\r\n"
+        "fn main() {\r\n    println!(\"Γειά\");\r\n}\r\n"
     );
 
     vcx.simulate_input(" // unsaved");

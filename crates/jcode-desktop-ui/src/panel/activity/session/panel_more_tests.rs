@@ -1040,7 +1040,7 @@ fn peer_prompt_paints_at_end_of_long_history(cx: &mut gpui::TestAppContext) {
         panel.apply(
             &ApiEvent::PeerUserMessage {
                 session_id: "session-a".into(),
-                content: "давай делать".into(),
+                content: "begin the task".into(),
             },
             cx,
         );
@@ -1080,7 +1080,7 @@ fn peer_prompt_paints_in_workspace_after_previous_answer(cx: &mut gpui::TestAppC
         for event in [
             ApiEvent::PeerUserMessage {
                 session_id: "session-a".into(),
-                content: "давай делать".into(),
+                content: "begin the task".into(),
             },
             ApiEvent::ReasoningDelta {
                 session_id: "session-a".into(),

@@ -97,10 +97,10 @@ fn long_option_text_keeps_the_row_width(cx: &mut gpui::TestAppContext) {
     let value = serde_json::json!({
         "ev": "ask_request", "session_id": "session-a", "request_id": "ask-1",
         "tool_call_id": "toolu_1",
-        "questions": [{"header": "Старый кеш", "options": [
-            {"description": "Новая версия этот файл не использует, данные в общей базе.", "label": "Удалить (Recommended)"},
-            {"description": "Файл останется на диске, приложение его не трогает.", "label": "Оставить"}],
-          "question": "Удалить старый кеш ~/Library/Application Support/ReddyMac/90813.sqlite (около 2 МБ)? Новая версия его не читает: все данные теперь в ~/.local/share/reddy/history.sqlite3. Восстановить после удаления нельзя, но это только копия того, что есть на сервере."}]
+        "questions": [{"header": "Old cache", "options": [
+            {"description": "The current version stores its data in the shared database.", "label": "Remove (Recommended)"},
+            {"description": "Keep the file on disk without opening it.", "label": "Keep"}],
+          "question": "Remove the 2 MB cache at fixtures/old-cache.sqlite? The current version uses fixtures/history.sqlite instead. The old cache contains only a copy of data already on the server."}]
     });
     panel.update(vcx, |panel, cx| {
         panel.test_settled_conversation(1, cx);
@@ -162,21 +162,21 @@ fn selecting_an_option_preserves_option_text_geometry(cx: &mut gpui::TestAppCont
         .read_with(vcx, |workspace, _| workspace.test_panel(0))
         .unwrap();
     let second = AskQuestion {
-        question: "Какие идеи Hax стоит добавить в бэклог?".into(),
-        header: Some("Из Hax".into()),
+        question: "Which proposals belong in the backlog?".into(),
+        header: Some("Proposals".into()),
         ..question(true)
     };
     let event = serde_json::from_value(serde_json::json!({
         "ev": "ask_request", "session_id": "session-a", "request_id": "ask-1",
         "tool_call_id": "toolu_1", "questions": [{
-            "allow_other": true, "header": "Из Codex", "multi_select": true,
-            "question": "Что забираем из Codex в первую очередь?",
+            "allow_other": true, "header": "Tooling", "multi_select": true,
+            "question": "Which tooling changes should we prioritize?",
             "options": [
-                {"label": "CLI для CI (Recommended)", "description": "stdin, отдельный файл ответа, запуск без сохранения сессии. JSON/NDJSON не ломаем."},
-                {"label": "Ревью по Git", "description": "Ревью по base, commit или uncommitted с файлами, строками и серьёзностью. Нынешний /review остаётся."},
-                {"label": "Worktree и Git diff", "description": "Новая сессия в отдельном worktree одной командой; из TUI видно staged, unstaged и untracked diff."},
-                {"label": "AGENTS.md и хуки", "description": "Инструкции от корня до cwd с override и показом источников; хуки до отправки и после ответа."},
-                {"label": "Пока ничего", "description": "Оставить Codex-аудит как бэклог без выбора сейчас."}
+                {"label": "CLI for CI (Recommended)", "description": "Read stdin and write results to a separate file without saving a session. Keep JSON and NDJSON compatible."},
+                {"label": "Git review", "description": "Review a base branch, commit, or uncommitted changes. Show files, lines, and severity. Keep /review."},
+                {"label": "Worktree and Git diff", "description": "Create a session in a separate worktree. The TUI shows staged, unstaged, and untracked changes."},
+                {"label": "AGENTS.md and hooks", "description": "Load instructions from root to the current directory with overrides and source labels. Run hooks before sending and after the reply."},
+                {"label": "None for now", "description": "Keep these proposals in the backlog without choosing one now."}
             ]
         }, second]
     }))
@@ -260,12 +260,12 @@ fn option_labels_paint_the_lines_they_were_laid_out_for(cx: &mut gpui::TestAppCo
     let event = serde_json::from_value(serde_json::json!({
         "ev": "ask_request", "session_id": "session-a", "request_id": "ask-htpc",
         "tool_call_id": "toolu_htpc", "questions": [{
-            "header": "Очистка", "multi_select": false, "allow_other": true,
-            "question": "Какой из проверенных наборов удалить с root HTPC?",
+            "header": "Cleanup", "multi_select": false, "allow_other": true,
+            "question": "Which temporary files should we remove from the example volume?",
             "options": [
-                {"label": "Очистить root (Recommended)", "description": "Освободить около 2,2 ГиБ на root: неиспользуемый Docker-образ node:22, кэш пакетов APT и два неполных rollout-снимка SQLite без манифеста. Сохранить три полных отката, действующие сервисы, видеозаписи и все данные SSD."},
-                {"label": "Только Docker и APT", "description": "Удалить только неиспользуемый Docker-образ node:22 и кэш загрузок APT. Около 1 ГиБ, все бэкапы остаются."},
-                {"label": "Ничего не удалять", "description": "Ничего не удалять. На SSD свободно около 388 ГиБ, пригодных для безопасного удаления копий не нашёл."}
+                {"label": "Clear the example volume (Recommended)", "description": "Free about 2 GiB by removing an unused container image, a package cache, and two incomplete snapshots. Keep all complete backups, running services, and data files."},
+                {"label": "Container and package caches only", "description": "Remove only the unused image and package cache. Free about 1 GiB and keep all backups."},
+                {"label": "Keep everything", "description": "Keep all files. No copies were confirmed safe to remove."}
             ]
         }]
     }))

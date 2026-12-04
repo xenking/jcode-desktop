@@ -412,14 +412,14 @@ fn unclosed_restored_reasoning_fence_does_not_consume_the_next_part() {
     ));
     source.push('\n');
     source.push_str(&jcode_render_core::reasoning_line_markup(
-        "Следующая мысль.",
+        "Next thought.",
     ));
     let blocks = parse(&source);
     assert!(
         matches!(blocks.as_slice(), [Block::Reasoning(first), Block::Reasoning(next)]
         if parse(first) == [Block::Paragraph("Opening".into()), Block::Code {
             lang: "js".into(), body: "const x = 1;".into(),
-        }] && parse(next) == [Block::Paragraph("Следующая мысль.".into())])
+        }] && parse(next) == [Block::Paragraph("Next thought.".into())])
     );
     assert!(public_transcript(&source).trim().is_empty());
 }
@@ -1263,7 +1263,7 @@ fn extracts_links() {
 #[test]
 fn image_marker_before_parenthesis_stays_a_marker() {
     for marker in ["[#image 1]", "[#img_64ab0e4a8c467a9f70900b407050b140]"] {
-        let source = format!("see {marker}(сессия и TLDR видео) now");
+        let source = format!("see {marker}(session and video summary) now");
         let inline = inline_spans(&source);
         assert_eq!(inline.plain, source);
         assert!(inline.links.is_empty(), "{marker} must not start a link");
@@ -1277,7 +1277,7 @@ fn only_urls_with_a_scheme_are_opened() {
         Some("https://example.com")
     );
     assert_eq!(openable_url("mailto:a@b.c"), Some("mailto:a@b.c"));
-    assert_eq!(openable_url("сессия транскрипция и TLDR видео"), None);
+    assert_eq!(openable_url("transcript and video summary"), None);
     assert_eq!(openable_url("crates/foo.rs"), None);
     assert_eq!(openable_url(""), None);
 }

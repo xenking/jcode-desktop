@@ -843,7 +843,7 @@ fn input_window(cx: &mut TestAppContext) -> gpui::WindowHandle<PromptInput> {
 #[gpui::test]
 fn arrow_history_waits_for_the_edge_of_a_soft_wrapped_prompt(cx: &mut TestAppContext) {
     let window = input_window(cx);
-    let draft = "界 👩‍💻 Привет Jcode ".repeat(80);
+    let draft = "界 👩‍💻 Hello Jcode ".repeat(80);
     window
         .update(cx, |input, _, cx| {
             input.history.push("older prompt".into());
@@ -1173,7 +1173,7 @@ fn dictation_inserts_at_the_caret_as_one_undo_step(cx: &mut TestAppContext) {
         ("fix the test", 4, "flaky ", "fix flaky the test", 10),
         ("fix the test", 12, "now", "fix the test now", 16),
         ("keep", 0, "please ", "please keep", 7),
-        ("один два", 9, "три", "один три два", 16),
+        ("μέρα δύο", 9, "τον", "μέρα τον δύο", 16),
     ] {
         input.update(cx, |input, cx| {
             input.set_content(draft.into(), cx);

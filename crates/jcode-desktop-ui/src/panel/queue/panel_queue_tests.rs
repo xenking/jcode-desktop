@@ -322,7 +322,7 @@ fn peer_prompts_and_skill_reminder_survive_live_and_history(cx: &mut gpui::TestA
         panel
     });
     panel.update(cx, |panel, cx| {
-        for content in ["plain external prompt", "давай делать"] {
+        for content in ["plain external prompt", "begin the task"] {
             panel.apply(
                 &event(json!({"ev":"peer_user_message", "content":content})),
                 cx,
@@ -336,7 +336,7 @@ fn peer_prompts_and_skill_reminder_survive_live_and_history(cx: &mut gpui::TestA
                 _ => None,
             })
             .collect();
-        assert_eq!(users, ["plain external prompt", "давай делать"]);
+        assert_eq!(users, ["plain external prompt", "begin the task"]);
     });
     let restored = cx.new(|cx| {
         Panel::new(
@@ -352,7 +352,7 @@ fn peer_prompts_and_skill_reminder_survive_live_and_history(cx: &mut gpui::TestA
             {"role":"user", "content":"plain external prompt"},
             {"role":"assistant", "content":"answer"},
             {"role":"system", "content":"skill instructions"},
-            {"role":"user", "content":"давай делать"}
+            {"role":"user", "content":"begin the task"}
         ]))
         .unwrap();
         panel.load_history(messages, vec![], cx);
@@ -364,7 +364,7 @@ fn peer_prompts_and_skill_reminder_survive_live_and_history(cx: &mut gpui::TestA
                 _ => None,
             })
             .collect();
-        assert_eq!(users, ["plain external prompt", "давай делать"]);
+        assert_eq!(users, ["plain external prompt", "begin the task"]);
         assert!(
             !panel.items.iter().any(
                 |item| matches!(item, Item::User(text) if text.contains("skill instructions"))

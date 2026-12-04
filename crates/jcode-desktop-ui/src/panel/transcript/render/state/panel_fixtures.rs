@@ -125,7 +125,7 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
             .map(|number| Item::User(format!("Offline history item {number}")))
             .collect();
         items.push(Item::User(format!(
-            "Сначала проверь вложение [#{}] и потом сравни со вторым вложением [#{}] и сохрани оба результата.", ids[0], ids[1],
+            "Check attachment [#{}], compare it with [#{}], and save both results.", ids[0], ids[1],
         )));
         if fixture.as_deref() == Some("image-ordinals-resolved") {
             items.extend(ids.into_iter().zip([113, 114]).map(|(id, ordinal)| {
@@ -155,7 +155,7 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
             Item::User("Run the checks in the background".into()),
             Item::BackgroundTask {
                 task_id: "rollout-plan".into(),
-                label: "Сверить установленную пару daemon и Desktop".into(),
+                label: "Check the installed daemon and Desktop pair".into(),
                 summary: "100% · [8/8] verify          plan  daemon + current + bundle report the pair; bridge answers search_sessions; SUPublicEDKey set; rollback on failure".into(),
                 detail: Some("```text\n[8/8] verify          plan  daemon + current + bundle report the pair\n```".into()),
                 percent: Some(100.0),

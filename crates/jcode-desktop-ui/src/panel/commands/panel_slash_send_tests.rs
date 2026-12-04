@@ -76,7 +76,7 @@ fn embedded_known_slash_is_text(cx: &mut TestAppContext) {
 #[gpui::test]
 fn embedded_slash_opens_a_menu_and_only_explicit_selection_runs(cx: &mut TestAppContext) {
     let (vcx, commands) = composer(cx);
-    vcx.simulate_input("вывывы /");
+    vcx.simulate_input("αβαβαβ /");
     assert!(vcx.debug_bounds("slash-command-overlay").is_some());
     vcx.simulate_input("skills");
     vcx.simulate_keystrokes("up enter");
@@ -89,7 +89,7 @@ fn embedded_slash_opens_a_menu_and_only_explicit_selection_runs(cx: &mut TestApp
 #[gpui::test]
 fn escaped_embedded_slash_sends_the_original_draft(cx: &mut TestAppContext) {
     let (vcx, commands) = composer(cx);
-    let text = "вывывы /skills";
+    let text = "αβαβαβ /skills";
     vcx.simulate_input(text);
     assert!(vcx.debug_bounds("slash-command-overlay").is_some());
     vcx.simulate_keystrokes("up escape enter");

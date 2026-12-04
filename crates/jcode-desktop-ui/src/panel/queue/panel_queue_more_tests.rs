@@ -779,7 +779,7 @@ fn after_yield_edit_types_space_without_sending(cx: &mut gpui::TestAppContext) {
     use jcode_sdk::api::QueuedPromptMode::AfterYield;
     cx.update(crate::bind_workspace_keys);
     let (panel, vcx, commands) =
-        queue_edit_panel(cx, vec![editing_test_prompt("p1", "Проверь", AfterYield)]);
+        queue_edit_panel(cx, vec![editing_test_prompt("p1", "Check", AfterYield)]);
     let click_edit = |vcx: &mut gpui::VisualTestContext| {
         let edit = vcx.debug_bounds("remote-queue-edit-0").expect("Edit");
         vcx.simulate_click(edit.center(), Default::default());
@@ -788,11 +788,11 @@ fn after_yield_edit_types_space_without_sending(cx: &mut gpui::TestAppContext) {
 
     click_edit(vcx);
     vcx.simulate_keystrokes("space");
-    vcx.simulate_input("очередь");
+    vcx.simulate_input("the queue");
     let input = edit_input(&panel, vcx);
     assert_eq!(
         input.read_with(vcx, |input, _| input.content.to_string()),
-        "Проверь очередь",
+        "Check the queue",
     );
     assert!(
         matches!(commands.try_recv(), Ok(Command::SetQueuedPromptEditing {
@@ -808,13 +808,13 @@ fn after_yield_edit_types_space_without_sending(cx: &mut gpui::TestAppContext) {
         prompt_id, editing: false, ..
     }) if prompt_id == "p1")
     );
-    vcx.simulate_input("Несохранённый черновик");
+    vcx.simulate_input("Unsaved draft");
 
     click_edit(vcx);
     vcx.simulate_keystrokes("space");
-    vcx.simulate_input("текст");
+    vcx.simulate_input("the text");
     vcx.simulate_keystrokes("shift-space");
-    vcx.simulate_input("ещё");
+    vcx.simulate_input("again");
     assert!(
         matches!(commands.try_recv(), Ok(Command::SetQueuedPromptEditing {
         prompt_id, editing: true, ..
@@ -824,13 +824,13 @@ fn after_yield_edit_types_space_without_sending(cx: &mut gpui::TestAppContext) {
     vcx.simulate_keystrokes("enter");
     assert!(matches!(commands.try_recv(), Ok(Command::EditQueuedPrompt {
         prompt_id, content, ..
-    }) if prompt_id == "p1" && content == "Проверь текст ещё"));
+    }) if prompt_id == "p1" && content == "Check the text again"));
     assert!(
         commands.try_recv().is_err(),
         "Enter must only save in place"
     );
     panel.read_with(vcx, |panel, cx| {
-        assert_eq!(panel.input.read(cx).content, "Несохранённый черновик");
+        assert_eq!(panel.input.read(cx).content, "Unsaved draft");
         assert_eq!(panel.prompt_queue.remote[0].mode, AfterYield);
     });
 }
