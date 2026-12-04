@@ -33,9 +33,29 @@ pub(super) fn tool_row_summary(name: &str, input: &str) -> String {
             .is_none()
     {
         "Background task".into()
+    } else if matches!(name.trim_start_matches("functions."), "codemode" | "exec")
+        && tool_streaming::summary(input).is_none()
+    {
+        script_summary(input)
     } else {
         tool_summary_full(input)
     }
+}
+
+/// A script sent without an intent, as Codex's native `exec` does, is titled
+/// by its first statement. Its arguments are one long JSON string otherwise.
+fn script_summary(input: &str) -> String {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(input) else {
+        return String::new();
+    };
+    let line = value
+        .get("code")
+        .and_then(|code| code.as_str())
+        .and_then(|code| code.lines().map(str::trim).find(|line| !line.is_empty()))
+        .unwrap_or("");
+    let line = line.strip_prefix("return ").unwrap_or(line);
+    let line = line.strip_prefix("await ").unwrap_or(line);
+    line.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// What a `memory` call did, in the same words the TUI row uses: the raw

@@ -733,6 +733,27 @@ fn tool_summary_prefers_intent_over_implementation_details() {
 }
 
 #[test]
+fn a_script_without_an_intent_is_titled_by_its_first_statement() {
+    let raw = r#"{"__jcode_openai_raw_exec":true,"code":"\n  return await tools.swarm({action: 'summary'});\nconst x = 1;"}"#;
+    for name in ["exec", "codemode", "functions.exec"] {
+        assert_eq!(
+            tool_row_summary(name, raw),
+            "tools.swarm({action: 'summary'});"
+        );
+    }
+    assert_eq!(
+        tool_row_summary("exec", r#"{"intent":"Check pig","code":"return 1"}"#),
+        "Check pig"
+    );
+    // Arguments still streaming in: no half-written JSON in the title.
+    assert_eq!(tool_row_summary("exec", r#"{"code":"return aw"#), "");
+    // The provider's marker is not an argument a person reads.
+    let detail = tool_detail("exec", raw, "");
+    assert!(detail.starts_with("code: "), "{detail}");
+    assert!(!detail.contains("__jcode_openai_raw_exec"), "{detail}");
+}
+
+#[test]
 fn condense_flattens_and_clips() {
     assert_eq!(condense("a\n  b\tc", 90), "a b c");
     assert_eq!(condense("abcdef", 3), "abc…");

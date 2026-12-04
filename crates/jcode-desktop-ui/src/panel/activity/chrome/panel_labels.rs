@@ -306,6 +306,14 @@ pub(super) fn json_scalar(value: &serde_json::Value) -> Option<String> {
 pub(super) fn tool_argument_visible(key: &str) -> bool {
     !matches!(
         key,
-        "intent" | "label" | "id" | "task_id" | "call_id" | "session_id" | "request_id"
+        "intent"
+            | "label"
+            | "id"
+            | "task_id"
+            | "call_id"
+            | "session_id"
+            | "request_id"
+            // Provider-internal marker of a Codex raw `exec` script.
+            | "__jcode_openai_raw_exec"
     ) && !key.ends_with("_id")
 }
