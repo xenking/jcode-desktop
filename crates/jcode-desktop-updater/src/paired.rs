@@ -316,7 +316,7 @@ fn progress_from_status(preview: &Preview, receipt: &Receipt, raw: &[u8]) -> Res
                 }
             }
         }
-        "draining" => {
+        "waiting" | "draining" => {
             Progress::Draining(status.blockers.into_iter().map(Blocker::describe).collect())
         }
         "exec_pending" | "serving" if !status.blockers.is_empty() => {
@@ -412,10 +412,13 @@ mod tests {
             "raccoon is waiting for your answer".into(),
             "turkey has an active turn".into(),
         ];
-        assert_eq!(
-            progress(&status).unwrap(),
-            Progress::Draining(reasons.clone())
-        );
+        for phase in ["waiting", "draining"] {
+            status["phase"] = phase.into();
+            assert_eq!(
+                progress(&status).unwrap(),
+                Progress::Draining(reasons.clone())
+            );
+        }
         status["phase"] = "rolled_back".into();
         status["retry_blockers"] = serde_json::json!([]);
         assert_eq!(
