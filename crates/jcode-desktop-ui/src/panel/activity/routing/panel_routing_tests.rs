@@ -880,6 +880,32 @@ fn a_paired_sessions_moved_account_keeps_a_passive_name(cx: &mut gpui::TestAppCo
     });
 }
 
+/// The other machine's `/acct` answer still reaches the panel, while this
+/// machine's facts and pool controls stay out of it.
+#[gpui::test]
+fn a_paired_sessions_acct_reply_shows_without_local_controls(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _commands) = paired_panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.routing_intent_reply(Ok("Pinned this session to claude:claude-fox.".into()), cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-panel-reply-0").is_some(),
+        "the remote runtime's answer is shown"
+    );
+    for control in [
+        "routing-panel-controls",
+        "routing-panel-choice-0",
+        "routing-panel-auto",
+        "routing-panel-manage",
+    ] {
+        assert!(
+            vcx.debug_bounds(control).is_none(),
+            "{control} acts on this machine and must stay out of a paired session"
+        );
+    }
+}
+
 #[gpui::test]
 fn each_routing_control_dispatches_its_command(cx: &mut gpui::TestAppContext) {
     let (panel, vcx, commands) = routed_panel(cx, "priority 1");
