@@ -497,16 +497,25 @@ impl Panel {
                         .into_any_element(),
                 );
             }
+        } else if let Some(chip) = self
+            .routing_chip
+            .clone()
+            .map(|chip| self.with_account_icons(chip, cx))
+        {
+            // No routing view to build the panel from: show the decision's own
+            // facts, as the chip's popover did before the panel existed.
+            sections.extend(routing_reply_block(popover.rows(Some(&chip)), theme));
         } else {
             sections.push(
                 div()
+                    .debug_selector(|| "routing-panel-waiting".into())
                     .text_size(px(12.))
                     .text_color(theme.composer_secondary())
                     .child("Waiting for the runtime's routing settings.")
                     .into_any_element(),
             );
         }
-        let controls = panel.as_ref().map(|panel| self.routing_controls(panel, cx));
+        let controls = self.routing_controls(panel.as_ref(), cx);
         Some(
             gpui::deferred(
                 Popup::new(
@@ -550,7 +559,7 @@ impl Panel {
                                 .overflow_y_scroll()
                                 .children(sections),
                         )
-                        .children(controls),
+                        .child(controls),
                     px(5.),
                 )
                 .at_composer()
@@ -569,11 +578,23 @@ impl Panel {
     /// to auto, switch automatic moves on or off, and open the accounts page.
     fn routing_controls(
         &self,
-        panel: &crate::routing::panel::RoutingPanel,
+        panel: Option<&crate::routing::panel::RoutingPanel>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let theme = Theme::global();
         let session = self.session_id.clone();
+        let mut controls = div()
+            .debug_selector(|| "routing-panel-controls".into())
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1();
+        let Some(panel) = panel else {
+            return controls
+                .child(self.routing_manage_pill(cx))
+                .into_any_element();
+        };
         let choices = panel.accounts.iter().enumerate().map(|(index, choice)| {
             let account = choice.account.clone();
             routing_pill(
@@ -627,39 +648,37 @@ impl Panel {
             cx.stop_propagation();
             this.toggle_routing_auto_switch(cx);
         }));
-        div()
-            .debug_selector(|| "routing-panel-controls".into())
-            .flex_none()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_1()
+        controls
             .children(choices)
             .children(panel.offers_pin().then_some(release).flatten())
             .child(auto)
-            .child(
-                routing_pill(
-                    "routing-panel-manage".into(),
-                    "Manage accounts".into(),
-                    false,
-                )
-                .children(crate::fixture_control_targets::marker(
-                    || "routing-panel-manage".into(),
-                    move || Some(session.clone()),
-                ))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.close_routing_panel(window, cx);
-                    window.dispatch_action(
-                        Box::new(crate::ui_actions::OpenAccounts {
-                            source: cx.entity_id(),
-                            login_command: None,
-                        }),
-                        cx,
-                    );
-                })),
-            )
+            .child(self.routing_manage_pill(cx))
             .into_any_element()
+    }
+
+    /// The accounts page, reachable from every routing panel.
+    fn routing_manage_pill(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let session = self.session_id.clone();
+        routing_pill(
+            "routing-panel-manage".into(),
+            "Manage accounts".into(),
+            false,
+        )
+        .children(crate::fixture_control_targets::marker(
+            || "routing-panel-manage".into(),
+            move || Some(session.clone()),
+        ))
+        .on_click(cx.listener(|this, _, window, cx| {
+            cx.stop_propagation();
+            this.close_routing_panel(window, cx);
+            window.dispatch_action(
+                Box::new(crate::ui_actions::OpenAccounts {
+                    source: cx.entity_id(),
+                    login_command: None,
+                }),
+                cx,
+            );
+        }))
     }
 
     /// The account chip: only while the daemon moved the session or warns about

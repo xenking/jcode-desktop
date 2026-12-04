@@ -38,7 +38,10 @@ behind the context ring.
 The controls are pills. One per account in auto-switch order pins this session and
 its children to that account; **Back to auto** releases the pin; **Auto-switch
 On/Off** turns every automatic move off and on; **Manage accounts** opens the
-accounts page. With a single account there is no icon and no panel.
+accounts page. With a single account there is no account icon and nothing to pin:
+the panel then opens only from an alert pill, and shows the same facts without
+pin controls. On a runtime without `routing_v1` there is no panel at all; the
+icon stays part of the model chip.
 
 Routing text never enters the transcript. The full table is `/acct status`, whose
 answer (like every `/acct` answer, errors included) replaces the panel's facts
