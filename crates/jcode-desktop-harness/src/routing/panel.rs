@@ -340,7 +340,7 @@ mod tests {
         let panel = RoutingPanel::new(Some(&view()), Some(&pinned), None, None, true, 0).unwrap();
         assert_eq!(panel.now.reason, "pinned by you");
         assert_eq!(panel.pinned.as_deref(), Some("claude-fox"));
-        assert_eq!(panel.why.as_deref(), Some("pinned to claude:claude-fox"));
+        assert_eq!(panel.why.as_deref(), Some("pinned to claude-fox"));
     }
 
     #[test]
