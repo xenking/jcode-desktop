@@ -28,6 +28,8 @@ impl ApprovalGroup {
     }
 }
 
+type Snapshot = Rc<[(String, Option<u64>)]>;
+
 struct Row<'a> {
     id: &'a str,
     revision: Option<u64>,
@@ -290,13 +292,19 @@ impl Panel {
     fn decide_approval(
         &mut self,
         id: Option<&str>,
+        visible: &[(String, Option<u64>)],
         choice: ApprovalChoice,
         cx: &mut Context<Self>,
     ) {
         let Some(group) = self.approval_group.as_ref() else {
             return;
         };
-        let rows = self.approval_rows();
+        let mut rows = self.approval_rows();
+        rows.retain(|row| {
+            visible
+                .iter()
+                .any(|(id, revision)| id == row.id && *revision == row.revision)
+        });
         if id.is_none() && !common_choice(&rows, choice) {
             return;
         }
@@ -374,6 +382,7 @@ impl Panel {
     fn approval_key(
         &mut self,
         event: &gpui::KeyDownEvent,
+        visible: &[(String, Option<u64>)],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -406,7 +415,7 @@ impl Panel {
         };
         match action {
             Key::Decide(choice, all) => {
-                self.decide_approval((!all).then_some(selected.as_str()), choice, cx)
+                self.decide_approval((!all).then_some(selected.as_str()), visible, choice, cx)
             }
             Key::Step(step) => {
                 let index = index.saturating_add_signed(step).min(rows.len() - 1);
@@ -440,6 +449,10 @@ impl Panel {
         let group = self.approval_group.as_ref()?;
         let rows = self.approval_rows();
         let first = rows.first()?;
+        let visible: Snapshot = rows
+            .iter()
+            .map(|row| (row.id.to_owned(), row.revision))
+            .collect();
         let theme = Theme::global();
         let focused = group.focus.is_focused(window);
         let selected = group
@@ -549,6 +562,7 @@ impl Panel {
                             };
                         line = line.child(approval_pill(
                             Some(row.id),
+                            visible.clone(),
                             choice,
                             label,
                             if row.id == selected { hint } else { "" },
@@ -607,8 +621,14 @@ impl Panel {
                 (ApprovalChoice::AlwaysAllowServer, "Always server", "⇧5"),
             ] {
                 if common_choice(&rows, choice) {
-                    group_actions =
-                        group_actions.child(approval_pill(None, choice, label, hint, cx));
+                    group_actions = group_actions.child(approval_pill(
+                        None,
+                        visible.clone(),
+                        choice,
+                        label,
+                        hint,
+                        cx,
+                    ));
                 }
             }
         }
@@ -616,8 +636,8 @@ impl Panel {
             super::ask_frame::frame("approval-group")
                 .track_focus(&group.focus)
                 .debug_selector(|| "approval-group".into())
-                .on_key_down(cx.listener(|panel, event, window, cx| {
-                    if panel.approval_key(event, window, cx) {
+                .on_key_down(cx.listener(move |panel, event, window, cx| {
+                    if panel.approval_key(event, &visible, window, cx) {
                         cx.stop_propagation();
                     }
                 }))
@@ -710,6 +730,7 @@ fn argument_summary(args: &serde_json::Value) -> String {
 
 fn approval_pill(
     id: Option<&str>,
+    visible: Snapshot,
     choice: ApprovalChoice,
     label: &'static str,
     hint: &'static str,
@@ -732,7 +753,7 @@ fn approval_pill(
             if let Some(group) = &panel.approval_group {
                 group.focus.focus(window, cx);
             }
-            panel.decide_approval(id.as_deref(), choice, cx);
+            panel.decide_approval(id.as_deref(), &visible, choice, cx);
         }))
 }
 
