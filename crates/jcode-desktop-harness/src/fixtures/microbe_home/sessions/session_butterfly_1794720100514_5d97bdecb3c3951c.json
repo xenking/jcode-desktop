@@ -10,7 +10,7 @@
  "route_api_method": "claude-oauth@claude-otter",
  "reasoning_effort": "high",
  "is_canary": false,
- "working_dir": "/Users/xenking",
+ "working_dir": "/Users/dev",
  "short_name": "butterfly",
  "status": "Closed",
  "last_pid": 84375,
