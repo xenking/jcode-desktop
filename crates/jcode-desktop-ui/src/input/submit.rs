@@ -55,6 +55,16 @@ impl PromptInput {
     }
 
     pub(super) fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(unix)]
+        if let Some(text) = cx.try_global::<crate::clipboard_image::ControlPasteText>() {
+            let text = text.0.clone();
+            if self.paste_mode == PasteMode::Attachments {
+                self.paste_text_or_image_paths(&text, window, cx);
+            } else {
+                self.insert_pasted_text(&text, cx);
+            }
+            return;
+        }
         #[cfg(target_os = "macos")]
         let private_clipboard = cx
             .try_global::<crate::clipboard_image::ControlPasteImage>()

@@ -143,6 +143,43 @@ fn handle_window_request(
             });
             return ok(json!({"key": key}));
         }
+        if let Some(key) = key.strip_prefix("type-character:") {
+            if !(key == "space" || (key.len() == 1 && key.as_bytes()[0].is_ascii_lowercase())) {
+                return error("unsupported_key", "fixture typing requires one unmodified character");
+            }
+            if !panel.read(cx).composer_focused(window, cx) {
+                return error("selector_not_focused", "typing requires composer focus");
+            }
+            let Ok(key) = gpui::Keystroke::parse(key) else {
+                return error("unsupported_key", "invalid fixture character");
+            };
+            window.refresh();
+            window.draw(cx).clear(cx);
+            return if window.dispatch_keystroke(key, cx) {
+                ok(json!({"key": "type-character"}))
+            } else {
+                error("key_unhandled", "composer did not accept typing")
+            };
+        }
+        if let Some(text) = key.strip_prefix("paste-text:") {
+            if !panel.read(cx).composer_focused(window, cx) {
+                return error("selector_not_focused", "text paste requires composer focus");
+            }
+            let chord = if cfg!(target_os = "macos") { "super-v" } else { "ctrl-v" };
+            let Ok(key) = gpui::Keystroke::parse(chord) else {
+                return error("unsupported_key", "invalid fixture paste chord");
+            };
+            cx.set_global(crate::clipboard_image::ControlPasteText(text.to_owned()));
+            let handled = window.dispatch_keystroke(key, cx);
+            cx.remove_global::<crate::clipboard_image::ControlPasteText>();
+            window.refresh();
+            window.draw(cx).clear(cx);
+            return if handled {
+                ok(json!({"key": "paste-text"}))
+            } else {
+                error("key_unhandled", "composer did not accept paste")
+            };
+        }
         if !matches!(
             key,
             "tab"
@@ -215,6 +252,7 @@ fn handle_window_request(
         window.refresh();
         window.draw(cx).clear(cx);
         return ok(json!({"key": key}));
+
     }
     // Hidden windows do not receive compositor frames. Drawing can also
     // update entities, so refresh before leasing the Workspace for capture.

@@ -39,6 +39,12 @@ pub(crate) fn read_paste(_cx: &gpui::App) -> Result<ClipboardContent, String> {
     classify_paste(files, read)
 }
 
+#[cfg(unix)]
+pub(crate) struct ControlPasteText(pub String);
+
+#[cfg(unix)]
+impl gpui::Global for ControlPasteText {}
+
 #[cfg(target_os = "macos")]
 pub(crate) struct ControlPasteImage;
 
