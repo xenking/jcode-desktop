@@ -10,7 +10,7 @@
  "route_api_method": "openai-oauth@openai-otter",
  "reasoning_effort": "low",
  "is_canary": false,
- "working_dir": "/Users/xenking/.jcode/scratch/probe",
+ "working_dir": "/Users/dev/.jcode/scratch/probe",
  "short_name": "dove",
  "status": "Closed",
  "last_pid": 84375,
