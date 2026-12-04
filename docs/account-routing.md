@@ -31,8 +31,9 @@ the composer. It is the routing entry point while you work; when something needs
 look the icon carries a small `⚠` badge instead of a text pill. Click again, or
 press `Esc`, to close it. The panel is styled and sized like the context popover
 behind the context ring. A session served by another machine never opens it: this
-machine's accounts, quota and pool are not that session's, so its icon stays part
-of the model chip and only the account's name shows.
+machine's accounts, quota and pool are not that session's, so its account stays
+decoration on the model chip, an icon where that machine reports one, otherwise
+the name pill.
 
 - **Now**: the account serving this session and why (default, moved because …, or
   pinned by you), then its quota windows with the same bars the usage panel draws.
