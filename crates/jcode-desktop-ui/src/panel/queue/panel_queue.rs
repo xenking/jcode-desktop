@@ -2087,8 +2087,10 @@ impl Panel {
                             .cursor_pointer()
                             .px_2()
                             .py_1()
-                            .rounded_md()
+                            .rounded_full()
+                            .bg(theme.ACCENT_DIM)
                             .text_color(theme.ACCENT)
+                            .hover(|el| el.bg(theme.PANEL_BORDER))
                             .child("Cancel rollout")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.bridge.send(Command::CancelRollout {
