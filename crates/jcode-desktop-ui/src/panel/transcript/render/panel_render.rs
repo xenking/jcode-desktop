@@ -838,7 +838,8 @@ impl Render for Panel {
                 panel.toggle_jarvis(cx);
             }))
             .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                if this.handle_rewind_key(event, cx)
+                if this.focus_approval_shortcut(event, window, cx)
+                    || this.handle_rewind_key(event, cx)
                     || this.handle_queue_card_key(event, cx)
                     || this.handle_ask_key(event, window, cx)
                     || this.handle_routing_gate_key(event, window, cx)

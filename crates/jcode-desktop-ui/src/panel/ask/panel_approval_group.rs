@@ -374,6 +374,7 @@ impl Panel {
             && !modifiers.function
         {
             window.focus(focus, cx);
+            cx.notify();
             return true;
         }
         false
