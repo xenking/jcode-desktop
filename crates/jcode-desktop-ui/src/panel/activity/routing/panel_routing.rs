@@ -16,6 +16,13 @@ use jcode_session_types::routing::{
 use jcode_session_types::routing_acct::parse_acct;
 use jcode_session_types::routing_gate::GateKey;
 
+// A test's stand-in for the pool file the panel cannot read: the auto-switch
+// setting every path that opens the routing panel loads.
+#[cfg(test)]
+thread_local! {
+    static TEST_POOL_AUTO_SWITCH: std::cell::Cell<Option<bool>> = std::cell::Cell::new(None);
+}
+
 impl Panel {
     /// Record the daemon's decision for the chip. A move to another account is
     /// announced once as a notice row, with its reason, and keeps the chip up
@@ -378,8 +385,27 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         self.swarm_list_open = false;
+        if self.routing_popover.is_none() {
+            self.load_auto_switch();
+        }
         self.routing_popover.get_or_insert_default().show(result);
         cx.notify();
+    }
+
+    /// Read this machine's pool auto-switch setting into the panel. Every path
+    /// that opens the panel calls this first, so it never shows the
+    /// constructor's default. Preview, screenshot and test runs have no pool to
+    /// read, so they show it on unless a test sets the seam.
+    pub(crate) fn load_auto_switch(&mut self) {
+        #[cfg(test)]
+        if let Some(setting) = TEST_POOL_AUTO_SWITCH.with(std::cell::Cell::get) {
+            self.auto_switch = setting;
+            return;
+        }
+        self.auto_switch = self.preview_state.is_some()
+            || cfg!(test)
+            || crate::harness::screenshot_mode()
+            || jcode_base::auth::account_pool::AccountPool::load().auto_switch();
     }
 
     /// The account icon or the alert chip: open the routing panel, or close it.
@@ -395,10 +421,7 @@ impl Panel {
             self.model_picker_open = false;
         }
         self.swarm_list_open = false;
-        let offline =
-            self.preview_state.is_some() || cfg!(test) || crate::harness::screenshot_mode();
-        self.auto_switch =
-            offline || jcode_base::auth::account_pool::AccountPool::load().auto_switch();
+        self.load_auto_switch();
         self.composer_popover_trigger = Some(self.routing_trigger_focus.clone());
         self.routing_popover = Some(RoutingPopover::default());
         window.focus(&self.routing_popover_focus, cx);

@@ -31,6 +31,23 @@ type Harness<'a> = (
     std::sync::mpsc::Receiver<Bridge>,
 );
 
+/// Set this thread's pool auto-switch for the panel's open path, clearing it
+/// when the test ends.
+struct PoolAutoSwitch;
+
+impl PoolAutoSwitch {
+    fn set(on: bool) -> Self {
+        super::TEST_POOL_AUTO_SWITCH.with(|cell| cell.set(Some(on)));
+        Self
+    }
+}
+
+impl Drop for PoolAutoSwitch {
+    fn drop(&mut self) {
+        super::TEST_POOL_AUTO_SWITCH.with(|cell| cell.set(None));
+    }
+}
+
 fn panel_with_bridge(cx: &mut gpui::TestAppContext) -> Harness<'_> {
     let (bridge, commands) = crate::harness::spawn_recording();
     let (panel, vcx) =
@@ -955,6 +972,34 @@ fn each_routing_control_dispatches_its_command(cx: &mut gpui::TestAppContext) {
     assert!(
         panel.read_with(vcx, |panel, _| panel.routing_popover.is_none()),
         "the panel closes behind it"
+    );
+}
+
+/// The pool's setting is what the panel shows, whichever path opens it. An
+/// `/acct` reply must not fall back to the constructor's `true`: a manual pool
+/// would read "Auto-switch On" and its pill would write "off" again.
+#[gpui::test]
+fn an_acct_reply_opens_the_panel_with_the_pools_auto_switch_off(cx: &mut gpui::TestAppContext) {
+    let _pool = PoolAutoSwitch::set(false);
+    let (panel, vcx, _commands) = routed_panel(cx, "priority 1");
+    panel.update(vcx, |panel, cx| {
+        panel.routing_intent_reply(Ok("Pinned this session to claude:claude-otter.".into()), cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-panel-reply-0").is_some(),
+        "the reply opens the panel"
+    );
+    assert!(
+        !panel.read_with(vcx, |panel, _| panel.auto_switch),
+        "the pool is manual, so the panel must not claim auto-switch is on"
+    );
+    let auto = vcx.debug_bounds("routing-panel-auto").expect("auto pill");
+    vcx.simulate_click(auto.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        panel.read_with(vcx, |panel, _| panel.auto_switch),
+        "the pill turns the pool's auto-switch on"
     );
 }
 
