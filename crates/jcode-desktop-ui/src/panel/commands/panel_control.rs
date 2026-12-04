@@ -223,6 +223,8 @@ impl Panel {
             state_object! {
                 "request_id": card.request_id,
                 "tool_call_id": card.tool_call_id,
+                "kind": card.kind,
+                "requester_label": card.requester_label,
                 "questions": card.questions,
                 "chosen": card.chosen,
                 "cursor_question": card.cursor_question,
@@ -273,6 +275,8 @@ impl Panel {
                     "name": worker.name,
                     "label": worker.row_title(),
                     "state": worker.state_label(),
+                    "depth": worker.depth(),
+                    "grant": worker.grant_text(),
                     "age_ms": worker.age_ms,
                     "meta": worker.meta,
                 }

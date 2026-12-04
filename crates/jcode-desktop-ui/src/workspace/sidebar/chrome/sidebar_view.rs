@@ -299,6 +299,7 @@ impl Workspace {
                     parent_session_id: None,
                     agent_label: None,
                     swarm_status: None,
+                    spawn_grant: None,
                     edit_stats: None,
                     context: None,
                 });
@@ -339,21 +340,19 @@ impl Workspace {
         // Sort the owned render catalog in place, avoiding a second session clone.
         sort_sidebar_sessions(&mut catalog, preferences.sort);
         let ordered_sessions = catalog;
-        let swarm = sidebar_swarm::groups(&ordered_sessions);
-        let reply_times: HashMap<_, _> =
-            if preferences.sort == sidebar_session_catalog::Sort::AgentActivity {
-                ordered_sessions
-                    .iter()
-                    .filter_map(|session| {
-                        Some((
-                            session.session_id.clone(),
-                            session.last_agent_activity_at_ms()?,
-                        ))
-                    })
-                    .collect()
-            } else {
-                HashMap::new()
+        let swarm = sidebar_swarm::groups_by(&ordered_sessions, |a, b| {
+            let spawn_order = || {
+                crate::swarm_view::spawn_order(&a.session_id)
+                    .cmp(&crate::swarm_view::spawn_order(&b.session_id))
             };
+            if preferences.sort == sidebar_session_catalog::Sort::AgentActivity {
+                b.last_agent_activity_at_ms()
+                    .cmp(&a.last_agent_activity_at_ms())
+                    .then_with(spawn_order)
+            } else {
+                spawn_order()
+            }
+        });
         // Swarms and worktrees are one concept here: an agent is a thread. It
         // nests under its coordinator while it shares that checkout, and
         // surfaces under its own branch when it works in a separate worktree.
@@ -370,30 +369,41 @@ impl Workspace {
                 .find(|session| &session.session_id == root)
                 .and_then(|session| self.sidebar_projects.checkout(session))
                 .map(|checkout| checkout.path);
-            for child in children {
-                let own = self
-                    .sidebar_projects
-                    .checkout(&child.session)
-                    .map(|checkout| checkout.path);
-                let worker = crate::swarm_view::Worker::from_session(
-                    &child.session,
-                    self.worker_meta.get(&child.session.session_id),
-                    swarm_now,
-                );
-                let separate_checkout = own.is_some() && own != root_checkout;
-                if separate_checkout && !worker.is_live() {
+            let candidates: Vec<_> = children
+                .iter()
+                .map(|child| {
+                    let own = self
+                        .sidebar_projects
+                        .checkout(&child.session)
+                        .map(|checkout| checkout.path);
+                    let worker = crate::swarm_view::Worker::from_session(
+                        &child.session,
+                        self.worker_meta.get(&child.session.session_id),
+                        swarm_now,
+                    );
+                    let separate_checkout = own.is_some() && own != root_checkout;
+                    (child.depth, worker, separate_checkout)
+                })
+                .collect();
+            let shown = jcode_desktop_harness::swarm_tree::include_ancestors(
+                candidates
+                    .iter()
+                    .map(|(depth, worker, separate)| (*depth, !separate || worker.is_live())),
+            );
+            for ((depth, worker, separate_checkout), show) in candidates.into_iter().zip(shown) {
+                if !show {
                     continue;
                 }
                 // Live worktree agents remain visible under their coordinator
                 // and in their own checkout.
                 if !separate_checkout {
-                    nested.insert(child.session.session_id.clone());
+                    nested.insert(worker.session_id.clone());
                 }
                 let running = worker.is_running();
                 nested_workers
                     .entry(root.clone())
                     .or_default()
-                    .push((child.depth, worker));
+                    .push((depth, worker));
                 let entry = agents.entry(root.clone()).or_default();
                 entry.0 += 1;
                 if running {
@@ -405,10 +415,6 @@ impl Workspace {
         // and the latest few finished, fold the rest into "+N finished".
         let mut folded_workers: HashMap<String, usize> = HashMap::new();
         for (root, workers) in nested_workers.iter_mut() {
-            workers.sort_by(|(_, a), (_, b)| {
-                crate::swarm_view::spawn_order(&a.session_id)
-                    .cmp(&crate::swarm_view::spawn_order(&b.session_id))
-            });
             let (shown, hidden) = sidebar_swarm::visible(workers);
             if !self
                 .expanded_lines
@@ -418,11 +424,6 @@ impl Workspace {
             }
             if hidden > 0 {
                 folded_workers.insert(root.clone(), hidden);
-            }
-            if preferences.sort == sidebar_session_catalog::Sort::AgentActivity {
-                workers.sort_by_key(|(_, worker)| {
-                    std::cmp::Reverse(reply_times.get(&worker.session_id))
-                });
             }
         }
         // Fading local panels stay mounted, but must not reappear as history

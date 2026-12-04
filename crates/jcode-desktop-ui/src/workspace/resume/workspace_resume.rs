@@ -257,6 +257,7 @@ impl Workspace {
                     parent_session_id: None,
                     agent_label: None,
                     swarm_status: None,
+                    spawn_grant: None,
                     edit_stats: None,
                     context: None,
                 });
@@ -283,6 +284,7 @@ impl Workspace {
                         parent_session_id: None,
                         agent_label: None,
                         swarm_status: None,
+                        spawn_grant: None,
                         edit_stats: None,
                         context: None,
                     });
@@ -724,6 +726,7 @@ impl Workspace {
                 parent_session_id: None,
                 agent_label: None,
                 swarm_status: None,
+                spawn_grant: None,
                 working_dir: None,
                 title: None,
                 status: "idle".into(),
@@ -951,6 +954,7 @@ pub(super) fn append_resume_fixture(sessions: &mut Vec<jcode_sdk::SessionInfo>) 
             parent_session_id: None,
             agent_label: None,
             swarm_status: None,
+            spawn_grant: None,
             edit_stats: None,
             context: Some(jcode_sdk::api::SessionCatalogContext {
                 model: Some("gpt-6.2-sol".into()),

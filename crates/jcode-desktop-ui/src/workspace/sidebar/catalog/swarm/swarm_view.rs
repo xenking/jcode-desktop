@@ -5,7 +5,12 @@
 //! tokens, and what its newest message says it is doing), never from guesses
 //! based on the coordinator's transcript.
 
+use jcode_desktop_harness::{
+    swarm_grants,
+    swarm_tree::{SwarmForest, include_ancestors},
+};
 use jcode_sdk::{SessionInfo, WorkerMeta, WorkerPhase};
+use jcode_session_types::SpawnGrant;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -162,6 +167,7 @@ pub fn resolve_worker_state(
 #[derive(Clone, Debug, PartialEq)]
 pub struct Worker {
     pub session_id: String,
+    depth: usize,
     pub name: String,
     pub label: Option<String>,
     title: Option<String>,
@@ -172,9 +178,14 @@ pub struct Worker {
     pub icon: Option<&'static str>,
     /// The worker's own record: model, effort, tokens and live phase.
     pub meta: WorkerMeta,
+    spawn_grant: Option<SpawnGrant>,
 }
 
 impl Worker {
+    pub fn depth(&self) -> usize {
+        self.depth
+    }
+
     /// See [`WorkerState::is_live`].
     pub fn is_live(&self) -> bool {
         self.state.is_live()
@@ -251,6 +262,7 @@ impl Worker {
 
         let Self {
             session_id,
+            depth,
             name,
             label,
             title,
@@ -258,14 +270,17 @@ impl Worker {
             age_ms: _,
             icon,
             meta,
+            spawn_grant,
         } = self;
         session_id == &other.session_id
+            && depth == &other.depth
             && name == &other.name
             && label == &other.label
             && title == &other.title
             && state == &other.state
             && icon == &other.icon
             && meta == &other.meta
+            && spawn_grant == &other.spawn_grant
             && age_key(self) == age_key(other)
     }
 
@@ -279,6 +294,7 @@ impl Worker {
             .map(|ms| ms as u64));
         let name = display_name(session);
         Self {
+            depth: 1,
             icon: friendly_name(&crate::harness::display_session_id(&session.session_id))
                 .map(jcode_core::id::session_icon)
                 .filter(|icon| *icon != "💫"),
@@ -291,6 +307,7 @@ impl Worker {
             session_id: session.session_id.clone(),
             name,
             meta,
+            spawn_grant: session.spawn_grant.clone(),
         }
     }
 
@@ -385,6 +402,14 @@ impl Worker {
         Some(format_cost(cost))
     }
 
+    pub fn grant_text(&self) -> Option<String> {
+        self.spawn_grant.as_ref().map(swarm_grants::summary)
+    }
+
+    pub fn has_grant(&self) -> bool {
+        self.spawn_grant.is_some()
+    }
+
     /// Everything the row had to leave out, for the hover tooltip.
     pub fn tooltip(&self) -> String {
         let mut parts = vec![self.name.clone()];
@@ -418,7 +443,14 @@ impl Worker {
                 None => tokens,
             });
         }
-        parts.join(" · ")
+        let mut tooltip = parts.join(" · ");
+        if let Some(grant) = &self.spawn_grant {
+            for detail in swarm_grants::details(grant) {
+                tooltip.push('\n');
+                tooltip.push_str(&detail);
+            }
+        }
+        tooltip
     }
 }
 
@@ -600,35 +632,28 @@ fn variant_letter(token: &str) -> Option<char> {
     }
 }
 
-/// Direct swarm workers per coordinator, in catalog order. Only swarm
-/// ownership (`parent_session_id`) counts, never transcript forks.
-pub fn workers_by_coordinator(
-    sessions: &[SessionInfo],
+pub fn worker_forest(sessions: &[SessionInfo]) -> SwarmForest<'_> {
+    SwarmForest::new(sessions, |a, b| {
+        spawn_order(&a.session_id).cmp(&spawn_order(&b.session_id))
+    })
+}
+
+pub fn worker_branch(
+    forest: &SwarmForest<'_>,
+    root: &str,
     workers: &HashMap<String, WorkerMeta>,
     now_ms: u64,
-) -> HashMap<String, Vec<Worker>> {
-    let mut map: HashMap<String, Vec<Worker>> = HashMap::new();
-    for session in sessions {
-        let Some(parent) = session.parent_session_id.as_deref() else {
-            continue;
-        };
-        if parent == session.session_id {
-            continue;
-        }
-        let list = map.entry(parent.to_owned()).or_default();
-        if list.iter().any(|w| w.session_id == session.session_id) {
-            continue;
-        }
-        list.push(Worker::from_session(
-            session,
-            workers.get(&session.session_id),
-            now_ms,
-        ));
-    }
-    for workers in map.values_mut() {
-        workers.sort_by(|a, b| spawn_order(&a.session_id).cmp(&spawn_order(&b.session_id)));
-    }
-    map
+) -> Vec<Worker> {
+    forest
+        .descendants(root)
+        .into_iter()
+        .map(|(depth, session)| {
+            let mut worker =
+                Worker::from_session(session, workers.get(&session.session_id), now_ms);
+            worker.depth = depth;
+            worker
+        })
+        .collect()
 }
 
 /// Spawn time is encoded in a daemon session id. Unlike activity timestamps,
@@ -650,25 +675,35 @@ pub fn spawn_order(session_id: &str) -> (u64, &str) {
 /// an archive.
 pub const FINISHED_VISIBLE: usize = 3;
 
-/// Preserve spawn order while keeping every live worker and the latest few
-/// recently finished workers. Rows arrive oldest-spawn first.
-pub fn visible_workers<T: Clone>(rows: &[T], worker: impl Fn(&T) -> &Worker) -> (Vec<T>, usize) {
-    let recent_finished = rows
+pub fn visible_workers<T: Clone>(
+    rows: &[T],
+    worker: impl Fn(&T) -> &Worker,
+    depth: impl Fn(&T) -> usize,
+) -> (Vec<T>, usize) {
+    let mut finished: Vec<_> = rows
         .iter()
         .enumerate()
-        .rev()
-        .filter(|(_, row)| {
-            let worker = worker(row);
-            worker.is_recently_finished()
-        })
+        .filter(|(_, row)| worker(row).is_recently_finished())
+        .collect();
+    finished.sort_by_key(|(_, row)| std::cmp::Reverse(spawn_order(&worker(row).session_id)));
+    let recent_finished: std::collections::HashSet<_> = finished
+        .into_iter()
         .take(FINISHED_VISIBLE)
         .map(|(index, _)| index)
-        .collect::<std::collections::HashSet<_>>();
+        .collect();
+    let shown = jcode_desktop_harness::swarm_tree::include_ancestors(rows.iter().enumerate().map(
+        |(index, row)| {
+            (
+                depth(row),
+                worker(row).is_live() || recent_finished.contains(&index),
+            )
+        },
+    ));
     let shown = rows
         .iter()
-        .enumerate()
-        .filter(|(index, row)| worker(row).is_live() || recent_finished.contains(index))
-        .map(|(_, row)| row.clone())
+        .zip(shown)
+        .filter(|(_, show)| *show)
+        .map(|(row, _)| row.clone())
         .collect::<Vec<_>>();
     let hidden = rows.len().saturating_sub(shown.len());
     (shown, hidden)
@@ -734,21 +769,28 @@ impl SwarmTally {
 
 impl Indicator {
     pub fn from_workers(workers: &[Worker]) -> Option<Self> {
-        let mut live = workers
+        let visible = include_ancestors(workers.iter().map(|w| (w.depth, w.is_live())));
+        let mut live: Vec<_> = workers
             .iter()
-            .filter(|w| w.is_live())
-            .cloned()
-            .collect::<Vec<_>>();
+            .zip(visible)
+            .filter(|(_, show)| *show)
+            .map(|(worker, _)| worker.clone())
+            .collect();
         if live.is_empty() {
             return None;
         }
-        // Stable: catalog order is kept inside each group.
-        live.sort_by_key(|w| !w.is_active());
+        if live.iter().all(|w| w.depth == 1) {
+            live.sort_by_key(|w| !w.is_active());
+        }
         Some(Self { workers: live })
     }
 
+    #[cfg(test)]
     pub fn count(&self) -> usize {
-        self.workers.len()
+        self.workers
+            .iter()
+            .filter(|worker| worker.is_live())
+            .count()
     }
 
     /// Spinning while anything is actually running, paused when every live
@@ -766,7 +808,13 @@ impl Indicator {
     pub fn tooltip(&self) -> String {
         self.workers
             .iter()
-            .map(|w| format!("{} · {}", w.name, w.status_text()))
+            .map(|w| {
+                let indent = "\u{a0}\u{a0}".repeat(w.depth - 1);
+                match w.grant_text() {
+                    Some(grant) => format!("{indent}{} · {} · {grant}", w.name, w.status_text()),
+                    None => format!("{indent}{} · {}", w.name, w.status_text()),
+                }
+            })
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -879,9 +927,9 @@ mod tests {
             ),
             session("loop", Some("loop"), None),
         ];
-        let map = workers_by_coordinator(&sessions, &HashMap::new(), 1_240_000);
-        assert_eq!(map.len(), 1);
-        let w = &map["session_microbe_1_a"];
+        let forest = worker_forest(&sessions);
+        let w = worker_branch(&forest, "session_microbe_1_a", &HashMap::new(), 1_240_000);
+        assert!(worker_branch(&forest, "loop", &HashMap::new(), 1_240_000).is_empty());
         assert_eq!(w.len(), 2);
         assert_eq!(w[0].name, "rose");
         assert_eq!(w[0].status_text(), "running 4m");
@@ -1062,16 +1110,21 @@ mod tests {
         let rows = ["oldest", "fourth", "third", "second", "fresh", "live"]
             .into_iter()
             .zip(["ready", "ready", "failed", "ready", "ready", "running"])
-            .map(|(name, status)| worker(name, Some(status)))
+            .enumerate()
+            .map(|(i, (name, status))| {
+                let mut worker = worker(name, Some(status));
+                worker.session_id = format!("session_{name}_{i}_a");
+                worker
+            })
             .collect::<Vec<_>>();
-        let (shown, hidden) = visible_workers(&rows, |w| w);
+        let (shown, hidden) = visible_workers(&rows, |w| w, |w| w.depth);
         let names = shown.iter().map(|w| w.name.as_str()).collect::<Vec<_>>();
         // The two oldest finished workers fold away; the newest three and the
         // live worker stay, in sidebar order.
         assert_eq!(names, ["third", "second", "fresh", "live"]);
         assert_eq!(hidden, 2);
         // Every live worker is visible however recent the finished ones are.
-        let (all, none) = visible_workers(&rows[..5], |w| w);
+        let (all, none) = visible_workers(&rows[..5], |w| w, |w| w.depth);
         assert_eq!((all.len(), none), (3, 2));
     }
 
@@ -1083,7 +1136,7 @@ mod tests {
             .map(|n| worker(&format!("w{n}"), Some("ready")))
             .collect::<Vec<_>>();
         // Oldest spawn first, the order the sidebar supplies.
-        let (shown, hidden) = visible_workers(&rows, |w| w);
+        let (shown, hidden) = visible_workers(&rows, |w| w, |w| w.depth);
         let names = shown.iter().map(|w| w.name.as_str()).collect::<Vec<_>>();
         assert_eq!(
             names,
@@ -1093,7 +1146,7 @@ mod tests {
         assert_eq!(hidden, 7);
         // One running worker at the tail never displaces the newest finished.
         rows[9] = worker("live", Some("running"));
-        let (shown, hidden) = visible_workers(&rows, |w| w);
+        let (shown, hidden) = visible_workers(&rows, |w| w, |w| w.depth);
         let names = shown.iter().map(|w| w.name.as_str()).collect::<Vec<_>>();
         assert_eq!(names, ["w6", "w7", "w8", "live"]);
         assert_eq!(hidden, 6);

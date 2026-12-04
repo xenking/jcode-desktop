@@ -170,6 +170,7 @@ impl Workspace {
                 parent_session_id: None,
                 agent_label: None,
                 swarm_status: None,
+                spawn_grant: None,
                 edit_stats: None,
                 context: None,
             },

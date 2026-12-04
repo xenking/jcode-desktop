@@ -93,6 +93,9 @@ impl LiveSwarmStatus {
             if member.agent_label.is_some() {
                 session.agent_label.clone_from(&member.agent_label);
             }
+            if member.spawn_grant.is_some() {
+                session.spawn_grant.clone_from(&member.spawn_grant);
+            }
         }
     }
 
@@ -125,6 +128,7 @@ mod tests {
     fn member(status: &str) -> SwarmMemberInfo {
         SwarmMemberInfo {
             session_id: "worker".into(),
+            spawn_grant: None,
             status: status.into(),
             parent_session_id: Some("lead".into()),
             agent_label: Some("task".into()),
@@ -184,6 +188,23 @@ mod tests {
         let mut sessions = catalog();
         live.merge(&mut sessions);
         assert_eq!(sessions[0].swarm_status.as_deref(), Some("running"));
+    }
+
+    #[test]
+    fn a_live_grant_is_visible_before_the_catalog_poll_catches_up() {
+        let mut live = LiveSwarmStatus::default();
+        let grant = jcode_session_types::SpawnGrant {
+            modes: vec!["swarm".into()],
+            ..Default::default()
+        };
+        let worker = SwarmMemberInfo {
+            spawn_grant: Some(grant.clone()),
+            ..member("running")
+        };
+        live.apply("lead", 100, &[worker]);
+        let mut sessions = catalog();
+        live.merge_catalog(&mut sessions);
+        assert_eq!(sessions[0].spawn_grant, Some(grant));
     }
 
     #[test]

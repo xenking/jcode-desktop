@@ -116,6 +116,7 @@ pub(in crate::harness) fn open(
         parent_session_id: None,
         agent_label: None,
         swarm_status: None,
+        spawn_grant: None,
         context: topic.context,
         transcript_bytes: None,
         user_connected: false,

@@ -522,6 +522,7 @@ impl Workspace {
                 parent_session_id: None,
                 agent_label: None,
                 swarm_status: None,
+                spawn_grant: None,
                 context: None,
                 edit_stats: Some(jcode_sdk::SessionEditStats {
                     added: 128,
@@ -556,7 +557,11 @@ impl Workspace {
                     harness::todo_progress_in(&home, std::slice::from_ref(&session));
                 workspace.sessions.push(session);
             }
-            if std::env::var("JCODE_DESKTOP_SCREENSHOT_SWARM").as_deref() == Ok("real") {
+            if crate::fixture_control_targets::enabled()
+                && std::env::var("JCODE_DESKTOP_SCREENSHOT_SWARM").as_deref() == Ok("nested")
+            {
+                workspace.seed_nested_swarm_fixture(cx);
+            } else if std::env::var("JCODE_DESKTOP_SCREENSHOT_SWARM").as_deref() == Ok("real") {
                 workspace.load_real_swarm_fixture(cx);
             } else if std::env::var_os("JCODE_DESKTOP_SCREENSHOT_SWARM").is_some() {
                 for (index, (label, status, model, provider, effort)) in [
@@ -890,6 +895,7 @@ impl Workspace {
                 parent_session_id: None,
                 agent_label: None,
                 swarm_status: None,
+                spawn_grant: None,
                 edit_stats: None,
                 context: None,
             },

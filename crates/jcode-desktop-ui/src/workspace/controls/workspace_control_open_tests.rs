@@ -19,6 +19,7 @@ fn background_open_preserves_focused_panel(cx: &mut gpui::TestAppContext) {
             parent_session_id: None,
             agent_label: None,
             swarm_status: None,
+            spawn_grant: None,
             edit_stats: None,
             context: None,
         });
@@ -94,6 +95,7 @@ fn catalog_session(session_id: &str, title: &str) -> jcode_sdk::SessionInfo {
         parent_session_id: None,
         agent_label: None,
         swarm_status: None,
+        spawn_grant: None,
         edit_stats: None,
         context: None,
     }

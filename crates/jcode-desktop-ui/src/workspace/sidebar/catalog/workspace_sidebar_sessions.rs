@@ -207,6 +207,7 @@ pub(super) fn same_session_row(a: &jcode_sdk::SessionInfo, b: &jcode_sdk::Sessio
         parent_session_id,
         agent_label,
         swarm_status,
+        spawn_grant,
         working_dir,
         title,
         status,
@@ -225,6 +226,7 @@ pub(super) fn same_session_row(a: &jcode_sdk::SessionInfo, b: &jcode_sdk::Sessio
         && parent_session_id == &b.parent_session_id
         && agent_label == &b.agent_label
         && swarm_status == &b.swarm_status
+        && spawn_grant == &b.spawn_grant
         && working_dir == &b.working_dir
         && title == &b.title
         && status == &b.status

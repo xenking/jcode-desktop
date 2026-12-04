@@ -22,6 +22,7 @@ pub(super) fn session_info(id: &str, title: Option<&str>) -> jcode_sdk::SessionI
         parent_session_id: None,
         agent_label: None,
         swarm_status: None,
+        spawn_grant: None,
         edit_stats: None,
         context: None,
     }

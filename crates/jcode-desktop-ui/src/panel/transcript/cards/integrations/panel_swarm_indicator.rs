@@ -5,6 +5,9 @@ use crate::input::popup::{self, Popup};
 use crate::swarm_glyph::{Icon, Mark, Motion};
 use crate::swarm_view::{Indicator, Worker};
 
+#[path = "swarm_picker_tree.rs"]
+mod picker_tree;
+
 const AWAIT_RECHECK_MS: u64 = 3_000;
 const AWAIT_REFRESH_DEBOUNCE: Duration = Duration::from_millis(75);
 
@@ -342,22 +345,12 @@ impl Panel {
         if !self.swarm_list_open {
             return None;
         }
-        let mut workers: Vec<_> = self
-            .swarm_workers
-            .iter()
-            .filter(|worker| worker.is_live())
-            .cloned()
-            .collect();
-        workers.sort_by_key(|worker| !worker.is_active());
-        let active_count = workers.len();
-        let finished = self
-            .swarm_workers
-            .iter()
-            .filter(|worker| worker.is_finished());
-        let finished_count = finished.clone().count();
-        if self.swarm_finished_open {
-            workers.extend(finished.cloned());
-        }
+        let picker_tree::Rows {
+            workers,
+            primary_count,
+            active_count,
+            finished_count,
+        } = picker_tree::rows(&self.swarm_workers, self.swarm_finished_open);
         if active_count + finished_count == 0 && self.background_jobs.tasks.is_empty() {
             return None;
         }
@@ -397,7 +390,8 @@ impl Panel {
                 let provider = worker.provider_mark(11.0, theme.composer_secondary());
                 let tokens = worker.tokens_text();
                 let cost = worker.cost_text();
-                crate::keyboard::tracked_button(
+                let indent = (worker.depth() - 1) as f32 * 12.0;
+                let row = crate::keyboard::tracked_button(
                     div().id(("swarm-list-worker", index)),
                     &self.swarm_picker_rows[index],
                 )
@@ -409,6 +403,7 @@ impl Panel {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .px_2()
+                .when(worker.depth() > 1, |el| el.pl(px(8.0 + indent)))
                 .flex()
                 .items_center()
                 .gap(px(5.0))
@@ -497,8 +492,26 @@ impl Panel {
                         .max_w(gpui::relative(0.3))
                         .truncate()
                         .child(worker.status_text()),
-                )
-                .into_any_element()
+                );
+                if let Some(grant) = worker.grant_text() {
+                    div()
+                        .flex_none()
+                        .min_w_0()
+                        .child(row)
+                        .child(
+                            div()
+                                .ml(px(24.0 + indent))
+                                .mr_2()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(10.0))
+                                .text_color(theme.composer_secondary())
+                                .child(grant),
+                        )
+                        .into_any_element()
+                } else {
+                    row.into_any_element()
+                }
             })
             .collect::<Vec<_>>();
         let mut rows = Vec::new();
@@ -509,9 +522,9 @@ impl Panel {
                 work_section("Workers", format!("Workers · {active_count}"), false)
                     .into_any_element(),
             );
-            scroll_indices.extend(rows.len()..rows.len() + active_count);
-            row_focus.extend_from_slice(&self.swarm_picker_rows[..active_count]);
-            rows.extend(worker_rows.drain(..active_count));
+            scroll_indices.extend(rows.len()..rows.len() + primary_count);
+            row_focus.extend_from_slice(&self.swarm_picker_rows[..primary_count]);
+            rows.extend(worker_rows.drain(..primary_count));
         }
         if finished_count > 0 {
             let arrow = if self.swarm_finished_open {
@@ -546,7 +559,7 @@ impl Panel {
                 .into_any_element(),
             );
             scroll_indices.extend(rows.len()..rows.len() + worker_rows.len());
-            row_focus.extend_from_slice(&self.swarm_picker_rows[active_count..]);
+            row_focus.extend_from_slice(&self.swarm_picker_rows[primary_count..]);
             rows.extend(worker_rows);
         }
         if !jobs.is_empty() {

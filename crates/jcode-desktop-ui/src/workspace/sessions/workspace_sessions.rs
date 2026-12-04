@@ -133,21 +133,23 @@ impl Workspace {
     /// indicator. Non-coordinators get none.
     pub(super) fn sync_swarm_strips(&mut self, cx: &mut Context<Self>) {
         let now = swarm_now_ms();
-        let workers =
-            crate::swarm_view::workers_by_coordinator(&self.sessions, &self.worker_meta, now);
+        let forest = crate::swarm_view::worker_forest(&self.sessions);
         let mut changed = false;
         for slot in self.slots.iter().filter(|slot| !slot.closing) {
             let Some(panel) = slot.panel.read_chat(cx) else {
                 continue;
             };
-            let list = workers
-                .get(&panel.session_id)
-                .map_or(&[][..], Vec::as_slice);
+            let list = crate::swarm_view::worker_branch(
+                &forest,
+                &panel.session_id,
+                &self.worker_meta,
+                now,
+            );
             let record = self.worker_meta.get(&panel.session_id);
-            if !panel.swarm_strip_matches(list) || !panel.worker_record_matches(record) {
+            if !panel.swarm_strip_matches(&list) || !panel.worker_record_matches(record) {
                 changed = true;
                 slot.panel
-                    .update_chat(cx, |panel, cx| panel.sync_worker_strip(list, record, cx));
+                    .update_chat(cx, |panel, cx| panel.sync_worker_strip(&list, record, cx));
             }
         }
         if changed {
@@ -338,6 +340,7 @@ impl Workspace {
                 parent_session_id: None,
                 agent_label: None,
                 swarm_status: None,
+                spawn_grant: None,
                 edit_stats: None,
                 context: None,
             });

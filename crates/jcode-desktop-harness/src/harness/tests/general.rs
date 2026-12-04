@@ -292,6 +292,7 @@ fn connection_scoped_ask_with_empty_identity_is_not_filtered_out() {
         kind: Default::default(),
         revision: None,
         body: None,
+        requester_label: None,
     };
     assert_eq!(event_session_id(&event), None);
 }

@@ -1,6 +1,7 @@
 //! Swarm ownership is distinct from transcript ancestry: user forks stay roots.
 use super::*;
 use crate::panel::expandable;
+use jcode_desktop_harness::swarm_tree::SwarmForest;
 use jcode_sdk::SessionInfo;
 
 #[derive(Clone)]
@@ -15,59 +16,31 @@ pub(super) struct Groups {
     pub nested: HashSet<String>,
 }
 
-pub(super) fn groups(sessions: &[SessionInfo]) -> Groups {
-    let by_id = sessions
-        .iter()
-        .map(|s| s.session_id.as_str())
-        .collect::<HashSet<_>>();
-    let mut children_by_parent = HashMap::<&str, Vec<&SessionInfo>>::new();
-    let mut roots = Vec::new();
-    for session in sessions {
-        if let Some(parent) = session
-            .parent_session_id
-            .as_deref()
-            .filter(|parent| by_id.contains(parent))
-        {
-            children_by_parent.entry(parent).or_default().push(session);
-        } else {
-            roots.push(session);
-        }
-    }
+pub(super) fn groups_by(
+    sessions: &[SessionInfo],
+    sibling_order: impl Fn(&SessionInfo, &SessionInfo) -> std::cmp::Ordering,
+) -> Groups {
+    let forest = SwarmForest::new(sessions, sibling_order);
     let mut result = Groups::default();
-    // A single-parent cycle (and every descendant of it) has no reachable root.
-    // Leaving those nodes unvisited preserves their independent sidebar rows.
-    // Missing-parent sessions are roots, so their valid descendants still nest.
-    for root in roots {
-        let Some(first_children) = children_by_parent.get(root.session_id.as_str()) else {
-            continue;
-        };
-        let mut children = Vec::new();
-        let mut pending = first_children
-            .iter()
-            .rev()
-            .map(|child| (*child, 1))
-            .collect::<Vec<_>>();
-        while let Some((session, depth)) = pending.pop() {
-            // Catalog IDs are normally unique. Duplicate records must neither
-            // create a reachable traversal cycle nor hide this root itself.
-            if session.session_id == root.session_id
-                || !result.nested.insert(session.session_id.clone())
-            {
-                continue;
-            }
-            children.push(Child {
+    for root in forest.roots() {
+        let children: Vec<_> = forest
+            .descendants(root)
+            .into_iter()
+            .filter(|(_, session)| result.nested.insert(session.session_id.clone()))
+            .map(|(depth, session)| Child {
                 session: session.clone(),
                 depth,
-            });
-            if let Some(descendants) = children_by_parent.get(session.session_id.as_str()) {
-                // Reverse the stack insertion to preserve catalog sibling order.
-                // Iteration also avoids recursion depth proportional to the swarm.
-                pending.extend(descendants.iter().rev().map(|child| (*child, depth + 1)));
-            }
+            })
+            .collect();
+        if !children.is_empty() {
+            result.children.insert(root.to_owned(), children);
         }
-        result.children.insert(root.session_id.clone(), children);
     }
     result
+}
+
+pub(super) fn groups(sessions: &[SessionInfo]) -> Groups {
+    groups_by(sessions, |_, _| std::cmp::Ordering::Equal)
 }
 
 /// Add every swarm descendant of a kept session. Headless workers are never
@@ -151,7 +124,10 @@ pub(super) fn live_swarm_roots(
 pub(super) fn layout_key(workers: &[(usize, crate::swarm_view::Worker)], folded: usize) -> String {
     workers
         .iter()
-        .map(|(depth, w)| format!("{depth}:{}:{}", w.name, w.state_label()))
+        .map(|(depth, w)| {
+            let grant_line = if w.has_grant() { ":grant" } else { "" };
+            format!("{depth}:{}:{}{grant_line}", w.name, w.state_label())
+        })
         .chain((folded > 0).then(|| format!("+{folded}")))
         .collect::<Vec<_>>()
         .join(",")
@@ -162,7 +138,7 @@ pub(super) fn layout_key(workers: &[(usize, crate::swarm_view::Worker)], folded:
 pub(super) fn visible(
     workers: &[(usize, crate::swarm_view::Worker)],
 ) -> (Vec<(usize, crate::swarm_view::Worker)>, usize) {
-    crate::swarm_view::visible_workers(workers, |(_, worker)| worker)
+    crate::swarm_view::visible_workers(workers, |(_, worker)| worker, |(depth, _)| *depth)
 }
 
 pub(super) fn finished_key(session_id: &str) -> String {
@@ -245,12 +221,13 @@ pub(super) fn render_workers<T: 'static>(
             let spend = (width >= 360.0)
                 .then(|| worker.cost_text().or_else(|| worker.tokens_text()))
                 .flatten();
-            div()
+            let indent = base + (*depth as f32 - 1.0) * 10.0;
+            let row = div()
                 .id(gpui::SharedString::from(format!(
                     "sidebar-worker-{sidebar_index}-{index}"
                 )))
                 .debug_selector(move || format!("sidebar-worker-{sidebar_index}-{index}"))
-                .ml(px(base + (*depth as f32 - 1.0) * 10.0))
+                .ml(px(indent))
                 .mr(px(crate::scrollbar::GUTTER + 8.0))
                 .min_h(px(18.0))
                 .px_1()
@@ -369,7 +346,24 @@ pub(super) fn render_workers<T: 'static>(
                         .text_size(px(9.5))
                         .text_color(theme.TEXT_FAINT)
                         .child(spend)
-                }))
+                }));
+            if let Some(grant) = worker.grant_text() {
+                div()
+                    .min_w_0()
+                    .child(row)
+                    .child(
+                        div()
+                            .ml(px(indent + 18.0))
+                            .mr(px(crate::scrollbar::GUTTER + 8.0))
+                            .text_size(px(9.5))
+                            .text_color(theme.TEXT_DIM)
+                            .truncate()
+                            .child(grant),
+                    )
+                    .into_any_element()
+            } else {
+                row.into_any_element()
+            }
         }))
         .when(folded > 0, |el| {
             el.child(

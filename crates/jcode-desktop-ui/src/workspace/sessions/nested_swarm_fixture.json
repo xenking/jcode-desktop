@@ -1,0 +1,48 @@
+[
+  {
+    "session_id": "session_fox_102_fixture",
+    "parent_session_id": "session_owl_103_fixture",
+    "agent_label": "Validate the API",
+    "status": "idle",
+    "swarm_status": "running",
+    "spawn_grant": {
+      "profile": "scout",
+      "tools": ["read"],
+      "limits": {"requests": 15, "runtime_secs": 60}
+    }
+  },
+  {
+    "session_id": "session_owl_103_fixture",
+    "parent_session_id": "session_heron_100_fixture",
+    "agent_label": "Coordinate API review",
+    "status": "idle",
+    "swarm_status": "running",
+    "spawn_grant": {
+      "modes": ["swarm"], "profile": "task",
+      "tools": ["read", "swarm"],
+      "spawn": {"depth": 1, "max_agents": 2},
+      "limits": {"requests": 30}
+    }
+  },
+  {
+    "session_id": "session_robin_101_fixture",
+    "parent_session_id": "screenshot-fixture",
+    "agent_label": "Review release notes",
+    "status": "idle",
+    "swarm_status": "running"
+  },
+  {
+    "session_id": "session_heron_100_fixture",
+    "parent_session_id": "screenshot-fixture",
+    "agent_label": "Coordinate migration",
+    "status": "idle",
+    "swarm_status": "ready",
+    "spawn_grant": {
+      "modes": ["poteto-mode", "swarm"], "profile": "task",
+      "tools": ["read", "swarm"],
+      "exclude_tools": ["bash"],
+      "spawn": {"depth": 2, "max_agents": 4},
+      "limits": {"requests": 60, "runtime_secs": 120}
+    }
+  }
+]
