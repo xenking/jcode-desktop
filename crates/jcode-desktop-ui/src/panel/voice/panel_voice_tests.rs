@@ -489,13 +489,13 @@ fn voice_streaming_insert_revises_only_the_spoken_span(cx: &mut gpui::TestAppCon
     panel.update(vcx, |panel, cx| {
         panel.voice.set_phase(Phase::Recording);
         panel.input.update(cx, |input, cx| {
-            input.set_content("до после".into(), cx);
-            input.set_caret("до ".len(), cx);
+            input.set_content("πριν μετά".into(), cx);
+            input.set_caret("πριν ".len(), cx);
         });
         panel.begin_inline_voice(cx);
         panel.apply_voice_event(NariEvent::Transcript("hello wor".into()), cx);
-        assert_eq!(panel.input.read(cx).content.as_ref(), "до hello wor после");
-        assert_eq!(panel.input.read(cx).snapshot().content, "до после");
+        assert_eq!(panel.input.read(cx).content.as_ref(), "πριν hello wor μετά");
+        assert_eq!(panel.input.read(cx).snapshot().content, "πριν μετά");
     });
     vcx.update(|window, cx| {
         let input = panel.read(cx).input.clone();
@@ -510,12 +510,12 @@ fn voice_streaming_insert_revises_only_the_spoken_span(cx: &mut gpui::TestAppCon
         panel.apply_voice_event(NariEvent::Transcript("hello earth".into()), cx);
         assert_eq!(
             panel.input.read(cx).content.as_ref(),
-            "🙂 до hello earth после!"
+            "🙂 πριν hello earth μετά!"
         );
         panel.apply_voice_event(NariEvent::Finished(Ok("Hello earth.".into())), cx);
         let input = panel.input.read(cx);
-        assert_eq!(input.content.as_ref(), "🙂 до Hello earth. после!");
-        assert_eq!(input.snapshot().content, "🙂 до Hello earth. после!");
+        assert_eq!(input.content.as_ref(), "🙂 πριν Hello earth. μετά!");
+        assert_eq!(input.snapshot().content, "🙂 πριν Hello earth. μετά!");
         assert_eq!(input.caret_offset(), input.content.len());
     });
 }
@@ -527,8 +527,8 @@ fn voice_error_after_speech_keeps_the_words_and_says_why(cx: &mut gpui::TestAppC
         panel.voice.set_phase(Phase::Recording);
         panel.voice.set_provider("Soniox (stt-rt-v6)");
         panel.input.update(cx, |input, cx| {
-            input.set_content("до после".into(), cx);
-            input.set_caret("до ".len(), cx);
+            input.set_content("πριν μετά".into(), cx);
+            input.set_caret("πριν ".len(), cx);
         });
         panel.begin_inline_voice(cx);
         panel.apply_voice_event(NariEvent::Transcript("ninety seconds of words".into()), cx);
@@ -536,7 +536,7 @@ fn voice_error_after_speech_keeps_the_words_and_says_why(cx: &mut gpui::TestAppC
         panel.apply_voice_event(NariEvent::Finished(Err(VoiceError::Network)), cx);
         assert_eq!(
             panel.input.read(cx).content.as_ref(),
-            "до ninety seconds of words после",
+            "πριν ninety seconds of words μετά",
             "words captured before the failure must stay in the draft"
         );
         let note = panel

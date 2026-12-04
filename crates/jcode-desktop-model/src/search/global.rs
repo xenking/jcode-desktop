@@ -393,7 +393,7 @@ pub fn query_terms(query: &str) -> Vec<String> {
     terms
 }
 
-/// Lowercase and fold `ё` to `е`, the same way the search index does.
+/// Lowercase and fold Cyrillic yo to ye, the same way the search index does.
 fn fold(text: &str) -> String {
     text.chars().map(fold_char).collect()
 }

@@ -28,13 +28,13 @@ fn interleaved_notifications_do_not_split_or_merge_assistant_markdown(
         message_id: Some(id.into()),
         text: text.into(),
     };
-    let first = "**Список вкладок** в окне.";
-    let second = "Переключатель готов.";
+    let first = "**Liste des onglets** dans la fenêtre.";
+    let second = "Le sélecteur est prêt.";
     panel.update(vcx, |panel, cx| {
         panel.items.clear();
         panel.clean_chat_override = Some(false);
         for event in [
-            delta("answer-1", "**Список вклад"),
+            delta("answer-1", "**Liste des ong"),
             ApiEvent::AgentMessage {
                 session_id: session_id.clone(),
                 from_session: "worker".into(),
@@ -52,7 +52,7 @@ fn interleaved_notifications_do_not_split_or_merge_assistant_markdown(
         let checkpoint = serde_json::to_vec(&panel.transcript_snapshot()).unwrap();
         panel.restore_transcript(serde_json::from_slice(&checkpoint).unwrap());
         for event in [
-            delta("answer-1", "ок** в окне."),
+            delta("answer-1", "lets** dans la fenêtre."),
             done("answer-1"),
             delta("answer-2", second),
             replace("answer-1", first),
@@ -106,7 +106,7 @@ fn interleaved_notifications_do_not_split_or_merge_assistant_markdown(
             .filter(|(key, _)| key.starts_with("3-"))
             .map(|(_, text)| text.as_ref())
             .collect::<String>();
-        assert_eq!(first_plain, "Список вкладок в окне.");
+        assert_eq!(first_plain, "Liste des onglets dans la fenêtre.");
         assert_eq!(second_plain, second);
         cx.notify();
     });

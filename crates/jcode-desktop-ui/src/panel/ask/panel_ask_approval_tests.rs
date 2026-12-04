@@ -53,7 +53,7 @@ fn an_approval_reads_as_a_permission_with_its_arguments_as_rows(cx: &mut gpui::T
         workspace
     });
     let panel = workspace.read_with(vcx, |w, _| w.test_panel(0)).unwrap();
-    let text = "## Итоги\n\n".to_owned() + &"- пункт ревью\n".repeat(40);
+    let text = "## Summary\n\n".to_owned() + &"- review finding\n".repeat(40);
     panel.update(vcx, |panel, cx| {
         panel.test_settled_conversation(1, cx);
         panel.apply(&approval_event("ask-mcp-approval-1", &text), cx);

@@ -460,11 +460,11 @@ mod tests {
     }
     #[test]
     fn argument_keys_are_highlighted_even_with_multiline_values() {
-        let input = r#"{"command":"echo привет\n世界","notify":null,"task_id":"abc","timeout":0,"wake":false,"éclair":["🦀"]}"#;
+        let input = r#"{"command":"echo γειά\n世界","notify":null,"task_id":"abc","timeout":0,"wake":false,"éclair":["🦀"]}"#;
         let detail = ToolDetail::arguments(input);
         assert_eq!(
             detail.text,
-            "command: echo привет\n世界\ntimeout: 0\nwake: false\néclair: [\n  \"🦀\"\n]"
+            "command: echo γειά\n世界\ntimeout: 0\nwake: false\néclair: [\n  \"🦀\"\n]"
         );
         let keys: Vec<_> = detail
             .highlights("bash", input, None)

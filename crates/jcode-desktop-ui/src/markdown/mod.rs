@@ -337,10 +337,10 @@ impl gpui::RenderOnce for FileImage {
 #[test]
 fn file_heading_indices_follow_scroll_children_and_disambiguate() {
     let document =
-        FileDocument::parse("# Hello, **world**!\n\nText\n\n## Hello, world!\n\n# Привет мир");
+        FileDocument::parse("# Hello, **world**!\n\nText\n\n## Hello, world!\n\n# Καλημέρα κόσμε");
     assert_eq!(document.heading_index("hello-world"), Some(0));
     assert_eq!(document.heading_index("hello-world-1"), Some(4));
-    assert_eq!(document.heading_index("привет-мир"), Some(6));
+    assert_eq!(document.heading_index("καλημέρα-κόσμε"), Some(6));
     assert_eq!(document.heading_index("missing"), None);
 }
 

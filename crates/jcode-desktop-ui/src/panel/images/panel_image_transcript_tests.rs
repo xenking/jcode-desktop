@@ -366,7 +366,7 @@ fn missing_image_marker_in_paged_history_is_a_chip(cx: &mut gpui::TestAppContext
 fn raw_image_references_in_paged_history_remain_compact(cx: &mut gpui::TestAppContext) {
     let ids = crate::image_chip::ordinal_fixture_ids();
     let ids = ids.each_ref().map(String::as_str);
-    let source = format!("Сначала [#{}] потом [#{}] готово", ids[0], ids[1]);
+    let source = format!("First [#{}] then [#{}] done", ids[0], ids[1]);
     let (bridge, commands) = crate::harness::spawn_recording();
     let (panel, vcx) =
         cx.add_window_view(|_, cx| Panel::new("raw-paged-images".into(), None, None, bridge, cx));
@@ -554,11 +554,11 @@ fn text_only_live_image_ids_supply_session_ordinals(cx: &mut gpui::TestAppContex
     let marker = format!("[#{id}]");
     panel.update(vcx, |panel, cx| {
         panel.history_loaded = true;
-        *panel.items = vec![Item::User(format!("Сначала {marker} потом"))];
+        *panel.items = vec![Item::User(format!("First {marker} then"))];
         let event = ApiEvent::UserImageIds {
             session_id: "text-only-images".into(),
-            original_content: "Сначала [#image 1] потом".into(),
-            content: format!("Сначала {marker} потом"),
+            original_content: "First [#image 1] then".into(),
+            content: format!("First {marker} then"),
             image_ids: vec![id.into()],
             image_ordinals: vec![113],
         };
@@ -1061,7 +1061,7 @@ fn image_marker_followed_by_parenthesis_is_a_chip_not_a_link(cx: &mut gpui::Test
             let mut image = image_preview::fixture_image();
             image.label = Some(marker.into());
             *panel.items = vec![
-                Item::User(format!("Look {marker}(сессия и TLDR видео) after")),
+                Item::User(format!("Look {marker}(session and video summary) after")),
                 Item::Image(image),
             ];
             cx.notify();

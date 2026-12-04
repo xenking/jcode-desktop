@@ -182,7 +182,7 @@ impl Panel {
     }
 }
 
-/// Lowercase, fold `ё` to `е` (the search index does, the transcript does not),
+/// Lowercase, fold Cyrillic yo to ye (the search index does, the transcript does not),
 /// and collapse whitespace so a snippet that joins lines still matches.
 fn normalize_needle(text: &str) -> Option<String> {
     let folded: String = text

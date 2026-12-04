@@ -429,7 +429,7 @@ mod tests {
 
     #[test]
     fn output_boundary_preserves_literal_footer_and_legacy_or_invalid_offsets() {
-        let user_body = "result:\nГотово 🐪\n\ncalls:\n  this is part of the result\n";
+        let user_body = "result:\nDone 🐪\n\ncalls:\n  this is part of the result\n";
         let output = format!("{user_body}\ncalls:\n  #1 swarm ok 3ms 5B\n\n[1 tool call, 0.0s]");
         assert_eq!(report_body(&output, Some(user_body.len())), user_body);
         for boundary in [None, Some("result:\n".len() + 1), Some(output.len() + 1)] {

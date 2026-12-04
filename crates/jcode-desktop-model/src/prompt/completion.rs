@@ -307,7 +307,7 @@ mod tests {
         assert!(!should_request("/model"));
         assert!(!should_request("  /help"));
         assert!(!should_request("line\n"));
-        assert!(should_request("исправь баг"));
+        assert!(should_request("corrige le défaut"));
     }
 
     #[test]
@@ -341,13 +341,13 @@ mod tests {
     #[test]
     fn typing_through_keeps_the_rest_and_divergence_dismisses() {
         let mut g = GhostCompletion::default();
-        let generation = g.on_edit("добавь", true).unwrap();
-        g.on_response(generation, " тесты для input");
-        assert_eq!(g.on_edit("добавь т", true), None);
-        assert_eq!(g.visible("добавь т", true), Some("есты для input"));
+        let generation = g.on_edit("πρόσθεσε", true).unwrap();
+        g.on_response(generation, " δοκιμές input");
+        assert_eq!(g.on_edit("πρόσθεσε δ", true), None);
+        assert_eq!(g.visible("πρόσθεσε δ", true), Some("οκιμές input"));
         // Diverging text hides the ghost and asks again.
-        assert!(g.on_edit("добавь тх", true).is_some());
-        assert_eq!(g.visible("добавь тх", true), None);
+        assert!(g.on_edit("πρόσθεσε δξ", true).is_some());
+        assert_eq!(g.visible("πρόσθεσε δξ", true), None);
     }
 
     #[test]

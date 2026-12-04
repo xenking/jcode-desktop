@@ -566,7 +566,7 @@ class Instance:
         older = "Verification prompt history entry"
         self.drive("set_composer", {"text": older})
         self.drive("send")  # Only the existing private offline fixture.
-        draft = "界 👩‍💻 Привет Jcode " * 40 + " THE-END"
+        draft = "界 👩‍💻 Hello Jcode " * 40 + " THE-END"
         self.drive("set_composer", {"text": draft})
         before = self.screenshot("composer-arrows-before.png")
         key("up")
@@ -622,7 +622,7 @@ class Instance:
                     raise RuntimeError(f"composer proof failed at {stage}")
                 time.sleep(.05)
 
-        literal = "вывывы /skills"
+        literal = "αβαβαβ /skills"
         draft(literal)
         state("menu", lambda p: p["composer_fixture"]["command_menu"])
         self.screenshot("composer-advanced-menu.png")

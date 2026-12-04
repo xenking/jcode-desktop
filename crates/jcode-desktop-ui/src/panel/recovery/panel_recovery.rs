@@ -379,7 +379,7 @@ pub(super) fn screenshot_fixture() -> Vec<Item> {
     vec![
         Item::User("Answer the open question from the review.".into()),
         Item::error("This question is no longer pending. Your answer was not accepted.".into()),
-        Item::User("так какие мры нужны тебе ещ?".into()),
+        Item::User("Which changes still need review?".into()),
         Item::Stopped(turn::StopNotice::from_event(
             &jcode_sdk::TurnStopReason::Failure,
             refused,

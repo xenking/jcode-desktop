@@ -116,10 +116,10 @@ mod tests {
     #[test]
     fn numbered_text_keeps_prose_and_numbers_attachments_by_position() {
         let (text, markers) = super::numbered_text(
-            "До [#image 12](так)\nПосле [#img_0123456789abcdef0123456789abcdef]",
+            "Before [#image 12](caption)\nAfter [#img_0123456789abcdef0123456789abcdef]",
             3,
         );
-        assert_eq!(text, "До [#image 1](так)\nПосле [#image 2] [#image 3]");
+        assert_eq!(text, "Before [#image 1](caption)\nAfter [#image 2] [#image 3]");
         assert_eq!(markers, ["[#image 1]", "[#image 2]", "[#image 3]"]);
         assert_eq!(super::numbered_text("[image]", 1).0, "[#image 1]");
         assert_eq!(super::numbered_text("[image]", 0).0, "[image]");
