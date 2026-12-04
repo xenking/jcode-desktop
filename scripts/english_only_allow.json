@@ -1,0 +1,110 @@
+[
+  {
+    "path": "crates/jcode-desktop-model/src/search/global.rs",
+    "sha256": "7626a74495f7b8907fdc498257fbc16125c23add3df119d0885284165eb62413",
+    "count": 1,
+    "reason": "Search normalizes the actual Cyrillic code points for yo and ye."
+  },
+  {
+    "path": "crates/jcode-desktop-model/src/search/global_tests.rs",
+    "sha256": "c399d031a068c55842450cdf9136622d9452b85e81363509d84c5586e0143f59",
+    "count": 1,
+    "reason": "Neutral Cyrillic text checks script-specific normalization, case handling, and highlight ranges."
+  },
+  {
+    "path": "crates/jcode-desktop-model/src/search/global_tests.rs",
+    "sha256": "d88cc1e9f456544529f93ceaa3bb5957c9fcfbec5bfd763c59845053d9141d44",
+    "count": 1,
+    "reason": "Neutral Cyrillic text checks script-specific normalization, case handling, and highlight ranges."
+  },
+  {
+    "path": "crates/jcode-desktop-model/src/search/global_tests.rs",
+    "sha256": "298200e5cabe131b585fdfef53b005be795cfea4baf611f6ba3503e344ed981e",
+    "count": 1,
+    "reason": "Neutral Cyrillic text checks script-specific normalization, case handling, and highlight ranges."
+  },
+  {
+    "path": "crates/jcode-desktop-model/src/search/global_tests.rs",
+    "sha256": "7c281a9ba3ae8934d4b26a86e667e7def04506d55ef09519ca62a1e978b73805",
+    "count": 1,
+    "reason": "Neutral Cyrillic text checks script-specific normalization, case handling, and highlight ranges."
+  },
+  {
+    "path": "crates/jcode-desktop-model/src/search/global_tests.rs",
+    "sha256": "ef8cc495a488414cd06ff426d71b54c90b5ff0d01f53eb5f8c9eeb62bd971bd5",
+    "count": 1,
+    "reason": "Neutral Cyrillic text checks script-specific normalization, case handling, and highlight ranges."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/activity/chrome/panel_reveal.rs",
+    "sha256": "4c1ce28ff28719e056a919d5c540f8bc5deae479918175c68e1ca15ae65322d9",
+    "count": 1,
+    "reason": "Transcript reveal uses the same Cyrillic yo normalization as the search index."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/activity/chrome/panel_reveal.rs",
+    "sha256": "6783d8cb9db2a36e4a465ddd23bfad2fb902a13aebd7c372405300e9da9ce63c",
+    "count": 1,
+    "reason": "Transcript reveal uses the same Cyrillic yo normalization as the search index."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/activity/chrome/panel_reveal.rs",
+    "sha256": "c319b7cb5b7a9eec1e091910a79872df0b7c27d99bd107120afc7408a9c79062",
+    "count": 1,
+    "reason": "Transcript reveal uses the same Cyrillic yo normalization as the search index."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/activity/chrome/panel_reveal.rs",
+    "sha256": "3652837667080f7d7358d6d9b228a28b6a820586f740cba2264f5effd572ea68",
+    "count": 1,
+    "reason": "Transcript reveal uses the same Cyrillic yo normalization as the search index."
+  },
+  {
+    "path": "scripts/accept-soniox-rt.py",
+    "sha256": "29fbd32d69a55343b36518a4574c3f961c865bcb1ae14b92c936d4de01f67d47",
+    "count": 1,
+    "reason": "Neutral Cyrillic text verifies the explicit Russian language hint and a Russian voice through the Soniox realtime path."
+  },
+  {
+    "path": "scripts/accept-soniox-rt.py",
+    "sha256": "3e88a3ff265b7d7cc41528b85c116fe6dea29bfecf788282c5d0804495c5de92",
+    "count": 1,
+    "reason": "Neutral Cyrillic text verifies the explicit Russian language hint and a Russian voice through the Soniox realtime path."
+  },
+  {
+    "path": "scripts/accept-soniox-rt.py",
+    "sha256": "3c2ff65390fc3e2b03f2cc81da49e6ac36ccd5bee1aec890ef518e6bc6add4dc",
+    "count": 1,
+    "reason": "Neutral Cyrillic text verifies the explicit Russian language hint and a Russian voice through the Soniox realtime path."
+  },
+  {
+    "path": "scripts/accept-soniox-rt.py",
+    "sha256": "c864665d714ebd32b433a3ca91a4d6a8ef526c6e76b49d8e78a61ecd613af2f9",
+    "count": 1,
+    "reason": "Neutral Cyrillic text verifies the explicit Russian language hint and a Russian voice through the Soniox realtime path."
+  },
+  {
+    "path": "scripts/accept-soniox-rt.py",
+    "sha256": "0bb43fc220bbe1fc777d0ffe9116fff1b71d4bfb0c0cba22e012170ef59ae292",
+    "count": 1,
+    "reason": "Neutral Cyrillic text verifies the explicit Russian language hint and a Russian voice through the Soniox realtime path."
+  },
+  {
+    "path": "scripts/accept-soniox-rt.py",
+    "sha256": "9d4b90ce318c11adf06900379e3772aee49095db8e2e6d60ae7d19b60b5d38c1",
+    "count": 1,
+    "reason": "Neutral Cyrillic text verifies the explicit Russian language hint and a Russian voice through the Soniox realtime path."
+  },
+  {
+    "path": "scripts/accept-soniox-rt.py",
+    "sha256": "92b8399abb74f5772035503383b14f866b5def317e8556e39600522bd2ba5965",
+    "count": 1,
+    "reason": "Neutral Cyrillic text verifies the explicit Russian language hint and a Russian voice through the Soniox realtime path."
+  },
+  {
+    "path": "scripts/accept-soniox-rt.py",
+    "sha256": "28125af5c7815e16213b36b5fdf8d5c670c2cd67bd7cb9c2f478aa1db70d3452",
+    "count": 1,
+    "reason": "Neutral Cyrillic text verifies the explicit Russian language hint and a Russian voice through the Soniox realtime path."
+  }
+]
