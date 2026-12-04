@@ -161,12 +161,7 @@ fn context_file_chip_opens_the_markdown_preview(cx: &mut gpui::TestAppContext) {
 
 /// Run the UI until it is idle, answering the session host between frames.
 fn settle(vcx: &mut gpui::VisualTestContext, host: &harness::FileHost) {
-    loop {
-        vcx.run_until_parked();
-        if host.serve() == 0 {
-            break;
-        }
-    }
+    host.settle(|| vcx.run_until_parked());
 }
 
 #[gpui::test]

@@ -293,6 +293,16 @@ pub fn spawn_file_host(root: &std::path::Path) -> (Bridge, FileHost) {
 
 #[cfg(any(test, feature = "test-support"))]
 impl FileHost {
+    /// Run `park` until the UI is idle, answering commands between runs.
+    pub fn settle(&self, mut park: impl FnMut()) {
+        loop {
+            park();
+            if self.serve() == 0 {
+                break;
+            }
+        }
+    }
+
     /// Answer every queued command. Returns how many were answered.
     pub fn serve(&self) -> usize {
         use jcode_sdk::api::{FileReferenceKind, FileReferencePreview, FileReferenceResolution};

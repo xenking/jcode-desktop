@@ -407,10 +407,12 @@ fn render_frames_probe_filesystem_counts(cx: &mut gpui::TestAppContext) {
         session("src-chat", &format!("{}/src", f.main)),
     ];
     let main = f.main.clone();
+    let (bridge, host) = crate::harness::spawn_file_host(Path::new(&main));
     {
         let (m0, b0) = (fs_probe::count(), fs_probe::background_count());
         let (workspace, vcx) = cx.add_window_view(|_, cx| {
             let mut w = Workspace::for_test(learning::Coach::new(), cx);
+            w.set_test_bridge(bridge);
             w.sidebar_closed_sessions
                 .extend(sessions.iter().map(|session| session.session_id.clone()));
             w.sessions = sessions.clone();
@@ -454,7 +456,8 @@ fn render_frames_probe_filesystem_counts(cx: &mut gpui::TestAppContext) {
         assert_eq!(expired.0, 0, "an expired TTL refreshes in the background");
         assert!(expired.1 > 0, "an expired TTL queues a background refresh");
         assert_eq!((after_expiry.0, after_expiry.1), (0, 0));
-        // Answers landed: mentions of real files are links, the rest are text.
+        // The session host answers: mentions of real files are links, the rest are text.
+        host.settle(|| vcx.run_until_parked());
         assert!(text(vcx, "markdown-link:docs/report.md"));
         assert!(text(vcx, "markdown-link:docs/notes.txt:12"));
         assert!(!text(vcx, "markdown-link:docs/draft.md"));
