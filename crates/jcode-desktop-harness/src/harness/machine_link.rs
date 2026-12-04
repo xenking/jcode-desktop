@@ -25,6 +25,9 @@ const SPACE: &str = "desktop";
 /// How often a paired machine is asked which sessions it has.
 const DISCOVER_EVERY: Duration = Duration::from_secs(20);
 
+/// Idle checklists can change even when their session catalog records do not.
+const IDLE_TODO_REFRESH_AFTER: Duration = DISCOVER_EVERY.saturating_mul(3);
+
 /// The newest sessions a paired machine lists, as the local catalog does.
 const DISCOVER_LIMIT: u32 = 100;
 
@@ -53,6 +56,7 @@ pub(super) struct MachineLinks {
     options: SyncOptions,
     recheck: Duration,
     discover_every: Duration,
+    idle_todo_refresh_after: Duration,
 }
 
 impl MachineLinks {
@@ -75,12 +79,19 @@ impl MachineLinks {
             options,
             recheck,
             discover_every: DISCOVER_EVERY,
+            idle_todo_refresh_after: IDLE_TODO_REFRESH_AFTER,
         }
     }
 
     #[cfg(test)]
     pub(super) fn discovering_every(mut self, every: Duration) -> Self {
         self.discover_every = every;
+        self
+    }
+
+    #[cfg(test)]
+    pub(super) fn refreshing_idle_todos_after(mut self, age: Duration) -> Self {
+        self.idle_todo_refresh_after = age;
         self
     }
 
@@ -154,6 +165,7 @@ impl MachineLinks {
                 connect: Arc::clone(&run.connect),
                 updates: self.updates.clone(),
                 every: self.discover_every,
+                idle_todo_refresh_after: self.idle_todo_refresh_after,
                 stop: Arc::clone(&link.stop),
                 connection_generation,
             };
@@ -308,6 +320,7 @@ struct Discover {
     connect: Connector,
     updates: UpdateSender,
     every: Duration,
+    idle_todo_refresh_after: Duration,
     stop: Arc<AtomicBool>,
     connection_generation: Arc<AtomicU64>,
 }
@@ -395,12 +408,11 @@ impl Discover {
                         || session.swarm_status.as_deref().is_some_and(|status| {
                             matches!(status, "active" | "running" | "working")
                         });
-                    // Todo files can change without changing the session catalog record.
                     if !active
                         && todo_versions.get(&session.session_id).is_some_and(
                             |(version, read_at)| {
                                 version == &session
-                                    && read_at.elapsed() < self.every.saturating_mul(3)
+                                    && read_at.elapsed() < self.idle_todo_refresh_after
                             },
                         )
                     {

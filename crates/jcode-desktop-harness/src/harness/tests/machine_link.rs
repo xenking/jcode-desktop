@@ -480,7 +480,9 @@ fn machine_discovery_delivers_namespaced_worker_facts_and_checklists() {
     daemon.todo_enabled.store(true, Ordering::Release);
     daemon.set_sessions(Some(vec!["session_fox_123_deadbeef"]));
     let (links, updates) = links();
-    let mut links = links.discovering_every(Duration::from_millis(100));
+    let mut links = links
+        .discovering_every(Duration::from_millis(100))
+        .refreshing_idle_todos_after(Duration::MAX);
     attach(&mut links, Some(PAIRED), &daemon);
     let id = "paired://eae8d012243d4dc59adf08618e8439a6/session_fox_123_deadbeef";
     let Update::MachineWorkerFacts { host, workers } = next(&updates, "worker facts", |update| {
@@ -502,7 +504,9 @@ fn machine_discovery_delivers_namespaced_worker_facts_and_checklists() {
     let unfinished = unfinished.expect("idle session has unfinished work");
     assert_eq!(unfinished.session_id, id);
     assert_eq!(unfinished.todos[0].content, "remote task");
-    for _ in 0..2 {
+    // Each listing is delivered before its checklist work, so the third
+    // repeated listing proves that the previous two polls finished.
+    for _ in 0..3 {
         next(&updates, "repeated listing", |update| {
             matches!(update, Update::MachineSessions { result: Ok(_), .. }).then_some(update)
         });
@@ -547,7 +551,9 @@ fn idle_remote_checklist_refreshes_without_a_session_catalog_change() {
     daemon.todo_enabled.store(true, Ordering::Release);
     daemon.set_sessions(Some(vec!["session_fox_123_deadbeef"]));
     let (links, updates) = links();
-    let mut links = links.discovering_every(Duration::from_millis(40));
+    let mut links = links
+        .discovering_every(Duration::from_millis(40))
+        .refreshing_idle_todos_after(Duration::from_millis(120));
     attach(&mut links, Some(PAIRED), &daemon);
     next(&updates, "initial checklist", |update| {
         matches!(update, Update::RemoteCatalogTodo { .. }).then_some(update)
