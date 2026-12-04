@@ -123,7 +123,8 @@ impl Panel {
             .iter()
             .rev()
             .find_map(|item| match item {
-                Item::Assistant(text) | Item::User(text) => Some(text.as_str()),
+                Item::Assistant(text) => Some(text.as_str()),
+                Item::User(text) => Some(text.as_str()),
                 _ => None,
             })
             .unwrap_or_default();

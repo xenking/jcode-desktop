@@ -254,7 +254,7 @@ impl Panel {
                 self.flush_reasoning();
                 self.settle_assistant_output(AssistantOutputPhase::Update);
                 self.stamp_user(self.items.len());
-                self.items.push(Item::User(content.clone()));
+                self.items.push(Item::User(content.clone().into()));
                 self.stick_to_bottom = true;
             }
             ApiEvent::AgentMessage {

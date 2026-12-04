@@ -10,7 +10,7 @@ fn clean_chat_rewind_cancel_restores_tail_without_extra_whitespace(cx: &mut gpui
     panel.update(vcx, |panel, cx| {
         panel.set_clean_chat(Some(true), cx);
         for i in 0..20 {
-            panel.items.push(Item::User(format!("Prompt {i}")));
+            panel.items.push(Item::User(format!("Prompt {i}").into()));
             panel
                 .items
                 .push(Item::Assistant(jcode_render_core::reasoning_line_markup(

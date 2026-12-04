@@ -122,11 +122,11 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
     {
         let ids = crate::image_chip::ordinal_fixture_ids();
         let mut items: Vec<_> = (1..118)
-            .map(|number| Item::User(format!("Offline history item {number}")))
+            .map(|number| Item::User(format!("Offline history item {number}").into()))
             .collect();
         items.push(Item::User(format!(
             "Check attachment [#{}], compare it with [#{}], and save both results.", ids[0], ids[1],
-        )));
+        ).into()));
         if fixture.as_deref() == Some("image-ordinals-resolved") {
             items.extend(ids.into_iter().zip([113, 114]).map(|(id, ordinal)| {
                 let mut image =
@@ -405,7 +405,8 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
             Item::User(
                 (0..100)
                     .map(|n| format!("Prompt paragraph {n}\n\n"))
-                    .collect(),
+                    .collect::<String>()
+                    .into(),
             ),
         ];
         items.extend((0..30).map(|n| Item::Assistant(format!("Response {n}"))));
@@ -485,7 +486,7 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
         return (0..10_000)
             .map(|index| {
                 let text = format!("Message {index}: **formatted** text and `inline code`.\n\nA second paragraph for layout.");
-                if index % 2 == 0 { Item::User(text) } else { Item::Assistant(text) }
+                if index % 2 == 0 { Item::User(text.into()) } else { Item::Assistant(text) }
             })
             .collect();
     }

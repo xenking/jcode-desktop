@@ -368,7 +368,7 @@ fn poke_messages_render_as_short_notices_not_prompts() {
         "✅ Preparing the final response..."
     );
     assert!(!super::super::classify::is_pinnable_prompt(&Item::User(
-        poke
+        poke.into()
     )));
     assert!(super::super::classify::is_pinnable_prompt(&Item::User(
         "real prompt".into()

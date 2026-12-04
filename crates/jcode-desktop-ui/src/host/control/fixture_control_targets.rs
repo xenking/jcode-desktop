@@ -216,6 +216,11 @@ pub(crate) fn is_selector(selector: &str) -> bool {
                         | "draft-effort-high"
                 )))
         || selector.starts_with("proof-pointer:")
+        || selector.strip_prefix("sent-paste-").is_some_and(|suffix| {
+            suffix.split_once('-').is_some_and(|(row, slot)| {
+                row.parse::<usize>().is_ok() && slot.parse::<usize>().is_ok()
+            })
+        })
         || matches!(
             selector,
             "panel-context-meter"

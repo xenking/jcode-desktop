@@ -11,22 +11,18 @@ pub(in crate::panel) use auto_poke::{PokeCommand, PokeText};
 pub(super) struct Files;
 
 impl Files {
-    pub(super) fn wire(files: &[crate::input::SubmittedFile]) -> Vec<jcode_sdk::api::Attachment> {
+    pub(super) fn wire(
+        files: &[crate::input::SubmittedAttachment],
+    ) -> Vec<jcode_sdk::api::Attachment> {
         files
             .iter()
-            .map(|file| jcode_sdk::api::Attachment::File {
-                name: file.name.clone(),
-                mime: file.mime.clone(),
-                size: file.size,
-                data: Some(file.data.clone()),
-                path: None,
-            })
+            .map(crate::input::SubmittedAttachment::wire)
             .collect()
     }
 
     pub(super) fn restorable(
         attachments: &[jcode_sdk::api::Attachment],
-    ) -> Option<Vec<crate::input::SubmittedFile>> {
+    ) -> Option<Vec<crate::input::SubmittedAttachment>> {
         attachments
             .iter()
             .map(|attachment| match attachment {
@@ -36,11 +32,20 @@ impl Files {
                     size,
                     data: Some(data),
                     path: None,
-                } => Some(crate::input::SubmittedFile {
-                    name: name.clone(),
-                    mime: mime.clone(),
-                    size: *size,
-                    data: data.clone(),
+                } => Some(crate::input::SubmittedAttachment::File(
+                    crate::input::SubmittedFile {
+                        name: name.clone(),
+                        mime: mime.clone(),
+                        size: *size,
+                        data: data.clone(),
+                    },
+                )),
+                jcode_sdk::api::Attachment::PastedText {
+                    text,
+                    anchor: Some(anchor),
+                } => Some(crate::input::SubmittedAttachment::Paste {
+                    text: text.clone(),
+                    anchor: Some(*anchor),
                 }),
                 _ => None,
             })
@@ -50,7 +55,7 @@ impl Files {
     /// Files a local queue entry can hold: every attachment with inline bytes.
     pub(super) fn captured(
         attachments: &[jcode_sdk::api::Attachment],
-    ) -> Vec<crate::input::SubmittedFile> {
+    ) -> Vec<crate::input::SubmittedAttachment> {
         attachments
             .iter()
             .filter_map(|attachment| match attachment {
@@ -60,11 +65,20 @@ impl Files {
                     size,
                     data: Some(data),
                     ..
-                } => Some(crate::input::SubmittedFile {
-                    name: name.clone(),
-                    mime: mime.clone(),
-                    size: *size,
-                    data: data.clone(),
+                } => Some(crate::input::SubmittedAttachment::File(
+                    crate::input::SubmittedFile {
+                        name: name.clone(),
+                        mime: mime.clone(),
+                        size: *size,
+                        data: data.clone(),
+                    },
+                )),
+                jcode_sdk::api::Attachment::PastedText {
+                    text,
+                    anchor: Some(anchor),
+                } => Some(crate::input::SubmittedAttachment::Paste {
+                    text: text.clone(),
+                    anchor: Some(*anchor),
                 }),
                 _ => None,
             })
@@ -145,7 +159,7 @@ struct QueuedPrompt {
     content: String,
     images: Vec<(String, String)>,
     #[serde(default)]
-    files: Vec<crate::input::SubmittedFile>,
+    files: Vec<crate::input::SubmittedAttachment>,
     #[serde(default)]
     active_skill: Option<String>,
     #[serde(default = "default_follow_up")]
@@ -180,12 +194,12 @@ impl Delivery {
     ) -> (
         String,
         Vec<(String, String)>,
-        Vec<crate::input::SubmittedFile>,
+        Vec<crate::input::SubmittedAttachment>,
     ) {
         let mut content = Vec::new();
         let mut images = Vec::new();
         let mut files = Vec::new();
-        for prompt in prompts {
+        for mut prompt in prompts {
             let mut text = prompt.content;
             for n in (1..=prompt.images.len()).rev() {
                 text = text.replace(
@@ -196,6 +210,27 @@ impl Delivery {
                     &format!("[image {n}]"),
                     &format!("[image {}]", n + images.len()),
                 );
+            }
+            for file in &mut prompt.files {
+                let crate::input::SubmittedAttachment::Paste {
+                    anchor: Some(anchor),
+                    ..
+                } = file
+                else {
+                    continue;
+                };
+                let marker = jcode_session_types::paste_marker(*anchor);
+                if content.iter().any(|prior: &String| prior.contains(&marker)) {
+                    let next = (1..)
+                        .find(|n| {
+                            let candidate = jcode_session_types::paste_marker(*n);
+                            !text.contains(&candidate)
+                                && !content.iter().any(|prior| prior.contains(&candidate))
+                        })
+                        .expect("an unused paste anchor");
+                    text = text.replacen(&marker, &jcode_session_types::paste_marker(next), 1);
+                    *anchor = next;
+                }
             }
             content.push(text);
             images.extend(prompt.images);
@@ -810,11 +845,20 @@ impl Panel {
             }
             let files = unaccepted_files
                 .iter()
-                .position(|(sent, _)| sent == content)
+                .position(|(sent, _)| sent.as_str() == content.as_str())
                 .map(|offset| Files::captured(&unaccepted_files.remove(offset).1))
-                .unwrap_or_default();
+                .unwrap_or_else(|| {
+                    content
+                        .pastes()
+                        .iter()
+                        .map(|paste| crate::input::SubmittedAttachment::Paste {
+                            text: paste.text.clone(),
+                            anchor: paste.anchor,
+                        })
+                        .collect()
+                });
             rescued.push(QueuedPrompt {
-                content: content.clone(),
+                content: content.to_string(),
                 images,
                 files,
                 active_skill: self.active_skill.clone(),
@@ -916,13 +960,22 @@ impl Panel {
     /// Delivered: the steered prompts become ordinary user messages.
     fn deliver_steered_prompts(&mut self) {
         for prompt in std::mem::take(&mut self.prompt_queue.steered) {
-            self.push_user_prompt(prompt.content, prompt.images);
+            self.push_user_prompt(prompt.content, prompt.images, Files::wire(&prompt.files));
         }
     }
 
-    fn push_user_prompt(&mut self, content: String, images: Vec<(String, String)>) {
+    fn push_user_prompt(
+        &mut self,
+        content: String,
+        images: Vec<(String, String)>,
+        attachments: Vec<jcode_sdk::api::Attachment>,
+    ) {
         let index = self.items.len();
-        self.items.push(Item::User(content));
+        self.items
+            .push(Item::User(super::items::UserPrompt::from_wire(
+                content,
+                attachments,
+            )));
         self.stamp_user(index);
         self.items.extend(
             images.into_iter().map(|(media_type, data)| {
@@ -1067,7 +1120,7 @@ impl Panel {
         &mut self,
         content: String,
         images: Vec<(String, String)>,
-        files: Vec<crate::input::SubmittedFile>,
+        files: Vec<crate::input::SubmittedAttachment>,
         queued: bool,
         cx: &mut Context<Self>,
     ) {
@@ -1409,7 +1462,7 @@ impl Panel {
         &mut self,
         content: String,
         images: Vec<(String, String)>,
-        files: Vec<crate::input::SubmittedFile>,
+        files: Vec<crate::input::SubmittedAttachment>,
         mode: jcode_sdk::api::QueuedPromptMode,
         active_skill: Option<String>,
         cx: &mut Context<Self>,
@@ -1482,7 +1535,7 @@ impl Panel {
         &mut self,
         content: String,
         images: Vec<(String, String)>,
-        files: Vec<crate::input::SubmittedFile>,
+        files: Vec<crate::input::SubmittedAttachment>,
         cx: &mut Context<Self>,
     ) {
         self.prompt_queue.paused = false;
@@ -1515,7 +1568,7 @@ impl Panel {
         &mut self,
         content: String,
         images: Vec<(String, String)>,
-        files: Vec<crate::input::SubmittedFile>,
+        files: Vec<crate::input::SubmittedAttachment>,
         active_skill: Option<String>,
         cx: &mut Context<Self>,
     ) {
@@ -1554,7 +1607,11 @@ impl Panel {
             return;
         }
         let index = self.items.len();
-        self.items.push(Item::User(content));
+        self.items
+            .push(Item::User(super::items::UserPrompt::from_wire(
+                content,
+                Files::wire(&files),
+            )));
         self.stamp_user(index);
         self.items.extend(
             images
@@ -1727,7 +1784,7 @@ impl Panel {
                     if mixed_delivery {
                         mixed_images.extend(prompt.images);
                     } else if !already_in_history {
-                        self.push_user_prompt(prompt.content, prompt.images);
+                        self.push_user_prompt(prompt.content, prompt.images, prompt.attachments);
                     }
                 }
             }
@@ -1763,7 +1820,7 @@ impl Panel {
             {
                 self.flush_reasoning();
                 self.flush_streaming();
-                self.push_user_prompt(content.clone(), mixed_images);
+                self.push_user_prompt(content.clone(), mixed_images, Vec::new());
             }
         }
         if let ApiEvent::SoftInterruptInjected {

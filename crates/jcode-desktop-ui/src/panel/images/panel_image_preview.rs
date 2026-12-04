@@ -619,7 +619,7 @@ mod tests {
         vcx.update(|window, cx| {
             panel.update(cx, |panel, cx| {
                 *panel.items = (0..40)
-                    .map(|i| Item::User(format!("earlier message {i}")))
+                    .map(|i| Item::User(format!("earlier message {i}").into()))
                     .collect();
                 let mut image = fixture_image();
                 image.source = jcode_sdk::RenderedImageSource::ToolResult {
@@ -987,7 +987,7 @@ mod tests {
         vcx.update(|window, cx| {
             panel.update(cx, |panel, cx| {
                 *panel.items = (0..5)
-                    .map(|i| Item::User(format!("earlier message {i}")))
+                    .map(|i| Item::User(format!("earlier message {i}").into()))
                     .collect();
                 panel.input.update(cx, |input, cx| {
                     input.set_content("diagram draft".into(), cx)

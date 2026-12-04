@@ -150,7 +150,9 @@ impl PromptInput {
         if self.move_visual_row(-1, cx) || self.history.is_empty() {
             return;
         }
-        if self.history_index.is_some() && !self.attachments.is_empty() {
+        if self.history_index.is_some()
+            && self.attachments.iter().any(|a| a.pasted_text().is_none())
+        {
             self.set_transient_notice("Remove or send images before browsing history".into(), cx);
             return;
         }
@@ -189,7 +191,7 @@ impl PromptInput {
         let Some(index) = self.history_index else {
             return;
         };
-        if !self.attachments.is_empty() {
+        if self.attachments.iter().any(|a| a.pasted_text().is_none()) {
             self.set_transient_notice("Remove or send images before browsing history".into(), cx);
             return;
         }

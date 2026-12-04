@@ -118,10 +118,16 @@ fn fingerprint(item: &Item, open: Open) -> u64 {
     std::mem::discriminant(item).hash(&mut state);
     open.bits().hash(&mut state);
     match item {
-        Item::User(text)
-        | Item::Assistant(text)
-        | Item::AssistantOutput { text, .. }
-        | Item::Reasoning(text) => text.hash(&mut state),
+        Item::User(text) => {
+            text.as_str().hash(&mut state);
+            for paste in text.pastes() {
+                paste.anchor.hash(&mut state);
+                paste.text.hash(&mut state);
+            }
+        }
+        Item::Assistant(text) | Item::AssistantOutput { text, .. } | Item::Reasoning(text) => {
+            text.hash(&mut state)
+        }
         Item::Error(row) => (&row.message, row.dismissed).hash(&mut state),
         Item::AgentMessage { message, .. } => message.hash(&mut state),
         Item::SideQuestion(question) => question.hash(&mut state),
@@ -678,7 +684,7 @@ mod tests {
     #[test]
     fn prompt_document_includes_the_full_transcript_prompt() {
         let text = format!("{}\nTAIL", "first line\n".repeat(8));
-        let full = segments(&Item::User(text), 0, Open::default());
+        let full = segments(&Item::User(text.into()), 0, Open::default());
         assert!(full.iter().any(|(_, text)| text.contains("TAIL")));
     }
 

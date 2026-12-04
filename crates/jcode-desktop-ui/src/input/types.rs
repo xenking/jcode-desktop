@@ -131,6 +131,31 @@ pub(crate) struct SubmittedFile {
     pub data: String,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub(crate) enum SubmittedAttachment {
+    File(SubmittedFile),
+    Paste { text: String, anchor: Option<u32> },
+}
+
+impl SubmittedAttachment {
+    pub(crate) fn wire(&self) -> jcode_sdk::api::Attachment {
+        match self {
+            Self::File(file) => jcode_sdk::api::Attachment::File {
+                name: file.name.clone(),
+                mime: file.mime.clone(),
+                size: file.size,
+                data: Some(file.data.clone()),
+                path: None,
+            },
+            Self::Paste { text, anchor } => jcode_sdk::api::Attachment::PastedText {
+                text: text.clone(),
+                anchor: *anchor,
+            },
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Attachment {
     pub(super) label: SharedString,
@@ -208,6 +233,17 @@ pub(super) const SNIPPET_MEDIA_TYPE: &str = "application/x-jcode-pasted-text";
 pub(super) const CONTEXT_MEDIA_TYPE: &str = "application/x-jcode-context";
 
 impl Attachment {
+    pub(super) fn pasted_text(&self) -> Option<&str> {
+        match &self.payload {
+            AttachmentPayload::Text(text) => Some(text),
+            AttachmentPayload::Queued {
+                source: QueuedAttachment::File(jcode_sdk::api::Attachment::PastedText { text, .. }),
+                ..
+            } => Some(text),
+            _ => None,
+        }
+    }
+
     pub(super) fn snapshot(&self) -> AttachmentSnapshot {
         let (media_type, encoded) = match &self.payload {
             AttachmentPayload::Image {
@@ -292,6 +328,8 @@ pub struct PromptInputSnapshot {
     pub selection_end: usize,
     pub selection_reversed: bool,
     pub history: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) history_pastes: std::collections::BTreeMap<usize, Vec<SubmittedAttachment>>,
     pub history_index: Option<usize>,
     #[serde(default)]
     pub live_draft: String,

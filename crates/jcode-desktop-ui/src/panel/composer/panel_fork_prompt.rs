@@ -22,7 +22,7 @@ impl Panel {
             return;
         }
         let index = self.items.len();
-        self.items.push(Item::User(content.to_string()));
+        self.items.push(Item::User(content.into()));
         self.stamp_user(index);
         if let Some(layout) = &mut self.startup_layout {
             layout.committed = true;

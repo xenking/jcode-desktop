@@ -59,6 +59,9 @@ fn large_native_text_commit_renders_a_chip_at_its_replacement_range(cx: &mut Tes
         .debug_bounds("composer-image-chip")
         .expect("pasted text chip");
     vcx.simulate_click(chip.center(), Default::default());
+    vcx.run_until_parked();
+    let make_inline = vcx.debug_bounds("paste-text-inline").unwrap();
+    vcx.simulate_click(make_inline.center(), Default::default());
     assert_eq!(
         input.read_with(vcx, |input, _| input.snapshot().content),
         format!("😀{text}!")
@@ -123,14 +126,14 @@ fn long_paste_falls_back_to_text_and_sends_it_in_full(cx: &mut TestAppContext) {
     input.update(vcx, |input, cx| {
         let snapshot = input.snapshot();
         input.restore(snapshot, cx);
-        assert_eq!(input.content.as_ref(), "[Pasted text, 13 lines]");
+        assert_eq!(input.content.as_ref(), "[Paste #1, 13 lines]");
     });
     vcx.simulate_keystrokes("enter");
     assert_eq!(sent.borrow().as_deref(), Some(text.as_str()));
 }
 
 #[gpui::test]
-fn clicking_pasted_text_chip_expands_the_original_text(cx: &mut TestAppContext) {
+fn clicking_pasted_text_chip_previews_until_make_inline(cx: &mut TestAppContext) {
     let text = "line\n".repeat(12);
     let (input, vcx) = cx.add_window_view(|_, cx| {
         let mut input = PromptInput::new(cx, "test", |_, _, _, _| {});
@@ -142,10 +145,81 @@ fn clicking_pasted_text_chip_expands_the_original_text(cx: &mut TestAppContext) 
         .debug_bounds("composer-image-chip")
         .expect("pasted text chip");
     vcx.simulate_click(chip.center(), Default::default());
+    vcx.run_until_parked();
+    assert!(input.read_with(vcx, |input, _| input.attachments.len() == 1));
+    let make_inline = vcx.debug_bounds("paste-text-inline").unwrap();
+    vcx.simulate_click(make_inline.center(), Default::default());
     input.read_with(vcx, |input, _| {
         assert_eq!(input.content.as_ref(), text);
         assert!(input.attachments.is_empty());
     });
+}
+
+#[gpui::test]
+fn two_positioned_pastes_survive_send_and_composer_history(cx: &mut TestAppContext) {
+    use crate::clipboard_image::{ClipboardContent, TestPasteReader};
+    let js =
+        std::iter::once("const load = async () => tools.mcp__xdev__gitlab_api_get();".to_owned())
+            .chain((1..15).map(|n| format!("// JS line {n}")))
+            .collect::<Vec<_>>()
+            .join("\n");
+    let markdown = ["# Notes", "- Review this", "## Транскрипт"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain((1..=147).map(|n| format!("{n:02}:00 transcript paragraph")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let captured = sent.clone();
+    cx.update(|cx| {
+        bind_keys(cx);
+        cx.set_global(TestPasteReader(|| Ok(ClipboardContent::Empty)));
+    });
+    let (input, vcx) = cx.add_window_view(|window, cx| {
+        let mut input = PromptInput::new_with_queue_files(
+            cx,
+            "test",
+            move |_, text, _, attachments, _, _, _| {
+                captured.borrow_mut().push((text, attachments));
+            },
+        );
+        input.set_content("Inspect the JS.".into(), cx);
+        window.focus(&input.focus_handle, cx);
+        input
+    });
+    vcx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string(js.clone())));
+    vcx.simulate_keystrokes("cmd-v space n e w space");
+    vcx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string(markdown.clone())));
+    vcx.simulate_keystrokes("cmd-v");
+    assert!(input.read_with(vcx, |input, _| input.chip_ranges().len() == 2));
+    vcx.simulate_keystrokes("backspace");
+    assert!(input.read_with(vcx, |input, _| {
+        input.chip_ranges().len() == 1 && !input.content.contains("Paste #2")
+    }));
+    vcx.simulate_keystrokes("cmd-z enter");
+    let expected = (
+        "Inspect the JS.[#paste 1] new [#paste 2]".to_owned(),
+        vec![
+            SubmittedAttachment::Paste {
+                text: js,
+                anchor: Some(1),
+            },
+            SubmittedAttachment::Paste {
+                text: markdown,
+                anchor: Some(2),
+            },
+        ],
+    );
+    assert_eq!(sent.borrow().as_slice(), std::slice::from_ref(&expected));
+    input.update(vcx, |input, cx| {
+        let snapshot =
+            serde_json::from_slice(&serde_json::to_vec(&input.snapshot()).unwrap()).unwrap();
+        input.restore(snapshot, cx);
+        input.show_history_entry(0, cx);
+    });
+    assert!(input.read_with(vcx, |input, _| input.chip_ranges().len() == 2));
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(sent.borrow().get(1), Some(&expected));
 }
 
 #[gpui::test]
@@ -207,7 +281,7 @@ fn recalled_file_keeps_captured_bytes(cx: &mut TestAppContext) {
                 *result.borrow_mut() = Some((text, files))
             });
         input.recall_prompt("/tmp/notes.txt", Vec::new(), cx);
-        input.append_queued_files(vec![file], cx);
+        input.append_queued_files(vec![SubmittedAttachment::File(file)], cx);
         input
     });
     input.update_in(vcx, |input, window, cx| {
@@ -222,9 +296,7 @@ fn recalled_file_keeps_captured_bytes(cx: &mut TestAppContext) {
     let files = sent.borrow();
     let (text, files) = files.as_ref().unwrap();
     assert_eq!(text.trim(), "/tmp/notes.txt");
-    let actual = &files[0];
-    assert_eq!(actual.name, expected.name);
-    assert_eq!(actual.data, expected.data);
+    assert_eq!(files, &[SubmittedAttachment::File(expected)]);
 }
 
 /// Pasting a file from the file manager points at it. A zip, a folder or

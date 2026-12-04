@@ -14,7 +14,7 @@ fn image_pane_preloads_the_selection_and_scrolled_thumbnails(cx: &mut gpui::Test
         let markers: String = (1..=96)
             .map(|number| format!(" [#image {number}]"))
             .collect();
-        *panel.items = std::iter::once(Item::User(format!("Inspect these images{markers}")))
+        *panel.items = std::iter::once(Item::User(format!("Inspect these images{markers}").into()))
             .chain((0..96).map(|number| {
                 Item::Image(TranscriptImage::new(
                     "image/png".into(),
@@ -207,7 +207,7 @@ fn session_image_marker_labels_the_user_chip(cx: &mut gpui::TestAppContext) {
         image.source = jcode_sdk::RenderedImageSource::UserInput;
         image.label = Some(marker.into());
         *panel.items = vec![
-            Item::User(format!("Inspect {marker}(then continue)")),
+            Item::User(format!("Inspect {marker}(then continue)").into()),
             Item::Image(image),
         ];
         assert_eq!(panel.user_image_markers(0), vec![(1, marker.to_string())]);

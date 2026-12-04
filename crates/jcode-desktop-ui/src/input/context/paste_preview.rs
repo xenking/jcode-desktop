@@ -49,6 +49,9 @@ impl PromptInput {
         let preview = self.attachment_preview.as_ref()?;
         let index = preview.index;
         let attachment = self.attachments.get(index)?;
+        if let Some(text) = attachment.pasted_text() {
+            return Some(self.render_text_preview(index, text, window, cx));
+        }
         let (image, encoded) = match &attachment.payload {
             AttachmentPayload::Image {
                 preview, encoded, ..
@@ -186,5 +189,128 @@ impl PromptInput {
             .with_priority(90)
             .into_any_element(),
         )
+    }
+
+    fn render_text_preview(
+        &self,
+        index: usize,
+        text: &str,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let viewport = window.viewport_size();
+        let theme = Theme::global();
+        let action = |id, label, focus| {
+            crate::keyboard::tracked_button(div().id(id), focus)
+                .rounded_full()
+                .px_3()
+                .py_1()
+                .bg(theme.QUOTE_BG)
+                .cursor_pointer()
+                .child(label)
+        };
+        let dialog = div()
+            .id("paste-text-preview-dialog")
+            .debug_selector(|| "paste-text-preview-dialog".into())
+            .w((viewport.width * 0.8).min(px(850.)))
+            .max_h(viewport.height * 0.72)
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .bg(theme.PANEL_BG)
+            .rounded_xl()
+            .border_1()
+            .border_color(theme.PANEL_BORDER_FOCUS)
+            .key_context(crate::menu::CONTEXT)
+            .on_action(cx.listener(|this, _: &crate::menu::Cancel, window, cx| {
+                this.close_attachment_preview(window, cx);
+            }))
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if crate::keyboard::tab_direction(event).is_some() {
+                    let next = if this.preview_close_focus.is_focused(window) {
+                        &this.preview_remove_focus
+                    } else {
+                        &this.preview_close_focus
+                    };
+                    window.focus(next, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child("Pasted text")
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                action(
+                                    "paste-text-inline",
+                                    "Make inline",
+                                    &self.preview_remove_focus,
+                                )
+                                .debug_selector(|| "paste-text-inline".into())
+                                .on_click(cx.listener(
+                                    move |this, _, window, cx| {
+                                        let Some(attachment) = this.attachments.get(index) else {
+                                            return;
+                                        };
+                                        let Some(range) = this.chip_range(attachment) else {
+                                            return;
+                                        };
+                                        let Some(text) =
+                                            attachment.pasted_text().map(str::to_owned)
+                                        else {
+                                            return;
+                                        };
+                                        this.close_attachment_preview(window, cx);
+                                        this.replace_editor_text(range, &text, None, cx);
+                                        cx.stop_propagation();
+                                    },
+                                )),
+                            )
+                            .child(
+                                action("paste-text-close", "Close", &self.preview_close_focus)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.close_attachment_preview(window, cx);
+                                        cx.stop_propagation();
+                                    })),
+                            ),
+                    ),
+            )
+            .child(crate::transcript_scroll::vertical(
+                div()
+                    .id("paste-text-preview-content")
+                    .max_h(viewport.height * 0.58)
+                    .font_family(theme.FONT_MONO)
+                    .child(text.to_owned()),
+            ));
+        gpui::deferred(
+            gpui::anchored().position(point(px(0.), px(0.))).child(
+                div()
+                    .id("paste-text-preview")
+                    .w(viewport.width)
+                    .h(viewport.height)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(gpui::black().opacity(0.6))
+                    .occlude()
+                    .on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.close_attachment_preview(window, cx)
+                        }),
+                    )
+                    .child(dialog),
+            ),
+        )
+        .with_priority(90)
+        .into_any_element()
     }
 }

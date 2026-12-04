@@ -81,9 +81,10 @@ pub(super) fn build(
         match message.role.as_str() {
             "user" => {
                 assistant_before_tool = None;
-                let prompt = agent_message::history_user_item(
+                let prompt = agent_message::history_user_item_with_attachments(
                     message.content,
-                    !message.attachments.is_empty() || images_by_prompt.contains_key(&user_ordinal),
+                    message.attachments,
+                    images_by_prompt.contains_key(&user_ordinal),
                     message.timestamp_ms,
                 );
                 if let Some(at) = message.timestamp_ms

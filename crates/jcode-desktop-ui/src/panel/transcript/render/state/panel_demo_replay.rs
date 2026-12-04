@@ -86,7 +86,7 @@ impl Panel {
     }
 
     fn demo_prompt(&mut self, text: String) {
-        self.items.push(Item::User(text));
+        self.items.push(Item::User(text.into()));
         self.transcript_measurements.invalidate();
     }
 

@@ -475,7 +475,7 @@ fn long_inline_prompt_fills_the_transcript_without_its_own_scrollbar(
     let prompt: String = (0..100)
         .map(|n| format!("Prompt line {n}: enough text to wrap.\n\n"))
         .collect();
-    let (panel, vcx) = panel_with(cx, vec![Item::User(prompt)]);
+    let (panel, vcx) = panel_with(cx, vec![Item::User(prompt.into())]);
     let window = vcx.window_handle();
     vcx.simulate_window_resize(window, gpui::size(px(600.), px(400.)));
     vcx.run_until_parked();
@@ -619,7 +619,9 @@ fn a_tool_without_scroll_range_passes_wheel_to_the_transcript(cx: &mut gpui::Tes
 fn sticky_prompt_disclosure_keeps_the_original_transcript_row_offscreen(
     cx: &mut gpui::TestAppContext,
 ) {
-    let mut items = vec![Item::User("A long prompt paragraph.\n\n".repeat(100))];
+    let mut items = vec![Item::User(
+        "A long prompt paragraph.\n\n".repeat(100).into(),
+    )];
     items.extend((0..40).map(|n| Item::Assistant(format!("Response {n}"))));
     let (panel, vcx) = panel_with(cx, items);
     panel.update(vcx, |panel, cx| {

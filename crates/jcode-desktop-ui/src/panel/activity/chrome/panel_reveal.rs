@@ -52,8 +52,8 @@ impl Panel {
                         .iter()
                         .enumerate()
                         .filter_map(|(index, item)| match item {
-                            Item::User(message)
-                            | Item::Assistant(message)
+                            Item::User(message) if message.contains(&text) => Some(index),
+                            Item::Assistant(message)
                             | Item::AssistantOutput { text: message, .. }
                             | Item::Reasoning(message)
                             | Item::AgentMessage { message, .. }
@@ -117,8 +117,8 @@ impl Panel {
         let needle = needle.and_then(normalize_needle);
         let find = |matches: &dyn Fn(&str) -> bool| {
             self.items.iter().position(|item| match item {
-                Item::User(text)
-                | Item::Assistant(text)
+                Item::User(text) => matches(text),
+                Item::Assistant(text)
                 | Item::AssistantOutput { text, .. }
                 | Item::AgentMessage { message: text, .. } => matches(text),
                 _ => false,

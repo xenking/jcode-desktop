@@ -23,7 +23,9 @@ impl Panel {
         let Some(index) = self.items.iter().enumerate().find_map(|(index, item)| {
             matches!(item, Item::User(text) if text == original_content && !self.user_attachment_range(index).is_empty()).then_some(index)
         }).or_else(|| self.items.iter().rposition(|item| matches!(item, Item::User(text) if text == original_content))) else { return };
-        self.items[index] = Item::User(content.clone());
+        if let Item::User(prompt) = &mut self.items[index] {
+            prompt.replace_text(content.clone());
+        }
         for (position, (slot, image_id)) in
             self.user_attachment_range(index).zip(image_ids).enumerate()
         {

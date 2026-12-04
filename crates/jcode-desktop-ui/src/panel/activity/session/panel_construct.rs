@@ -531,6 +531,7 @@ impl Panel {
             offscreen_prompt: None,
             offscreen_prompt_clip: None,
             expanded_pinned_prompt: None,
+            expanded_paste: None,
             swarm_scrolls: Default::default(),
             publish_tracker: false,
             transcript_selection,

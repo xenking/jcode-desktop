@@ -348,6 +348,7 @@ fn workspace_snapshot_round_trips_layout_focus_drafts_scroll_and_terminal_id() {
         selection_end: 9,
         selection_reversed: true,
         history: vec!["older prompt".into()],
+        history_pastes: Default::default(),
         history_index: None,
         live_draft: "unfinished prompt".into(),
         history_draft: None,
@@ -684,7 +685,8 @@ fn paired_worker_count_updates_when_the_machine_sessions_arrive(cx: &mut gpui::T
         let lead = session_info(&id, Some("Coordinator"));
         let mut listed = vec![lead];
         for (number, label) in [(1, "Review"), (2, "Test")] {
-            let worker = harness::remote_session_id(host, &format!("session_cat_{number}_deadbeef"));
+            let worker =
+                harness::remote_session_id(host, &format!("session_cat_{number}_deadbeef"));
             let mut row = session_info(&worker, Some(label));
             row.parent_session_id = Some(id.clone());
             row.swarm_status = Some("running".into());
@@ -858,6 +860,7 @@ fn session_catalog_refresh_keeps_a_restored_open_session_in_the_sidebar(
                             selection_end: 0,
                             selection_reversed: false,
                             history: Vec::new(),
+                            history_pastes: Default::default(),
                             history_index: None,
                             live_draft: String::new(),
                             history_draft: None,

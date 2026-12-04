@@ -205,10 +205,9 @@ fn fresh_session_tall_prompt_starts_at_top_then_follows_response(cx: &mut gpui::
     });
     vcx.run_until_parked();
     panel.update(vcx, |panel, cx| {
-        panel.items.push(Item::User(format!(
-            "FIRST LINE\n\n{}LAST LINE",
-            "middle line\n\n".repeat(100)
-        )));
+        panel.items.push(Item::User(
+            format!("FIRST LINE\n\n{}LAST LINE", "middle line\n\n".repeat(100)).into(),
+        ));
         panel.transcript_list.scroll_to_end(); // submit normally requests the tail
         cx.notify();
     });

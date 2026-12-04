@@ -592,7 +592,9 @@ mod tests {
                 cx,
             );
             for turn in 0..40 {
-                panel.items.push(Item::User(format!("Question {turn}")));
+                panel
+                    .items
+                    .push(Item::User(format!("Question {turn}").into()));
                 panel
                     .items
                     .push(Item::Reasoning(format!("Reasoning {turn}")));

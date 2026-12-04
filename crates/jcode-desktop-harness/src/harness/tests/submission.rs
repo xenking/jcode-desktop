@@ -15,6 +15,7 @@ fn busy_recovery_retains_images_and_never_replays_twice() {
     let images = vec![("image/png".into(), "original image bytes".into())];
     let attachments = vec![jcode_sdk::api::Attachment::PastedText {
         text: "original snippet".into(),
+        anchor: None,
     }];
     let mut unaccepted = VecDeque::from([SessionCommand::Send {
         content: "look at this".into(),
@@ -544,6 +545,7 @@ mod socket_tests {
                 images: vec![],
                 attachments: vec![jcode_sdk::api::Attachment::PastedText {
                     text: "payload".into(),
+                    anchor: None,
                 }],
             })
             .unwrap();
@@ -567,6 +569,7 @@ mod socket_tests {
             },
             jcode_sdk::api::Attachment::PastedText {
                 text: "snippet".into(),
+                anchor: None,
             },
         ];
         worker
@@ -588,6 +591,7 @@ mod socket_tests {
         let worker = Worker::new(|_| vec![]);
         let attachments = vec![jcode_sdk::api::Attachment::PastedText {
             text: "queued snippet".into(),
+            anchor: None,
         }];
         worker
             .commands
@@ -653,6 +657,7 @@ mod socket_tests {
         assert!(matches!(worker.request(), ApiRequest::SendMessage { .. }));
         let attachments = vec![jcode_sdk::api::Attachment::PastedText {
             text: "follow-up".into(),
+            anchor: None,
         }];
         worker
             .commands
@@ -672,6 +677,7 @@ mod socket_tests {
         let worker = Worker::new(|_| vec![]);
         let attachments = vec![jcode_sdk::api::Attachment::PastedText {
             text: "skill snippet".into(),
+            anchor: None,
         }];
         worker
             .commands

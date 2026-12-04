@@ -154,9 +154,10 @@ impl Panel {
         for message in &messages[..end] {
             match message.role.as_str() {
                 "user" => {
-                    let item = agent_message::history_user_item(
+                    let item = agent_message::history_user_item_with_attachments(
                         message.content.clone(),
-                        !message.attachments.is_empty(),
+                        message.attachments.clone(),
+                        false,
                         message.timestamp_ms,
                     );
                     if let Some(at) = message.timestamp_ms
@@ -244,9 +245,10 @@ impl Panel {
             for message in &messages[next_user..=latest_user] {
                 match message.role.as_str() {
                     "user" => {
-                        let item = agent_message::history_user_item(
+                        let item = agent_message::history_user_item_with_attachments(
                             message.content.clone(),
-                            !message.attachments.is_empty(),
+                            message.attachments.clone(),
+                            false,
                             message.timestamp_ms,
                         );
                         if let Some(at) = message.timestamp_ms

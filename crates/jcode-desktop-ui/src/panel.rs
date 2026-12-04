@@ -260,6 +260,8 @@ mod login;
 pub(crate) use login::EmptyModels;
 #[path = "panel/recovery/panel_error_row.rs"]
 mod error_row;
+#[path = "panel/composer/panel_paste.rs"]
+mod paste;
 #[path = "panel/transcript/render/state/panel_preview.rs"]
 mod preview;
 #[path = "panel/composer/panel_prompt.rs"]
@@ -308,12 +310,12 @@ mod tab_outline;
 #[path = "panel/transcript/cards/panel_user_response.rs"]
 mod user_response;
 pub(crate) use tab_outline::{TabRing, tab_corner_radius};
+#[path = "panel_jarvis.rs"]
+pub(crate) mod jarvis;
 #[path = "panel/transcript/tools/panel_tool_streaming.rs"]
 mod tool_streaming;
 #[path = "panel/activity/usage/panel_usage.rs"]
 pub(crate) mod usage;
-#[path = "panel_jarvis.rs"]
-pub(crate) mod jarvis;
 #[path = "panel/voice/panel_voice.rs"]
 pub(crate) mod voice;
 #[path = "panel/voice/panel_voice_state.rs"]
@@ -539,6 +541,7 @@ pub struct Panel {
     offscreen_prompt: Option<usize>,
     offscreen_prompt_clip: Option<gpui::Pixels>,
     expanded_pinned_prompt: Option<usize>,
+    expanded_paste: Option<(usize, usize)>,
     swarm_scrolls: std::cell::RefCell<std::collections::HashMap<String, ScrollHandle>>,
     /// Tracks a Desktop publish pipeline. Hot reloads recover it from the title.
     publish_tracker: bool,
@@ -1160,7 +1163,7 @@ impl Panel {
             attachments: Vec::new(),
         });
         let index = self.items.len();
-        self.items.push(Item::User(prompt.to_string()));
+        self.items.push(Item::User(prompt.into()));
         self.stamp_user(index);
         self.pending_users.push_back(index);
         crate::sounds::play(crate::sounds::Cue::Sent, cx);

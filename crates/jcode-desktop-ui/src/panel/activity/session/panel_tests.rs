@@ -553,7 +553,7 @@ fn transcript_repaint_profile(cx: &mut gpui::TestAppContext) {
                 .map(|index| {
                     let text = format!("Message {index}: **formatted** text and `inline code`.\n\nA second paragraph for layout.");
                     if index % 2 == 0 {
-                        Item::User(text)
+                        Item::User(text.into())
                     } else {
                         Item::Assistant(text)
                     }

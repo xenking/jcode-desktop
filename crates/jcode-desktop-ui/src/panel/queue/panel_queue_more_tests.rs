@@ -954,6 +954,7 @@ fn queued_images_and_files_survive_a_save_byte_for_byte(cx: &mut gpui::TestAppCo
         },
         Attachment::PastedText {
             text: "pasted\nblock".into(),
+            anchor: None,
         },
     ];
     let original = prompt.clone();

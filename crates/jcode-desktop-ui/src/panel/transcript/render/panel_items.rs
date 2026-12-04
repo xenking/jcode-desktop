@@ -111,10 +111,127 @@ impl<'a> IntoIterator for &'a mut Transcript {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UserPaste {
+    pub(super) anchor: Option<u32>,
+    pub(super) text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum UserPrompt {
+    Plain(String),
+    Attached {
+        text: String,
+        pastes: Vec<UserPaste>,
+    },
+}
+
+impl UserPrompt {
+    pub(super) fn from_wire(text: String, attachments: Vec<jcode_sdk::api::Attachment>) -> Self {
+        Self::with_pastes(
+            text,
+            attachments
+                .into_iter()
+                .filter_map(|attachment| match attachment {
+                    jcode_sdk::api::Attachment::PastedText { text, anchor } => {
+                        Some(UserPaste { text, anchor })
+                    }
+                    _ => None,
+                })
+                .collect(),
+        )
+    }
+
+    pub(super) fn from_history(
+        text: String,
+        attachments: Vec<jcode_session_types::StoredAttachment>,
+    ) -> Self {
+        Self::with_pastes(
+            text,
+            attachments
+                .into_iter()
+                .filter_map(|attachment| match attachment {
+                    jcode_session_types::StoredAttachment::PastedText { text, anchor } => {
+                        Some(UserPaste { text, anchor })
+                    }
+                    _ => None,
+                })
+                .collect(),
+        )
+    }
+
+    pub(super) fn with_pastes(text: String, pastes: Vec<UserPaste>) -> Self {
+        if pastes.is_empty() {
+            Self::Plain(text)
+        } else {
+            Self::Attached { text, pastes }
+        }
+    }
+
+    pub(super) fn pastes(&self) -> &[UserPaste] {
+        match self {
+            Self::Plain(_) => &[],
+            Self::Attached { pastes, .. } => pastes,
+        }
+    }
+
+    pub(super) fn replace_text(&mut self, value: String) {
+        match self {
+            Self::Plain(text) | Self::Attached { text, .. } => *text = value,
+        }
+    }
+}
+
+impl From<String> for UserPrompt {
+    fn from(text: String) -> Self {
+        Self::Plain(text)
+    }
+}
+
+impl From<&str> for UserPrompt {
+    fn from(text: &str) -> Self {
+        Self::Plain(text.into())
+    }
+}
+
+impl std::ops::Deref for UserPrompt {
+    type Target = String;
+    fn deref(&self) -> &String {
+        match self {
+            Self::Plain(text) | Self::Attached { text, .. } => text,
+        }
+    }
+}
+
+impl AsRef<str> for UserPrompt {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl std::fmt::Display for UserPrompt {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.as_str().fmt(out)
+    }
+}
+
+impl PartialEq<str> for UserPrompt {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl PartialEq<String> for UserPrompt {
+    fn eq(&self, other: &String) -> bool {
+        self.as_str() == other
+    }
+}
+
 /// One transcript entry, in display order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Item {
-    User(String),
+    User(UserPrompt),
     Image(TranscriptImage),
     Assistant(String),
     AssistantOutput {

@@ -572,6 +572,7 @@ fn remote_and_steered_queue_images_use_same_chip(cx: &mut gpui::TestAppContext) 
 fn queue_edit_rejects_unrestorable_attachments() {
     let attachment = jcode_sdk::api::Attachment::PastedText {
         text: "must not disappear".into(),
+        anchor: None,
     };
     assert!(Files::restorable(&[attachment]).is_none());
 }
@@ -590,12 +591,14 @@ fn queued_file_reaches_daemon_without_losing_bytes(cx: &mut gpui::TestAppContext
         panel.submit_or_queue_with_files(
             "Read notes".into(),
             vec![],
-            vec![crate::input::SubmittedFile {
-                name: "notes.txt".into(),
-                mime: "text/plain".into(),
-                size: 3,
-                data: "YWJj".into(),
-            }],
+            vec![crate::input::SubmittedAttachment::File(
+                crate::input::SubmittedFile {
+                    name: "notes.txt".into(),
+                    mime: "text/plain".into(),
+                    size: 3,
+                    data: "YWJj".into(),
+                },
+            )],
             true,
             cx,
         );

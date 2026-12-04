@@ -366,6 +366,7 @@ impl Panel {
             "workers": workers,
             "workers_open": self.swarm_list_open,
             "expanded_regions": self.expanded_regions,
+            "expanded_paste": crate::fixture_control_targets::enabled().then_some(self.expanded_paste).flatten(),
         }
     }
 }

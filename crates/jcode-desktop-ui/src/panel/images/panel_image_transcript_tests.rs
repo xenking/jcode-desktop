@@ -554,7 +554,7 @@ fn text_only_live_image_ids_supply_session_ordinals(cx: &mut gpui::TestAppContex
     let marker = format!("[#{id}]");
     panel.update(vcx, |panel, cx| {
         panel.history_loaded = true;
-        *panel.items = vec![Item::User(format!("First {marker} then"))];
+        *panel.items = vec![Item::User(format!("First {marker} then").into())];
         let event = ApiEvent::UserImageIds {
             session_id: "text-only-images".into(),
             original_content: "First [#image 1] then".into(),
@@ -680,7 +680,9 @@ fn transcript_chip_survives_wrap_boundaries(cx: &mut gpui::TestAppContext) {
     vcx.simulate_window_resize(window, gpui::size(px(350.), px(600.)));
     for n in 1..50 {
         panel.update(vcx, |panel, cx| {
-            *panel.items = vec![Item::User(format!("{}[#image 1]more", "x".repeat(n)))];
+            *panel.items = vec![Item::User(
+                format!("{}[#image 1]more", "x".repeat(n)).into(),
+            )];
             panel.transcript_measurements.invalidate();
             cx.notify();
         });
@@ -707,7 +709,7 @@ fn wrapped_transcript_chip_opens_image(cx: &mut gpui::TestAppContext) {
     vcx.simulate_window_resize(window, gpui::size(px(350.), px(600.)));
     panel.update(vcx, |panel, cx| {
         *panel.items = vec![
-            Item::User(format!("{}[#image 1]more", "x".repeat(26))),
+            Item::User(format!("{}[#image 1]more", "x".repeat(26)).into()),
             Item::Image(image_preview::fixture_image()),
         ];
         cx.notify();
@@ -1061,7 +1063,7 @@ fn image_marker_followed_by_parenthesis_is_a_chip_not_a_link(cx: &mut gpui::Test
             let mut image = image_preview::fixture_image();
             image.label = Some(marker.into());
             *panel.items = vec![
-                Item::User(format!("Look {marker}(session and video summary) after")),
+                Item::User(format!("Look {marker}(session and video summary) after").into()),
                 Item::Image(image),
             ];
             cx.notify();

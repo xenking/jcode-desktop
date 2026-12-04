@@ -14,8 +14,8 @@ pub(super) fn fixture_items() -> Vec<Item> {
         Item::User("Please make this naturally wrapped prompt fit closely around every rendered line, keeping **bold text**, `inline code`, and [links](https://example.com) selectable without filling the unused space after the final words. Fin.".into()),
         Item::User("Unicode stays aligned: café 日本語 🦀\nSmall.\nA longer third line to exercise both inward and outward curves.".into()),
         Item::User("A separate paragraph stays separate.\n\nTiny.".into()),
-        Item::User(super::voice::tag::wrap("Can you fix the flaky sidebar test and then rerun it")),
-        Item::User("Please review this pasted specification and preserve the complete original prompt.\n".repeat(30)),
+        Item::User(super::voice::tag::wrap("Can you fix the flaky sidebar test and then rerun it").into()),
+        Item::User("Please review this pasted specification and preserve the complete original prompt.\n".repeat(30).into()),
     ]
 }
 
@@ -202,6 +202,21 @@ impl Panel {
         // The model receives `<transcription>` tags. People see a pill instead.
         let (visible, transcribed) = super::voice::tag::strip(text);
         let text = visible.as_ref();
+        let pinned_text = pinned.then(|| {
+            let mut display = text.to_owned();
+            if let Some(Item::User(prompt)) = self.items.get(index) {
+                for paste in prompt.pastes() {
+                    if let Some(anchor) = paste.anchor {
+                        display = display.replacen(
+                            &jcode_session_types::paste_marker(anchor),
+                            &jcode_session_types::paste_label(anchor, &paste.text),
+                            1,
+                        );
+                    }
+                }
+            }
+            display
+        });
         let clock = (!clean_chat).then(|| self.user_clock(index)).flatten();
         let mut unresolved = Vec::new();
         let attachments: HashMap<_, _> = crate::image_chip::image_marker_ranges(text)
@@ -292,7 +307,8 @@ impl Panel {
                     0.
                 };
                 let width = (width - px(16. + badge_width) - time_width).max(px(1.));
-                let preview = markdown::PinnedPromptPreview::new(text);
+                let preview =
+                    markdown::PinnedPromptPreview::new(pinned_text.as_deref().unwrap_or(text));
                 let long = preview.overflows(preview.visible_prefix(width, window));
                 let width = if long {
                     (width - px(PIN_DISCLOSURE_WIDTH + PIN_DISCLOSURE_GAP)).max(px(1.))
@@ -315,6 +331,10 @@ impl Panel {
                         background,
                     ))
                     .into_any_element()
+            } else if let Some(body) =
+                self.render_attached_prompt(index, text, background, window, cx)
+            {
+                body
             } else {
                 markdown::render_prompt_with_prefix(
                     text,
@@ -743,9 +763,9 @@ mod tests {
             );
             panel.update(vcx, |panel, cx| {
                 panel.set_clean_chat(Some(clean_chat), cx);
-                panel
-                    .items
-                    .push(Item::User(super::super::voice::tag::wrap(text.trim())));
+                panel.items.push(Item::User(
+                    super::super::voice::tag::wrap(text.trim()).into(),
+                ));
                 panel
                     .items
                     .extend((0..75).map(|n| Item::Assistant(format!("Answer {n}"))));
@@ -953,7 +973,7 @@ mod tests {
         let panels: Vec<_> = (0..6).map(|_| {
             let items: Vec<_> = (0..10_000).map(|i| {
                 let text = format!("Message {i}: **formatted** text and `inline code`.\n\nA second paragraph for layout.");
-                if i % 2 == 0 { Item::User(text) } else { Item::Assistant(text) }
+                if i % 2 == 0 { Item::User(text.into()) } else { Item::Assistant(text) }
             }).collect();
             let rows = items.iter().enumerate().filter(|(_, item)| is_pinnable_prompt(item)).map(|(i, _)| (i, i)).collect::<Vec<_>>();
             (items, rows)
@@ -1007,7 +1027,7 @@ mod tests {
         assert_eq!(prompt_number(&items, 1), None);
         assert_eq!(prompt_number(&items, items.len()), None);
         for number in 2..=15 {
-            items.push(Item::User(format!("Prompt {number}")));
+            items.push(Item::User(format!("Prompt {number}").into()));
             assert_eq!(prompt_number(&items, items.len() - 1), Some(number));
             assert_eq!(prompt_number(&items, 0), Some(1));
         }
@@ -1065,7 +1085,9 @@ mod tests {
     #[test]
     fn background_notifications_are_never_pinnable_prompts() {
         for notice in BACKGROUND_NOTICES {
-            assert!(!is_pinnable_prompt(&Item::User(format!("\n{notice}\n"))));
+            assert!(!is_pinnable_prompt(&Item::User(
+                format!("\n{notice}\n").into()
+            )));
         }
         assert!(!is_pinnable_prompt(&Item::User("  ".into())));
         assert!(is_pinnable_prompt(&Item::User(
@@ -1215,7 +1237,7 @@ mod tests {
                 "A **formatted** prompt that wraps naturally. ".repeat(12),
             ] {
                 panel.update(vcx, |panel, cx| {
-                    *panel.items = vec![Item::User(text.clone())];
+                    *panel.items = vec![Item::User(text.clone().into())];
                     for n in 0..40 {
                         panel
                             .items
@@ -1328,7 +1350,7 @@ mod tests {
                 "A longer prompt with **formatted text** that should wrap naturally. ".repeat(5),
             ] {
                 panel.update(vcx, |panel, cx| {
-                    *panel.items = vec![Item::User(text.clone())];
+                    *panel.items = vec![Item::User(text.clone().into())];
                     cx.notify();
                 });
                 vcx.run_until_parked();
@@ -1391,7 +1413,7 @@ mod tests {
                 ] {
                     panel.update(vcx, |panel, cx| {
                         *panel.items = (1..count).map(|_| Item::User("Earlier".into())).collect();
-                        panel.items.push(Item::User(text.clone()));
+                        panel.items.push(Item::User(text.clone().into()));
                         for i in 0..40 {
                             panel.items.push(Item::Assistant(format!("Reply {i}")));
                         }
@@ -1623,7 +1645,9 @@ mod tests {
         vcx.simulate_window_resize(handle, gpui::size(px(600.), px(500.)));
         panel.update(vcx, |panel, cx| {
             for turn in 0..3 {
-                panel.items.push(Item::User(format!("Prompt {turn}")));
+                panel
+                    .items
+                    .push(Item::User(format!("Prompt {turn}").into()));
                 for line in 0..40 {
                     panel
                         .items

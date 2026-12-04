@@ -32,6 +32,7 @@ impl PromptInput {
             selection_end: selection.end,
             selection_reversed: self.sel.reversed,
             history: self.history.clone(),
+            history_pastes: self.history_pastes.clone(),
             history_index: self.history_index,
             live_draft: String::new(),
             history_draft: self.live_draft.as_ref().map(|draft| HistoryDraftSnapshot {
@@ -128,6 +129,7 @@ impl PromptInput {
         }
         self.sel.reversed = snapshot.selection_reversed;
         self.history = snapshot.history;
+        self.history_pastes = snapshot.history_pastes;
         self.history_index = snapshot
             .history_index
             .filter(|index| *index < self.history.len());
@@ -203,7 +205,19 @@ impl PromptInput {
                 jcode_sdk::api::Attachment::File { name, size, .. } => {
                     format!("[#{}, {size} B]", name.replace(['[', ']', '\n', '\r'], " "))
                 }
-                jcode_sdk::api::Attachment::PastedText { text } => {
+                jcode_sdk::api::Attachment::PastedText {
+                    text: paste,
+                    anchor: Some(anchor),
+                } => {
+                    let marker = jcode_session_types::paste_marker(*anchor);
+                    let label = jcode_session_types::paste_label(*anchor, paste);
+                    if text.contains(&marker) && !text.contains(&label) {
+                        chips.push((label, QueuedAttachment::File(attachment), marker));
+                        continue;
+                    }
+                    label
+                }
+                jcode_sdk::api::Attachment::PastedText { text, anchor: None } => {
                     format!("[Pasted text, {} chars]", text.encode_utf16().count())
                 }
                 jcode_sdk::api::Attachment::Unknown => "[#attachment]".into(),
@@ -229,6 +243,11 @@ impl PromptInput {
             }
             text.push_str(&label);
             chips.push((label, source, String::new()));
+        }
+        for (label, _, replacement) in &chips {
+            if !replacement.is_empty() && label != replacement {
+                text = text.replacen(replacement, label, 1);
+            }
         }
         input.attachments = chips
             .into_iter()
@@ -287,7 +306,17 @@ impl PromptInput {
                     images.push((media_type.clone(), encoded.to_string()));
                     None
                 }
-                AttachmentPayload::Text(text) => Some(text.to_string()),
+                AttachmentPayload::Text(text) => {
+                    if let (Some(_), Some(anchor)) = (&range, paste_anchor(&attachment.label)) {
+                        files.push(jcode_sdk::api::Attachment::PastedText {
+                            text: text.to_string(),
+                            anchor: Some(anchor),
+                        });
+                        Some(jcode_session_types::paste_marker(anchor))
+                    } else {
+                        Some(text.to_string())
+                    }
+                }
                 AttachmentPayload::Context(context) => {
                     Some(context.prompt_text().unwrap_or_default())
                 }
@@ -813,20 +842,7 @@ impl PromptInput {
         if self.paste_mode == PasteMode::InlineText || !is_large_paste(text) {
             return false;
         }
-        let lines = text.split('\n').count();
-        let description = if lines > 10 {
-            format!("Pasted text, {lines} lines")
-        } else {
-            format!("Pasted text, {} chars", text.encode_utf16().count())
-        };
-        let mut marker = format!("[{description}]");
-        let mut n = 2;
-        while self.content.contains(&marker)
-            || self.attachments.iter().any(|a| a.label.as_ref() == marker)
-        {
-            marker = format!("[{description} #{n}]");
-            n += 1;
-        }
+        let marker = available_paste_label(&self.content, &self.attachments, text);
         let attachment = Attachment {
             label: marker.as_str().into(),
             payload: AttachmentPayload::Text(text.into()),
@@ -919,11 +935,45 @@ impl PromptInput {
 
     pub(crate) fn append_queued_files(
         &mut self,
-        files: Vec<SubmittedFile>,
+        files: Vec<SubmittedAttachment>,
         cx: &mut Context<Self>,
     ) {
         let mut content = self.content.to_string();
         for file in files {
+            let file = match file {
+                SubmittedAttachment::File(file) => file,
+                SubmittedAttachment::Paste { text, anchor } => {
+                    let label = anchor
+                        .filter(|n| {
+                            !self
+                                .attachments
+                                .iter()
+                                .any(|a| paste_anchor(&a.label) == Some(*n))
+                        })
+                        .map(|n| jcode_session_types::paste_label(n, &text))
+                        .filter(|label| !content.contains(label))
+                        .unwrap_or_else(|| {
+                            available_paste_label(&content, &self.attachments, &text)
+                        });
+                    let range = anchor.and_then(|n| {
+                        let marker = jcode_session_types::paste_marker(n);
+                        content.rfind(&marker).map(|at| at..at + marker.len())
+                    });
+                    if let Some(range) = range {
+                        content.replace_range(range, &label);
+                    } else {
+                        if !content.is_empty() && !content.ends_with(char::is_whitespace) {
+                            content.push(' ');
+                        }
+                        content.push_str(&label);
+                    }
+                    self.attachments.push(Attachment {
+                        label: label.into(),
+                        payload: AttachmentPayload::Text(text.into()),
+                    });
+                    continue;
+                }
+            };
             let name = file.name.replace(['[', ']', '\n', '\r'], " ");
             let mut marker = format!("[#{name}, {} B]", file.size);
             let mut index = 2;
@@ -1059,6 +1109,30 @@ impl PromptInput {
             .strip_prefix("/mode ")
             .map(str::to_owned)
     }
+}
+
+pub(super) fn paste_anchor(label: &str) -> Option<u32> {
+    label
+        .strip_prefix("[Paste #")?
+        .split_once(',')?
+        .0
+        .parse()
+        .ok()
+}
+
+fn available_paste_label(content: &str, attachments: &[Attachment], text: &str) -> String {
+    for anchor in 1.. {
+        let label = jcode_session_types::paste_label(anchor, text);
+        if !content.contains(&label)
+            && !content.contains(&jcode_session_types::paste_marker(anchor))
+            && !attachments
+                .iter()
+                .any(|item| paste_anchor(&item.label) == Some(anchor))
+        {
+            return label;
+        }
+    }
+    unreachable!("an unused paste anchor")
 }
 
 fn keep_in_history(history: &mut Vec<String>, text: &str) {

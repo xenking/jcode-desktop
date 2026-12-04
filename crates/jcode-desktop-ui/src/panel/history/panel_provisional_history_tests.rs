@@ -20,7 +20,8 @@ fn texts(panel: &Panel) -> Vec<String> {
         .items
         .iter()
         .filter_map(|item| match item {
-            Item::User(text) | Item::Assistant(text) => Some(text.clone()),
+            Item::User(text) => Some(text.to_string()),
+            Item::Assistant(text) => Some(text.clone()),
             _ => None,
         })
         .collect()

@@ -13,7 +13,7 @@ fn conversation(panel: usize) -> Vec<crate::panel::Item> {
     use crate::panel::Item;
     (0..120)
         .map(|n| match n % 4 {
-            0 => Item::User(format!("Panel {panel} request {n}: please look into the frame pacing")),
+            0 => Item::User(format!("Panel {panel} request {n}: please look into the frame pacing").into()),
             1 => Item::Reasoning(format!("Thinking about step {n} in some detail before acting.")),
             2 => Item::Tool {
                 call_id: format!("call-{panel}-{n}"),

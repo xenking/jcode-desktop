@@ -31,7 +31,20 @@ pub(super) fn history_user_item(
             timestamp_ms,
         };
     }
-    Item::User(content)
+    Item::User(content.into())
+}
+
+pub(super) fn history_user_item_with_attachments(
+    content: String,
+    attachments: Vec<jcode_session_types::StoredAttachment>,
+    has_images: bool,
+    timestamp_ms: Option<i64>,
+) -> Item {
+    if attachments.is_empty() {
+        history_user_item(content, has_images, timestamp_ms)
+    } else {
+        Item::User(super::items::UserPrompt::from_history(content, attachments))
+    }
 }
 
 pub(super) fn screenshot_fixture() -> Vec<Item> {

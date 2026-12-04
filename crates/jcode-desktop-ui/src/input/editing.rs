@@ -154,7 +154,12 @@ impl PromptInput {
     pub(super) fn show_history_entry(&mut self, index: usize, cx: &mut Context<Self>) {
         self.history_index = Some(index);
         self.sel.marked = None;
+        self.attachments.retain(|item| item.pasted_text().is_none());
+        self.attachment_preview = None;
         self.set_content(self.history[index].clone(), cx);
+        if let Some(pastes) = self.history_pastes.get(&index).cloned() {
+            self.append_queued_files(pastes, cx);
+        }
         self.close_command_menu(CommandMenuClose::Literal);
     }
 

@@ -278,6 +278,7 @@ impl PanelSnapshot {
                 selection_end: 0,
                 selection_reversed: false,
                 history: Vec::new(),
+                history_pastes: Default::default(),
                 history_index: None,
                 live_draft: String::new(),
                 history_draft: None,

@@ -108,6 +108,7 @@ pub struct PromptInput {
     undo: Vec<EditSnapshot>,
     redo: Vec<EditSnapshot>,
     history: Vec<String>,
+    history_pastes: std::collections::BTreeMap<usize, Vec<SubmittedAttachment>>,
     history_index: Option<usize>,
     live_draft: Option<HistoryDraft>,
     attachments: Vec<Attachment>,
@@ -132,7 +133,7 @@ pub struct PromptInput {
             SubmissionKind,
             String,
             Vec<(String, String)>,
-            Vec<SubmittedFile>,
+            Vec<SubmittedAttachment>,
             bool,
             &mut Window,
             &mut App,
@@ -361,7 +362,21 @@ impl PromptInput {
                 AttachmentPayload::Queued { .. } => {}
                 AttachmentPayload::Text(text) => {
                     if let Some(range) = range {
-                        replacements.push((range, Some(text.to_string()), text.to_string()));
+                        if self.file_attachments_enabled {
+                            let anchor = session::paste_anchor(&attachment.label).unwrap_or_else(|| {
+                                (1..).find(|n| !content.contains(&jcode_session_types::paste_marker(*n))
+                                    && !files.iter().any(|file| matches!(file, SubmittedAttachment::Paste { anchor: Some(used), .. } if used == n)))
+                                    .expect("an unused paste anchor")
+                            });
+                            let marker = jcode_session_types::paste_marker(anchor);
+                            files.push(SubmittedAttachment::Paste {
+                                text: text.to_string(),
+                                anchor: Some(anchor),
+                            });
+                            replacements.push((range, Some(marker.clone()), marker));
+                        } else {
+                            replacements.push((range, Some(text.to_string()), text.to_string()));
+                        }
                     }
                 }
                 AttachmentPayload::Context(context) => {
@@ -388,7 +403,7 @@ impl PromptInput {
                         (format!("[#image {}]", images.len()), String::new())
                     } else {
                         if self.file_attachments_enabled {
-                            files.push(file);
+                            files.push(SubmittedAttachment::File(file));
                         }
                         let path = file_drop::path_text(&[path]);
                         (path.clone(), path)
@@ -423,6 +438,14 @@ impl PromptInput {
         self.sel.range = 0..0;
         self.sel.marked = None;
         if !history_content.trim().is_empty() {
+            let pastes = files
+                .iter()
+                .filter(|item| matches!(item, SubmittedAttachment::Paste { .. }))
+                .cloned()
+                .collect::<Vec<_>>();
+            if !pastes.is_empty() {
+                self.history_pastes.insert(self.history.len(), pastes);
+            }
             self.history.push(history_content);
         }
         if remaining_draft.is_none() {
@@ -621,16 +644,13 @@ impl PromptInput {
         let Some(attachment) = self.attachments.get(index) else {
             return;
         };
+        if attachment.pasted_text().is_some() {
+            self.attachment_preview = Some(paste_preview::Preview::new(index));
+            window.focus(&self.preview_close_focus, cx);
+            cx.notify();
+            return;
+        }
         match &attachment.payload {
-            AttachmentPayload::Text(text) => {
-                if let Some(range) = self.chip_range(attachment) {
-                    let text = text.clone();
-                    window.focus(&self.focus_handle, cx);
-                    self.sel.range = range;
-                    self.sel.marked = None;
-                    self.replace_editor_text(self.replacement_range(None), &text, None, cx);
-                }
-            }
             AttachmentPayload::Image { .. } | AttachmentPayload::File { image: Some(_), .. } => {
                 self.attachment_preview = Some(paste_preview::Preview::new(index));
                 window.focus(&self.preview_close_focus, cx);
@@ -1489,15 +1509,19 @@ impl Render for PromptInput {
                                         .top(bounds.origin.y)
                                         .w(bounds.size.width)
                                         .h(bounds.size.height);
-                                        let chip = if matches!(
-                                            attachment.payload,
-                                            AttachmentPayload::Image { .. }
-                                                | AttachmentPayload::File { image: Some(_), .. }
-                                                | AttachmentPayload::Text(_)
-                                                | AttachmentPayload::Context(
-                                                    DraftContext::File { .. }
-                                                )
-                                        ) {
+                                        let chip = if attachment.pasted_text().is_some()
+                                            || matches!(
+                                                attachment.payload,
+                                                AttachmentPayload::Image { .. }
+                                                    | AttachmentPayload::File {
+                                                        image: Some(_),
+                                                        ..
+                                                    }
+                                                    | AttachmentPayload::Text(_)
+                                                    | AttachmentPayload::Context(
+                                                        DraftContext::File { .. }
+                                                    )
+                                            ) {
                                             crate::keyboard::button(
                                                 chip.id(("composer-attachment", index)),
                                             )
