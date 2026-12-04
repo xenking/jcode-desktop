@@ -20,7 +20,7 @@ VERIFY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(VERIFY)
 JS = "\n".join(["const load = async () => tools.mcp__xdev__gitlab_api_get();"]
                + [f"// JS line {n}" for n in range(1, 15)])
-MARKDOWN = "\n".join(["# Notes", "- Review this", "## Транскрипт"]
+MARKDOWN = "\n".join(["# Notes", "- Review this", "## 文字起こし"]
                      + [f"{n:02}:00 transcript paragraph" for n in range(1, 148)])
 PROSE = "Inspect the JS. tools.mcp__xdev__gitlab_api_get "
 BETWEEN = " new "

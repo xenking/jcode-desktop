@@ -163,7 +163,7 @@ fn two_positioned_pastes_survive_send_and_composer_history(cx: &mut TestAppConte
             .chain((1..15).map(|n| format!("// JS line {n}")))
             .collect::<Vec<_>>()
             .join("\n");
-    let markdown = ["# Notes", "- Review this", "## Транскрипт"]
+    let markdown = ["# Notes", "- Review this", "## 文字起こし"]
         .into_iter()
         .map(str::to_owned)
         .chain((1..=147).map(|n| format!("{n:02}:00 transcript paragraph")))
