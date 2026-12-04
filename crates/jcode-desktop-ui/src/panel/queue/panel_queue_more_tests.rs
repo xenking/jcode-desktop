@@ -564,10 +564,15 @@ fn steered_row_does_not_appear_when_idle_and_survives_no_turn_end(cx: &mut gpui:
 }
 
 #[gpui::test]
-fn undelivered_steered_message_is_kept_when_the_turn_ends(cx: &mut gpui::TestAppContext) {
+fn undelivered_steered_paste_is_kept_when_the_turn_ends(cx: &mut gpui::TestAppContext) {
     let (panel, vcx, commands) = steered_panel(cx, "steer-end");
+    let paste = crate::input::SubmittedAttachment::Paste {
+        text: "# Heading\n- Item".into(),
+        anchor: Some(1),
+    };
+    let content = "late note [#paste 1]";
     panel.update(vcx, |p, cx| {
-        p.submit_or_queue("late note".into(), vec![], false, cx)
+        p.submit_or_queue_with_files(content.into(), vec![], vec![paste.clone()], false, cx)
     });
     panel.update(vcx, |p, cx| {
         p.apply(&event(json!({"ev":"turn_done"})), cx);
@@ -577,7 +582,7 @@ fn undelivered_steered_message_is_kept_when_the_turn_ends(cx: &mut gpui::TestApp
         assert!(
             !p.items
                 .iter()
-                .any(|item| matches!(item, Item::User(t) if t == "late note")),
+                .any(|item| matches!(item, Item::User(t) if t == content)),
             "an ended turn is not a delivery confirmation"
         );
     });
@@ -593,9 +598,10 @@ fn undelivered_steered_message_is_kept_when_the_turn_ends(cx: &mut gpui::TestApp
     vcx.run_until_parked();
     let sent: Vec<_> = commands.try_iter().collect();
     assert!(
-        sent.iter().any(
-            |command| matches!(command, Command::Send { content, .. } if content == "late note")
-        ),
+        sent.iter().any(|command| matches!(
+            command, Command::Send { content: sent, attachments, .. }
+            if sent == content && attachments.as_slice() == [paste.wire()]
+        )),
         "received {} commands",
         sent.len()
     );

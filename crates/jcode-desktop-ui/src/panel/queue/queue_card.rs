@@ -575,7 +575,13 @@ impl Panel {
                     cx.listener(move |this, _, _, cx| {
                         if index < this.prompt_queue.steered.len() {
                             let prompt = this.prompt_queue.steered.remove(index);
-                            this.submit_or_queue(prompt.content, prompt.images, false, cx);
+                            this.submit_or_queue_with_files(
+                                prompt.content,
+                                prompt.images,
+                                prompt.files,
+                                false,
+                                cx,
+                            );
                         }
                         cx.stop_propagation();
                     }),

@@ -107,6 +107,14 @@ class Fixture(VERIFY.Instance):
         threading.Thread(target=self.relay.serve_forever, daemon=True).start()
         env["JCODE_DESKTOP_CONTROL_RUNTIME_SOCKET"] = str(wire)
 
+    def start_background_daemon(self):
+        self.daemon = self.runtime_spawn(
+            "private-daemon", [*self.runtime_cli, "serve", "--socket", str(self.legacy_socket)])
+        self.runtime_wait(self.legacy_socket.is_socket, "private daemon socket")
+        self.api_bridge = self.runtime_spawn(
+            "private-bridge", [*self.runtime_cli, "api-bridge", "--api-socket", str(self.api_socket)])
+        self.runtime_wait(self.api_socket.is_socket, "private API bridge socket")
+
     def press(self, key):
         return self.drive("press_key", {"key": f"fixture:{key}"})
 
