@@ -333,8 +333,10 @@ const TRANSCRIPT_BOTTOM_GAP: f32 = 12.0;
 
 // Distance from the composer's pill row to the panel's bottom edge. The docked
 // dock and the welcome-started layout share it, so pill rows line up across
-// panels instead of one sitting flush with the window edge.
-const COMPOSER_BOTTOM_INSET: f32 = 22.0;
+// panels instead of one sitting flush with the window edge. Kept at the fork's
+// long-standing 8pt: an upstream bump to 22pt lifted every composer and left a
+// visible empty band under the pill row.
+const COMPOSER_BOTTOM_INSET: f32 = 8.0;
 
 /// Opening a panel is not yet a conversation. A local draft asks the runtime
 /// for a session only when the user sends its first prompt, so abandoned

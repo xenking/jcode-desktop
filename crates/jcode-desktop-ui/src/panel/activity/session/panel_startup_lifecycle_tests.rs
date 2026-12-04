@@ -421,6 +421,14 @@ fn started_and_docked_composers_share_one_bottom_inset(cx: &mut gpui::TestAppCon
         docked > px(0.),
         "a docked composer keeps a bottom margin: {docked:?}"
     );
+    // The measured clearance, not only the two paths agreeing: an upstream
+    // 22pt inset lifted both composers and left an empty band under the pills.
+    for (name, inset) in [("started", started), ("docked", docked)] {
+        assert!(
+            (inset - px(crate::panel::COMPOSER_BOTTOM_INSET)).abs() < px(1.),
+            "{name} pill row keeps {COMPOSER_BOTTOM_INSET}pt above the edge: {inset:?}"
+        );
+    }
     assert!(
         (started - docked).abs() < px(1.),
         "started {started:?} vs docked {docked:?}: the pill row must not drop to the edge"
