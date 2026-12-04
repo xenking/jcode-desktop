@@ -472,14 +472,20 @@ impl Panel {
         )
     }
 
-    /// The runtime's serving account remains visible when this panel did not
-    /// witness an account move. A live routing alert takes its place.
+    /// The account chip: only while the daemon moved the session or warns about
+    /// its account. A local session's model chip already leads with the serving
+    /// account's icon, so repeating its name there is noise. A paired session's
+    /// account is not in this machine's routing view and has no icon to carry,
+    /// so its name stays visible.
     pub(super) fn render_routing_chip(
         &mut self,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let Some(chip) = self.routing_chip.clone().filter(RoutingChip::is_alert) else {
-            if self.serving_api_key_provider().is_some() {
+            if self.serving_api_key_provider().is_some()
+                || !crate::harness::is_remote_session(&self.session_id)
+                || self.serving_account_icon(cx).is_some()
+            {
                 return None;
             }
             let account = self.account_label.as_deref()?.trim();
