@@ -499,7 +499,7 @@ impl Panel {
             let mut default_api_keys: std::collections::HashSet<_> =
                 labelled_keys.iter().map(|login| login.provider).collect();
             default_api_keys.retain(|provider| {
-                jcode_base::provider_catalog::api_key_accounts(provider)
+                jcode_base::auth::api_key_accounts(provider)
                     .iter()
                     .any(|account| account.label.is_none())
             });
@@ -958,7 +958,7 @@ impl Panel {
                     })?;
                     let save_error = "Could not save this API key. Check the key and try again.";
                     if let Some(label) = label {
-                        jcode_base::provider_catalog::save_labelled_api_key(
+                        jcode_base::auth::save_labelled_api_key(
                             provider.id,
                             &label,
                             secret.trim(),
