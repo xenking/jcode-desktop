@@ -260,21 +260,16 @@ mod tests {
             selection: cx.new(crate::text_selection::TextSelection::new),
         });
         window.run_until_parked();
-        for label in ["note.md", "Diagram", "outside/", "Second line"] {
-            assert!(
-                window
-                    .debug_bounds(&format!("markdown-link:{label}"))
-                    .is_some(),
-                "{label}"
-            );
+        for selector in [
+            "markdown-link:note.md",
+            "markdown-link:Diagram",
+            "markdown-link:outside/",
+            "markdown-link:Second line",
+        ] {
+            assert!(window.debug_bounds(selector).is_some(), "{selector}");
         }
-        for label in ["missing.md", "ambiguous"] {
-            assert!(
-                window
-                    .debug_bounds(&format!("markdown-link:{label}"))
-                    .is_none(),
-                "{label}"
-            );
+        for selector in ["markdown-link:missing.md", "markdown-link:ambiguous"] {
+            assert!(window.debug_bounds(selector).is_none(), "{selector}");
         }
     }
 }
