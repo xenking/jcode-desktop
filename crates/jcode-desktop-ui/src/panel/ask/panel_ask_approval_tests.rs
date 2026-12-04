@@ -54,8 +54,12 @@ fn five_grouped_approvals_accept_mixed_and_bulk_hotkeys(cx: &mut gpui::TestAppCo
         workspace
     });
     let panel = workspace.read_with(vcx, |w, _| w.test_panel(0)).unwrap();
-    panel.update(vcx, |panel, cx| panel.test_settled_conversation(1, cx));
+    panel.update(vcx, |panel, cx| {
+        panel.load_history(vec![], vec![], cx);
+        panel.test_settled_conversation(1, cx);
+    });
     vcx.update(|window, cx| panel.update(cx, |panel, cx| panel.focus_input(window, cx)));
+    vcx.run_until_parked();
     panel.update(vcx, |panel, cx| {
         for index in 0..4 {
             panel.apply(
@@ -77,7 +81,11 @@ fn five_grouped_approvals_accept_mixed_and_bulk_hotkeys(cx: &mut gpui::TestAppCo
     ] {
         assert!(vcx.debug_bounds(selector).is_some());
     }
-    vcx.simulate_keystrokes("1 2 3 enter");
+    vcx.simulate_input("123");
+    panel.read_with(vcx, |panel, cx| {
+        assert_eq!(panel.input.read(cx).text_owned(), "123");
+    });
+    vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
     let submissions = commands.try_iter().collect::<Vec<_>>();
     assert!(
@@ -94,15 +102,19 @@ fn five_grouped_approvals_accept_mixed_and_bulk_hotkeys(cx: &mut gpui::TestAppCo
 
     let note_center = vcx.debug_bounds("approval-note").unwrap().center();
     vcx.simulate_click(note_center, gpui::Modifiers::default());
-    vcx.simulate_keystrokes("n o t e 2");
+    vcx.simulate_input("note2");
     panel.update(vcx, |panel, cx| {
         panel.apply(&approval_event("approval-4", "new row"), cx)
     });
     vcx.run_until_parked();
-    vcx.simulate_keystrokes("space y");
+    vcx.simulate_input(" y");
     assert!(vcx.debug_bounds("approval-row-approval-4").is_some());
     assert!(answers(&commands).is_empty());
-    vcx.simulate_keystrokes("ctrl-shift-k down 1");
+    vcx.simulate_keystrokes("ctrl-shift-k");
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("1");
     let (request, attempt) = commands
         .try_iter()
         .find_map(|command| match command {
