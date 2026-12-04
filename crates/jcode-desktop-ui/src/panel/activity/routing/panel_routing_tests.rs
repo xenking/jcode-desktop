@@ -1066,4 +1066,21 @@ fn escape_returns_focus_to_the_icons_trigger(cx: &mut gpui::TestAppContext) {
         vcx.debug_bounds("routing-panel").is_some(),
         "Enter on the focused icon reopens the panel"
     );
+
+    // Space is the trigger's other activation key.
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-panel").is_none(),
+        "Escape closes it again"
+    );
+    vcx.simulate_keystrokes("space");
+    vcx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-panel").is_some(),
+        "Space on the focused icon reopens the panel"
+    );
 }
