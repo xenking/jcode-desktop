@@ -1,4 +1,16 @@
 use super::*;
+
+#[test]
+fn inline_identifier_underscores_are_not_emphasis() {
+    let identifier = "tools.mcp__xdev__gitlab_api_get";
+    let raw = inline_spans(identifier);
+    assert_eq!(raw.plain, identifier);
+    assert!(raw.highlights.is_empty());
+
+    let prose = inline_spans(&format!("{identifier} __important__ and _small_"));
+    assert_eq!(prose.plain, format!("{identifier} important and small"));
+    assert_eq!(prose.highlights.len(), 2);
+}
 use crate::code_block::{flatten_overlapping_highlights, highlight_code};
 
 #[test]

@@ -791,6 +791,10 @@ pub(super) fn inline_spans_impl<const BULK_TEXT: bool>(source: &str) -> Inline {
                 },
             ),
         ];
+        let underscore_can_open = !source[..i]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_');
         let mut matched_strong = false;
         for (marker, style) in strong_markers {
             if !source[i..].starts_with(marker) {
@@ -798,7 +802,21 @@ pub(super) fn inline_spans_impl<const BULK_TEXT: bool>(source: &str) -> Inline {
             }
             // Unterminated emphasis falls through and prints literally, so a
             // response still reads correctly mid-stream.
-            if let Some(end) = source[i + marker.len()..].find(marker) {
+            let after_open = &source[i + marker.len()..];
+            let closing = (marker != "__" || underscore_can_open)
+                .then(|| {
+                    after_open.match_indices(marker).find_map(|(end, _)| {
+                        (marker != "__"
+                            || (end > 0
+                                && !after_open[end + marker.len()..]
+                                    .chars()
+                                    .next()
+                                    .is_some_and(|c| c.is_alphanumeric() || c == '_')))
+                        .then_some(end)
+                    })
+                })
+                .flatten();
+            if let Some(end) = closing {
                 let nested = inline_spans_impl::<BULK_TEXT>(
                     &source[i + marker.len()..i + marker.len() + end],
                 );
@@ -830,13 +848,20 @@ pub(super) fn inline_spans_impl<const BULK_TEXT: bool>(source: &str) -> Inline {
         }
         if bytes[i] == b'*' || bytes[i] == b'_' {
             let marker = bytes[i] as char;
-            let boundary_ok = marker != '_'
-                || i == 0
-                || !source[..i]
-                    .chars()
-                    .next_back()
-                    .is_some_and(|c| c.is_alphanumeric());
-            if boundary_ok && let Some(end) = source[i + 1..].find(marker) {
+            let after_open = &source[i + 1..];
+            let closing = (marker != '_' || underscore_can_open)
+                .then(|| {
+                    after_open.match_indices(marker).find_map(|(end, _)| {
+                        (marker != '_'
+                            || (!after_open[end + 1..]
+                                .chars()
+                                .next()
+                                .is_some_and(|c| c.is_alphanumeric() || c == '_')))
+                        .then_some(end)
+                    })
+                })
+                .flatten();
+            if let Some(end) = closing {
                 let inner = &source[i + 1..i + 1 + end];
                 if !inner.is_empty() && !inner.starts_with(' ') {
                     let nested = inline_spans_impl::<BULK_TEXT>(inner);
