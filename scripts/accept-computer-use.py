@@ -254,6 +254,12 @@ def candidate(run):
         assert result["delivery"] == "not_sent", result
     assert "Windows (" in run.check("list_windows", "list_windows", "ok")
     run.duplicate_desktop()
+    if not screen and not run.manifest["deferred"]:
+        pid = int(Path(run.endpoint).name.split("-", 1)[0])
+        reason = "screen_recording_permission_required" if ax else "accessibility_permission_required"
+        denied = run.check("observe_image_permission", "observe", reason,
+                           view="image", app=f"pid:{pid}", window_id=2**32 - 1)
+        assert "System Settings > Privacy & Security" in denied["message"] and "frame" not in denied, denied
     fixture_source = Path(__file__).with_name("fixtures") / "computer-use.m"
     fixture_bin = run.profile / "ax-fixture"
     if shutil.disk_usage("/System/Volumes/Data").free <= 25 * (1 << 30):
