@@ -551,7 +551,6 @@ fn after_a_move_the_chip_opens_a_short_popover_and_goes_once_it_was_seen(
 ) {
     let (panel, vcx, commands) = panel_with_bridge(cx);
     panel.update(vcx, |panel, cx| {
-        panel.set_routing_view(Some(super::popover_tests::two_account_view()), cx);
         panel.apply(&decision("claude:claude-otter", &[], None), cx);
         panel.apply(&decision("claude:claude-fox", &[], None), cx);
     });
@@ -825,5 +824,51 @@ fn the_panel_releases_a_pin_back_to_auto(cx: &mut gpui::TestAppContext) {
         intents(&commands),
         vec![RoutingIntentAction::Pin { account: None }],
         "releasing the pin clears it"
+    );
+}
+
+/// Without the runtime's routing data the account icon stays part of the model
+/// chip: an older runtime still names several logins but has no routing panel.
+#[gpui::test]
+fn without_routing_data_the_account_icon_stays_on_the_model_chip(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _commands) = panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &event(serde_json::json!({
+                "ev": "runtime_info", "session_id": "session-a",
+                "provider": "Anthropic", "model": "claude-opus-4-8",
+                "account_label": "claude-fox", "auth_method": "oauth",
+                "routes": [
+                    {
+                        "account": "claude:claude-otter", "icon": "🦦",
+                        "model": "claude-opus-4-8", "provider": "Anthropic",
+                        "api_method": "claude-oauth@claude-otter", "available": true,
+                        "detail": ""
+                    },
+                    {
+                        "account": "claude:claude-fox", "icon": "🦊",
+                        "model": "claude-opus-4-8", "provider": "Anthropic",
+                        "api_method": "claude-oauth@claude-fox", "available": true,
+                        "detail": ""
+                    }
+                ],
+            })),
+            cx,
+        );
+        assert!(panel.routing_view.is_none() && panel.routing_chip.is_none());
+    });
+    vcx.run_until_parked();
+    let icon = vcx
+        .debug_bounds("panel-model-account-icon")
+        .expect("the account icon still leads the model chip");
+    vcx.simulate_click(icon.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-panel").is_none(),
+        "routing_v1 is absent, so no routing panel opens"
+    );
+    assert!(
+        panel.read_with(vcx, |panel, _| panel.picker_search.is_some()),
+        "the click falls through to the model picker"
     );
 }

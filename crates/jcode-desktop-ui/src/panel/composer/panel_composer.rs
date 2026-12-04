@@ -411,7 +411,9 @@ impl Panel {
             .whitespace_nowrap()
             .children(account_icon.map(|icon| {
                 // The serving account's icon is the routing entry point: it
-                // opens the routing panel and carries any pending alert.
+                // opens the routing panel and carries any pending alert, but
+                // only on a runtime that reports routing at all.
+                let routing = self.routing_view.is_some() || self.routing_chip.is_some();
                 let alert = self
                     .routing_chip
                     .as_ref()
@@ -421,16 +423,18 @@ impl Panel {
                     .debug_selector(|| "panel-model-account-icon".into())
                     .relative()
                     .flex_none()
-                    .cursor_pointer()
-                    .children(crate::fixture_control_targets::marker(
-                        || "panel-model-account-icon".into(),
-                        {
-                            let session = self.session_id.clone();
-                            move || Some(session.clone())
-                        },
-                    ))
+                    .when(routing, |el| el.cursor_pointer())
+                    .when(routing, |el| {
+                        el.children(crate::fixture_control_targets::marker(
+                            || "panel-model-account-icon".into(),
+                            {
+                                let session = self.session_id.clone();
+                                move || Some(session.clone())
+                            },
+                        ))
+                    })
                     .child(icon)
-                    .children(alert.then(|| {
+                    .children((routing && alert).then(|| {
                         div()
                             .debug_selector(|| "panel-model-account-badge".into())
                             .absolute()
@@ -440,10 +444,12 @@ impl Panel {
                             .text_color(Theme::global().WARN)
                             .child("⚠")
                     }))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.toggle_routing_panel(window, cx);
-                    }))
+                    .when(routing, |el| {
+                        el.on_click(cx.listener(|this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.toggle_routing_panel(window, cx);
+                        }))
+                    })
             }))
             .child(
                 div()
