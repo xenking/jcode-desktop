@@ -3,6 +3,12 @@
 Apple Silicon installs from the fork's local rollout update the CLI, running
 daemon and Desktop as one pair. Published macOS releases still use Sparkle.
 
+## Public text and links
+
+Run `python3 scripts/check_english_only.py` to check tracked text and paths. Keep exceptions in `scripts/english_only_allow.json` scoped to exact lines and explain why they must remain. Keep language-specific tests, data tables, and unchanged upstream content only where needed. The checker uses a finite dictionary and does not inspect binary media.
+
+Run `python3 scripts/check_markdown_links.py --upstream upstream/main` to check relative links in fork-only docs and skills. Pass paths explicitly to check any other Markdown files.
+
 ## Update an installed pair
 
 Choose **Jcode → Check for Updates…** (also in **Settings → About**, or run

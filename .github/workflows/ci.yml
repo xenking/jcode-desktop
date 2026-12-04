@@ -21,6 +21,9 @@ jobs:
         with:
           path: jcode-desktop
           persist-credentials: false
+      - name: Check tracked public text
+        working-directory: jcode-desktop
+        run: bash scripts/check_guardrails.sh --skip-slow
       - name: Read the native release runtime pin
         id: runtime
         working-directory: jcode-desktop
