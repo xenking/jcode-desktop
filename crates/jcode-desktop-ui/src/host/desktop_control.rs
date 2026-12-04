@@ -37,15 +37,23 @@ mod unix {
 
     #[cfg(target_os = "macos")]
     pub struct ConsentChannel {
-        request: mpsc::SyncSender<ComputerConsent>,
+        frames: mpsc::SyncSender<ComputerUseFrame>,
         decision: async_channel::Receiver<ComputerConsentDecision>,
     }
 
     #[cfg(target_os = "macos")]
     impl ConsentChannel {
-        pub async fn request(self, consent: ComputerConsent) -> Option<ComputerConsentDecision> {
-            self.request.try_send(consent).ok()?;
+        pub async fn request(&self, consent: ComputerConsent) -> Option<ComputerConsentDecision> {
+            self.frames
+                .try_send(ComputerUseFrame::Consent { consent })
+                .ok()?;
             self.decision.recv().await.ok()
+        }
+
+        pub fn executing(&self) -> bool {
+            self.frames
+                .try_send(ComputerUseFrame::Executing { executing: () })
+                .is_ok()
         }
     }
 
@@ -363,17 +371,14 @@ mod unix {
         let deadline = Instant::now() + Duration::from_secs(COMPUTER_USE_TIMEOUT_SECS);
         let cancelled = Arc::new(AtomicBool::new(false));
         let (reply, responses) = mpsc::sync_channel(1);
-        let (challenge, challenges) = mpsc::sync_channel(1);
+        let (frames, progress) = mpsc::sync_channel(1);
         let (decisions, decision) = async_channel::bounded(1);
         let queued = tx.try_send(Pending {
             request,
             reply,
             deadline,
             cancelled: cancelled.clone(),
-            consent: Some(ConsentChannel {
-                request: challenge,
-                decision,
-            }),
+            consent: Some(ConsentChannel { frames, decision }),
         });
         let error = |code: &str, message: &str| DesktopResponse::Error {
             code: code.into(),
@@ -394,6 +399,12 @@ mod unix {
                         "Desktop computer use timed out",
                     )));
                 }
+                if let Ok(frame) = progress.try_recv() {
+                    writeln!(stream, "{}", serde_json::to_string(&frame)?)?;
+                    if matches!(frame, ComputerUseFrame::Consent { .. }) {
+                        answer = Some(Vec::new());
+                    }
+                }
                 match responses.try_recv() {
                     Ok(response) => return Ok(Some(response)),
                     Err(mpsc::TryRecvError::Disconnected) => {
@@ -403,14 +414,6 @@ mod unix {
                         )));
                     }
                     Err(mpsc::TryRecvError::Empty) => (),
-                }
-                if let Ok(consent) = challenges.try_recv() {
-                    writeln!(
-                        stream,
-                        "{}",
-                        serde_json::to_string(&ComputerUseFrame::Consent { consent })?
-                    )?;
-                    answer = Some(Vec::new());
                 }
                 let mut byte = [0];
                 match stream.read(&mut byte) {

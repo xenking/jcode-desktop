@@ -1,7 +1,7 @@
 use super::{error, ok};
 use crate::desktop_control::Pending;
 use gpui::{App, AsyncWindowContext, Window};
-use jcode_computer::{Engine, Request};
+use jcode_computer::{Engine, Request, permission_status};
 use jcode_sdk::desktop_control::{
     ComputerConsent, ComputerConsentDecision, DesktopAction, DesktopResponse, DesktopTarget,
 };
@@ -90,7 +90,12 @@ pub(super) fn handle(
     cx: &mut AsyncWindowContext,
     route: impl Fn(&DesktopTarget, &Window, &App) -> Result<String, DesktopResponse> + 'static,
 ) {
-    let DesktopAction::ComputerUse { target, input } = pending.request.action else {
+    let DesktopAction::ComputerUse {
+        target,
+        input,
+        defer_consent,
+    } = pending.request.action
+    else {
         unreachable!("computer broker only accepts computer-use requests");
     };
     let cancelled = pending.cancelled;
@@ -107,19 +112,27 @@ pub(super) fn handle(
             };
             let session_name = validate(cx)?;
             let request = Request::parse(input).map_err(|e| error("invalid_input", &e.to_string()))?;
+            let channel = pending.consent.ok_or_else(|| error("desktop_unavailable", "Computer use requires a consent-capable daemon"))?;
+            let expired = || error("desktop_timeout", "Computer use cancelled before execution");
             let operation = match request {
-                Request::Local(output) => return serde_json::to_value(output).map(ok).map_err(|e| error("desktop_response", &e.to_string())),
+                Request::Local(output) => return result(output),
+                Request::PermissionStatus => {
+                    return cx.background_executor().spawn(async move {
+                        if !alive() || (defer_consent && !channel.executing()) {
+                            return Err(expired());
+                        }
+                        result(permission_status().map_err(|e| error("permission_check", &e.to_string()))?)
+                    }).await;
+                }
                 Request::Desktop(operation) => operation,
             };
             let (lease, decision) = Lease::begin(&target.session_id)?;
-            let expired = || error("desktop_timeout", "Computer use cancelled before execution");
             if !alive() {
                 return Err(expired());
             }
             let decision = if let Some(decision) = decision {
                 decision
             } else {
-                let channel = pending.consent.ok_or_else(|| error("desktop_unavailable", "Computer use requires a consent-capable daemon"))?;
                 let mac = cx.background_executor().spawn(async { MAC_NAME.clone() }).await;
                 let answer = channel.request(ComputerConsent { mac, session_name }).await;
                 if !alive() {
@@ -133,6 +146,9 @@ pub(super) fn handle(
                     None => return Err(expired()),
                 };
                 lease.remember(target.session_id.clone(), decision.clone());
+                if defer_consent && matches!(decision, Decision::Allow(_)) {
+                    return Ok(ok(json!({"consent_saved": true})));
+                }
                 decision
             };
             let Decision::Allow(engine) = decision else {
@@ -140,24 +156,33 @@ pub(super) fn handle(
             };
             cx.background_executor().spawn(async move {
                 let _lease = lease;
-                if !alive() {
+                if !alive() || (defer_consent && !channel.executing()) {
                     return Err(expired());
                 }
-                if crate::harness::controlled_runtime_socket().is_some() {
+                if crate::harness::controlled_runtime_socket().is_some()
+                    && std::env::var("JCODE_DESKTOP_CONTROL_COMPUTER_NATIVE").as_deref() != Ok("1")
+                {
                     return Ok(ok(json!({
                         "output": "{\"fixture_execution\":true}",
                         "images": [],
                         "metadata": {"executor_pid": std::process::id()},
                     })));
                 }
-                let mut output = engine.execute(operation).map_err(|e| error("computer_use", &e.to_string()))?;
-                let metadata = output.metadata.get_or_insert_with(|| json!({}));
-                if let Some(metadata) = metadata.as_object_mut() {
-                    metadata.insert("executor_pid".into(), json!(std::process::id()));
-                }
-                serde_json::to_value(output).map(ok).map_err(|e| error("desktop_response", &e.to_string()))
+                result(engine.execute(operation).map_err(|e| error("computer_use", &e.to_string()))?)
             }).await
         }.await;
         let _ = pending.reply.send(response.unwrap_or_else(|error| error));
     }).detach();
+}
+
+fn result<T: serde::Serialize>(output: T) -> Result<DesktopResponse, DesktopResponse> {
+    let mut output =
+        serde_json::to_value(output).map_err(|e| error("desktop_response", &e.to_string()))?;
+    if output["metadata"].is_null() {
+        output["metadata"] = json!({});
+    }
+    if let Some(metadata) = output["metadata"].as_object_mut() {
+        metadata.insert("executor_pid".into(), json!(std::process::id()));
+    }
+    Ok(ok(output))
 }
