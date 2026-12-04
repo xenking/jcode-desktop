@@ -420,11 +420,20 @@ impl Panel {
                     .routing_chip
                     .as_ref()
                     .is_some_and(crate::routing::RoutingChip::is_alert);
-                div()
+                let target = div()
                     .id("panel-model-account-icon")
                     .debug_selector(|| "panel-model-account-icon".into())
                     .relative()
-                    .flex_none()
+                    .flex_none();
+                // Closing the panel focuses its trigger handle, as the chip and
+                // the swarm pill do, so the icon has to track that handle while
+                // it is the entry point. Otherwise Escape would focus nothing.
+                let target = if routing {
+                    crate::keyboard::popover_trigger(target, &self.routing_trigger_focus)
+                } else {
+                    target
+                };
+                target
                     .when(routing, |el| el.cursor_pointer())
                     .when(routing, |el| {
                         el.children(crate::fixture_control_targets::marker(

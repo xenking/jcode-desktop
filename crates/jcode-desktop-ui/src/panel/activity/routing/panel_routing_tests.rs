@@ -945,3 +945,45 @@ fn without_routing_data_the_account_icon_stays_on_the_model_chip(cx: &mut gpui::
         "the click falls through to the model picker"
     );
 }
+
+/// Escape moves focus to `routing_trigger_focus`. That handle has to be on a
+/// rendered control: the icon is the trigger now, so it must track the handle
+/// and open the panel again from the keyboard.
+#[gpui::test]
+fn escape_returns_focus_to_the_icons_trigger(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let (panel, vcx, _commands) = routed_panel(cx, "priority 1");
+    focus_panel(&panel, vcx);
+    let icon = vcx
+        .debug_bounds("panel-model-account-icon")
+        .expect("the serving account's icon");
+    vcx.simulate_click(icon.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-panel").is_some(),
+        "the icon opens the panel"
+    );
+
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-panel").is_none(),
+        "Escape closes the panel"
+    );
+    assert!(
+        vcx.debug_bounds("panel-model-account-icon").is_some(),
+        "the icon Escape returns to stays rendered"
+    );
+    let focused = vcx.update(|window, cx| panel.read(cx).routing_trigger_focus.is_focused(window));
+    assert!(focused, "Escape leaves focus on the routing trigger handle");
+
+    vcx.simulate_keystrokes("enter");
+    vcx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-panel").is_some(),
+        "Enter on the focused icon reopens the panel"
+    );
+}
