@@ -69,11 +69,13 @@ fn five_grouped_approvals_accept_mixed_and_bulk_hotkeys(cx: &mut gpui::TestAppCo
     assert!(vcx.debug_bounds("approval-note").is_some());
     let composer = vcx.debug_bounds("composer-text-slot").unwrap();
     assert!(vcx.debug_bounds("approval-group").unwrap().bottom() <= composer.top());
-    for index in 0..4 {
-        assert!(
-            vcx.debug_bounds(&format!("approval-row-approval-{index}"))
-                .is_some()
-        );
+    for selector in [
+        "approval-row-approval-0",
+        "approval-row-approval-1",
+        "approval-row-approval-2",
+        "approval-row-approval-3",
+    ] {
+        assert!(vcx.debug_bounds(selector).is_some());
     }
     vcx.simulate_keystrokes("1 2 3 enter");
     vcx.run_until_parked();

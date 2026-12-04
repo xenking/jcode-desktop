@@ -356,7 +356,7 @@ impl Panel {
         cx.notify();
     }
 
-    pub(super) fn focus_approval_shortcut(
+    pub(in crate::panel) fn focus_approval_shortcut(
         &self,
         event: &gpui::KeyDownEvent,
         window: &mut Window,
