@@ -10,7 +10,7 @@
  "route_api_method": "claude-oauth@claude-otter",
  "reasoning_effort": "low",
  "is_canary": false,
- "working_dir": "/Users/xenking/projects/github.com/xenking",
+ "working_dir": "/Users/dev/projects/github.com/xenking",
  "short_name": "cow",
  "status": "Closed",
  "last_pid": 84375,

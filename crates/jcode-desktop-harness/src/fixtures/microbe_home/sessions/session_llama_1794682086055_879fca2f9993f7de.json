@@ -16,7 +16,7 @@
  "model": "gpt-6.1-terra",
  "reasoning_effort": "low",
  "is_canary": false,
- "working_dir": "/Users/xenking/.jcode/scratch/probe",
+ "working_dir": "/Users/dev/.jcode/scratch/probe",
  "short_name": "llama",
  "status": "Active",
  "last_pid": 999999,
