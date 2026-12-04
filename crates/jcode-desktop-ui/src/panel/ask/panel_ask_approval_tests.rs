@@ -90,10 +90,8 @@ fn five_grouped_approvals_accept_mixed_and_bulk_hotkeys(cx: &mut gpui::TestAppCo
     }));
     assert!(vcx.debug_bounds("approval-group").is_some());
 
-    vcx.simulate_click(
-        vcx.debug_bounds("approval-note").unwrap().center(),
-        gpui::Modifiers::default(),
-    );
+    let note_center = vcx.debug_bounds("approval-note").unwrap().center();
+    vcx.simulate_click(note_center, gpui::Modifiers::default());
     vcx.simulate_keystrokes("n o t e 2");
     panel.update(vcx, |panel, cx| {
         panel.apply(&approval_event("approval-4", "new row"), cx)
