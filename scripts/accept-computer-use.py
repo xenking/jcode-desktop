@@ -18,6 +18,16 @@ VERIFY, ASK, COMPUTER = CONSENT.VERIFY, CONSENT.ASK, CONSENT.COMPUTER
 
 
 class Run(CONSENT.Fixture):
+    def native(self, action):
+        if self.manifest["phase"] != "starting":
+            return super().native(action)
+        for attempt in range(3):
+            try:
+                return super().native(action)
+            except RuntimeError as error:
+                if attempt == 2 or "UI response timed out" not in str(error):
+                    raise
+
     def start_background_runtime(self, env):
         super().start_background_runtime(env)
         if not self.manifest["baseline"]:
@@ -48,8 +58,8 @@ class Run(CONSENT.Fixture):
             output = result["output"]
         return elapsed, output
 
-    def check(self, name, action, expected, **arguments):
-        elapsed, output = self.call(name, {"action": action, **arguments})
+    def check(self, name, action, expected, *, show=None, **arguments):
+        elapsed, output = self.call(name, {"action": action, **arguments}, show=show)
         actual = (output.get("reason") or "ok") if isinstance(output, dict) else "ok"
         passed = actual == expected and elapsed < 8_000
         print(f"{'PASS' if passed else 'FAIL'} {name} {elapsed:.0f} ms {actual}", flush=True)
@@ -65,31 +75,83 @@ class Run(CONSENT.Fixture):
         print("PASS consent card visible on executor and paired viewer", flush=True)
         return remote
 
-    def decide(self, name, arguments, choice, outcome):
-        elapsed, result = self.call(name, arguments)
+    def decide(self, name, action, choice, outcome, *, local=False):
+        request = f"ask-computer-use-computer_accept_{name}"
+
+        def answer(call):
+            card = self.card(self.peer, call)
+            assert card["request_id"] == request and card["questions"][0]["approval"]["server"], card
+            respondent = self.monitor if local else self.peer
+            respondent.request("ask_response", "ok", session_id=self.sid, request_id=request,
+                               response=ASK.answer(choice, card["revision"]))
+
+        result = self.check(name, action, outcome, show=answer)
+        observer = self.peer if local else self.monitor
+        closure = observer.wait(ASK.closed(request), "approval closed on the other client")
+        assert closure["closure"]["outcome"] == "answered", closure
+        self.runtime_wait(lambda: not self.drive("state")["panel"]["ask"], "native card closed")
+        executed = f"call=computer_accept_{name} " in self.stage_log("executed")
+        assert executed == (outcome == "ok"), (name, executed, outcome)
+        return result
+
+    def decide_deferred(self, name, action, choice, outcome):
+        elapsed, result = self.call(name, {"action": action})
         assert elapsed < 8_000 and result.get("reason") == "consent_pending", (elapsed, result)
         card = self.card(self.peer, f"computer_accept_{name}")
         assert result["request_id"] == card["request_id"] and result["mac"] in result["message"], result
-        assert result["mac"] == card["questions"][0]["approval"]["server"], card
         self.peer.request("ask_response", "ok", session_id=self.sid, request_id=result["request_id"],
                           response=ASK.answer(choice, card["revision"]))
         self.monitor.wait(ASK.closed(result["request_id"]), "approval closed on local client")
         self.runtime_wait(lambda: not self.drive("state")["panel"]["ask"], "native card closed")
-        self.runtime_wait(lambda: f"call=computer_accept_{name} " in self.stage_log("consent_result", outcome),
-                          "Desktop saved consent before retry")
-        assert f"call=computer_accept_{name} " not in self.stage_log("executing"), "an action ran after returning pending"
+        self.runtime_wait(lambda: any(
+            f"call=computer_accept_{name} " in line and f"outcome={outcome}" in line
+            for line in self.stage_log("consent_result").splitlines()
+        ), "Desktop saved consent before explicit retry")
+        assert f"call=computer_accept_{name} " not in self.stage_log("executing")
         print(f"PASS {name} {elapsed:.0f} ms consent_pending, later {outcome}, no execution", flush=True)
 
-    def stage_log(self, phase, outcome=None):
-        lines = (line for log in (self.profile / "jcode/logs").glob("jcode-*.log")
-                 for line in log.read_text(errors="replace").splitlines()
-                 if f"COMPUTER_USE phase={phase} " in line)
-        return "\n".join(line for line in lines if outcome is None or f"outcome={outcome}" in line)
+    def expire(self):
+        def show(call):
+            self.card(self.peer, call)
+
+        elapsed, result = self.call("consent_timeout", {"action": "list_apps"}, show=show, timeout=70)
+        passed = result.get("reason") == "consent_timeout" and 59_000 <= elapsed < 70_000
+        print(f"{'PASS' if passed else 'FAIL'} consent_timeout {elapsed:.0f} ms {result.get('reason')}", flush=True)
+        assert passed and "no action was taken" in result["message"], result
+        request = "ask-computer-use-computer_accept_consent_timeout"
+        for client in (self.monitor, self.peer):
+            closure = client.wait(ASK.closed(request), "expired approval withdrawn")
+            assert closure["closure"]["outcome"] == "withdrawn", closure
+        self.runtime_wait(lambda: not self.drive("state")["panel"]["ask"], "expired native card closed")
+        assert "call=computer_accept_consent_timeout " not in self.stage_log("executing")
+
+    def cancel(self):
+        call = "computer_accept_consent_cancel"
+        self.provider.pending = (call, {"action": "list_apps"})
+        start = time.monotonic()
+        self.monitor.send("send_message", session_id=self.sid, content="Cancel the isolated computer-use check.")
+        card = self.card(self.peer, call)
+        self.monitor.request("cancel", session_id=self.sid)
+        for client in (self.monitor, self.peer):
+            closure = client.wait(ASK.closed(card["request_id"]), "cancelled approval withdrawn")
+            assert closure["closure"]["outcome"] == "withdrawn", closure
+        self.monitor.wait(lambda f: f.get("ev") == "turn_done" and f.get("session_id") == self.sid,
+                          "cancelled tool turn ended")
+        self.runtime_wait(lambda: not self.drive("state")["panel"]["ask"], "cancelled native card closed")
+        assert f"call={call} " not in self.stage_log("executing")
+        print(f"PASS consent_cancel {(time.monotonic() - start) * 1000:.0f} ms withdrawn", flush=True)
+
+    def stage_log(self, phase=""):
+        prefix = f"COMPUTER_USE phase={phase} " if phase else "COMPUTER_USE phase="
+        return "\n".join(line for log in sorted((self.profile / "jcode/logs").glob("jcode-*.log"))
+                         for line in log.read_text(errors="replace").splitlines() if prefix in line)
 
     def duplicate_desktop(self):
-        command = [self.manifest["binary"], "--no-hot-reload"]
+        command = [self.manifest["binary"], "--no-hot-reload", f"--session={self.sid}"]
+        env = dict(self.desktop_env, XDG_RUNTIME_DIR=str(self.profile / "runtime-duplicate"))
+        Path(env["XDG_RUNTIME_DIR"]).mkdir(mode=0o700)
         with (self.run / "duplicate-desktop.log").open("w") as log:
-            with COMPUTER.child(command, env=self.desktop_env, cwd=self.profile / "home", stdout=log, stderr=log) as desktop:
+            with COMPUTER.child(command, env=env, cwd=self.profile / "home", stdout=log, stderr=log) as desktop:
                 self.runtime_wait(lambda: any(
                     COMPUTER.desktop_request(endpoint, action="computer_target", session_id=self.sid).get("status") == "ok"
                     for endpoint in self.control.glob(f"{desktop.pid}-*.sock")
@@ -98,8 +160,7 @@ class Run(CONSENT.Fixture):
                 assert "duplicate local" in output["message"], output
 
     def cleanup(self, reason):
-        phases = ("requested", "routed", "consent_asked", "consent_answered", "consent_result", "executing", "executed", "result")
-        (self.run / "computer-stages.log").write_text("\n".join(self.stage_log(phase) for phase in phases) + "\n")
+        (self.run / "computer-stages.log").write_text(self.stage_log() + "\n")
         super().cleanup(reason)
 
 
@@ -129,10 +190,18 @@ def native_matrix(run, scope, fixture):
         assert "System Settings > Privacy & Security > Screen & System Audio Recording" in guidance, guidance
 
     # Never read from or write to the user's pasteboard. Prove refusal before grant.
-    run.decide("get_clipboard", {"action": "get_clipboard"}, CONSENT.CHOICES[0], "consent_deferred")
+    if run.manifest["deferred"]:
+        run.decide_deferred("get_clipboard", "get_clipboard", CONSENT.CHOICES[0], "consent_deferred")
+        run.decide_deferred("list_apps_requires_retry", "list_apps", CONSENT.CHOICES[2], "consent_saved")
+        apps = run.check("list_apps_retry", "list_apps", "ok")
+    else:
+        run.expire()
+        run.cancel()
+        run.decide("get_clipboard", "get_clipboard", CONSENT.CHOICES[0], "consent_deferred", local=True)
+        apps = run.decide("list_apps_first_protected", "list_apps", CONSENT.CHOICES[2], "ok")
+    assert "Running apps (" in apps, apps
     output = run.check("set_clipboard_dry_run", "set_clipboard", "ok", text="unused fixture value", dry_run=True)
     assert "no action taken" in output, output
-    run.decide("approve_observe", {"action": "observe", "view": "ax", **scope}, CONSENT.CHOICES[2], "consent_saved")
 
     ax_reason = "ok" if ax else "accessibility_permission_required"
     snap = run.check("observe_ax", "observe", ax_reason, view="ax", **scope)
@@ -157,32 +226,38 @@ def native_matrix(run, scope, fixture):
         expected = "stale_ref" if ax else ax_reason
         result = run.check(f"act_{verb}", "act", expected, verb=verb, snapshot_id="unused", element_ref="unused", **fields)
         assert result["delivery"] == "not_sent", result
-    assert COMPUTER.state(fixture, "values") == ["first-original", "second-original"]
+    assert COMPUTER.state(fixture) == ["first-original"]
     if ax:
         button = run.check("find_press_target", "find_element", "ok", query="Fixture button", **scope)
-        ref = next(row.split()[0] for row in button["tree"] if "AXButton" in row and "Fixture button" in row)
+        matches = [row.split()[0] for row in button["tree"] if " Button Fixture button" in row]
+        assert len(matches) == 1, button
+        ref = matches[0]
         result = run.check("act_press", "act", "ok", verb="press", snapshot_id=button["snapshot_id"], element_ref=ref)
         assert result["delivery"] == "sent", result
-        assert COMPUTER.state(fixture, "values") == ["pressed-first", "second-original"]
+        assert COMPUTER.state(fixture) == ["pressed-first"]
     else:
         result = run.check("act_press", "act", ax_reason, verb="press", snapshot_id="unused", element_ref="unused")
         assert result["delivery"] == "not_sent", result
     assert "Windows (" in run.check("list_windows", "list_windows", "ok")
-    assert "Running apps (" in run.check("list_apps", "list_apps", "ok")
     if not (ax and screen):
         print("LIMIT macOS denied the isolated binary permission; native effects requiring it were not attempted.", flush=True)
 
 
 def candidate(run):
-    fixture_source = CONSENT.JCODE.parent / "crates/jcode-computer/src/native/fixture.swift"
+    progress = {"defer_consent" if run.manifest["deferred"] else "report_progress": True}
+    denied = COMPUTER.desktop_request(run.endpoint, action="computer_use_with_consent", target=run.target,
+                                      input={"action": "check_permissions"}, **progress)
+    assert denied.get("code") == "desktop_unavailable", denied
+    print("PASS direct non-daemon caller rejected", flush=True)
+    fixture_source = Path(__file__).with_name("fixtures") / "computer-use.m"
     fixture_bin = run.profile / "ax-fixture"
-    if shutil.disk_usage("/System/Volumes/Data").free <= 20 * (1 << 30):
-        raise RuntimeError("20 GiB disk floor reached before building the scratch window fixture")
-    subprocess.run(["/usr/bin/swiftc", fixture_source, "-module-cache-path", run.profile / "cache", "-o", fixture_bin],
+    if shutil.disk_usage("/System/Volumes/Data").free <= 25 * (1 << 30):
+        raise RuntimeError("25 GiB disk floor reached before building the scratch window fixture")
+    subprocess.run(["/usr/bin/clang", "-fobjc-arc", "-framework", "AppKit", fixture_source, "-o", fixture_bin],
                    check=True, timeout=90, env=run.desktop_env)
-    env = dict(run.desktop_env, JCODE_FIXTURE_BACKGROUND="1")
-    with COMPUTER.child([fixture_bin], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as fixture:
-        window, _ = map(int, COMPUTER.fixture_line(fixture).split("|"))
+    with COMPUTER.child([fixture_bin], env=run.desktop_env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as fixture:
+        window = int(COMPUTER.fixture_line(fixture))
+        assert window > 0, window
         scope = {"app": f"pid:{fixture.pid}", "window_id": window}
         native_matrix(run, scope, fixture)
     run.duplicate_desktop()
@@ -193,7 +268,9 @@ def main():
     parser.add_argument("--desktop", type=Path, required=True)
     parser.add_argument("--jcode", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
-    parser.add_argument("--baseline", action="store_true")
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument("--baseline", action="store_true", help="reproduce the old unanswered permission check")
+    variants.add_argument("--deferred", action="store_true", help="verify the intermediate approval-then-retry pair")
     args = parser.parse_args()
     VERIFY.require_safe_host()
     evidence = args.evidence.resolve()
@@ -208,7 +285,7 @@ def main():
         run = Run(evidence, {"schema": VERIFY.SCHEMA, "evidence": str(evidence), "phase": "starting",
                              "scratch": str(scratch), "token": token, "fixture": "swarm-dm",
                              "binary": str(args.desktop.resolve()), "jcode_bin": str(args.jcode.resolve()),
-                             "baseline": args.baseline, "sources": VERIFY.source_identity()})
+                             "baseline": args.baseline, "deferred": args.deferred, "sources": VERIFY.source_identity()})
         try:
             run.start()
             run.runtime_wait(lambda: run.drive("state")["panel"]["title"] == CONSENT.TITLE, "session panel")

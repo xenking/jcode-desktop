@@ -93,7 +93,7 @@ pub(super) fn handle(
     let DesktopAction::ComputerUse {
         target,
         input,
-        defer_consent,
+        report_progress,
     } = pending.request.action
     else {
         unreachable!("computer broker only accepts computer-use requests");
@@ -118,7 +118,7 @@ pub(super) fn handle(
                 Request::Local(output) => return result(output),
                 Request::PermissionStatus => {
                     return cx.background_executor().spawn(async move {
-                        if !alive() || (defer_consent && !channel.executing()) {
+                        if !alive() || (report_progress && !channel.executing()) {
                             return Err(expired());
                         }
                         result(permission_status().map_err(|e| error("permission_check", &e.to_string()))?)
@@ -146,9 +146,6 @@ pub(super) fn handle(
                     None => return Err(expired()),
                 };
                 lease.remember(target.session_id.clone(), decision.clone());
-                if defer_consent && matches!(decision, Decision::Allow(_)) {
-                    return Ok(ok(json!({"consent_saved": true})));
-                }
                 decision
             };
             let Decision::Allow(engine) = decision else {
@@ -156,7 +153,7 @@ pub(super) fn handle(
             };
             cx.background_executor().spawn(async move {
                 let _lease = lease;
-                if !alive() || (defer_consent && !channel.executing()) {
+                if !alive() || (report_progress && !channel.executing()) {
                     return Err(expired());
                 }
                 if crate::harness::controlled_runtime_socket().is_some()

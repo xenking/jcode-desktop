@@ -406,7 +406,13 @@ mod unix {
                     }
                 }
                 match responses.try_recv() {
-                    Ok(response) => return Ok(Some(response)),
+                    Ok(response) => {
+                        // The executor may have queued progress after the check above.
+                        if let Ok(frame) = progress.try_recv() {
+                            writeln!(stream, "{}", serde_json::to_string(&frame)?)?;
+                        }
+                        return Ok(Some(response));
+                    }
                     Err(mpsc::TryRecvError::Disconnected) => {
                         return Ok(Some(error(
                             "desktop_unavailable",
