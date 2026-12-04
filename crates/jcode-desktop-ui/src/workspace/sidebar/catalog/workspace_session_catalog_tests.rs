@@ -672,13 +672,16 @@ fn remote_worker_facts_survive_local_refresh_and_replace_by_host(cx: &mut gpui::
 
 #[gpui::test]
 fn paired_worker_count_updates_when_the_machine_sessions_arrive(cx: &mut gpui::TestAppContext) {
-    let (workspace, vcx) =
-        cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx));
     let host = "paired:0123456789abcdef0123456789abcdef";
     let id = harness::remote_session_id(host, "session_fox_123_deadbeef");
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
+        workspace.push_test_panel(&id, cx);
+        workspace
+    });
+    vcx.update(|_, cx| cx.set_reduce_motion(true));
     workspace.update(vcx, |workspace, cx| {
         let lead = session_info(&id, Some("Coordinator"));
-        workspace.open_session(lead.clone(), cx);
         let mut listed = vec![lead];
         for (number, label) in [(1, "Review"), (2, "Test")] {
             let worker = harness::remote_session_id(host, &format!("session_cat_{number}_deadbeef"));
@@ -687,13 +690,35 @@ fn paired_worker_count_updates_when_the_machine_sessions_arrive(cx: &mut gpui::T
             row.swarm_status = Some("running".into());
             listed.push(row);
         }
-        workspace.apply(Update::MachineSessions { host: host.into(), result: Ok(listed) }, cx);
-        let panel = workspace.slots.iter().find_map(|slot| {
-            let panel = slot.panel.read_chat(cx)?;
-            (panel.session_id == id).then_some(panel)
-        }).unwrap();
-        assert_eq!(panel.test_swarm_indicator_count(), 2);
+        workspace.apply(
+            Update::MachineSessions {
+                host: host.into(),
+                result: Ok(listed),
+            },
+            cx,
+        );
     });
+    vcx.run_until_parked();
+    let row = workspace.read_with(vcx, |workspace, cx| {
+        let panel = workspace.slots[workspace.active].panel.read(cx);
+        assert_eq!(panel.session_id, id);
+        assert_eq!(panel.test_swarm_indicator_count(), 2);
+        workspace
+            .sidebar_session_layout
+            .iter()
+            .position(|row| row.session_id == id)
+            .expect("paired coordinator in the sidebar")
+    });
+    for worker in 0..2 {
+        let selector = format!("sidebar-worker-{row}-{worker}").leak();
+        assert!(vcx.debug_bounds(selector).is_some(), "{selector}");
+    }
+    let pill = vcx.debug_bounds("composer-workers").unwrap().center();
+    vcx.simulate_click(pill, gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("swarm-list-worker-0").is_some());
+    assert!(vcx.debug_bounds("swarm-list-worker-1").is_some());
+    assert!(vcx.debug_bounds("swarm-list-worker-2").is_none());
 }
 
 #[gpui::test]
