@@ -472,14 +472,27 @@ impl Panel {
         )
     }
 
-    /// The account chip: only while the daemon moved the session or warns about
-    /// its account. The model chip already carries the account's icon.
+    /// The runtime's serving account remains visible when this panel did not
+    /// witness an account move. A live routing alert takes its place.
     pub(super) fn render_routing_chip(
         &mut self,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        let chip =
-            self.with_account_icons(self.routing_chip.clone().filter(RoutingChip::is_alert)?, cx);
+        let Some(chip) = self.routing_chip.clone().filter(RoutingChip::is_alert) else {
+            if self.serving_api_key_provider().is_some() {
+                return None;
+            }
+            let account = self.account_label.as_deref()?.trim();
+            return (!account.is_empty()).then(|| {
+                super::chrome::composer_pill("composer-serving-account")
+                    .cursor_default()
+                    .min_w_0()
+                    .max_w(px(220.))
+                    .child(div().truncate().child(account.to_owned()))
+                    .into_any_element()
+            });
+        };
+        let chip = self.with_account_icons(chip, cx);
         let theme = Theme::global();
         let marker = chip.warning_marker();
         let account = chip.account_text();

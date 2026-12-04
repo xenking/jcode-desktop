@@ -26,6 +26,10 @@ use crate::harness::updates::UpdateSender;
 
 pub(super) enum SessionCommand {
     RefreshRuntime,
+    ReadContext {
+        summary_only: bool,
+        reply: async_channel::Sender<crate::harness::protocol::ContextInspection>,
+    },
     GetCompactedHistory(usize),
     GetHistoryPage(Option<String>),
     GetHistoryImage(String),

@@ -10,7 +10,9 @@ use crate::harness::catalog::persisted_todo_snapshot;
 use crate::harness::catalog::{EditWatch, SessionRefresh};
 use crate::harness::local_runtime::{connect, start_local_runtime};
 use crate::harness::machine_link::MachineLinks;
-use crate::harness::protocol::{AskResponseError, Command, SessionOperation, Update};
+use crate::harness::protocol::{
+    AskResponseError, Command, ContextBreakdownTarget, SessionOperation, Update,
+};
 use crate::harness::remote;
 use crate::harness::remote::sessions::{create_remote_session, list_remote_sessions};
 use crate::harness::remote::transport;
@@ -753,6 +755,18 @@ pub(super) fn run_with_transports(
                     });
             }
             Command::ReadContextBreakdown { target, reply } => {
+                if let ContextBreakdownTarget::Session(id) | ContextBreakdownTarget::SessionMeter(id) =
+                    &target
+                    && let Some(worker) = workers.get(id)
+                    && worker
+                        .send(SessionCommand::ReadContext {
+                            summary_only: matches!(target, ContextBreakdownTarget::SessionMeter(_)),
+                            reply: reply.clone(),
+                        })
+                        .is_ok()
+                {
+                    continue;
+                }
                 let transports = transports.clone();
                 let _ = std::thread::Builder::new()
                     .name("jcode-bridge-context".into())

@@ -490,6 +490,8 @@ impl Workspace {
                         None => self.sessions.push(session.clone()),
                     }
                 }
+                self.live_swarm_status.merge(&mut self.sessions);
+                self.sync_swarm_strips(cx);
             }
             Err(error) => {
                 self.remotes.listing_failed.insert(host, error);

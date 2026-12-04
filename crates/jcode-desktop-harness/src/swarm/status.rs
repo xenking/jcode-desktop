@@ -68,7 +68,7 @@ impl LiveSwarmStatus {
             .insert(session_id.to_owned(), title.to_owned());
     }
 
-    pub fn merge_catalog(&mut self, sessions: &mut [SessionInfo]) {
+    pub fn merge_catalog(&mut self, sessions: &mut Vec<SessionInfo>) {
         for session in sessions.iter() {
             if self.pending_titles.get(&session.session_id) == session.title.as_ref() {
                 self.pending_titles.remove(&session.session_id);
@@ -78,7 +78,8 @@ impl LiveSwarmStatus {
     }
 
     /// Overlay after each poll as well as each live event.
-    pub fn merge(&self, sessions: &mut [SessionInfo]) {
+    pub fn merge(&self, sessions: &mut Vec<SessionInfo>) {
+        self.add_unlisted_remote_workers(sessions);
         for session in sessions {
             if let Some(title) = self.pending_titles.get(&session.session_id) {
                 session.title = Some(title.clone());
@@ -97,6 +98,63 @@ impl LiveSwarmStatus {
                 session.spawn_grant.clone_from(&member.spawn_grant);
             }
         }
+    }
+
+    fn add_unlisted_remote_workers(&self, sessions: &mut Vec<SessionInfo>) {
+        if self.members.is_empty() {
+            return;
+        }
+        let known: HashMap<_, _> = sessions
+            .iter()
+            .map(|session| (session.session_id.as_str(), session.working_dir.as_ref()))
+            .collect();
+        let published: HashSet<_> = self
+            .snapshots
+            .values()
+            .flat_map(|(_, ids)| ids.iter().map(String::as_str))
+            .collect();
+        let mut missing = self
+            .members
+            .values()
+            .filter_map(|(seen, member)| {
+                let id = &member.session_id;
+                let parent = member.parent_session_id.as_deref()?;
+                if known.contains_key(id.as_str()) || !published.contains(id.as_str()) {
+                    return None;
+                }
+                let host = crate::harness::remote_host(id)?;
+                if crate::harness::remote_host(parent).as_deref() != Some(host.as_str()) {
+                    return None;
+                }
+                let working_dir = known
+                    .get(parent)
+                    .copied()
+                    .or_else(|| published.contains(parent).then_some(None))?
+                    .cloned();
+                Some(SessionInfo {
+                    session_id: id.clone(),
+                    status: "active".into(),
+                    working_dir,
+                    updated_at_ms: i64::try_from(*seen).ok(),
+                    user_connected: false,
+                    title: None,
+                    transcript_bytes: None,
+                    last_active_at_ms: None,
+                    saved: false,
+                    save_label: None,
+                    archived: false,
+                    archived_at_ms: None,
+                    parent_session_id: None,
+                    agent_label: None,
+                    swarm_status: None,
+                    spawn_grant: None,
+                    edit_stats: None,
+                    context: None,
+                })
+            })
+            .collect::<Vec<_>>();
+        missing.sort_unstable_by(|a, b| a.session_id.cmp(&b.session_id));
+        sessions.extend(missing);
     }
 
     pub fn merge_worker_routes(&self, workers: &mut HashMap<String, WorkerMeta>) {
@@ -146,6 +204,35 @@ mod tests {
     }
 
     #[test]
+    fn bounded_paired_catalog_keeps_the_workers_in_the_current_roster() {
+        let host = "paired:0123456789abcdef0123456789abcdef";
+        let remote_id = |id| crate::harness::remote_session_id(host, id);
+        let parent = remote_id("lead");
+        let mut lead = catalog().remove(0);
+        lead.session_id = parent.clone();
+        let members = ["worker-a", "worker-b"].map(|id| SwarmMemberInfo {
+            session_id: remote_id(id),
+            parent_session_id: Some(parent.clone()),
+            ..member("running")
+        });
+        let mut live = LiveSwarmStatus::default();
+        assert!(live.apply(&parent, 100, &members));
+        let mut listed = vec![lead.clone()];
+        live.merge_catalog(&mut listed);
+        assert_eq!(listed.len(), 3);
+        for (row, worker) in listed[1..].iter().zip(&members) {
+            assert_eq!(row.session_id, worker.session_id);
+            assert_eq!(row.parent_session_id.as_deref(), Some(parent.as_str()));
+            assert_eq!(row.swarm_status.as_deref(), Some("running"));
+        }
+        assert!(live.apply(&parent, 200, &members[..1]));
+        let mut listed = vec![lead];
+        live.merge_catalog(&mut listed);
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[1].session_id, members[0].session_id);
+    }
+
+    #[test]
     fn rapid_status_updates_win_over_older_events_duplicate_connections_and_slow_polls() {
         let mut live = LiveSwarmStatus::default();
         assert!(live.apply("lead", 1_000, &[member("ready")]));
@@ -184,7 +271,7 @@ mod tests {
     fn live_event_before_catalog_is_retained() {
         let mut live = LiveSwarmStatus::default();
         live.apply("lead", 100, &[member("running")]);
-        live.merge(&mut []);
+        live.merge(&mut Vec::new());
         let mut sessions = catalog();
         live.merge(&mut sessions);
         assert_eq!(sessions[0].swarm_status.as_deref(), Some("running"));

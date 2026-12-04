@@ -1326,4 +1326,29 @@ mod tests {
         });
         assert!(vcx.debug_bounds("panel-model-account-icon").is_some());
     }
+
+    #[gpui::test]
+    fn paired_attach_shows_the_named_account_without_a_routing_alert(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
+        let session_id = crate::harness::remote_session_id(
+            "paired:0123456789abcdef0123456789abcdef", "session_fox_1_a",
+        );
+        panel.update(vcx, |panel, cx| {
+            panel.session_id = session_id.clone();
+            panel.apply(&jcode_sdk::ApiEvent::RuntimeInfo {
+                session_id,
+                provider: Some("Anthropic".into()),
+                model: Some("claude-opus-4-8".into()),
+                account_label: Some("claude-otter".into()),
+                auth_method: Some("oauth".into()),
+                reasoning_effort: None,
+                routes: claude_routes(&["claude-otter"], false),
+                speed_mode: Default::default(),
+                speed_options: Vec::new(),
+            }, cx);
+            assert!(panel.routing_chip.is_none());
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("composer-serving-account").is_some());
+    }
 }

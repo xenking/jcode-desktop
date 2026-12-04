@@ -671,6 +671,32 @@ fn remote_worker_facts_survive_local_refresh_and_replace_by_host(cx: &mut gpui::
 }
 
 #[gpui::test]
+fn paired_worker_count_updates_when_the_machine_sessions_arrive(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx) =
+        cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx));
+    let host = "paired:0123456789abcdef0123456789abcdef";
+    let id = harness::remote_session_id(host, "session_fox_123_deadbeef");
+    workspace.update(vcx, |workspace, cx| {
+        let lead = session_info(&id, Some("Coordinator"));
+        workspace.open_session(lead.clone(), cx);
+        let mut listed = vec![lead];
+        for (number, label) in [(1, "Review"), (2, "Test")] {
+            let worker = harness::remote_session_id(host, &format!("session_cat_{number}_deadbeef"));
+            let mut row = session_info(&worker, Some(label));
+            row.parent_session_id = Some(id.clone());
+            row.swarm_status = Some("running".into());
+            listed.push(row);
+        }
+        workspace.apply(Update::MachineSessions { host: host.into(), result: Ok(listed) }, cx);
+        let panel = workspace.slots.iter().find_map(|slot| {
+            let panel = slot.panel.read_chat(cx)?;
+            (panel.session_id == id).then_some(panel)
+        }).unwrap();
+        assert_eq!(panel.test_swarm_indicator_count(), 2);
+    });
+}
+
+#[gpui::test]
 fn identical_sdk_session_snapshots_do_not_invalidate_the_sidebar(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) =
         cx.add_window_view(|_window, cx| Workspace::for_test(learning::Coach::new(), cx));

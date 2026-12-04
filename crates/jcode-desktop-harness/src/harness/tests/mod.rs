@@ -10,6 +10,8 @@ mod paired_gateway;
 #[cfg(all(test, target_os = "macos"))]
 mod paired_capacity;
 #[cfg(all(test, unix))]
+mod paired_status;
+#[cfg(all(test, unix))]
 mod remote_hosts;
 #[cfg(test)]
 mod side_panel_routing;

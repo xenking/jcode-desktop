@@ -753,7 +753,7 @@ impl Workspace {
                             }
                         }
                         self.sync_swarm_strips(cx);
-                        if unknown_worker {
+                        if unknown_worker && !crate::harness::is_remote_session(source) {
                             self.bridge.send(Command::RefreshSessions);
                         }
                         return true;

@@ -31,6 +31,30 @@ pub(in crate::harness) fn read_context_breakdown(
     let Ok(client) = client else {
         return ContextInspection::default();
     };
+    inspect_context(&client, session_id, model, cwd, summary_only)
+}
+
+pub(super) fn inspect_session_context(
+    client: &jcode_sdk::JcodeClient,
+    session_id: &str,
+    summary_only: bool,
+) -> ContextInspection {
+    inspect_context(
+        client,
+        Some(session_id.to_owned()),
+        None,
+        None,
+        summary_only,
+    )
+}
+
+fn inspect_context(
+    client: &jcode_sdk::JcodeClient,
+    session_id: Option<String>,
+    model: Option<String>,
+    cwd: Option<String>,
+    summary_only: bool,
+) -> ContextInspection {
     let shake_supported =
         session_id.is_some() && client.supports(jcode_sdk::api::SHAKE_TOOLS_CAPABILITY);
     let breakdown = if client.supports(jcode_sdk::api::CONTEXT_BREAKDOWN_CAPABILITY) {
