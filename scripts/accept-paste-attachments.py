@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import re
 import secrets
 import select
 import socket
@@ -53,16 +54,17 @@ class WireRelay(socketserver.BaseRequestHandler):
                     packet = source.recv(65536)
                     if not packet:
                         peers.pop(source)
-                        dest.shutdown(socket.SHUT_WR)
+                        try:
+                            dest.shutdown(socket.SHUT_WR)
+                        except OSError:
+                            pass  # The other peer may already have closed its end.
                         continue
                     if source is self.request:
                         lines = (pending + packet).split(b"\n")
                         pending = lines.pop()
                         for line in lines:
-                            frame = json.loads(line)
-                            if frame.get("req") == "send_message":
-                                with self.server.lock, self.server.wire.open("ab") as log:
-                                    log.write(line + b"\n")
+                            with self.server.lock, self.server.wire.open("ab") as log:
+                                log.write(line + b"\n")
                     dest.sendall(packet)
 
 
@@ -139,18 +141,31 @@ class Fixture(VERIFY.Instance):
         self.runtime_wait(lambda: not self.panel()["status"].startswith("lost:"), "attached Desktop")
         proof = {"composer": self.compose(baseline)}
         self.press("enter")
-        wire = self.runtime_wait(lambda: next(iter(ndjson(self.relay.wire)), None), "Desktop send frame")
+
+        def submitted_prompt():
+            for frame in ndjson(self.relay.wire):
+                prompt = frame.get("prompt", frame)
+                if isinstance(prompt, dict) and str(prompt.get("content", "")).startswith(PROSE):
+                    return prompt
+            return None
+
+        wire = self.runtime_wait(submitted_prompt, "Desktop send frame")
         requests = self.run / "fake-requests.jsonl"
 
         def captured_prompt():
             for call in ndjson(requests):
                 for item in call["messages"]:
-                    if item.get("role") == "user" and model_text(item).startswith(PROSE):
-                        return model_text(item)
+                    if item.get("role") != "user":
+                        continue
+                    # The runtime prefixes user turns with their recorded time.
+                    raw = model_text(item)
+                    text = re.sub(r"^\[\d{4}-\d\d-\d\dT[^\]\n]+\] ", "", raw, count=1)
+                    if text.startswith(PROSE):
+                        return raw, text
             return None
 
-        captured = self.runtime_wait(captured_prompt, "model-visible user prompt")
-        (self.run / "paste-model-visible.txt").write_bytes(captured.encode())
+        raw, captured = self.runtime_wait(captured_prompt, "model-visible user prompt")
+        (self.run / "paste-model-visible.txt").write_bytes(raw.encode())
         if baseline:
             assert not wire.get("attachments"), wire
             assert captured == wire["content"] == PROSE + JS + BETWEEN + MARKDOWN
