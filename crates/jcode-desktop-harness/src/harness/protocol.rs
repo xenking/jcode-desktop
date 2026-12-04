@@ -489,6 +489,10 @@ pub enum Command {
         session_id: String,
         client_id: String,
     },
+    CancelRollout {
+        session_id: String,
+        rollout_id: String,
+    },
     Cancel {
         session_id: String,
     },

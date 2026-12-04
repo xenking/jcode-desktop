@@ -462,6 +462,17 @@ pub(super) fn run_with_transports(
                     |session_id| spawn_session_worker(session_id, &updates, &transports),
                 );
             }
+            Command::CancelRollout {
+                session_id,
+                rollout_id,
+            } => {
+                send_to_session_worker(
+                    &mut workers,
+                    session_id,
+                    SessionCommand::CancelRollout(rollout_id),
+                    |session_id| spawn_session_worker(session_id, &updates, &transports),
+                );
+            }
             Command::CancelQueuedPrompt {
                 session_id,
                 client_id,
@@ -755,8 +766,8 @@ pub(super) fn run_with_transports(
                     });
             }
             Command::ReadContextBreakdown { target, reply } => {
-                if let ContextBreakdownTarget::Session(id) | ContextBreakdownTarget::SessionMeter(id) =
-                    &target
+                if let ContextBreakdownTarget::Session(id)
+                | ContextBreakdownTarget::SessionMeter(id) = &target
                     && let Some(worker) = workers.get(id)
                     && worker
                         .send(SessionCommand::ReadContext {

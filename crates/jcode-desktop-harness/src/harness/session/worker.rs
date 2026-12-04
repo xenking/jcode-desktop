@@ -710,14 +710,19 @@ pub(in crate::harness) fn session_worker_with_connector(
                     SessionCommand::RefreshRuntime => {
                         publish_runtime_info(&client, real_id, &session_id, &updates);
                     }
-                    SessionCommand::ReadContext { summary_only, reply } => {
+                    SessionCommand::ReadContext {
+                        summary_only,
+                        reply,
+                    } => {
                         let client = client.clone();
                         let real_id = real_id.to_owned();
                         let _ = std::thread::Builder::new()
                             .name("jcode-bridge-context".into())
                             .spawn(move || {
                                 let context = super::oneshot::inspect_session_context(
-                                    &client, &real_id, summary_only,
+                                    &client,
+                                    &real_id,
+                                    summary_only,
                                 );
                                 let _ = reply.try_send(context);
                             });
@@ -880,6 +885,14 @@ pub(in crate::harness) fn session_worker_with_connector(
                             refresh_first,
                             &updates,
                         );
+                    }
+                    SessionCommand::CancelRollout(rollout_id) => {
+                        if let Err(error) = client.cancel_rollout(real_id, &rollout_id) {
+                            let _ = updates.send(Update::CommandFailed {
+                                session_id: session_id.clone(),
+                                reason: error.to_string(),
+                            });
+                        }
                     }
                     SessionCommand::CancelQueuedPrompt(client_id) => {
                         if let Err(error) = client.cancel_soft_interrupt(real_id, &client_id) {

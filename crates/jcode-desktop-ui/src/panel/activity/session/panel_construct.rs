@@ -390,6 +390,12 @@ impl Panel {
                 });
             });
         }
+        if crate::harness::screenshot_mode() && fixture.as_deref() == Some("rollout-admission") {
+            let panel = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = panel.update(cx, |panel, cx| panel.seed_screenshot_rollout(cx));
+            });
+        }
         let activity_owner = cx.entity();
         let queue_items_scroll = gpui::ScrollHandle::new();
         let focus_handle = cx.focus_handle();
