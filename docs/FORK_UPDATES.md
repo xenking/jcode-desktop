@@ -38,10 +38,11 @@ paired updates.
 
 ## Checks and release triggers
 
-Each push to `main` and PR targeting `main` runs one read-only Linux job,
+Each PR targeting `main` runs one read-only Linux job,
 `Desktop contracts`. It checks the runtime commit pinned by the native release
 workflows, then runs the script and release-policy tests. It does not build
-the app or contact live release services. To run the tests locally:
+the app or contact live release services. Direct pushes do not run this job.
+To run the tests locally:
 
 ```bash
 python3 -m unittest discover -s tests -v
