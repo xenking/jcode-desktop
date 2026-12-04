@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod general;
 #[cfg(all(test, unix))]
+mod live_file_references;
+#[cfg(all(test, unix))]
 mod machine_link;
 #[cfg(all(test, target_os = "macos"))]
 mod paired_gateway;
