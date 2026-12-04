@@ -119,6 +119,8 @@ pub struct PromptQueue {
     pending_remote_history_counts: std::collections::HashMap<String, usize>,
     #[serde(default)]
     remote_failures: std::collections::HashMap<String, String>,
+    #[serde(skip)]
+    rollout_hold: Option<jcode_sdk::api::RolloutAdmissionHold>,
     /// The user asked for "Send all now" while the session was reconnecting.
     /// The intent survives the outage and runs as soon as the queue is back,
     /// instead of leaving a permanent error on screen.
@@ -1392,7 +1394,7 @@ impl Panel {
                         && this.prompt_queue.remote.iter().chain(&this.prompt_queue.pending_remote)
                             .any(|p| &p.client_id == id && this.queued_remote_sendable(p))
                 }).collect();
-                if !remaining.is_empty() {
+                if !remaining.is_empty() && this.prompt_queue.rollout_hold.is_none() && this.activity_active() {
                     let reason = "Delivery is still blocked. Escalating cancellation; retry Send now if it remains queued.".to_string();
                     for id in remaining { this.prompt_queue.remote_failures.insert(id, reason.clone()); }
                     this.bridge.send(Command::Cancel { session_id: this.session_id.clone() });
@@ -1619,6 +1621,14 @@ impl Panel {
         };
         let mut mixed_images = Vec::new();
         match event {
+            ApiEvent::RolloutAdmission { hold, .. } => {
+                if hold.is_some() {
+                    // These timers can only diagnose a turn that failed to
+                    // stop. A daemon admission hold has no turn to cancel.
+                    self.prompt_queue.send_now_pending.clear();
+                }
+                self.prompt_queue.rollout_hold.clone_from(hold);
+            }
             ApiEvent::QueuedPrompts { prompts, .. } => {
                 self.prompt_queue.remote_supported = true;
                 let queue = &mut self.prompt_queue;
@@ -1822,6 +1832,7 @@ impl Panel {
             ApiEvent::SessionStatus { status, .. }
                 if matches!(status.as_str(), "connected" | "attached") =>
             {
+                self.prompt_queue.rollout_hold = None;
                 self.queue_reconnected(cx);
             }
             _ => {}
@@ -2048,6 +2059,69 @@ impl Panel {
     /// runtime as steering, then prompts held back until the turn ends.
     pub(super) fn render_prompt_queue(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         self.render_queue_card(cx)
+    }
+
+    pub(super) fn render_rollout_banner(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let hold = self.prompt_queue.rollout_hold.as_ref()?;
+        let rollout_id = hold.rollout_id.clone();
+        let theme = Theme::global();
+        Some(
+            div()
+                .id("rollout-hold-banner")
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .bg(Kit::surface(theme))
+                .text_color(theme.TEXT)
+                .child(div().min_w_0().child(hold.message()))
+                .when(hold.cancellable, |banner| {
+                    banner.child(
+                        div()
+                            .id("cancel-rollout")
+                            .debug_selector(|| "cancel-rollout".into())
+                            .flex_shrink_0()
+                            .cursor_pointer()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .text_color(theme.ACCENT)
+                            .child("Cancel rollout")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.bridge.send(Command::CancelRollout {
+                                    session_id: this.session_id.clone(),
+                                    rollout_id: rollout_id.clone(),
+                                });
+                                cx.stop_propagation();
+                            })),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
+
+    pub(super) fn seed_screenshot_rollout(&mut self, cx: &mut Context<Self>) {
+        use jcode_sdk::api::{RolloutAdmissionHold, RolloutBlocker, RolloutHoldPhase};
+        self.seed_screenshot_queued(1, 0);
+        self.apply(
+            &ApiEvent::RolloutAdmission {
+                session_id: self.session_id.clone(),
+                hold: Some(RolloutAdmissionHold {
+                    rollout_id: "rollout_sample".into(),
+                    phase: RolloutHoldPhase::Checkpointing,
+                    blockers: vec![RolloutBlocker {
+                        session_id: "session_calf_sample".into(),
+                        turn_age_secs: Some(2280),
+                    }],
+                    deadline_unix_ms: 2_000_000_000_000,
+                    cancellable: true,
+                }),
+            },
+            cx,
+        );
     }
 
     fn render_queued_content(

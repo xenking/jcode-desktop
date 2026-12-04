@@ -65,6 +65,7 @@ pub(super) enum SessionCommand {
         refresh_first: bool,
     },
     CancelQueuedPrompt(String),
+    CancelRollout(String),
     /// Send a side question with its steering hidden from the transcript.
     SendSideQuestion {
         question: String,

@@ -1356,6 +1356,57 @@ fn unconfirmed_batch_escalates_and_shows_reason(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+fn rollout_hold_renders_banner_and_never_escalates_a_queued_send(cx: &mut gpui::TestAppContext) {
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let (panel, vcx) = cx.add_window_view(|_, cx| {
+        let mut panel = Panel::new("queue-test".into(), None, None, bridge, cx);
+        panel.history_loaded = true;
+        panel.startup_layout = None;
+        panel.items.push(Item::User("initial".into()));
+        panel.status = "running".into();
+        panel.apply(&event(json!({"ev":"queued_prompts", "prompts":[{"client_id":"a","content":"first","mode":"after_yield"}]})), cx);
+        panel
+    });
+    panel.update(cx, |p, cx| p.interrupt_all_queued_prompts(cx));
+    assert!(matches!(
+        commands.try_recv(),
+        Ok(Command::InterruptQueuedPrompts { .. })
+    ));
+    panel.update(cx, |p, cx| {
+        p.apply(
+            &event(json!({"ev":"rollout_admission", "hold": {
+                "rollout_id":"rollout_sample", "phase":"checkpointing", "blockers": [],
+                "deadline_unix_ms": 2_000_000_000_000_u64, "cancellable":true
+            }})),
+            cx,
+        );
+        assert!(p.render_rollout_banner(cx).is_some());
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert!(
+        commands.try_recv().is_err(),
+        "rollout must not send a turn cancel"
+    );
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("queue-rollout-hold-0").is_some());
+    let button = vcx
+        .debug_bounds("cancel-rollout")
+        .expect("rollout cancel button");
+    vcx.simulate_click(button.center(), Default::default());
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::CancelRollout { session_id, rollout_id })
+        if session_id == "queue-test" && rollout_id == "rollout_sample")
+    );
+    panel.update(cx, |p, cx| {
+        assert!(!p.prompt_queue.remote_failures.contains_key("a"));
+        p.apply(&event(json!({"ev":"rollout_admission", "hold":null})), cx);
+        assert!(p.render_rollout_banner(cx).is_none());
+    });
+}
+
+#[gpui::test]
 fn hidden_retry_output_resumes_queue_without_acceptance_but_cancelled_retry_does_not(
     cx: &mut gpui::TestAppContext,
 ) {

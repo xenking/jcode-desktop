@@ -789,6 +789,18 @@ impl Panel {
                     "Delivery not confirmed. Retry checks whether this message is still queued.",
                 ))
             })
+            .when(
+                self.prompt_queue.rollout_hold.is_some() && self.queued_remote_sendable(prompt),
+                |el| {
+                    el.child(
+                        div()
+                            .px_2()
+                            .text_color(theme.TEXT_DIM)
+                            .debug_selector(move || format!("queue-rollout-hold-{row_index}"))
+                            .child("Held by rollout"),
+                    )
+                },
+            )
             .when_some(
                 self.prompt_queue.remote_failures.get(&id).cloned(),
                 |el, reason| el.child(div().px_2().text_color(theme.ERROR).child(reason)),

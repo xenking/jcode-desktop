@@ -111,7 +111,9 @@ impl Panel {
             .map(|dir| (location_label(dir), dir.to_owned()));
         let can_switch_location = self.offers_directory_switch() || remote_machine.is_some();
         let location = location.or_else(|| {
-            (can_switch_location && (self.session_deferred() || remote_machine.is_some()) && !screenshot_mode)
+            (can_switch_location
+                && (self.session_deferred() || remote_machine.is_some())
+                && !screenshot_mode)
                 .then(|| ("Choose folder".into(), "Choose a working folder".into()))
         });
         let workers_pill = self.render_swarm_indicator(cx);
@@ -599,6 +601,7 @@ impl Panel {
                 self.has_visible_queued_prompts() && (!docked || self.ask_card.is_none()),
                 |el| el.gap_0(),
             )
+            .children(self.render_rollout_banner(cx))
             .children(self.render_prompt_queue(cx))
             .children(self.render_jarvis_pill(cx))
             .children(self.render_voice_pending())
@@ -1328,24 +1331,30 @@ mod tests {
     }
 
     #[gpui::test]
-    fn paired_attach_shows_the_named_account_without_a_routing_alert(cx: &mut gpui::TestAppContext) {
+    fn paired_attach_shows_the_named_account_without_a_routing_alert(
+        cx: &mut gpui::TestAppContext,
+    ) {
         let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
         let session_id = crate::harness::remote_session_id(
-            "paired:0123456789abcdef0123456789abcdef", "session_fox_1_a",
+            "paired:0123456789abcdef0123456789abcdef",
+            "session_fox_1_a",
         );
         panel.update(vcx, |panel, cx| {
             panel.session_id = session_id.clone();
-            panel.apply(&jcode_sdk::ApiEvent::RuntimeInfo {
-                session_id,
-                provider: Some("Anthropic".into()),
-                model: Some("claude-opus-4-8".into()),
-                account_label: Some("claude-otter".into()),
-                auth_method: Some("oauth".into()),
-                reasoning_effort: None,
-                routes: claude_routes(&["claude-otter"], false),
-                speed_mode: Default::default(),
-                speed_options: Vec::new(),
-            }, cx);
+            panel.apply(
+                &jcode_sdk::ApiEvent::RuntimeInfo {
+                    session_id,
+                    provider: Some("Anthropic".into()),
+                    model: Some("claude-opus-4-8".into()),
+                    account_label: Some("claude-otter".into()),
+                    auth_method: Some("oauth".into()),
+                    reasoning_effort: None,
+                    routes: claude_routes(&["claude-otter"], false),
+                    speed_mode: Default::default(),
+                    speed_options: Vec::new(),
+                },
+                cx,
+            );
             assert!(panel.routing_chip.is_none());
         });
         vcx.run_until_parked();

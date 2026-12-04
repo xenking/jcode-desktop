@@ -123,6 +123,7 @@ pub(in crate::harness) fn event_session_id(event: &ApiEvent) -> Option<&str> {
         | ApiEvent::SessionStatus { session_id, .. }
         | ApiEvent::SwarmStatus { session_id, .. }
         | ApiEvent::ConnectionPhase { session_id, .. }
+        | ApiEvent::RolloutAdmission { session_id, .. }
         | ApiEvent::ModelInfo { session_id, .. }
         | ApiEvent::Models { session_id, .. }
         | ApiEvent::RuntimeInfo { session_id, .. }
@@ -209,6 +210,7 @@ pub(in crate::harness) fn namespace_event(
         | ApiEvent::PermissionRequest { session_id, .. }
         | ApiEvent::SessionStatus { session_id, .. }
         | ApiEvent::ConnectionPhase { session_id, .. }
+        | ApiEvent::RolloutAdmission { session_id, .. }
         | ApiEvent::ModelInfo { session_id, .. }
         | ApiEvent::Models { session_id, .. }
         | ApiEvent::RuntimeInfo { session_id, .. }
