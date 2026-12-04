@@ -826,6 +826,60 @@ fn a_paired_session_keeps_the_local_routing_controls_out(cx: &mut gpui::TestAppC
     );
 }
 
+/// A paired session's own daemon can still move it. That account stays a
+/// passive name on the model chip: no alert pill to click, no routing panel.
+#[gpui::test]
+fn a_paired_sessions_moved_account_keeps_a_passive_name(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _commands) = paired_panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &event(serde_json::json!({
+                "ev": "runtime_info", "session_id": "session-a",
+                "provider": "Anthropic", "model": "claude-opus-4-8",
+                "account_label": "claude-fox", "auth_method": "oauth",
+                "routes": [{
+                    "account": "claude:claude-otter",
+                    "model": "claude-opus-4-8", "provider": "Anthropic",
+                    "api_method": "claude-oauth@claude-otter", "available": true,
+                    "detail": ""
+                }],
+            })),
+            cx,
+        );
+        panel.apply(
+            &event(serde_json::json!({
+                "ev": "routing_decision", "session_id": "session-a",
+                "account": "claude:claude-otter", "reason": "5h window low",
+                "warnings": ["5h window at 92%"], "pending": null,
+            })),
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("composer-routing-chip").is_none(),
+        "the other machine's alert has no local pill to click"
+    );
+    let pill = vcx
+        .debug_bounds("composer-serving-account")
+        .expect("the moved account stays named");
+    vcx.simulate_click(pill.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-panel").is_none(),
+        "the name is decoration, not a routing control"
+    );
+    panel.read_with(vcx, |panel, _| {
+        assert!(
+            panel
+                .routing_chip
+                .as_ref()
+                .is_some_and(|chip| chip.account == "claude:claude-otter"),
+            "the other machine's decision is still recorded"
+        );
+    });
+}
+
 #[gpui::test]
 fn each_routing_control_dispatches_its_command(cx: &mut gpui::TestAppContext) {
     let (panel, vcx, commands) = routed_panel(cx, "priority 1");
