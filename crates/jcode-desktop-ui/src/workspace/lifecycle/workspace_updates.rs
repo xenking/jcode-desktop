@@ -1219,6 +1219,17 @@ impl Workspace {
                     }
                 }
             }
+            Update::SessionWaitingForCapacity { session_id } => {
+                for slot in &self.slots {
+                    if slot.panel.session_id(cx) == session_id {
+                        slot.panel.update_chat(cx, |panel, cx| {
+                            panel.set_queue_mutations_supported(false, cx);
+                            panel.wait_for_gateway_slot(cx);
+                        });
+                        break;
+                    }
+                }
+            }
             Update::OpenrigHostIdentity {
                 session_id,
                 self_host_id,

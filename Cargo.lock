@@ -3974,7 +3974,10 @@ version = "0.1.0"
 name = "jcode-gateway-types"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "serde",
+ "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]
@@ -4258,6 +4261,7 @@ dependencies = [
  "futures",
  "jcode-applet-types",
  "jcode-build-support",
+ "jcode-gateway-types",
  "jcode-harness-api",
  "jcode-provider-metadata",
  "jcode-todo-policy",

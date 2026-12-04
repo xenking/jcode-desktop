@@ -1344,7 +1344,6 @@ impl Panel {
         self.interrupt_queued_prompts(ids, cx);
     }
 
-
     /// Interrupt exactly these daemon-owned prompts, and escalate to a turn
     /// cancel if they are still blocked two seconds later.
     fn interrupt_queued_prompts(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
@@ -1832,7 +1831,9 @@ impl Panel {
     /// The transport dropped. Prompts typed now are held for reconnect, and
     /// sending is pointless until the session returns.
     fn queue_transport_lost(&self) -> bool {
-        self.status.starts_with("lost:") || self.status.eq_ignore_ascii_case("disconnected")
+        self.waiting_for_gateway_slot()
+            || self.status.starts_with("lost:")
+            || self.status.eq_ignore_ascii_case("disconnected")
     }
 
     /// True while the queue is held back by the connection rather than by the

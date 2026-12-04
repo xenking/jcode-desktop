@@ -411,7 +411,12 @@ pub(in crate::harness) fn session_worker_with_connector(
                 if disconnect::report_protocol_failure(&error, &session_id, &updates) {
                     return;
                 }
-                if should_log_reconnect(failed_attempts) {
+                if error.kind == jcode_sdk::ErrorKind::Paired(jcode_sdk::PairedFailure::AtCapacity)
+                {
+                    let _ = updates.send(Update::SessionWaitingForCapacity {
+                        session_id: session_id.clone(),
+                    });
+                } else if should_log_reconnect(failed_attempts) {
                     lost(format!("{error}; reconnecting"));
                 }
                 if collect_disconnected_commands(&commands, &mut pending) {

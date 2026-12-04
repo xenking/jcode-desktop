@@ -89,6 +89,43 @@ fn a_remote_session_shows_a_banner_only_while_its_connection_is_lost(
 }
 
 #[gpui::test]
+fn a_full_gateway_puts_only_the_tab_in_a_waiting_state(cx: &mut gpui::TestAppContext) {
+    publish(Some("WORK"));
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut w = Workspace::for_test(learning::Coach::new(), cx);
+        w.active = w.open_session(session(SESSION), cx);
+        w.remotes
+            .machine_status
+            .insert(HOST.into(), machines::MachineStatus::Connected);
+        w.apply(
+            Update::SessionWaitingForCapacity {
+                session_id: SESSION.into(),
+            },
+            cx,
+        );
+        w
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("panel-remote-lost").is_none());
+    assert!(vcx.debug_bounds("session-status-waiting").is_some());
+    workspace.update(vcx, |w, cx| {
+        assert!(matches!(
+            w.remotes.machine_status.get(HOST),
+            Some(machines::MachineStatus::Connected)
+        ));
+        w.apply(
+            Update::SessionConnected {
+                session_id: SESSION.into(),
+            },
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("session-status-waiting").is_none());
+    assert!(vcx.debug_bounds("panel-remote-lost").is_none());
+}
+
+#[gpui::test]
 fn a_session_its_machine_lost_leaves_the_list_with_one_clear_message(
     cx: &mut gpui::TestAppContext,
 ) {

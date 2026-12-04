@@ -157,6 +157,16 @@ impl Panel {
         cx.notify();
     }
 
+    pub(crate) fn wait_for_gateway_slot(&mut self, cx: &mut Context<Self>) {
+        self.lose_context_action();
+        self.continuing_after_reload = false;
+        self.set_status("Waiting for a connection slot", cx);
+    }
+
+    pub(super) fn waiting_for_gateway_slot(&self) -> bool {
+        self.status == "Waiting for a connection slot"
+    }
+
     pub(super) fn render_stop_notice(
         &self,
         index: usize,

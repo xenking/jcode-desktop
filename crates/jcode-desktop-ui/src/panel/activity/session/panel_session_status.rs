@@ -132,6 +132,9 @@ impl Panel {
             motion: Motion::Arrive(Duration::from_millis(350)),
         };
         let status = self.lowercase_status();
+        if self.waiting_for_gateway_slot() {
+            return FooterStatus::waiting(format!("{}. Retrying automatically.", self.status));
+        }
         if status.starts_with("lost:") || status == "disconnected" {
             return FooterStatus::new(
                 "session-status-disconnected",

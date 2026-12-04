@@ -318,6 +318,10 @@ pub enum Update {
     SessionAttaching {
         session_id: String,
     },
+    /// The gateway answered, but has no free slot for this session yet.
+    SessionWaitingForCapacity {
+        session_id: String,
+    },
     /// A per-session connection was established again.
     SessionConnected {
         session_id: String,

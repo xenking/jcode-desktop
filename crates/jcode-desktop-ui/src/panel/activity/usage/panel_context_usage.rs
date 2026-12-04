@@ -551,6 +551,7 @@ impl Panel {
             && !self.is_side_document()
             && self.preview_state.is_none()
             && !self.status.starts_with("lost:")
+            && !self.waiting_for_gateway_slot()
     }
 
     fn start_context_action(&mut self, action: Action, cx: &mut Context<Self>) {
@@ -688,6 +689,7 @@ impl Panel {
 
     pub(crate) fn refresh_context_usage(&mut self, cx: &mut Context<Self>) {
         if self.status.starts_with("lost:")
+            || self.waiting_for_gateway_slot()
             || self.is_side_document()
             || (self.is_pending_session() && !self.session_deferred())
             || (self.session_deferred() && !self.context_usage.is_open())
