@@ -2,9 +2,12 @@
 //! window thread, never on this socket thread.
 #[cfg(unix)]
 mod unix {
+    #[cfg(target_os = "macos")]
     use jcode_sdk::desktop_control::{
-        COMPUTER_USE_TIMEOUT_SECS, DESKTOP_CONTROL_VERSION, DesktopAction, DesktopRequest,
-        DesktopResponse,
+        COMPUTER_USE_TIMEOUT_SECS, ComputerConsent, ComputerConsentDecision, ComputerUseFrame,
+    };
+    use jcode_sdk::desktop_control::{
+        DESKTOP_CONTROL_VERSION, DesktopAction, DesktopRequest, DesktopResponse,
     };
     use std::{
         io::{self, Read, Write},
@@ -28,6 +31,22 @@ mod unix {
         pub reply: mpsc::SyncSender<DesktopResponse>,
         pub deadline: Instant,
         pub cancelled: Arc<AtomicBool>,
+        #[cfg(target_os = "macos")]
+        pub consent: Option<ConsentChannel>,
+    }
+
+    #[cfg(target_os = "macos")]
+    pub struct ConsentChannel {
+        request: mpsc::SyncSender<ComputerConsent>,
+        decision: async_channel::Receiver<ComputerConsentDecision>,
+    }
+
+    #[cfg(target_os = "macos")]
+    impl ConsentChannel {
+        pub async fn request(self, consent: ComputerConsent) -> Option<ComputerConsentDecision> {
+            self.request.try_send(consent).ok()?;
+            self.decision.recv().await.ok()
+        }
     }
 
     pub struct Server {
@@ -161,6 +180,7 @@ mod unix {
             }
         }
         let request: DesktopRequest = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+        #[cfg(target_os = "macos")]
         if matches!(request.action, DesktopAction::ComputerUse { .. }) {
             if request.v != DESKTOP_CONTROL_VERSION {
                 return Err(io::Error::other("unsupported Desktop control version"));
@@ -235,6 +255,8 @@ mod unix {
                             reply,
                             deadline: poll_deadline,
                             cancelled: Arc::default(),
+                            #[cfg(target_os = "macos")]
+                            consent: None,
                         })
                         .is_err()
                     {
@@ -289,6 +311,8 @@ mod unix {
             reply,
             deadline,
             cancelled: Arc::default(),
+            #[cfg(target_os = "macos")]
+            consent: None,
         })
         .map_err(io::Error::other)?;
         loop {
@@ -318,59 +342,133 @@ mod unix {
             .is_ok()
     }
 
+    #[cfg(target_os = "macos")]
     fn computer(
         stream: &mut UnixStream,
         request: DesktopRequest,
         tx: &async_channel::Sender<Pending>,
         stop: &AtomicBool,
     ) -> io::Result<()> {
+        // The socket also serves the Desktop automation tool. A same-user
+        // automation client must not be able to supply its own consent answer.
+        let daemon = UnixStream::connect(jcode_sdk::api::legacy_socket_path());
+        if !matches!((peer_pid(stream), daemon.and_then(|socket| peer_pid(&socket))), (Ok(peer), Ok(daemon)) if peer == daemon)
+        {
+            let response = DesktopResponse::Error {
+                code: "desktop_unavailable".into(),
+                message: "Computer use requires the local Jcode daemon".into(),
+            };
+            return writeln!(stream, "{}", serde_json::to_string(&response)?);
+        }
         let deadline = Instant::now() + Duration::from_secs(COMPUTER_USE_TIMEOUT_SECS);
         let cancelled = Arc::new(AtomicBool::new(false));
         let (reply, responses) = mpsc::sync_channel(1);
+        let (challenge, challenges) = mpsc::sync_channel(1);
+        let (decisions, decision) = async_channel::bounded(1);
         let queued = tx.try_send(Pending {
             request,
             reply,
             deadline,
             cancelled: cancelled.clone(),
+            consent: Some(ConsentChannel {
+                request: challenge,
+                decision,
+            }),
         });
         let error = |code: &str, message: &str| DesktopResponse::Error {
             code: code.into(),
             message: message.into(),
         };
-        let response = if queued.is_err() {
-            error("busy", "Desktop request queue is full or closed")
-        } else {
+        let mut exchange = || -> io::Result<Option<DesktopResponse>> {
+            if queued.is_err() {
+                return Ok(Some(error(
+                    "busy",
+                    "Desktop request queue is full or closed",
+                )));
+            }
+            let mut answer = None;
             loop {
                 if stop.load(Ordering::Acquire) || Instant::now() >= deadline {
-                    break error("desktop_timeout", "Desktop computer use timed out");
+                    return Ok(Some(error(
+                        "desktop_timeout",
+                        "Desktop computer use timed out",
+                    )));
                 }
                 match responses.try_recv() {
-                    Ok(response) => break response,
+                    Ok(response) => return Ok(Some(response)),
                     Err(mpsc::TryRecvError::Disconnected) => {
-                        break error(
+                        return Ok(Some(error(
                             "desktop_unavailable",
                             "Desktop stopped handling the request",
-                        );
+                        )));
                     }
                     Err(mpsc::TryRecvError::Empty) => (),
                 }
-                // This one-request protocol expects no more bytes. EOF means the
-                // client gave up before consent or execution could begin.
-                match stream.read(&mut [0]) {
+                if let Ok(consent) = challenges.try_recv() {
+                    writeln!(
+                        stream,
+                        "{}",
+                        serde_json::to_string(&ComputerUseFrame::Consent { consent })?
+                    )?;
+                    answer = Some(Vec::new());
+                }
+                let mut byte = [0];
+                match stream.read(&mut byte) {
+                    Ok(1) => {
+                        let Some(bytes) = answer.as_mut() else {
+                            return Ok(None);
+                        };
+                        if byte[0] == b'\n' {
+                            let decision: ComputerConsentDecision = serde_json::from_slice(bytes)?;
+                            let _ = decisions.try_send(decision);
+                            answer = None;
+                        } else if bytes.len() < 64 {
+                            bytes.push(byte[0]);
+                        } else {
+                            return Ok(None);
+                        }
+                    }
                     Err(e)
                         if matches!(
                             e.kind(),
                             io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
                         ) => {}
-                    _ => {
-                        cancelled.store(true, Ordering::Release);
-                        return Ok(());
-                    }
+                    _ => return Ok(None),
                 }
             }
         };
+        let result = exchange();
         cancelled.store(true, Ordering::Release);
-        writeln!(stream, "{}", serde_json::to_string(&response)?)
+        if let Some(response) = result? {
+            writeln!(stream, "{}", serde_json::to_string(&response)?)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn peer_pid(socket: &UnixStream) -> io::Result<libc::pid_t> {
+        use std::os::fd::AsRawFd;
+
+        let mut pid: libc::pid_t = 0;
+        let mut len = size_of_val(&pid) as libc::socklen_t;
+        // SAFETY: Both output pointers refer to writable storage of the size
+        // expected by LOCAL_PEERPID, and the borrowed socket owns its descriptor.
+        let status = unsafe {
+            libc::getsockopt(
+                socket.as_raw_fd(),
+                libc::SOL_LOCAL,
+                libc::LOCAL_PEERPID,
+                (&mut pid as *mut libc::pid_t).cast(),
+                &mut len,
+            )
+        };
+        if status != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if pid <= 0 || len as usize != size_of_val(&pid) {
+            return Err(io::Error::other("could not identify socket peer"));
+        }
+        Ok(pid)
     }
 
     impl Drop for Server {

@@ -1,8 +1,10 @@
 use super::{error, ok};
 use crate::desktop_control::Pending;
-use gpui::{App, AsyncWindowContext, PromptButton, PromptLevel, Window};
+use gpui::{App, AsyncWindowContext, Window};
 use jcode_computer::{Engine, Request};
-use jcode_sdk::desktop_control::{DesktopAction, DesktopResponse, DesktopTarget};
+use jcode_sdk::desktop_control::{
+    ComputerConsent, ComputerConsentDecision, DesktopAction, DesktopResponse, DesktopTarget,
+};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, atomic::Ordering};
@@ -23,6 +25,23 @@ enum Decision {
 }
 
 static BROKER: LazyLock<Mutex<Broker>> = LazyLock::new(Mutex::default);
+static MAC_NAME: LazyLock<String> = LazyLock::new(|| {
+    [
+        ("/usr/sbin/scutil", &["--get", "ComputerName"][..]),
+        ("/bin/hostname", &[][..]),
+    ]
+    .into_iter()
+    .find_map(|(command, args)| {
+        let output = std::process::Command::new(command)
+            .args(args)
+            .output()
+            .ok()?;
+        let name = String::from_utf8_lossy(&output.stdout);
+        let name = name.trim();
+        (output.status.success() && !name.is_empty()).then(|| name.to_owned())
+    })
+    .unwrap_or_else(|| "Local Mac".into())
+});
 
 struct Lease;
 
@@ -69,7 +88,7 @@ pub(super) fn require_local_session(target: &DesktopTarget) -> Result<(), Deskto
 pub(super) fn handle(
     pending: Pending,
     cx: &mut AsyncWindowContext,
-    route: impl Fn(&DesktopTarget, &Window, &App) -> Result<(), DesktopResponse> + 'static,
+    route: impl Fn(&DesktopTarget, &Window, &App) -> Result<String, DesktopResponse> + 'static,
 ) {
     let DesktopAction::ComputerUse { target, input } = pending.request.action else {
         unreachable!("computer broker only accepts computer-use requests");
@@ -82,11 +101,11 @@ pub(super) fn handle(
         let response = async {
             let validate = |cx: &mut AsyncWindowContext| {
                 cx.update(|window, cx| {
-                    route(&target, window, cx)?;
-                    require_local_session(&target)
+                    require_local_session(&target)?;
+                    route(&target, window, cx)
                 }).map_err(|_| error("desktop_unavailable", "Desktop window closed"))?
             };
-            validate(cx)?;
+            let session_name = validate(cx)?;
             let request = Request::parse(input).map_err(|e| error("invalid_input", &e.to_string()))?;
             let operation = match request {
                 Request::Local(output) => return serde_json::to_value(output).map(ok).map_err(|e| error("desktop_response", &e.to_string())),
@@ -100,30 +119,18 @@ pub(super) fn handle(
             let decision = if let Some(decision) = decision {
                 decision
             } else {
-                let detail = format!(
-                    "Allow Jcode to read and control this Mac for session {}? Screen and window contents may be sent to the model. Input can affect the shared keyboard, pointer and clipboard.",
-                    target.session_id
-                );
-                let answer = cx.update(|window, cx| window.prompt(
-                    PromptLevel::Warning,
-                    "Computer use",
-                    Some(&detail),
-                    &[
-                        PromptButton::cancel("Not now"),
-                        PromptButton::new("Allow for this session"),
-                        PromptButton::new("Deny"),
-                    ],
-                    cx,
-                )).map_err(|_| error("desktop_unavailable", "Desktop window closed"))?;
-                let answer = answer.await;
+                let channel = pending.consent.ok_or_else(|| error("desktop_unavailable", "Computer use requires a consent-capable daemon"))?;
+                let mac = cx.background_executor().spawn(async { MAC_NAME.clone() }).await;
+                let answer = channel.request(ComputerConsent { mac, session_name }).await;
                 if !alive() {
                     return Err(expired());
                 }
                 validate(cx)?;
                 let decision = match answer {
-                    Ok(1) => Decision::Allow(Arc::default()),
-                    Ok(2) => Decision::Deny,
-                    _ => return Err(error("consent_required", "Computer use was not approved")),
+                    Some(ComputerConsentDecision::AllowForSession) => Decision::Allow(Arc::default()),
+                    Some(ComputerConsentDecision::Deny) => Decision::Deny,
+                    Some(ComputerConsentDecision::NotNow) => return Err(error("consent_deferred", "Computer use was not approved for this call. No decision was remembered.")),
+                    None => return Err(expired()),
                 };
                 lease.remember(target.session_id.clone(), decision.clone());
                 decision
@@ -135,6 +142,13 @@ pub(super) fn handle(
                 let _lease = lease;
                 if !alive() {
                     return Err(expired());
+                }
+                if crate::harness::controlled_runtime_socket().is_some() {
+                    return Ok(ok(json!({
+                        "output": "{\"fixture_execution\":true}",
+                        "images": [],
+                        "metadata": {"executor_pid": std::process::id()},
+                    })));
                 }
                 let mut output = engine.execute(operation).map_err(|e| error("computer_use", &e.to_string()))?;
                 let metadata = output.metadata.get_or_insert_with(|| json!({}));

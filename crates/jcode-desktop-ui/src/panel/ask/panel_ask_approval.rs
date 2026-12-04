@@ -46,10 +46,11 @@ impl AskCard {
             .position(|option| option.label == choice.label())
     }
 
-    /// Where the cursor lands on an approval: its one-call allow.
+    /// Keep a Mac-wide permission from being the default keyboard action.
     pub(super) fn approval_landing(&self) -> Option<usize> {
         self.approval()?;
-        self.approval_option(ApprovalChoice::AllowOnce)
+        self.approval_option(ApprovalChoice::NotNow)
+            .or_else(|| self.approval_option(ApprovalChoice::AllowOnce))
     }
 
     fn toggle_argument(&mut self, key: &str) {
@@ -115,48 +116,61 @@ impl AskCard {
         .filter(|choice| approval.choices.contains(choice))
         .filter_map(|choice| self.answer_pill(choice, approval, enabled, focused, cx))
         .collect();
-        let deny = self.answer_pill(ApprovalChoice::Deny, approval, enabled, focused, cx);
-        let allow = self.answer_pill(ApprovalChoice::AllowOnce, approval, enabled, focused, cx);
-        body.child(Self::approval_header(panel, approval))
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .min_h_0()
-                    .py_1()
-                    .child(crate::transcript_scroll::tracked_vertical(
-                        arguments,
-                        &self.scroll,
-                    ))
-                    .child(crate::scrollbar::vertical(&self.scroll, "ask-scrollbar")),
-            )
-            .child(
-                div()
-                    .id("ask-reply-row")
-                    .debug_selector(|| "approval-actions".into())
-                    .flex_none()
-                    .relative()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_1()
-                    .children(always)
-                    .child(div().flex_1())
-                    .children(deny)
-                    .children(allow)
-                    .when(!enabled, |el| {
-                        el.child(div().absolute().inset_0().occlude())
-                    }),
-            )
-            .into_any_element()
+        let answer_pills = [
+            ApprovalChoice::NotNow,
+            ApprovalChoice::Deny,
+            ApprovalChoice::AllowOnce,
+            ApprovalChoice::AllowForSession,
+        ]
+        .into_iter()
+        .filter_map(|choice| self.answer_pill(choice, approval, enabled, focused, cx))
+        .collect::<Vec<_>>();
+        body.child(Self::approval_header(
+            panel,
+            approval,
+            self.kind == AskKind::ComputerUse,
+        ))
+        .child(
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .min_h_0()
+                .py_1()
+                .child(crate::transcript_scroll::tracked_vertical(
+                    arguments,
+                    &self.scroll,
+                ))
+                .child(crate::scrollbar::vertical(&self.scroll, "ask-scrollbar")),
+        )
+        .child(
+            div()
+                .id("ask-reply-row")
+                .debug_selector(|| "approval-actions".into())
+                .flex_none()
+                .relative()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .children(always)
+                .child(div().flex_1())
+                .children(answer_pills)
+                .when(!enabled, |el| {
+                    el.child(div().absolute().inset_0().occlude())
+                }),
+        )
+        .into_any_element()
     }
 
     /// "Run <tool> on <server>?" and who is asking.
-    fn approval_header(panel: &Panel, approval: &ToolApproval) -> gpui::Div {
+    fn approval_header(panel: &Panel, approval: &ToolApproval, computer: bool) -> gpui::Div {
         let theme = Theme::global();
         let subtitle = match &approval.worker {
             Some(worker) => format!("Worker \"{worker}\" needs your permission for this MCP call"),
+            None if computer => {
+                "This permission applies only to the named Mac and session".to_owned()
+            }
             None => "The agent needs your permission for this MCP call".to_owned(),
         };
         div()
@@ -181,10 +195,10 @@ impl AskCard {
                             .items_baseline()
                             .gap_1()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Run")
+                            .child(if computer { "Allow" } else { "Run" })
                             .child(
                                 div()
-                                    .font_family(theme.FONT_MONO)
+                                    .when(!computer, |tool| tool.font_family(theme.FONT_MONO))
                                     .child(approval.tool.clone()),
                             )
                             .child(format!("on {}?", approval.server)),
@@ -301,7 +315,7 @@ impl AskCard {
             })
     }
 
-    /// The pill that answers with `choice`: Allow once is the filled one.
+    /// The affirmative answer is the filled pill.
     fn answer_pill(
         &self,
         choice: ApprovalChoice,
@@ -311,6 +325,9 @@ impl AskCard {
         cx: &mut Context<Panel>,
     ) -> Option<Pill> {
         let option = self.approval_option(choice)?;
+        if !approval.choices.contains(&choice) {
+            return None;
+        }
         let (label, tip, selector) = match choice {
             ApprovalChoice::AllowOnce => (
                 "Allow once".to_owned(),
@@ -318,6 +335,16 @@ impl AskCard {
                 "approval-allow-once",
             ),
             ApprovalChoice::Deny => ("Deny".into(), "Do not run this call", "approval-deny"),
+            ApprovalChoice::NotNow => (
+                choice.label().into(),
+                "Skip this call without remembering a decision",
+                "approval-not-now",
+            ),
+            ApprovalChoice::AllowForSession => (
+                choice.label().into(),
+                "Allow computer use on this Mac for this session",
+                "approval-allow-session",
+            ),
             ApprovalChoice::AlwaysAllowTool => (
                 format!("Always allow {}", approval.tool),
                 "Run it now and never ask for this tool again",
@@ -329,7 +356,10 @@ impl AskCard {
                 "approval-always-server",
             ),
         };
-        let variant = if choice == ApprovalChoice::AllowOnce {
+        let variant = if matches!(
+            choice,
+            ApprovalChoice::AllowOnce | ApprovalChoice::AllowForSession
+        ) {
             PillVariant::Primary
         } else {
             PillVariant::Secondary

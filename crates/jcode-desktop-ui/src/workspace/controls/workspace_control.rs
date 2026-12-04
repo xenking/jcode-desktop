@@ -279,8 +279,12 @@ impl Workspace {
                         let workspace = workspace.upgrade().ok_or_else(|| {
                             error("desktop_unavailable", "Desktop workspace closed")
                         })?;
-                        workspace.read(cx).control_target(target, window, cx)?;
-                        Ok(())
+                        let panel = workspace.read(cx).control_chat(target, window, cx)?;
+                        Ok(crate::panel::folder_session_title(
+                            &target.session_id,
+                            &panel.read(cx).title,
+                        )
+                        .to_string())
                     });
                     continue;
                 }
