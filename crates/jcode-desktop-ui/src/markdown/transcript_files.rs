@@ -16,10 +16,12 @@ use super::parse::{Inline, InlineDestination, inline_file_mentions, link_style};
 
 type Answer = Result<FileReferenceResolution, String>;
 
-#[derive(Clone, Default)]
-pub(crate) struct TranscriptReferenceCache(Rc<RefCell<Option<(String, Rc<Queue>)>>>);
+#[derive(Default)]
+pub(crate) struct TranscriptReferenceCache(RefCell<Option<Rc<Queue>>>);
 
 struct Queue {
+    session_id: String,
+    base: PathBuf,
     answers: RefCell<ProbeCache<String, Answer>>,
     flushing: Cell<bool>,
 }
@@ -61,16 +63,18 @@ impl TranscriptFileLinks {
         cache: &TranscriptReferenceCache,
     ) -> Self {
         let mut saved = cache.0.borrow_mut();
-        if saved.as_ref().is_none_or(|(id, _)| id != &session_id) {
-            *saved = Some((
-                session_id.clone(),
-                Rc::new(Queue {
-                    answers: RefCell::new(ProbeCache::new(Duration::from_secs(5), 2048)),
-                    flushing: Cell::new(false),
-                }),
-            ));
+        if saved
+            .as_ref()
+            .is_none_or(|queue| queue.session_id != session_id || queue.base != base)
+        {
+            *saved = Some(Rc::new(Queue {
+                session_id: session_id.clone(),
+                base: base.clone(),
+                answers: RefCell::new(ProbeCache::new(Duration::from_secs(5), 2048)),
+                flushing: Cell::new(false),
+            }));
         }
-        let queue = saved.as_ref().expect("queue initialized").1.clone();
+        let queue = saved.as_ref().expect("queue initialized").clone();
         Self {
             session_id,
             bridge,

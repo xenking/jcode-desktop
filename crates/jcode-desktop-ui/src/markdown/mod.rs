@@ -701,10 +701,15 @@ fn styled_inline_layout(
             color: Some(to_hsla(Theme::global().LINK)),
             ..Default::default()
         };
-        highlights.extend(projected.links.iter().filter_map(|(range, destination)| {
-            matches!(destination, InlineDestination::Reference { .. })
-                .then(|| (range.clone(), style))
-        }));
+        highlights.extend(
+            projected
+                .links
+                .iter()
+                .filter(|(_, destination)| {
+                    matches!(destination, InlineDestination::Reference { .. })
+                })
+                .map(|(range, _)| (range.clone(), style)),
+        );
     }
     highlights.extend(fade_tail_highlights(&inline.plain, LEAF_FADE.take()));
     highlights.extend(search_highlights(&inline.plain));
@@ -773,9 +778,8 @@ fn styled_inline_layout(
     );
     let hover_links: Vec<_> = links
         .iter()
-        .filter_map(|(range, destination)| {
-            matches!(destination, InlineDestination::Reference { .. }).then(|| shift(range.clone()))
-        })
+        .filter(|(_, destination)| matches!(destination, InlineDestination::Reference { .. }))
+        .map(|(range, _)| shift(range.clone()))
         .collect();
     let child = if links.is_empty() && unavailable.is_empty() {
         text.into_any_element()
