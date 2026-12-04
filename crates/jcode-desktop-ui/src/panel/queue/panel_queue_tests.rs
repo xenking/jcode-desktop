@@ -1367,12 +1367,12 @@ fn rollout_hold_renders_banner_and_never_escalates_a_queued_send(cx: &mut gpui::
         panel.apply(&event(json!({"ev":"queued_prompts", "prompts":[{"client_id":"a","content":"first","mode":"after_yield"}]})), cx);
         panel
     });
-    panel.update(cx, |p, cx| p.interrupt_all_queued_prompts(cx));
+    panel.update(vcx, |p, cx| p.interrupt_all_queued_prompts(cx));
     assert!(matches!(
         commands.try_recv(),
         Ok(Command::InterruptQueuedPrompts { .. })
     ));
-    panel.update(cx, |p, cx| {
+    panel.update(vcx, |p, cx| {
         p.apply(
             &event(json!({"ev":"rollout_admission", "hold": {
                 "rollout_id":"rollout_sample", "phase":"checkpointing", "blockers": [],
@@ -1382,14 +1382,13 @@ fn rollout_hold_renders_banner_and_never_escalates_a_queued_send(cx: &mut gpui::
         );
         assert!(p.render_rollout_banner(cx).is_some());
     });
-    cx.executor()
+    vcx.executor()
         .advance_clock(std::time::Duration::from_secs(3));
-    cx.run_until_parked();
+    vcx.run_until_parked();
     assert!(
         commands.try_recv().is_err(),
         "rollout must not send a turn cancel"
     );
-    vcx.run_until_parked();
     assert!(vcx.debug_bounds("queue-rollout-hold-0").is_some());
     let button = vcx
         .debug_bounds("cancel-rollout")
@@ -1399,7 +1398,7 @@ fn rollout_hold_renders_banner_and_never_escalates_a_queued_send(cx: &mut gpui::
         matches!(commands.try_recv(), Ok(Command::CancelRollout { session_id, rollout_id })
         if session_id == "queue-test" && rollout_id == "rollout_sample")
     );
-    panel.update(cx, |p, cx| {
+    panel.update(vcx, |p, cx| {
         assert!(!p.prompt_queue.remote_failures.contains_key("a"));
         p.apply(&event(json!({"ev":"rollout_admission", "hold":null})), cx);
         assert!(p.render_rollout_banner(cx).is_none());
