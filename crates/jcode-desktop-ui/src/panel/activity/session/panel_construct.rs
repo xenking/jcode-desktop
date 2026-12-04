@@ -283,8 +283,9 @@ impl Panel {
             let live = fixture.as_deref() == Some("ask-live");
             let opened = fixture.as_deref() == Some("ask");
             let kind = ask_fixtures::kind(fixture.as_deref().unwrap_or_default());
+            let fixture_session = session_id.clone();
             cx.defer(move |cx| {
-                let mut event = serde_json::json!({"ev":"ask_request", "session_id":"screenshot-fixture", "request_id":"screenshot-ask", "tool_call_id": ask_fixtures::TOOL_CALL, "questions":questions, "kind": kind});
+                let mut event = serde_json::json!({"ev":"ask_request", "session_id":fixture_session, "request_id":"screenshot-ask", "tool_call_id": ask_fixtures::TOOL_CALL, "questions":questions, "kind": kind});
                 if live {
                     event["revision"] = 1.into();
                     event["body"] = serde_json::json!({"type":"stack", "gap":"sm", "children":[

@@ -41,6 +41,7 @@ def main():
     parser.add_argument("--cache-warning", action="store_true",
                         help="show a 1-hour Claude cache with 12 minutes left and a 98%% hit rate")
     parser.add_argument("--no-build", action="store_true")
+    parser.add_argument("--reduce-motion", action="store_true", help="capture after applying reduced motion")
     parser.add_argument("--rig-hud", action="store_true", help="capture the OpenRig HUD hover card")
     parser.add_argument("--rig-hud-click", action="store_true", help="click the OpenRig HUD and capture its selected inspector")
     parser.add_argument("--accounts", action="store_true",
@@ -508,6 +509,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="screenshot-", dir=scratch) as temporary:
         root = Path(temporary)
         env = isolated_env(root)
+        if args.reduce_motion:
+            env["JCODE_TEST_SESSION"] = "1"
         if args.composer_picker:
             env.update(JCODE_TEST_SESSION="1", JCODE_DESKTOP_SCREENSHOT_BAR="high",
                        JCODE_DESKTOP_SCREENSHOT_COMPOSER_PICKER=args.composer_picker)
@@ -545,6 +548,7 @@ def main():
             env["JCODE_DESKTOP_SCREENSHOT_SIGN_IN_STEPS"] = "1"
         config = root / "desktop.toml"
         config.write_text(f'[appearance]\nlayout_mode = "{args.layout_mode}"\ntheme = "{args.theme}"\n'
+                          + ("reduce_motion = true\n" if args.reduce_motion else "")
                           + (f"ai_font = {json.dumps(args.ai_font)}\n" if args.ai_font else ""))
         if args.notification:
             env["JCODE_DESKTOP_SCREENSHOT_NOTIFICATION"] = "1"

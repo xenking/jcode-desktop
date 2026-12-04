@@ -83,6 +83,20 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
             ],
         )],
         "ask-mcp" => vec![approval(json!({"ref": "#release", "dryRun": true, "count": 1}))],
+        "ask-computer-use" => vec![json!({
+            "header": "Computer use approval",
+            "question": "Allow computer use on Studio Mac for Release review?",
+            "options": [option("Not now", ""), option("Deny", ""), option("Allow for this session", "")],
+            "approval": {
+                "server": "Studio Mac",
+                "tool": "computer use",
+                "arguments": {
+                    "Session": "Release review",
+                    "Reason": "The agent can share screen contents with the model and use the keyboard, pointer, and clipboard."
+                },
+                "choices": ["not_now", "deny", "allow_for_session"]
+            }
+        })],
         // The owner's report: a Slack post whose text is long Russian markdown.
         "ask-mcp-long" => vec![approval(json!({
             "dryRun": true,
@@ -128,10 +142,10 @@ fn approval(arguments: Value) -> Value {
 
 /// Who may answer the fixture card: approvals are approvals.
 pub(in crate::panel) fn kind(fixture: &str) -> &'static str {
-    if fixture.starts_with("ask-mcp") {
-        "mcp_approval"
-    } else {
-        "question"
+    match fixture {
+        "ask-computer-use" => "computer_use",
+        "ask-mcp" | "ask-mcp-long" => "mcp_approval",
+        _ => "question",
     }
 }
 
