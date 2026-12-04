@@ -30,10 +30,11 @@ Click the serving account's icon on the model chip to open the routing panel abo
 the composer. It is the routing entry point while you work; when something needs a
 look the icon carries a small `⚠` badge instead of a text pill. Click again, or
 press `Esc`, to close it. The panel is styled and sized like the context popover
-behind the context ring. A session served by another machine never opens it: this
-machine's accounts, quota and pool are not that session's, so its account stays
-decoration on the model chip, an icon where that machine reports one, otherwise
-the name pill.
+behind the context ring. A session served by another machine never opens it from
+the icon: this machine's accounts, quota and pool are not that session's, so its
+account stays decoration on the model chip, an icon where that machine reports
+one, otherwise the name pill. Its `/acct` answers still show in the panel, without
+this machine's controls.
 
 - **Now**: the account serving this session and why (default, moved because …, or
   pinned by you), then its quota windows with the same bars the usage panel draws.
