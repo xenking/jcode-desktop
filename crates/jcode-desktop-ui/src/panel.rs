@@ -651,6 +651,7 @@ pub struct Panel {
     ask_resize: crate::input::VerticalResize,
     /// Questions waiting behind `ask_card`, oldest first.
     queued_asks: VecDeque<ask::QueuedAsk>,
+    approval_group: Option<ask::ApprovalGroup>,
     ask_focus_return: Option<FocusHandle>,
     ask_recovery: Option<gpui::Task<()>>,
     answered_asks: HashSet<String>,

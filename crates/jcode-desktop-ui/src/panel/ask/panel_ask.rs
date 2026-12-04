@@ -9,8 +9,11 @@ use jcode_sdk::{ApprovalChoice, AskAnswer, AskQuestion, AskResponse, ToolApprova
 use jcode_session_types::{AskClosure, AskKind, AskRecord};
 use std::{cell::Cell, rc::Rc};
 
+#[path = "panel_approval_group.rs"]
+mod approval_group;
 #[path = "panel_ask_form.rs"]
 mod form;
+pub(super) use approval_group::ApprovalGroup;
 
 /// The typed record of a finished ask, as the daemon sent it, else rebuilt from
 /// the prose of a session saved before records existed. `None` for other tools
@@ -822,6 +825,9 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         use crate::harness::AskResponseError;
+        if self.settle_approval(request_id, attempt_id, &result, cx) {
+            return;
+        }
         let Some(card) = self
             .ask_card
             .as_mut()
@@ -884,6 +890,9 @@ impl Panel {
                     .insert(request_id.to_owned(), self.ask_attachment_id);
             }
         }
+        if let Some(group) = self.approval_group.as_mut() {
+            group.forget(request_id);
+        }
         self.queued_asks.retain(|ask| ask.request_id != request_id);
         if let Some(kind) = kind {
             self.items
@@ -913,6 +922,9 @@ impl Panel {
             return;
         }
         let previous_attachment = std::mem::replace(&mut self.ask_attachment_id, attachment_id);
+        if let Some(group) = self.approval_group.as_mut() {
+            group.reconnect();
+        }
         if let Some(card) = self.ask_card.as_mut()
             && card.attempt_id.take().is_some()
         {
@@ -996,7 +1008,7 @@ impl Panel {
         let Some(card) = self.ask_card.as_ref().filter(|card| !card.submitting()) else {
             return false;
         };
-        if card.questions.is_empty() {
+        if card.questions.is_empty() || self.ask_head_is_grouped() {
             return false;
         }
         let key = event.keystroke.key.as_str();
@@ -1890,6 +1902,9 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let card = self.ask_card.as_ref()?;
+        if self.ask_head_is_grouped() {
+            return None;
+        }
         let theme = Theme::global();
         let (bounds, automatic) = self.ask_height(window);
         // A cap, never a height: the card is as tall as its content up to it, so a

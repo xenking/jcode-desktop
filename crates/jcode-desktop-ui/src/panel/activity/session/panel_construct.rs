@@ -282,6 +282,7 @@ impl Panel {
             let applet = fixture.as_deref() == Some("ask-applet");
             let live = fixture.as_deref() == Some("ask-live");
             let form = fixture.as_deref() == Some("ask-form");
+            let group = fixture.as_deref() == Some("ask-mcp-group");
             let opened = fixture.as_deref() == Some("ask");
             let kind = ask_fixtures::kind(fixture.as_deref().unwrap_or_default());
             let fixture_session = session_id.clone();
@@ -300,6 +301,19 @@ impl Panel {
                 }
                 if applet {
                     crate::applet_runtime::get(cx).sync_agent("screenshot-fixture", &ask_fixtures::applet("screenshot-fixture"));
+                }
+                if group {
+                    for row in 1..=5 {
+                        event["request_id"] = format!("approval-{row}").into();
+                        event["tool_call_id"] = format!("fixture-call-{row}").into();
+                        event["revision"] = 0.into();
+                        event["body"] = serde_json::json!({"type":"input", "bind":"approval_note", "field":{"label":"Note to the agent (optional)"}});
+                        event["questions"][0]["approval"]["arguments"]["receipt_id"] = format!("REF-{row}").into();
+                        if let Ok(snapshot) = serde_json::from_value::<ApiEvent>(event.clone()) {
+                            let _ = panel.update(cx, |panel, cx| panel.apply(&snapshot, cx));
+                        }
+                    }
+                    return;
                 }
                 if let Ok(event) = serde_json::from_value::<ApiEvent>(event) {
                     let _ = panel.update(cx, |panel, cx| {
@@ -600,6 +614,7 @@ impl Panel {
             ask_card: None,
             ask_resize: crate::input::VerticalResize::default(),
             queued_asks: VecDeque::new(),
+            approval_group: None,
             ask_focus_return: None,
             ask_recovery: None,
             answered_asks: HashSet::new(),

@@ -87,6 +87,7 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
                 option("SQLite", "Embedded, zero-ops, single node"),
             ],
         )],
+        "ask-mcp-group" => vec![approval(json!({"receipt_id": "REF-1", "reason": "Preview cleanup"}))],
         "ask-mcp" => vec![approval(json!({"ref": "#release", "dryRun": true, "count": 1}))],
         "ask-computer-use" => vec![json!({
             "header": "Computer use approval",
@@ -149,7 +150,7 @@ fn approval(arguments: Value) -> Value {
 pub(in crate::panel) fn kind(fixture: &str) -> &'static str {
     match fixture {
         "ask-computer-use" => "computer_use",
-        "ask-mcp" | "ask-mcp-long" => "mcp_approval",
+        "ask-mcp" | "ask-mcp-long" | "ask-mcp-group" => "mcp_approval",
         _ => "question",
     }
 }

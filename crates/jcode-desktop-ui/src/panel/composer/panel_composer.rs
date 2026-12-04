@@ -314,7 +314,8 @@ impl Panel {
         // Both decision types share the Ask area, but keep their own answer paths.
         let ask = self.render_ask_card(window, cx);
         let routing = self.render_routing_gate_card(window, cx);
-        let ask = ask.into_iter().chain(routing);
+        let approval = self.render_approval_group(window, cx);
+        let ask = ask.into_iter().chain(approval).chain(routing);
         if self.routing_gate_wants_focus(window, cx) {
             // Every composer layout shows the gate, so take the keyboard here.
             let panel = cx.entity().downgrade();
@@ -351,7 +352,10 @@ impl Panel {
             .children(self.render_egress_wait(cx))
             .children(ask)
             .when(
-                self.ask_card.is_none() && self.routing_gate.is_none(),
+                self.ask_card
+                    .as_ref()
+                    .is_none_or(|card| card.kind.is_human_approval())
+                    && self.routing_gate.is_none(),
                 |el| {
                     el.child(
                         // The voice button floats inside the input's right edge. The
@@ -537,7 +541,8 @@ impl Panel {
     /// of a new session does not use the docked composer.
     fn hand_keyboard_to_ask_card(&self, window: &mut Window, cx: &mut Context<Self>) {
         let should_focus_ask = self.ask_card.as_ref().is_some_and(|card| {
-            !card.keys_released
+            card.kind.is_question()
+                && !card.keys_released
                 && (self.input.read(cx).is_focused(window)
                     || (card.submitting() && self.ask_editor_focused(window, cx)))
         });
@@ -551,7 +556,8 @@ impl Panel {
                             .ask_card
                             .as_ref()
                             .is_some_and(|card| {
-                                !card.keys_released
+                                card.kind.is_question()
+                                    && !card.keys_released
                                     && (panel.input.read(cx).is_focused(window)
                                         || (card.submitting()
                                             && panel.ask_editor_focused(window, cx)))
@@ -573,6 +579,7 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
+        self.sync_approval_group(window, cx);
         self.hand_keyboard_to_ask_card(window, cx);
         let overlays = [
             self.render_side_question_card(window, cx),
@@ -606,9 +613,14 @@ impl Panel {
             .children(self.render_jarvis_pill(cx))
             .children(self.render_voice_pending())
             .child(self.render_composer(window, cx))
-            .when(!docked || self.ask_card.is_none(), |el| {
-                el.child(startup::input_marker(bounds))
-            })
+            .when(
+                !docked
+                    || self
+                        .ask_card
+                        .as_ref()
+                        .is_none_or(|card| card.kind.is_human_approval()),
+                |el| el.child(startup::input_marker(bounds)),
+            )
             // Keep both popover inputs and results out of the measured dock.
             .children(overlays.into_iter().flatten().map(|overlay| {
                 gpui::deferred(
