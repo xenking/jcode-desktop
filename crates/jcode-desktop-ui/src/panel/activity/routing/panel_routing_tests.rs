@@ -634,3 +634,43 @@ fn an_opening_gate_takes_the_keyboard_so_keys_answer_without_a_click(
         "Enter answers the focused switch with no prior click"
     );
 }
+
+/// A local session already leads the model chip with the serving account's
+/// icon. An idle pill that only repeats the account's name adds nothing; the
+/// icon opens the routing panel instead.
+#[gpui::test]
+fn a_local_session_has_no_idle_serving_account_pill(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _commands) = panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &event(serde_json::json!({
+                "ev": "runtime_info", "session_id": "session-a",
+                "provider": "Anthropic", "model": "claude-opus-4-8",
+                "account_label": "claude-otter", "auth_method": "oauth",
+                "routes": [
+                    {
+                        "account": "claude:claude-otter", "icon": "🦦",
+                        "model": "claude-opus-4-8", "provider": "Anthropic",
+                        "api_method": "claude-oauth@claude-otter", "available": true
+                    },
+                    {
+                        "account": "claude:claude-fox", "icon": "🦊",
+                        "model": "claude-opus-4-8", "provider": "Anthropic",
+                        "api_method": "claude-oauth@claude-fox", "available": true
+                    }
+                ],
+            })),
+            cx,
+        );
+        assert!(panel.routing_chip.is_none(), "nothing to report");
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("panel-model-account-icon").is_some(),
+        "the serving account's icon leads the model chip"
+    );
+    assert!(
+        vcx.debug_bounds("composer-serving-account").is_none(),
+        "no idle pill repeating the icon"
+    );
+}

@@ -17,6 +17,10 @@ the name marks warnings (`⚠3` for three). With one account, or with several an
 nothing to report, there is no pill: the model chip already leads with the serving
 account's icon.
 
+A session running on another machine (paired, SSH or cloud) is the exception:
+that machine's accounts are not in this machine's routing view, so the model chip
+has no account icon to carry and the pill keeps the account's name visible.
+
 Click the pill to open the popover above the composer. It has at most three
 lines: where the session runs, one plain reason when a move happened (otherwise
 the first warning), and **Manage accounts**, which opens the accounts page. There
