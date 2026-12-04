@@ -481,7 +481,7 @@ def main():
                         "openrig", "openrig-inspector", "image-ordinals", "image-ordinals-resolved",
                         "tool-cards", "tool-cards-details", "file-mentions", "external-dm", "external-dm-clean",
                         "btw-normal", "btw-clean", "btw-clean-expanded", "todos-swarm", "egress-wait",
-                        "errors", "ask-single", "ask-live", "ask-form", "ask-mcp", "ask-mcp-long",
+                        "errors", "ask-single", "ask-live", "ask-form", "ask-mcp", "ask-mcp-long", "ask-mcp-group",
                      ))
                     and not any(value for key, value in vars(args).items() if key.endswith("_interact"))
                     and not (args.record or args.focus_panel is not None or args.scroll_up or args.selection_drag))
