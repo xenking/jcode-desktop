@@ -83,12 +83,11 @@ fn five_grouped_approvals_accept_mixed_and_bulk_hotkeys(cx: &mut gpui::TestAppCo
             .iter()
             .any(|cmd| matches!(cmd, Command::AskResponse { .. }))
     );
-    assert!(
-        submissions
-            .iter()
-            .any(|cmd| format!("{cmd:?}").contains("123")),
-        "{submissions:?}"
-    );
+    assert!(submissions.iter().any(|cmd| match cmd {
+        Command::Send { content, .. } => content == "123",
+        Command::QueuePrompt { prompt, .. } => prompt.content == "123",
+        _ => false,
+    }));
     assert!(vcx.debug_bounds("approval-group").is_some());
 
     vcx.simulate_click(
