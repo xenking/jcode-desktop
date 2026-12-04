@@ -39,6 +39,17 @@ fn panel_with_bridge(cx: &mut gpui::TestAppContext) -> Harness<'_> {
     (panel, vcx, commands)
 }
 
+/// A panel whose session belongs to a paired machine. Its runtime is that
+/// machine, so this desktop's routing view says nothing about it.
+fn paired_panel_with_bridge(cx: &mut gpui::TestAppContext) -> Harness<'_> {
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let session_id =
+        crate::harness::remote_session_id("paired:0123456789abcdef0123456789abcdef", "session-a");
+    let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new(session_id, None, None, bridge, cx));
+    vcx.run_until_parked();
+    (panel, vcx, commands)
+}
+
 fn focus_panel(panel: &gpui::Entity<Panel>, vcx: &mut gpui::VisualTestContext) {
     vcx.update(|window, cx| {
         let focus = panel.read(cx).focus_handle.clone();
@@ -750,6 +761,68 @@ fn the_model_chips_account_icon_opens_the_routing_panel(cx: &mut gpui::TestAppCo
     assert!(
         panel.read_with(vcx, |panel, _| panel.picker_search.is_none()),
         "the model picker stays closed"
+    );
+}
+
+/// A paired session is served by the other machine: the icon stays part of
+/// the model chip, and no pin or auto-switch control from this machine shows.
+#[gpui::test]
+fn a_paired_session_keeps_the_local_routing_controls_out(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _commands) = paired_panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.set_routing_view(Some(super::popover_tests::two_account_view()), cx);
+        panel.apply(
+            &event(serde_json::json!({
+                "ev": "runtime_info", "session_id": "session-a",
+                "provider": "Anthropic", "model": "claude-opus-4-8",
+                "account_label": "claude-fox", "auth_method": "oauth",
+                "routes": [
+                    {
+                        "account": "claude:claude-otter", "icon": "🦦",
+                        "model": "claude-opus-4-8", "provider": "Anthropic",
+                        "api_method": "claude-oauth@claude-otter", "available": true,
+                        "detail": ""
+                    },
+                    {
+                        "account": "claude:claude-fox", "icon": "🦊",
+                        "model": "claude-opus-4-8", "provider": "Anthropic",
+                        "api_method": "claude-oauth@claude-fox", "available": true,
+                        "detail": ""
+                    }
+                ],
+            })),
+            cx,
+        );
+        panel.apply(
+            &event(serde_json::json!({
+                "ev": "routing_decision", "session_id": "session-a",
+                "account": "claude:claude-fox", "reason": "priority 1",
+                "warnings": [], "pending": null,
+            })),
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    let icon = vcx
+        .debug_bounds("panel-model-account-icon")
+        .expect("the serving account's icon still leads the model chip");
+    vcx.simulate_click(icon.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    for control in [
+        "routing-panel",
+        "routing-panel-controls",
+        "routing-panel-choice-0",
+        "routing-panel-choice-1",
+        "routing-panel-auto",
+    ] {
+        assert!(
+            vcx.debug_bounds(control).is_none(),
+            "{control} belongs to this machine and must not appear on a paired session"
+        );
+    }
+    assert!(
+        panel.read_with(vcx, |panel, _| panel.picker_search.is_some()),
+        "the icon is decoration, so the click falls through to the model picker"
     );
 }
 

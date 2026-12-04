@@ -412,8 +412,10 @@ impl Panel {
             .children(account_icon.map(|icon| {
                 // The serving account's icon is the routing entry point: it
                 // opens the routing panel and carries any pending alert, but
-                // only on a runtime that reports routing at all.
-                let routing = self.routing_view.is_some() || self.routing_chip.is_some();
+                // only on a runtime that reports routing at all, and only for
+                // a session this machine serves.
+                let routing = self.owns_local_routing()
+                    && (self.routing_view.is_some() || self.routing_chip.is_some());
                 let alert = self
                     .routing_chip
                     .as_ref()
