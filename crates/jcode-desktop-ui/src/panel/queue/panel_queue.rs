@@ -2075,7 +2075,7 @@ impl Panel {
                 .px_3()
                 .py_2()
                 .rounded_md()
-                .bg(Kit::surface(theme))
+                .bg(card::Kit::surface(theme))
                 .text_color(theme.TEXT)
                 .child(div().min_w_0().child(hold.message()))
                 .when(hold.cancellable, |banner| {
