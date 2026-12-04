@@ -273,6 +273,73 @@ pub fn spawn_inert() -> Bridge {
     Bridge::new(update_rx, command_tx)
 }
 
+/// Stands in for a session host's file reference service. It answers
+/// `ResolveFileReferences` and `OpenFileReference` for text files under one
+/// directory and drops every other command. Tests call [`FileHost::serve`]
+/// between UI frames, so replies never depend on thread timing.
+#[cfg(any(test, feature = "test-support"))]
+pub struct FileHost {
+    root: std::path::PathBuf,
+    commands: std::sync::mpsc::Receiver<Command>,
+}
+
+/// A bridge backed by a [`FileHost`] rooted at `root`.
+#[cfg(any(test, feature = "test-support"))]
+pub fn spawn_file_host(root: &std::path::Path) -> (Bridge, FileHost) {
+    let (bridge, commands) = spawn_recording();
+    let root = root.canonicalize().expect("file host root exists");
+    (bridge, FileHost { root, commands })
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl FileHost {
+    /// Answer every queued command. Returns how many were answered.
+    pub fn serve(&self) -> usize {
+        use jcode_sdk::api::{FileReferenceKind, FileReferencePreview, FileReferenceResolution};
+        let mut served = 0;
+        while let Ok(command) = self.commands.try_recv() {
+            match command {
+                Command::ResolveFileReferences {
+                    references, reply, ..
+                } => {
+                    let answers = references
+                        .iter()
+                        .map(|reference| {
+                            let (name, line) = match reference.rsplit_once(':') {
+                                Some((name, line)) if line.parse::<usize>().is_ok() => {
+                                    (name, line.parse().ok())
+                                }
+                                _ => (reference.as_str(), None),
+                            };
+                            match self.root.join(name).canonicalize() {
+                                Ok(path) if path.starts_with(&self.root) && path.is_file() => {
+                                    FileReferenceResolution::Found {
+                                        path: path.to_string_lossy().into_owned(),
+                                        kind: FileReferenceKind::Text,
+                                        line,
+                                    }
+                                }
+                                _ => FileReferenceResolution::Missing,
+                            }
+                        })
+                        .collect();
+                    let _ = reply.try_send(Ok(answers));
+                    served += 1;
+                }
+                Command::OpenFileReference { path, reply, .. } => {
+                    let preview = std::fs::read_to_string(&path)
+                        .map(|content| FileReferencePreview::Text { content })
+                        .map_err(|error| error.to_string());
+                    let _ = reply.try_send(preview);
+                    served += 1;
+                }
+                _ => {}
+            }
+        }
+        served
+    }
+}
+
 /// A runtime-free bridge whose commands can be asserted by UI acceptance tests.
 #[cfg(any(test, feature = "test-support"))]
 pub fn spawn_recording() -> (Bridge, std::sync::mpsc::Receiver<Command>) {

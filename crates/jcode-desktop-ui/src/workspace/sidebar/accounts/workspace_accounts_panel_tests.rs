@@ -159,6 +159,16 @@ fn context_file_chip_opens_the_markdown_preview(cx: &mut gpui::TestAppContext) {
     assert!(vcx.debug_bounds("markdown-file-preview").is_some());
 }
 
+/// Run the UI until it is idle, answering the session host between frames.
+fn settle(vcx: &mut gpui::VisualTestContext, host: &harness::FileHost) {
+    loop {
+        vcx.run_until_parked();
+        if host.serve() == 0 {
+            break;
+        }
+    }
+}
+
 #[gpui::test]
 fn transcript_file_mentions_open_native_previews(cx: &mut gpui::TestAppContext) {
     let directory = tempfile::tempdir().unwrap();
@@ -169,6 +179,7 @@ fn transcript_file_mentions_open_native_previews(cx: &mut gpui::TestAppContext) 
     }
     std::fs::write(base.join("notes.txt"), "Text preview\n").unwrap();
     cx.update(crate::bind_workspace_keys);
+    let (bridge, host) = harness::spawn_file_host(&base);
 
     for (item, selector, path, preview) in [
         (
@@ -211,6 +222,7 @@ fn transcript_file_mentions_open_native_previews(cx: &mut gpui::TestAppContext) 
     ] {
         let (workspace, vcx) = cx.add_window_view(|_, cx| {
             let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
+            workspace.set_test_bridge(bridge.clone());
             workspace.push_test_panel("source", cx);
             workspace
         });
@@ -222,14 +234,14 @@ fn transcript_file_mentions_open_native_previews(cx: &mut gpui::TestAppContext) 
             panel.items.push(item);
             cx.notify();
         });
-        vcx.run_until_parked();
+        settle(vcx, &host);
         if let Some(summary) = vcx.debug_bounds("agent-message-summary") {
             vcx.simulate_click(summary.center(), Default::default());
-            vcx.run_until_parked();
+            settle(vcx, &host);
         }
         if let Some(tool) = vcx.debug_bounds("tool-header") {
             vcx.simulate_click(tool.center(), Default::default());
-            vcx.run_until_parked();
+            settle(vcx, &host);
             assert!(vcx.debug_bounds("user-response-card").is_some());
         }
         assert!(vcx.debug_bounds("markdown-link:docs/missing.md").is_none());
@@ -264,14 +276,14 @@ fn transcript_file_mentions_open_native_previews(cx: &mut gpui::TestAppContext) 
             assert!(!has_underline(vcx));
         }
         vcx.simulate_click(pointer, Default::default());
-        vcx.run_until_parked();
+        settle(vcx, &host);
         workspace.update(vcx, |w, cx| {
             let row = w.active_row;
             w.camera_x[row] = w.camera_target[row];
             w.camera_started[row] = None;
             cx.notify();
         });
-        vcx.run_until_parked();
+        settle(vcx, &host);
         workspace.read_with(vcx, |w, cx| {
             assert_eq!(
                 w.slots[w.active].panel.session_id(cx),
@@ -279,6 +291,59 @@ fn transcript_file_mentions_open_native_previews(cx: &mut gpui::TestAppContext) 
             );
         });
         assert!(vcx.debug_bounds(preview).is_some(), "{preview}");
+    }
+}
+
+#[gpui::test]
+fn remote_session_file_mentions_open_host_previews(cx: &mut gpui::TestAppContext) {
+    let directory = tempfile::tempdir().unwrap();
+    let base = directory.path().canonicalize().unwrap();
+    std::fs::create_dir(base.join("docs")).unwrap();
+    std::fs::write(base.join("docs/report.md"), "# Report\n").unwrap();
+    std::fs::write(base.join("notes.txt"), "Text preview\n").unwrap();
+    cx.update(crate::bind_workspace_keys);
+    let (bridge, host) = harness::spawn_file_host(&base);
+
+    for (mention, selector, line) in [
+        ("`docs/report.md`", "markdown-link:docs/report.md", None),
+        ("`notes.txt:12`", "markdown-link:notes.txt:12", Some(12)),
+    ] {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
+            workspace.set_test_bridge(bridge.clone());
+            workspace.push_test_panel("ssh://work/session%2Fone", cx);
+            workspace
+        });
+        vcx.update(|_, cx| cx.set_reduce_motion(true));
+        vcx.simulate_resize(gpui::size(px(1200.), px(800.)));
+        let source = workspace.read_with(vcx, |w, _| w.slots[0].panel.clone());
+        source.update(vcx, |panel, cx| {
+            panel.working_dir = Some(base.display().to_string());
+            panel.items.push(crate::panel::Item::Assistant(mention.into()));
+            cx.notify();
+        });
+        settle(vcx, &host);
+        let bounds = vcx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("expected a rendered {selector}"));
+        vcx.simulate_click(
+            gpui::point(bounds.left() + px(28.), bounds.center().y),
+            Default::default(),
+        );
+        settle(vcx, &host);
+        workspace.update(vcx, |w, cx| {
+            let row = w.active_row;
+            w.camera_x[row] = w.camera_target[row];
+            w.camera_started[row] = None;
+            cx.notify();
+        });
+        settle(vcx, &host);
+        workspace.read_with(vcx, |w, cx| {
+            let id = w.slots[w.active].panel.session_id(cx);
+            assert!(id.starts_with("remote-file://"), "{id}");
+            assert_eq!(id.contains("\"line\":12"), line.is_some(), "{id}");
+        });
+        assert!(vcx.debug_bounds("markdown-file-preview").is_some());
     }
 }
 
@@ -311,8 +376,10 @@ fn markdown_file_preview_opens_chat_report_and_follows_relative_links(
     std::fs::write(base.join("chart.png"), png).unwrap();
 
     cx.update(crate::bind_workspace_keys);
+    let (bridge, host) = harness::spawn_file_host(&base);
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
+        workspace.set_test_bridge(bridge);
         workspace.push_test_panel("source", cx);
         workspace
     });
@@ -326,23 +393,24 @@ fn markdown_file_preview_opens_chat_report_and_follows_relative_links(
         ));
         cx.notify();
     });
-    vcx.run_until_parked();
+    settle(vcx, &host);
     let click_link = |vcx: &mut gpui::VisualTestContext, selector: &'static str| {
         let bounds = vcx.debug_bounds(selector).unwrap();
         vcx.simulate_click(
             gpui::point(bounds.left() + px(28.), bounds.center().y),
             gpui::Modifiers::default(),
         );
-        vcx.run_until_parked();
+        settle(vcx, &host);
         workspace.update(vcx, |w, cx| {
             let row = w.active_row;
             w.camera_x[row] = w.camera_target[row];
             w.camera_started[row] = None;
             cx.notify();
         });
-        vcx.run_until_parked();
+        settle(vcx, &host);
     };
-    click_link(vcx, "markdown-link:report.md");
+    // A verified link is queried by its visible label, not by its destination.
+    click_link(vcx, "markdown-link:Open report");
     workspace.read_with(vcx, |w, cx| {
         assert_eq!(
             w.slots[w.active].panel.session_id(cx),
