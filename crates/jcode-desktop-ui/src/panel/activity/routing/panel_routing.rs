@@ -729,7 +729,16 @@ impl Panel {
             {
                 return None;
             }
-            let account = self.account_label.as_deref()?.trim();
+            // The other machine's decision names the account when its daemon
+            // sent one, so a move it made stays accurate here; otherwise the
+            // runtime's own label. No icon reaches this branch, so the name
+            // is all the text needs.
+            let account = self
+                .routing_chip
+                .as_ref()
+                .map(RoutingChip::account_text)
+                .or_else(|| self.account_label.clone())?;
+            let account = account.trim();
             return (!account.is_empty()).then(|| {
                 super::chrome::composer_pill("composer-serving-account")
                     .cursor_default()
