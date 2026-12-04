@@ -16,7 +16,7 @@
  "route_api_method": "claude-oauth@claude-otter",
  "reasoning_effort": "swarm",
  "is_canary": false,
- "working_dir": "/Users/xenking",
+ "working_dir": "/Users/dev",
  "short_name": "microbe",
  "status": "Active",
  "last_pid": 999999,
