@@ -1003,6 +1003,48 @@ fn queued_images_and_files_survive_a_save_byte_for_byte(cx: &mut gpui::TestAppCo
 }
 
 #[gpui::test]
+fn editing_queued_prose_keeps_pastes_positioned(cx: &mut gpui::TestAppContext) {
+    use jcode_sdk::api::{Attachment, QueuedPromptMode};
+    let mut prompt = editing_test_prompt(
+        "p1",
+        "First [#paste 1] second [#paste 2] last",
+        QueuedPromptMode::Queue,
+    );
+    prompt.attachments = vec![
+        Attachment::PastedText {
+            text: "const x = 1;\r\n".into(),
+            anchor: Some(1),
+        },
+        Attachment::PastedText {
+            text: "# Heading\n- Item".into(),
+            anchor: Some(2),
+        },
+    ];
+    let expected = prompt.clone();
+    let (panel, vcx, commands) = queue_edit_panel(cx, vec![prompt]);
+    let edit = vcx.debug_bounds("remote-queue-edit-0").unwrap().center();
+    vcx.simulate_click(edit, Default::default());
+    vcx.run_until_parked();
+    let input = edit_input(&panel, vcx);
+    let shown = input.read_with(vcx, |input, _| input.content.to_string());
+    assert_eq!(
+        shown,
+        "First [Paste #1, 2 lines] second [Paste #2, 2 lines] last"
+    );
+    vcx.simulate_keystrokes("end");
+    vcx.simulate_input("!");
+    vcx.simulate_keystrokes("enter");
+    assert!(
+        drain_commands(&commands)
+            .into_iter()
+            .any(|command| matches!(
+                command, Command::EditQueuedPrompt { content, attachments, .. }
+                if content == expected.content.clone() + "!" && attachments == expected.attachments
+            ))
+    );
+}
+
+#[gpui::test]
 fn removing_an_attachment_chip_drops_only_that_attachment(cx: &mut gpui::TestAppContext) {
     use jcode_sdk::api::{Attachment, QueuedPromptMode};
     let mut prompt = editing_test_prompt("p1", "read these", QueuedPromptMode::Steer);

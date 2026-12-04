@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Send both paste samples from an isolated native Desktop to a fixture model."""
 import argparse
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -68,6 +69,33 @@ class WireRelay(socketserver.BaseRequestHandler):
 class Fixture(VERIFY.Instance):
     relay = None
 
+    def native(self, request):
+        attempts = 4 if request.get("action") == "list" else 1
+        for attempt in range(attempts):
+            try:
+                return super().native(request)
+            except RuntimeError as err:
+                if attempt + 1 == attempts or "UI response timed out" not in str(err):
+                    raise
+
+    def start_desktop(self, env, modes, suffix=""):
+        super().start_desktop({**env, "JCODE_TEST_SESSION": "1"}, modes, suffix)
+
+    def screenshot(self, name, selector=None):
+        try:
+            return super().screenshot(name, selector)
+        except RuntimeError as err:
+            if "UI response timed out" not in str(err):
+                raise
+        path = self.run / name
+
+        def complete_png():
+            data = path.read_bytes() if path.exists() else b""
+            return data if data.endswith(b"IEND\xaeB`\x82") else None
+
+        png = self.runtime_wait(complete_png, f"in-flight capture {name}")
+        return {"path": str(path), "sha256": hashlib.sha256(png).hexdigest(), "bytes": len(png)}
+
     def start_background_runtime(self, env):
         super().start_background_runtime(env)
         wire = self.profile / "jcode/wire.sock"
@@ -82,23 +110,26 @@ class Fixture(VERIFY.Instance):
     def press(self, key):
         return self.drive("press_key", {"key": f"fixture:{key}"})
 
-    def exercise(self, baseline):
-        def panel():
-            return self.drive("state")["panel"]
+    def panel(self):
+        return self.drive("state")["panel"]
 
-        self.runtime_wait(lambda: not panel()["status"].startswith("lost:"), "attached Desktop")
+    def compose(self, baseline):
         self.drive("focus")
         self.drive("set_composer", {"text": PROSE})
         self.press(f"paste-text:{JS}")
         for key in ("space", "n", "e", "w", "space"):
             self.press(f"type-character:{key}")
         self.press(f"paste-text:{MARKDOWN}")
-        draft = panel()["composer"]
+        draft = self.panel()["composer"]
         if baseline:
             assert "[Pasted text, 15 lines]" in draft and "[Pasted text, 150 lines]" in draft, draft
         else:
             assert draft == PROSE + "[Paste #1, 15 lines]" + BETWEEN + "[Paste #2, 150 lines]", draft
-        proof = {"composer": self.screenshot("paste-composer.png")}
+        return self.screenshot("paste-composer.png")
+
+    def exercise(self, baseline):
+        self.runtime_wait(lambda: not self.panel()["status"].startswith("lost:"), "attached Desktop")
+        proof = {"composer": self.compose(baseline)}
         self.press("enter")
         wire = self.runtime_wait(lambda: next(iter(ndjson(self.relay.wire)), None), "Desktop send frame")
         requests = self.run / "fake-requests.jsonl"
@@ -129,15 +160,15 @@ class Fixture(VERIFY.Instance):
 
         user = self.runtime_wait(persisted_user, "persisted user attachment history")
         assert user["content"] == compact and user["attachments"] == attachments, user
-        items = panel()["loaded_transcript_items"]
+        items = self.panel()["loaded_transcript_items"]
         row = next(i for i, item in enumerate(items)
                    if isinstance(item.get("User"), dict) and item["User"]["text"] == compact)
         assert items[row]["User"]["pastes"] == [{"text": a["text"], "anchor": a["anchor"]}
                                                 for a in attachments]
-        assert panel()["expanded_paste"] is None
+        assert self.panel()["expanded_paste"] is None
         proof["collapsed"] = self.screenshot("paste-sent-collapsed.png")
         self.drive("click", {"selector": f"sent-paste-{row}-1"})
-        assert panel()["expanded_paste"] == [row, 1]
+        assert self.panel()["expanded_paste"] == [row, 1]
         proof["expanded"] = self.screenshot("paste-sent-expanded.png")
         return {**proof, "wire": "paste-wire.jsonl", "model": "paste-model-visible.txt",
                 "history_exact": True, "attachment_lines": [15, 150]}
@@ -146,11 +177,14 @@ class Fixture(VERIFY.Instance):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--desktop", type=Path, required=True)
-    parser.add_argument("--jcode", type=Path, required=True)
+    parser.add_argument("--jcode", type=Path)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--expect-baseline", action="store_true",
                         help="use a base Desktop with only the private paste fixture hook backported")
+    parser.add_argument("--composer-only", action="store_true", help="capture the draft without a daemon")
     args = parser.parse_args()
+    if not args.composer_only and args.jcode is None:
+        parser.error("--jcode is required for the full journey")
     VERIFY.require_safe_host()
     evidence = args.evidence.resolve()
     evidence.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -162,13 +196,16 @@ def main():
         owner.chmod(0o600)
         (scratch / "control").mkdir(mode=0o700)
         manifest = {"schema": VERIFY.SCHEMA, "evidence": str(evidence), "phase": "starting",
-                    "scratch": str(scratch), "token": token, "fixture": "swarm-dm",
+                    "scratch": str(scratch), "token": token,
+                    "fixture": "empty" if args.composer_only else "swarm-dm",
                     "binary": str(args.desktop.resolve(strict=True)),
-                    "jcode_bin": str(args.jcode.resolve(strict=True)), "sources": VERIFY.source_identity()}
+                    "jcode_bin": str(args.jcode.resolve(strict=True)) if args.jcode else None,
+                    "sources": VERIFY.source_identity()}
         fixture = Fixture(evidence, manifest)
         try:
             fixture.start()
-            proof = fixture.exercise(args.expect_baseline)
+            proof = ({"composer": fixture.compose(args.expect_baseline)} if args.composer_only
+                     else fixture.exercise(args.expect_baseline))
             VERIFY.save(evidence / "paste-proof.json", proof)
             print(json.dumps(proof))
         finally:
