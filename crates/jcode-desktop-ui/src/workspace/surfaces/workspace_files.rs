@@ -92,6 +92,7 @@ impl Workspace {
         Some(crate::ui_actions::RemoteFileSource {
             session_id: session_id.to_owned(),
             root: PathBuf::from(panel.profile().working_dir(cx)?),
+            reference: None,
         })
     }
     pub(super) fn files_width(&self, viewport: f32) -> f32 {

@@ -55,6 +55,44 @@ pub(super) fn run(updates: UpdateSender, commands: Receiver<Command>, internal: 
     drop(local_lifetime);
 }
 
+fn spawn_file_reference_request<T: Send + 'static>(
+    transports: transport::RemoteTransports,
+    session_id: String,
+    reply: async_channel::Sender<Result<T, String>>,
+    request: impl FnOnce(&jcode_sdk::JcodeClient, &str) -> jcode_sdk::Result<T> + Send + 'static,
+) {
+    let _ = std::thread::Builder::new()
+        .name("jcode-file-reference".into())
+        .spawn(move || {
+            let result = (|| {
+                let address = remote::SessionAddress::parse(&session_id)?;
+                let client = match &address.host {
+                    Some(host) => transports.connect(host),
+                    None => connect("file-reference"),
+                }
+                .map_err(|_| {
+                    "The session host is unavailable. Reconnect and try again.".to_owned()
+                })?;
+                if !client.supports(jcode_sdk::api::FILE_REFERENCES_CAPABILITY) {
+                    return Err(
+                        "The session host needs an update to verify file references.".to_owned(),
+                    );
+                }
+                let id = &address.session_id;
+                client.attach_session(id).map_err(|_| {
+                    "The session is unavailable. Reopen it and try again.".to_owned()
+                })?;
+                let result = request(&client, id).map_err(|error| match error.kind {
+                    jcode_sdk::ErrorKind::Harness(_) => error.message,
+                    _ => "Could not reach the session host. Reconnect and try again.".to_owned(),
+                });
+                let _ = client.detach_session(id);
+                result
+            })();
+            let _ = reply.try_send(result);
+        });
+}
+
 pub(super) fn run_with_transports(
     updates: UpdateSender,
     commands: Receiver<Command>,
@@ -764,6 +802,30 @@ pub(super) fn run_with_transports(
                         })();
                         let _ = reply.try_send(result);
                     });
+            }
+            Command::ResolveFileReferences {
+                session_id,
+                references,
+                reply,
+            } => {
+                spawn_file_reference_request(
+                    transports.clone(),
+                    session_id,
+                    reply,
+                    move |client, id| client.resolve_file_references(id, references),
+                );
+            }
+            Command::OpenFileReference {
+                session_id,
+                path,
+                reply,
+            } => {
+                spawn_file_reference_request(
+                    transports.clone(),
+                    session_id,
+                    reply,
+                    move |client, id| client.open_file_reference(id, path),
+                );
             }
             Command::ReadContextBreakdown { target, reply } => {
                 if let ContextBreakdownTarget::Session(id)

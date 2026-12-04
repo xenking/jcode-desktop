@@ -1,7 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-
-use crate::probe_cache::ProbeCache;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkTarget {
@@ -31,93 +28,33 @@ pub fn resolve(base_dir: &Path, destination: &str) -> Option<LinkTarget> {
             if prefix.eq_ignore_ascii_case("file") {
                 return resolve_file_url(base_dir, &destination[colon + 1..]);
             }
-            return None;
+            if !destination[colon + 1..]
+                .split('#')
+                .next()
+                .is_some_and(|line| {
+                    !line.is_empty() && line.bytes().all(|byte| byte.is_ascii_digit())
+                })
+            {
+                return None;
+            }
         }
     }
 
     resolve_local(base_dir, destination, is_drive_path(destination))
 }
 
-/// Which transcript path mentions name an existing file.
-///
-/// Render only reads answers already in memory. A mention nobody has checked
-/// yet counts as plain text. [`Self::take_queued`] hands the unchecked paths to
-/// a background task, and [`Self::fill`] records what it found.
-pub struct FileReferenceCache {
-    files: ProbeCache<PathBuf, bool>,
-}
-
-impl Default for FileReferenceCache {
-    fn default() -> Self {
-        Self {
-            files: ProbeCache::new(Duration::from_secs(5), 2048),
-        }
-    }
-}
-
-impl FileReferenceCache {
-    /// Transcript paths are literal filenames, not URL-encoded destinations.
-    pub fn resolve(&mut self, base_dir: &Path, mention: &str) -> Option<PathBuf> {
-        let path = reference_path(base_dir, mention, crate::platform_dirs::home_dir)?;
-        (self.files.get(&path) == Some(&true)).then_some(path)
-    }
-
-    /// Paths that still need a probe. Call [`Self::probe`] for each off the
-    /// UI thread, then [`Self::fill`] with the answer.
-    pub fn take_queued(&mut self) -> Vec<PathBuf> {
-        self.files.take_queued()
-    }
-
-    /// Whether `path` is a file. Blocks on the disk, so never call it from render.
-    pub fn probe(path: &Path) -> bool {
-        crate::fs_probe::off_main(|| crate::fs_probe::is_file(path))
-    }
-
-    /// Record a probe result. Returns whether any mention renders differently.
-    pub fn fill(&mut self, path: PathBuf, exists: bool) -> bool {
-        self.files.fill(path, exists)
-    }
-}
-
-pub fn remote_reference_path(base_dir: &Path, mention: &str) -> Option<PathBuf> {
-    reference_path(base_dir, mention, || None)
-}
-
-#[cfg(test)]
-#[test]
-fn remote_references_do_not_require_a_local_file() {
-    let base = Path::new("/remote/project");
-    assert_eq!(
-        remote_reference_path(base, "src/missing.rs:12"),
-        Some(base.join("src/missing.rs"))
-    );
-    assert_eq!(remote_reference_path(base, "~/private.txt"), None);
-    assert_eq!(remote_reference_path(base, "https://example.com"), None);
-}
-
-fn reference_path(
-    base_dir: &Path,
-    mention: &str,
-    home_dir: impl FnOnce() -> Option<PathBuf>,
-) -> Option<PathBuf> {
+/// Syntactic filter only. The session host, not the renderer, checks the path.
+pub fn is_file_mention(mention: &str) -> bool {
     let path = mention
         .rsplit_once(':')
         .filter(|(_, line)| !line.is_empty() && line.bytes().all(|b| b.is_ascii_digit()))
         .map_or(mention, |(path, _)| path);
     let file = Path::new(path);
-    let has_separator = path.contains('/') || (cfg!(windows) && path.contains('\\'));
-    if file.file_name().is_none()
-        || path.contains("://")
-        || path.chars().any(char::is_control)
-        || (!has_separator && file.extension().is_none_or(|ext| ext.is_empty()))
-    {
-        return None;
-    }
-    if let Some(path) = path.strip_prefix("~/") {
-        Some(home_dir()?.join(path))
-    } else {
-        Some(base_dir.join(file))
-    }
+    let has_separator = path.contains(['/', '\\']);
+    file.file_name().is_some()
+        && !path.contains("://")
+        && !path.chars().any(char::is_control)
+        && (has_separator || file.extension().is_some_and(|ext| !ext.is_empty()))
 }
 
 fn resolve_file_url(base_dir: &Path, rest: &str) -> Option<LinkTarget> {
@@ -217,54 +154,19 @@ mod tests {
     }
 
     #[test]
-    fn transcript_references_require_existing_files() {
-        let root = tempfile::tempdir().unwrap();
-        let base = root.path();
-        let report = base.join("daily #1%.md");
-        let directory = base.join("docs.md");
-        let extensionless = directory.join("report");
-        std::fs::write(&report, "# Report").unwrap();
-        std::fs::create_dir(&directory).unwrap();
-        std::fs::write(&extensionless, "Report").unwrap();
-        let mut cache = FileReferenceCache::default();
-
-        assert_eq!(cache.resolve(base, "daily #1%.md:12"), None);
-        let queued = cache.take_queued();
-        assert_eq!(queued, vec![report.clone()]);
-        assert!(cache.fill(report.clone(), FileReferenceCache::probe(&report)));
-        let resolve = |cache: &mut FileReferenceCache, base: &Path, mention: &str| {
-            // Unchecked paths render as plain text and queue a probe, like a first frame.
-            cache.resolve(base, mention);
-            for path in cache.take_queued() {
-                let exists = FileReferenceCache::probe(&path);
-                cache.fill(path, exists);
-            }
-            cache.resolve(base, mention)
-        };
-        assert_eq!(
-            resolve(&mut cache, base, "daily #1%.md:12"),
-            Some(report.clone())
-        );
-        assert_eq!(
-            resolve(&mut cache, &directory, report.to_str().unwrap()),
-            Some(report)
-        );
-        assert_eq!(
-            resolve(&mut cache, base, "docs.md/report"),
-            Some(extensionless)
-        );
-        assert_eq!(resolve(&mut cache, &directory, "daily #1%.md"), None);
-        assert_eq!(resolve(&mut cache, base, "missing.md"), None);
-        assert_eq!(resolve(&mut cache, base, "docs.md"), None);
-        assert_eq!(resolve(&mut cache, &directory, "report"), None);
-        assert_eq!(
-            resolve(&mut cache, base, "https://example.com/report.md"),
-            None
-        );
-        assert_eq!(
-            reference_path(&directory, "~/daily #1%.md:12", || Some(base.into())),
-            Some(base.join("daily #1%.md")),
-        );
+    fn transcript_file_mention_filter_never_rewrites_the_destination() {
+        for path in [
+            "daily #1%.md:12",
+            "~/notes.md",
+            "./docs/",
+            "docs/report",
+            "image.png",
+        ] {
+            assert!(is_file_mention(path), "{path}");
+        }
+        for non_path in ["command", "https://example.com/report.md", "one\ntwo.md"] {
+            assert!(!is_file_mention(non_path), "{non_path}");
+        }
     }
 
     #[test]

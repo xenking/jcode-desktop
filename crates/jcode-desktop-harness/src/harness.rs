@@ -128,6 +128,40 @@ impl Bridge {
             .map_err(|_| "The bridge disconnected".to_owned())?
     }
 
+    pub async fn resolve_file_references(
+        &self,
+        session_id: String,
+        references: Vec<String>,
+    ) -> Result<Vec<jcode_sdk::api::FileReferenceResolution>, String> {
+        let (reply, result) = async_channel::bounded(1);
+        self.send(Command::ResolveFileReferences {
+            session_id,
+            references,
+            reply,
+        });
+        result
+            .recv()
+            .await
+            .map_err(|_| "The session host is unavailable".to_owned())?
+    }
+
+    pub async fn open_file_reference(
+        &self,
+        session_id: String,
+        path: String,
+    ) -> Result<jcode_sdk::api::FileReferencePreview, String> {
+        let (reply, result) = async_channel::bounded(1);
+        self.send(Command::OpenFileReference {
+            session_id,
+            path,
+            reply,
+        });
+        result
+            .recv()
+            .await
+            .map_err(|_| "The session host is unavailable".to_owned())?
+    }
+
     pub async fn read_context_breakdown(
         &self,
         target: ContextBreakdownTarget,

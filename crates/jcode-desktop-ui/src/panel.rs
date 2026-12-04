@@ -521,6 +521,7 @@ pub struct Panel {
     image_preview_drag: Option<gpui::Point<gpui::Pixels>>,
     pub focus_handle: FocusHandle,
     transcript_list: ListState,
+    file_references: crate::markdown::TranscriptReferenceCache,
     clean_chat_override: Option<bool>,
     pending_approval: Option<clean_chat::PendingApproval>,
     /// The account serving this session, from the daemon's latest decision.

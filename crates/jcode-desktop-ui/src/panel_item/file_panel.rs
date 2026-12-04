@@ -2,14 +2,17 @@
 //! optional rendered preview. It has no session, composer or transcript.
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
+use base64::Engine;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
-    px,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use jcode_desktop_model::markdown_file::{self, LinkTarget};
+use jcode_sdk::api::FileReferencePreview;
 
 use crate::code_editor::CodeEditor;
 use crate::markdown;
@@ -26,6 +29,85 @@ struct MarkdownFilePreview {
     revision: u64,
 }
 
+enum HostPreview {
+    Document(markdown::FileDocument, Option<String>),
+    Image(Arc<gpui::Image>),
+}
+
+fn code_preview(source: &mut String, text: &str) {
+    for line in text.split_inclusive('\n') {
+        source.push_str("    ");
+        source.push_str(line);
+    }
+}
+
+fn host_preview(
+    preview: Result<FileReferencePreview, String>,
+    markdown: bool,
+    line: Option<usize>,
+) -> HostPreview {
+    let mut heading = None;
+    let source = match preview {
+        Ok(FileReferencePreview::Text { content }) if markdown && line.is_none() => content,
+        Ok(FileReferencePreview::Text { content }) => {
+            let mut source = String::new();
+            if let Some(line) = line.filter(|&line| line > 0) {
+                let offset = if line == 1 {
+                    Some(0)
+                } else {
+                    content
+                        .match_indices('\n')
+                        .nth(line - 2)
+                        .map(|(index, _)| index + 1)
+                };
+                if let Some(offset) = offset {
+                    code_preview(&mut source, &content[..offset]);
+                    let label = format!("Line {line}");
+                    source.push_str(&format!("\n\n## {label}\n\n"));
+                    code_preview(&mut source, &content[offset..]);
+                    heading = Some(label);
+                } else {
+                    source.push_str(&format!("Line {line} is not present in this file.\n\n"));
+                    code_preview(&mut source, &content);
+                }
+            } else {
+                code_preview(&mut source, &content);
+            }
+            source
+        }
+        Ok(FileReferencePreview::Directory { entries, truncated }) => {
+            let mut source = if entries.is_empty() {
+                "No entries to display.\n".to_owned()
+            } else {
+                String::new()
+            };
+            for entry in entries {
+                source.push_str("    ");
+                source.extend(entry.path.chars().filter(|ch| !ch.is_control()));
+                if entry.is_dir {
+                    source.push('/');
+                }
+                source.push('\n');
+            }
+            if truncated {
+                source.push_str("\nThis folder has more entries.\n");
+            }
+            source
+        }
+        Ok(FileReferencePreview::Image { media_type, data }) => {
+            if let Some(format) = gpui::ImageFormat::from_mime_type(&media_type)
+                && let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data)
+            {
+                return HostPreview::Image(crate::image_cache::encoded(format, bytes));
+            }
+            "This image could not be decoded. Copy its path to open it on the session host."
+                .to_owned()
+        }
+        Err(message) => message,
+    };
+    HostPreview::Document(markdown::FileDocument::parse(&source), heading)
+}
+
 pub(crate) struct FilePanel {
     path: PathBuf,
     remote: Option<crate::ui_actions::RemoteFileSource>,
@@ -36,6 +118,7 @@ pub(crate) struct FilePanel {
     editor: Entity<CodeEditor>,
     loaded: bool,
     markdown: Option<MarkdownFilePreview>,
+    image: Option<Arc<gpui::Image>>,
     pending_heading: Option<String>,
     preview_task: Option<Task<()>>,
     badge: Option<&'static str>,
@@ -121,47 +204,52 @@ impl FilePanel {
                 .and_then(|path| path.to_str())
                 .map(str::to_owned);
             cx.spawn(async move |file, cx| {
-                let content = match relative {
-                    Some(path) => {
-                        bridge
+                let line = source
+                    .reference
+                    .as_ref()
+                    .and_then(|reference| reference.line);
+                let content = if source.reference.is_some() {
+                    bridge
+                        .open_file_reference(
+                            source.session_id,
+                            requested.to_string_lossy().into_owned(),
+                        )
+                        .await
+                } else {
+                    match relative {
+                        Some(path) => bridge
                             .read_file(
                                 source.session_id,
                                 source.root.to_string_lossy().into_owned(),
                                 path,
                             )
                             .await
+                            .map(|content| FileReferencePreview::Text { content })
+                            .map_err(|error| format!("Could not open remote file: {error}")),
+                        None => Err("File is outside the session working directory".to_owned()),
                     }
-                    None => Err("File is outside the session working directory".to_owned()),
                 };
-                let document = cx
+                let preview = cx
                     .background_executor()
-                    .spawn(async move {
-                        match content {
-                            Ok(content) if is_markdown => markdown::FileDocument::parse(&content),
-                            Ok(content) => {
-                                let mut source = String::with_capacity(content.len());
-                                for line in content.split_inclusive('\n') {
-                                    source.push_str("    ");
-                                    source.push_str(line);
-                                }
-                                markdown::FileDocument::parse(&source)
-                            }
-                            Err(error) => markdown::FileDocument::parse(&format!(
-                                "Could not open remote file: {error}"
-                            )),
-                        }
-                    })
+                    .spawn(async move { host_preview(content, is_markdown, line) })
                     .await;
                 let _ = file.update(cx, |file, cx| {
                     file.loaded = true;
-                    file.markdown = Some(MarkdownFilePreview {
-                        visible: true,
-                        scroll: ScrollHandle::new(),
-                        document,
-                        revision: 0,
-                    });
-                    if let Some(fragment) = file.pending_heading.take() {
-                        file.show_heading(&fragment, cx);
+                    match preview {
+                        HostPreview::Image(image) => file.image = Some(image),
+                        HostPreview::Document(document, line_heading) => {
+                            file.markdown = Some(MarkdownFilePreview {
+                                visible: true,
+                                scroll: ScrollHandle::new(),
+                                document,
+                                revision: 0,
+                            });
+                            if let Some(fragment) =
+                                line_heading.or_else(|| file.pending_heading.take())
+                            {
+                                file.show_heading(&fragment, cx);
+                            }
+                        }
                     }
                     cx.notify();
                 });
@@ -216,6 +304,7 @@ impl FilePanel {
             editor,
             loaded: false,
             markdown: None,
+            image: None,
             pending_heading: None,
             preview_task: None,
             badge: None,
@@ -435,12 +524,23 @@ impl Render for FilePanel {
         let _render_scope = crate::render_stats::scope("FilePanel");
         let path = self.path.display().to_string();
         let preview = self.markdown.as_ref().filter(|preview| preview.visible);
-        let body = if let Some(preview) = preview {
+        let body = if let Some(image) = &self.image {
+            div()
+                .flex_1()
+                .min_h_0()
+                .p_3()
+                .child(
+                    gpui::img(crate::image_cache::source(image.clone()))
+                        .size_full()
+                        .object_fit(gpui::ObjectFit::Contain),
+                )
+                .into_any_element()
+        } else if let Some(preview) = preview {
             self.render_markdown(preview, window, cx)
         } else if self.remote.is_some() {
             div()
                 .flex_1()
-                .child("Loading remote file…")
+                .child("Loading file from the session host…")
                 .into_any_element()
         } else {
             div()
@@ -548,6 +648,7 @@ mod remote_tests {
         let source = crate::ui_actions::RemoteFileSource {
             session_id: "ssh://work/session%2Fone".into(),
             root: PathBuf::from("/work/project"),
+            reference: None,
         };
         let path = PathBuf::from("/work/project/docs/note.md");
         let (restored_path, restored_source) =

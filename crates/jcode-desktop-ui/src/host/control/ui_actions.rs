@@ -23,6 +23,13 @@ pub(crate) struct OpenDocumentFile {
 pub(crate) struct RemoteFileSource {
     pub session_id: String,
     pub root: std::path::PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<FileReferenceView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct FileReferenceView {
+    pub line: Option<usize>,
 }
 
 /// Route Desktop-local slash commands to the workspace containing the source.

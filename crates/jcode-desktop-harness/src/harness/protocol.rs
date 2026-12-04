@@ -596,6 +596,16 @@ pub enum Command {
         path: String,
         reply: async_channel::Sender<Result<String, String>>,
     },
+    ResolveFileReferences {
+        session_id: String,
+        references: Vec<String>,
+        reply: async_channel::Sender<Result<Vec<jcode_sdk::api::FileReferenceResolution>, String>>,
+    },
+    OpenFileReference {
+        session_id: String,
+        path: String,
+        reply: async_channel::Sender<Result<jcode_sdk::api::FileReferencePreview, String>>,
+    },
     ReadContextBreakdown {
         target: ContextBreakdownTarget,
         reply: async_channel::Sender<ContextInspection>,

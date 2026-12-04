@@ -495,73 +495,42 @@ pub(super) struct Inline {
 
 pub(super) enum InlineDestination {
     Markdown(String),
-    Mention(PathBuf),
+    Reference {
+        path: String,
+        kind: jcode_sdk::api::FileReferenceKind,
+        line: Option<usize>,
+        fragment: Option<String>,
+    },
 }
 
-pub(super) fn inline_file_mentions(
-    inline: &Inline,
-    base: &Path,
-    remote: bool,
-) -> Vec<(Range<usize>, PathBuf)> {
+pub(super) fn inline_file_mentions(inline: &Inline) -> Vec<(Range<usize>, &str)> {
     let overlaps = |left: &Range<usize>, right: &Range<usize>| {
         left.start < right.end && right.start < left.end
     };
     let linked = |range: &Range<usize>| inline.links.iter().any(|(r, _)| overlaps(r, range));
     let mut mentions = Vec::new();
-    FILE_REFERENCES.with_borrow_mut(|cache| {
-        for range in &inline.code_ranges {
-            if !linked(range)
-                && let Some(path) = if remote {
-                    markdown_file::remote_reference_path(base, &inline.plain[range.clone()])
-                } else {
-                    cache.resolve(base, &inline.plain[range.clone()])
-                }
-            {
-                mentions.push((range.clone(), path));
-            }
+    for range in &inline.code_ranges {
+        let candidate = &inline.plain[range.clone()];
+        if !linked(range) && markdown_file::is_file_mention(candidate) {
+            mentions.push((range.clone(), candidate));
         }
-        let mut offset = 0;
-        for token in inline.plain.split_inclusive(char::is_whitespace) {
-            let right = token
-                .trim_end_matches(|c: char| c.is_whitespace() || ".,;:!?)]}>\"'”’»".contains(c));
-            let candidate = right.trim_start_matches(|c| "([{<\"'“‘«".contains(c));
-            let range = offset + right.len() - candidate.len()..offset + right.len();
-            offset += token.len();
-            if candidate.contains(['.', '/', '\\'])
-                && !linked(&range)
-                && !inline.code_ranges.iter().any(|r| overlaps(r, &range))
-                && let Some(path) = if remote {
-                    markdown_file::remote_reference_path(base, candidate)
-                } else {
-                    cache.resolve(base, candidate)
-                }
-            {
-                mentions.push((range, path));
-            }
+    }
+    let mut offset = 0;
+    for token in inline.plain.split_inclusive(char::is_whitespace) {
+        let right =
+            token.trim_end_matches(|c: char| c.is_whitespace() || ".,;:!?)]}>\"'”’»".contains(c));
+        let candidate = right.trim_start_matches(|c| "([{<\"'“‘«".contains(c));
+        let range = offset + right.len() - candidate.len()..offset + right.len();
+        offset += token.len();
+        if candidate.contains(['.', '/', '\\'])
+            && markdown_file::is_file_mention(candidate)
+            && !linked(&range)
+            && !inline.code_ranges.iter().any(|r| overlaps(r, &range))
+        {
+            mentions.push((range, candidate));
         }
-    });
+    }
     mentions
-}
-
-/// Check unconfirmed mentions in the background. They render as plain text
-/// until the answer lands, then the windows redraw once if any became links.
-pub(super) fn probe_queued_file_mentions(cx: &gpui::App) {
-    let queued = FILE_REFERENCES.with_borrow_mut(FileReferenceCache::take_queued);
-    crate::background_probe::run(
-        cx,
-        queued,
-        |path| FileReferenceCache::probe(path),
-        |answers, cx| {
-            let changed = FILE_REFERENCES.with_borrow_mut(|cache| {
-                answers.into_iter().fold(false, |changed, (path, exists)| {
-                    cache.fill(path, exists) | changed
-                })
-            });
-            if changed {
-                cx.refresh_windows();
-            }
-        },
-    );
 }
 
 /// Inline spans: strip `code`, **bold**, *italic*, ~~strike~~ and link syntax,

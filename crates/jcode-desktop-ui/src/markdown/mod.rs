@@ -13,17 +13,20 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::text_selection::{self, TextSelection};
 use crate::theme::{Palette, Theme, to_hsla};
-use jcode_desktop_model::markdown_file::{self, FileReferenceCache, LinkTarget};
+use jcode_desktop_model::markdown_file::{self, LinkTarget};
 
 mod diagram;
 mod latex;
 mod parse;
+mod transcript_files;
+use transcript_files::TranscriptFileLinks;
+pub(crate) use transcript_files::TranscriptReferenceCache;
 #[cfg(test)]
 mod tests;
 
@@ -49,16 +52,25 @@ pub(crate) struct FileLinkHandler {
     base: PathBuf,
     remote: Option<crate::ui_actions::RemoteFileSource>,
     document: Option<(PathBuf, Box<OpenHeading>)>,
+    transcript: Option<TranscriptFileLinks>,
 }
 
 impl FileLinkHandler {
     pub(crate) fn for_transcript(
         base: PathBuf,
-        remote: Option<crate::ui_actions::RemoteFileSource>,
+        session_id: String,
+        bridge: crate::harness::Bridge,
+        cache: &TranscriptReferenceCache,
     ) -> Rc<Self> {
         Rc::new(Self {
+            transcript: Some(TranscriptFileLinks::new(
+                session_id,
+                bridge,
+                base.clone(),
+                cache,
+            )),
             base,
-            remote,
+            remote: None,
             document: None,
         })
     }
@@ -73,6 +85,7 @@ impl FileLinkHandler {
             base,
             remote,
             document: Some((path, Box::new(heading))),
+            transcript: None,
         })
     }
 
@@ -123,7 +136,6 @@ pub(crate) struct FileRenderOptions {
 thread_local! {
     static FILE_OPTIONS: std::cell::RefCell<Option<Rc<FileRenderOptions>>> = const { std::cell::RefCell::new(None) };
     static TRANSCRIPT_LINKS: std::cell::RefCell<Option<(Rc<FileLinkHandler>, bool)>> = const { std::cell::RefCell::new(None) };
-    static FILE_REFERENCES: std::cell::RefCell<FileReferenceCache> = Default::default();
 }
 
 pub(crate) fn with_file_link_handler<R>(
@@ -659,14 +671,14 @@ fn styled_inline_layout(
     avatar: bool,
 ) -> (gpui::AnyElement, gpui::TextLayout) {
     let transcript_links = TRANSCRIPT_LINKS.with_borrow(Clone::clone);
-    let mentions = match &transcript_links {
-        Some((handler, true)) => {
-            let mentions = inline_file_mentions(&inline, &handler.base, handler.remote.is_some());
-            probe_queued_file_mentions(cx);
-            mentions
-        }
-        _ => Vec::new(),
-    };
+    let projected = transcript_links.as_ref().and_then(|(handler, infer)| {
+        Some(
+            handler
+                .transcript
+                .as_ref()?
+                .project(&mut inline, *infer, cx),
+        )
+    });
     let images = prompt_images::current();
     let markers = images.as_ref().map_or_else(Vec::new, |images| {
         crate::image_chip::image_marker_ranges(&inline.plain)
@@ -684,12 +696,15 @@ fn styled_inline_layout(
             .collect()
     });
     let mut highlights = std::mem::take(&mut inline.highlights);
-    if !mentions.is_empty() {
+    if let Some(projected) = &projected {
         let style = HighlightStyle {
             color: Some(to_hsla(Theme::global().LINK)),
             ..Default::default()
         };
-        highlights.extend(mentions.iter().map(|(range, _)| (range.clone(), style)));
+        highlights.extend(projected.links.iter().filter_map(|(range, destination)| {
+            matches!(destination, InlineDestination::Reference { .. })
+                .then(|| (range.clone(), style))
+        }));
     }
     highlights.extend(fade_tail_highlights(&inline.plain, LEAF_FADE.take()));
     highlights.extend(search_highlights(&inline.plain));
@@ -743,27 +758,33 @@ fn styled_inline_layout(
             ),
         );
     let layout = text.layout().clone();
-    let hover_links: Vec<_> = mentions
+    let (links, unavailable) = projected.map_or_else(
+        || {
+            (
+                inline
+                    .links
+                    .drain(..)
+                    .map(|(range, url)| (range, InlineDestination::Markdown(url)))
+                    .collect(),
+                Vec::new(),
+            )
+        },
+        |projected| (projected.links, projected.unavailable),
+    );
+    let hover_links: Vec<_> = links
         .iter()
-        .map(|(range, _)| shift(range.clone()))
+        .filter_map(|(range, destination)| {
+            matches!(destination, InlineDestination::Reference { .. }).then(|| shift(range.clone()))
+        })
         .collect();
-    let child = if inline.links.is_empty() && mentions.is_empty() {
+    let child = if links.is_empty() && unavailable.is_empty() {
         text.into_any_element()
     } else {
         let id: SharedString = format!("md-link-{:x}", hash(&inline.plain)).into();
-        let links = inline
-            .links
-            .drain(..)
-            .map(|(range, url)| (range, InlineDestination::Markdown(url)))
-            .chain(
-                mentions
-                    .into_iter()
-                    .map(|(range, path)| (range, InlineDestination::Mention(path))),
-            );
         let handler = FILE_OPTIONS
             .with(|slot| slot.borrow().as_ref().map(|file| file.on_link.clone()))
             .or_else(|| transcript_links.map(|(handler, _)| handler));
-        let (source_ranges, destinations): (Vec<_>, Vec<_>) = links.unzip();
+        let (source_ranges, destinations): (Vec<_>, Vec<_>) = links.into_iter().unzip();
         #[cfg(any(test, debug_assertions))]
         let selector = handler
             .as_ref()
@@ -771,7 +792,7 @@ fn styled_inline_layout(
             .map(|destination| {
                 let label = match destination {
                     InlineDestination::Markdown(url) => url,
-                    InlineDestination::Mention(_) => &inline.plain[source_ranges[0].clone()],
+                    InlineDestination::Reference { .. } => &inline.plain[source_ranges[0].clone()],
                 };
                 format!("markdown-link:{label}")
             });
@@ -782,22 +803,43 @@ fn styled_inline_layout(
                     (Some(handler), InlineDestination::Markdown(url)) => {
                         handler.open_markdown(url, window, cx);
                     }
-                    (Some(handler), InlineDestination::Mention(path)) => handler.open(
-                        LinkTarget::Local {
-                            path: path.clone(),
-                            fragment: None,
+                    (
+                        Some(handler),
+                        InlineDestination::Reference {
+                            path,
+                            kind,
+                            line,
+                            fragment,
                         },
-                        window,
-                        cx,
-                    ),
+                    ) => {
+                        if let Some(host) = &handler.transcript {
+                            host.open(path, *kind, *line, fragment.clone(), window, cx);
+                        }
+                    }
                     (None, InlineDestination::Markdown(url)) => {
                         if let Some(url) = openable_url(url) {
                             cx.open_url(url);
                         }
                     }
-                    (None, InlineDestination::Mention(_)) => {}
+                    (None, InlineDestination::Reference { .. }) => {}
                 }
             });
+        let interactive = if unavailable.is_empty() {
+            interactive
+        } else {
+            let unavailable: Vec<_> = unavailable
+                .into_iter()
+                .map(|(range, message)| (shift(range), message))
+                .collect();
+            interactive.tooltip(move |index, window, cx| {
+                let (_, message) = unavailable
+                    .iter()
+                    .find(|(range, _)| range.contains(&index))?;
+                Some(crate::components::Tooltip::text(message.clone())
+                    .max_width(px(320.))
+                    .builder()(window, cx))
+            })
+        };
         #[cfg(any(test, debug_assertions))]
         let interactive = if let Some(selector) = selector {
             div()

@@ -63,6 +63,11 @@ impl<K: Hash + Eq + Clone, V: PartialEq> ProbeCache<K, V> {
         self.entries.get(key).map(|(value, _)| value)
     }
 
+    /// Whether a render pass queued more probes.
+    pub fn has_queued(&self) -> bool {
+        !self.queued.is_empty()
+    }
+
     /// Keys to probe now. Each is returned once until it is filled.
     #[allow(
         clippy::drain_collect,

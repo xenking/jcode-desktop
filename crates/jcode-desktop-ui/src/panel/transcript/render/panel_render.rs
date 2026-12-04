@@ -500,12 +500,9 @@ impl Render for Panel {
             let file_links = self.working_dir.as_deref().map(|base| {
                 markdown::FileLinkHandler::for_transcript(
                     PathBuf::from(base),
-                    crate::harness::is_remote_session(&self.session_id).then(|| {
-                        crate::ui_actions::RemoteFileSource {
-                            session_id: self.session_id.clone(),
-                            root: PathBuf::from(base),
-                        }
-                    }),
+                    self.session_id.clone(),
+                    self.bridge.clone(),
+                    &self.file_references,
                 )
             });
             transcript_shell

@@ -522,6 +522,7 @@ impl Panel {
             focus_handle,
             rewind_selection: None,
             transcript_list,
+            file_references: Default::default(),
             clean_chat_override: match fixture
                 .as_deref()
                 .filter(|_| crate::harness::screenshot_mode())
