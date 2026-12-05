@@ -329,10 +329,22 @@ fn large_transcript_stream_keeps_one_live_row_and_reuses_settled_cache(
         );
     });
     vcx.run_until_parked();
-    assert_eq!(
-        panel.read_with(vcx, |p, _| p.test_transcript_row_count()),
-        4_801
-    );
+    // Settling turns the live row into one assistant row followed by the
+    // reply's time-only footer. No live row survives the turn.
+    panel.read_with(vcx, |p, _| {
+        assert_eq!(p.items.len(), 4_802);
+        assert!(
+            matches!(&p.items[4_800], crate::panel::Item::Assistant(text)
+                if text.starts_with("chunk 0 ") && text.ends_with("chunk 199 ")),
+            "the streamed reply settles once"
+        );
+        assert!(
+            matches!(&p.items[4_801], crate::panel::Item::ResponseStats(stats)
+                if stats.at_ms.is_some() && stats.input_tokens.is_none()),
+            "a reply without usage keeps only its time footer"
+        );
+        assert_eq!(p.test_transcript_row_count(), p.items.len());
+    });
     // The current derived row set must follow replacement. Release of every
     // old allocation is a separate memory-instrumented check.
     panel.update(vcx, |panel, cx| {
