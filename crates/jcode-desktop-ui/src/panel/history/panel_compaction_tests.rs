@@ -50,9 +50,9 @@ fn toggling_a_divider_flips_only_collapsed_and_expanded() {
 }
 
 #[test]
-fn screenshot_mode_does_not_auto_expand_memory_but_allows_manual_disclosure() {
+fn memory_starts_collapsed_and_allows_manual_disclosure_in_screenshot_mode() {
     let mut row = CompactionRow::auto_recalled("auto-recalled 1 memory\n\nA private note");
-    assert!(row.state.is_expanded(false));
+    assert!(!row.state.is_expanded(false));
     assert!(!row.state.is_expanded(true));
     assert!(row.toggle(true));
     assert!(row.state.is_expanded(true));

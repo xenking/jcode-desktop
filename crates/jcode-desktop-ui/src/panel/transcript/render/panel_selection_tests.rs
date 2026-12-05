@@ -321,6 +321,9 @@ fn transcript_copy_across_memory_calls_obeys_screenshot_mode(cx: &mut gpui::Test
                 Item::Assistant("After memory".into()),
             ];
             panel
+                .expanded_regions
+                .extend(["save".into(), "recall".into()]);
+            panel
         }),
         display: crate::config::DisplayConfig::default(),
     });
@@ -330,14 +333,8 @@ fn transcript_copy_across_memory_calls_obeys_screenshot_mode(cx: &mut gpui::Test
             cx.notify();
         });
         let copied = drag_copy_between(vcx, "selectable-text-0-0", "selectable-text-3-0");
-        assert_eq!(
-            vcx.debug_bounds("memory-save-card").is_some(),
-            !screenshot_mode
-        );
-        assert_eq!(
-            vcx.debug_bounds("memory-recall-card").is_some(),
-            !screenshot_mode
-        );
+        assert!(vcx.debug_bounds("memory-save-card").is_some());
+        assert!(vcx.debug_bounds("memory-recall-card").is_some());
         assert!(copied.starts_with("Before memory\n"), "{copied:?}");
         assert!(copied.ends_with("\nAfter memory"), "{copied:?}");
         for private in ["private saved note", "private recalled note"] {
@@ -358,7 +355,7 @@ fn transcript_copy_across_memory_calls_obeys_screenshot_mode(cx: &mut gpui::Test
         });
         let copied = drag_copy_between(vcx, "selectable-text-0-0", "selectable-text-3-0");
         assert_eq!(vcx.debug_bounds("memory-save-card").is_some(), is_done);
-        assert_eq!(copied.contains("saved (fact)"), is_done, "{copied:?}");
+        assert_eq!(copied.contains("\nSaved\n"), is_done, "{copied:?}");
     }
 }
 

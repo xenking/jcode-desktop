@@ -405,7 +405,7 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
                 "Check how the build is linked and my reply preferences, then write them down.".into(),
             ),
             Item::Memory(compaction::CompactionRow::auto_recalled(
-                "auto-recalled 1 memory\n\n- [fact] the CI build runs on Linux",
+                "auto-recalled 3 memories\n\n# Memory\n\n## Facts\n1. The CI build runs on Linux and links against mold to keep rebuilds short.\n<!-- updated_at: 2026-12-05T13:41:09.105246+00:00 -->\n\n## Preferences\n1. Keep release notes concise.\n\n## Build notes\n1. Run integration checks before shipping.",
             )),
             Item::Tool {
                 call_id: "memory-recall-fixture".into(),

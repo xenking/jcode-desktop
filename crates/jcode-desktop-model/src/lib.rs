@@ -25,6 +25,7 @@ pub mod learning;
 pub mod machine_state;
 #[path = "text/markdown_file.rs"]
 pub mod markdown_file;
+pub mod memory_card;
 pub mod pdf_render;
 pub mod platform_dirs;
 #[path = "search/probe_cache.rs"]

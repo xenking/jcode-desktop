@@ -2,15 +2,18 @@
 //! pipeline step in the composer status.
 //!
 //! Three contracts matter:
-//! 1. a live `memory_injected` event adds one expanded row;
+//! 1. a live `memory_injected` event adds one collapsed card;
 //! 2. history carries the same row, so a reload shows it in place;
 //! 3. a `memory` tool call reads as what it did, not as raw arguments.
 
 use super::compaction::{CompactionRow, CompactionState};
 use super::{ApiEvent, Item, Panel};
 
-const MEMORY_BODY: &str =
-    "auto-recalled 2 memories\n\n- [fact] the build uses mold\n- [pref] terse replies";
+const MEMORY_DETAIL: &str = "# Memory\n\n## Facts\n1. the build uses mold\n<!-- updated_at: 2026-12-05T13:41:09.105246+00:00 -->\n\n## Preferences\n1. terse replies";
+const MEMORY_BODY: &str = concat!(
+    "auto-recalled 2 memories\n\n# Memory\n\n## Facts\n1. the build uses mold\n",
+    "<!-- updated_at: 2026-12-05T13:41:09.105246+00:00 -->\n\n## Preferences\n1. terse replies",
+);
 
 const RECALL_OUTPUT: &str = "Found 2 relevant memories for 'mold':\n\n- [fact] the build uses mold\n  id: mem_1 (relevance: 92%)\n\n- [preference] terse replies\n  id: mem_2 (relevance: 78%)\n";
 const SAVED_NOTE: &str = "prefers terse replies";
@@ -41,11 +44,8 @@ fn organization_tool_rows_are_restored_after_a_reload() {
     let rows = memory_rows(&items);
     assert_eq!(rows.len(), 1, "one stored injection, one row: {items:?}");
     assert_eq!(rows[0].label(), "auto-recalled 2 memories");
-    assert!(rows[0].state.is_expanded(false));
-    assert_eq!(
-        rows[0].detail(),
-        Some("- [fact] the build uses mold\n- [pref] terse replies")
-    );
+    assert!(!rows[0].state.is_expanded(false));
+    assert_eq!(rows[0].detail(), Some(MEMORY_DETAIL));
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn memory_tool_summaries_name_the_action_like_the_tui() {
 }
 
 #[gpui::test]
-fn a_live_memory_event_shows_recalled_content_by_default(cx: &mut gpui::TestAppContext) {
+fn a_live_memory_event_starts_with_a_collapsed_card(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = memory_panel(cx);
     panel.update(vcx, |panel, cx| {
         panel.apply(&live_memory_event(), cx);
@@ -117,7 +117,9 @@ fn a_live_memory_event_shows_recalled_content_by_default(cx: &mut gpui::TestAppC
         assert_eq!(rows[0].label(), "auto-recalled 2 memories");
         assert!(rows[0].has_detail());
     });
-    assert!(document_text(&panel, vcx).contains("the build uses mold"));
+    let text = document_text(&panel, vcx);
+    assert!(text.contains("Recalled 2 memories"), "{text}");
+    assert!(!text.contains("the build uses mold"), "{text}");
 }
 
 #[gpui::test]
@@ -133,15 +135,20 @@ fn clicking_an_automatic_memory_row_can_hide_and_reveal_content(cx: &mut gpui::T
         .expect("the memory row paints");
     vcx.simulate_click(row.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
-    assert!(!document_text(&panel, vcx).contains("the build uses mold"));
+    let expanded_text = document_text(&panel, vcx);
+    assert!(expanded_text.contains("the build uses mold"));
+    assert!(!expanded_text.contains("updated_at"));
+    assert!(!expanded_text.contains("## Facts"));
+    assert!(vcx.debug_bounds("memory-updated-at").is_some());
 
     vcx.simulate_click(row.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
+    assert!(!document_text(&panel, vcx).contains("the build uses mold"));
 
     panel.read_with(vcx, |panel, _| {
         let rows = memory_rows(&panel.items);
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].state, CompactionState::Expanded);
+        assert_eq!(rows[0].state, CompactionState::Collapsed);
     });
 }
 
@@ -305,9 +312,9 @@ fn a_memory_read_renders_its_own_labelled_row(cx: &mut gpui::TestAppContext) {
     vcx.debug_bounds("memory-recall-card")
         .expect("a memory read paints its own row");
     let text = document_text(&panel, vcx);
-    assert!(text.contains("recalled 2 memories"), "{text}");
-    assert!(text.contains("the build uses mold"), "{text}");
-    assert!(text.contains("terse replies"), "{text}");
+    assert!(text.contains("Recalled 2 memories"), "{text}");
+    assert!(!text.contains("the build uses mold"), "{text}");
+    assert!(!text.contains("terse replies"), "{text}");
     assert!(
         !text.contains("mem_1"),
         "memory ids stay behind the disclosure: {text}"
@@ -320,8 +327,8 @@ fn a_memory_write_renders_its_own_labelled_row(cx: &mut gpui::TestAppContext) {
     vcx.debug_bounds("memory-save-card")
         .expect("a memory write paints its own row");
     let text = document_text(&panel, vcx);
-    assert!(text.contains("saved (fact)"), "{text}");
-    assert!(text.contains(SAVED_NOTE), "{text}");
+    assert!(text.contains("Saved"), "{text}");
+    assert!(!text.contains(SAVED_NOTE), "{text}");
     assert!(
         !text.contains("mem_9"),
         "memory ids stay behind the disclosure: {text}"
@@ -345,8 +352,8 @@ fn a_read_and_a_write_in_one_turn_are_two_rows(cx: &mut gpui::TestAppContext) {
     vcx.debug_bounds("memory-save-card")
         .expect("the write row paints beside the read");
     let text = document_text(&panel, vcx);
-    let read_at = text.find("recalled 2 memories").expect("read label");
-    let write_at = text.find("saved (fact)").expect("write label");
+    let read_at = text.find("Recalled 2 memories").expect("read label");
+    let write_at = text.find("Saved").expect("write label");
     assert!(read_at < write_at, "rows keep their order: {text}");
 }
 
@@ -434,7 +441,7 @@ fn restored_memory_calls_paint_the_same_rows_as_live_events(cx: &mut gpui::TestA
     vcx.debug_bounds("memory-save-card")
         .expect("a restored memory write keeps its row");
     let text = document_text(&panel, vcx);
-    assert!(text.contains("recalled 2 memories"), "{text}");
-    assert!(text.contains("saved (fact)"), "{text}");
+    assert!(text.contains("Recalled 2 memories"), "{text}");
+    assert!(text.contains("Saved"), "{text}");
     assert_eq!(text, live_text);
 }

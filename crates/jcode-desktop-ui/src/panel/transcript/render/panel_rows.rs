@@ -618,7 +618,11 @@ impl Panel {
                 .into_any_element(),
             Item::Compaction(row) => self.render_compaction_divider(index, row, window, cx),
             Item::Memory(row) => {
-                self.render_memory_divider(index, row, display.screenshot_mode, window, cx)
+                let card = jcode_desktop_model::memory_card::MemoryCard::injection(
+                    row.label(),
+                    row.detail(),
+                );
+                self.render_memory_card(index, item, &card, display.screenshot_mode, window, cx)
             }
             Item::CacheMiss(notice) => self.render_cache_miss_notice(index, notice, window, cx),
             Item::ClientDecision(record) => {
@@ -982,19 +986,12 @@ impl Panel {
                         cx,
                     );
                 }
-                if let Some(view) = memory_card::visible(item, display.screenshot_mode) {
-                    let toggle_id = call_id.clone();
-                    let expanded = self.expanded_regions.contains(call_id);
-                    return memory_card::render(
+                if let Some(card) = memory_card::for_item(item) {
+                    return self.render_memory_card(
                         index,
-                        &view,
-                        tool_card_token_pill(output),
-                        expanded,
-                        cx.listener(move |this, _, _, cx| {
-                            this.toggle_region(&toggle_id, cx);
-                            cx.stop_propagation();
-                        }),
-                        &self.transcript_selection,
+                        item,
+                        &card,
+                        display.screenshot_mode,
                         window,
                         cx,
                     );

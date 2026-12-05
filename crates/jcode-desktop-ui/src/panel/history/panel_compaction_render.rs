@@ -1,38 +1,7 @@
-//! Rendering for transcript divider rows.
-//!
-//! Kept next to [`super::compaction`] rather than in `render_item` so the divider
-//! can be reused by the preview, the snapshot and the live transcript without
-//! three copies of the rule geometry. Compactions and automatic memory
-//! injections share its geometry. Memory starts expanded, like in the TUI.
-
 use gpui::prelude::*;
 
 use super::compaction::CompactionRow;
 use super::{Context, FontWeight, Item, Theme, Window, div, px, text_selection};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Divider {
-    /// `─── compacted · snapcompact · 180k→26k ───`
-    Compaction,
-    /// `─── auto-recalled 3 memories ───`
-    Memory,
-}
-
-impl Divider {
-    fn selector(self) -> &'static str {
-        match self {
-            Self::Compaction => "compaction-divider",
-            Self::Memory => "memory-divider",
-        }
-    }
-
-    fn detail_key(self, index: usize) -> String {
-        match self {
-            Self::Compaction => format!("{index}-compaction-detail"),
-            Self::Memory => format!("{index}-memory-detail"),
-        }
-    }
-}
 
 impl super::Panel {
     /// One compaction divider: `─── label ───`, expanded on click.
@@ -43,41 +12,13 @@ impl super::Panel {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        self.render_transcript_divider(index, row, Divider::Compaction, false, window, cx)
-    }
-
-    /// One memory-injection row: the same rule, labelled with what was recalled.
-    pub(super) fn render_memory_divider(
-        &self,
-        index: usize,
-        row: &CompactionRow,
-        screenshot_mode: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        self.render_transcript_divider(index, row, Divider::Memory, screenshot_mode, window, cx)
-    }
-
-    fn render_transcript_divider(
-        &self,
-        index: usize,
-        row: &CompactionRow,
-        kind: Divider,
-        screenshot_mode: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
         let theme = Theme::global();
         let running = row.state.is_running();
-        let expanded = row.state.is_expanded(screenshot_mode);
-        let tone = match kind {
-            Divider::Memory => theme.LINK,
-            Divider::Compaction if running => theme.WARN,
-            Divider::Compaction => theme.TEXT_DIM,
-        };
+        let expanded = row.state.is_expanded(false);
+        let tone = if running { theme.WARN } else { theme.TEXT_DIM };
         let rule = div().flex_1().h(px(1.)).bg(theme.PANEL_BORDER);
 
-        let selector = kind.selector();
+        let selector = "compaction-divider";
         let label = row.label().to_string();
         let mut line = div()
             .relative()
@@ -119,7 +60,7 @@ impl super::Panel {
                 .cursor_pointer()
                 .on_click(move |_, _, cx| {
                     let _ = entity.update(cx, |panel, cx| {
-                        panel.toggle_transcript_divider(index, kind, screenshot_mode);
+                        panel.toggle_compaction_divider(index);
                         cx.notify();
                     });
                 })
@@ -130,11 +71,9 @@ impl super::Panel {
 
         let mut column = div().w_full().flex().flex_col().child(line);
         if expanded && let Some(detail) = row.detail() {
-            // Rendered as selectable plain text so the recalled memories can be
-            // copied out of the transcript instead of only read.
             column = column.child(div().w_full().px_2().pb_1().child(text_selection::plain(
                 self.transcript_selection.clone(),
-                kind.detail_key(index),
+                format!("{index}-compaction-detail"),
                 detail,
                 window,
                 cx,
@@ -143,34 +82,11 @@ impl super::Panel {
         column.into_any_element()
     }
 
-    /// Flip a divider between collapsed and expanded.
     pub(crate) fn toggle_compaction_divider(&mut self, index: usize) -> bool {
-        self.toggle_transcript_divider(index, Divider::Compaction, false)
-    }
-
-    fn toggle_transcript_divider(
-        &mut self,
-        index: usize,
-        kind: Divider,
-        screenshot_mode: bool,
-    ) -> bool {
-        // `items` derefs mutably, which bumps the transcript revision, so the
-        // cached transcript documents are rebuilt after a toggle.
-        let row = match kind {
-            Divider::Compaction => {
-                let Some(Item::Compaction(row)) = self.items.get_mut(index) else {
-                    return false;
-                };
-                row
-            }
-            Divider::Memory => {
-                let Some(Item::Memory(row)) = self.items.get_mut(index) else {
-                    return false;
-                };
-                row
-            }
+        let Some(Item::Compaction(row)) = self.items.get_mut(index) else {
+            return false;
         };
-        row.toggle(screenshot_mode)
+        row.toggle(false)
     }
 
     /// Insert or refresh the running divider.

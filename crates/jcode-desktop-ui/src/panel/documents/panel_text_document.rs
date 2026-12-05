@@ -304,12 +304,13 @@ fn segments_with_regions(
                 .map(|(key, text)| (key.into(), text.into()))
                 .collect();
             }
-            if let Some(card) = memory_card::visible(item, display.screenshot_mode) {
-                push(format!("tool-name-{index}"), "memory".into());
-                for (key, text) in card.selection_segments(index, open.card) {
-                    push(key, text);
-                }
-                return result;
+            if let Some(card) = memory_card::for_item(item) {
+                return memory_card::selection_segments(
+                    &card,
+                    index,
+                    open.card,
+                    display.screenshot_mode,
+                );
             }
             if display.screenshot_mode {
                 return result;
@@ -467,12 +468,14 @@ fn segments_with_regions(
             }
         }
         Item::Memory(row) => {
-            push(format!("{index}-memory-label"), row.label().to_string());
-            if row.state.is_expanded(display.screenshot_mode)
-                && let Some(detail) = row.detail()
-            {
-                push(format!("{index}-memory-detail"), detail.to_string());
-            }
+            let card =
+                jcode_desktop_model::memory_card::MemoryCard::injection(row.label(), row.detail());
+            return memory_card::selection_segments(
+                &card,
+                index,
+                row.state.is_expanded(display.screenshot_mode),
+                display.screenshot_mode,
+            );
         }
         // Pinned todos and non-text chrome are outside the transcript document.
         Item::Todos(_) | Item::Image(_) | Item::ResponseStats(_) | Item::Applet(_) => {}

@@ -64,7 +64,7 @@ impl CompactionRow {
     pub(super) fn auto_recalled(content: impl Into<String>) -> Self {
         Self {
             content: content.into(),
-            state: CompactionState::AutoExpanded,
+            state: CompactionState::Collapsed,
         }
     }
 
