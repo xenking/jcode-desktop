@@ -38,7 +38,10 @@ impl Panel {
                 continue;
             }
             // Older snapshots only stored End. Recover the original mount, not a later update.
-            let position = if mounted.instance.applet == jcode_applet_types::agent::APPLET_ID {
+            // A worker's card has no receipt here and pins where it first appears.
+            let position = if mounted.instance.applet == jcode_applet_types::agent::APPLET_ID
+                && !runtime.is_forwarded(&id)
+            {
                 let origins = receipts.get_or_insert_with(|| {
                     let mut origins = HashMap::new();
                     for (index, item) in self.items.iter().enumerate() {
