@@ -226,6 +226,17 @@ impl Render for StatsTooltip {
 }
 
 impl ResponseStats {
+    pub(super) fn merge_history(&mut self, stored: Self) {
+        self.duration_secs = stored.duration_secs.or(self.duration_secs);
+        self.input_tokens = stored.input_tokens.or(self.input_tokens);
+        self.output_tokens = stored.output_tokens.or(self.output_tokens);
+        self.cache_read_tokens = stored.cache_read_tokens.or(self.cache_read_tokens);
+        self.cache_creation_tokens = stored.cache_creation_tokens.or(self.cache_creation_tokens);
+        self.tool_calls = stored.tool_calls.or(self.tool_calls);
+        self.at_ms = stored.at_ms.or(self.at_ms);
+        self.cache_at_ms = stored.cache_at_ms.or(self.cache_at_ms);
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.at_ms.is_none()
             && self.duration_secs.is_none()

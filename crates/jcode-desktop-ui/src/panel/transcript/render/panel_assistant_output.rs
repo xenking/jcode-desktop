@@ -88,11 +88,7 @@ impl Panel {
         stored: &Item,
     ) -> Option<usize> {
         let response = stored.assistant_text()?;
-        let reconnect = self.disconnected_output.as_ref()?;
-        let row = range.rev().find(|&index| {
-            matches!(&self.items[index], Item::AssistantOutput { stream_id: Some(id), text, .. }
-                if reconnect.live_streams.contains(id) && !text.is_empty() && response.starts_with(text.as_str()))
-        })?;
+        let row = self.reconnect_assistant_match(range, response)?;
         if let Item::AssistantOutput { text, phase, .. } = &mut self.items[row] {
             response.clone_into(text);
             if matches!(
@@ -107,6 +103,35 @@ impl Panel {
         }
         self.transcript_measurements.invalidate();
         Some(row)
+    }
+
+    pub(super) fn merge_reconnect_footer(
+        &mut self,
+        range: std::ops::Range<usize>,
+        reply: &Item,
+        stored: &response_stats::ResponseStats,
+    ) -> Option<usize> {
+        let end = range.end;
+        let reply = self.reconnect_assistant_match(range, reply.assistant_text()?)?;
+        let row = (reply + 1..end)
+            .take_while(|&index| self.items[index].assistant_text().is_none())
+            .find(|&index| matches!(self.items[index], Item::ResponseStats(_)))?;
+        if let Item::ResponseStats(existing) = &mut self.items[row] {
+            existing.merge_history(stored.clone());
+        }
+        Some(row)
+    }
+
+    fn reconnect_assistant_match(
+        &self,
+        range: std::ops::Range<usize>,
+        response: &str,
+    ) -> Option<usize> {
+        let reconnect = self.disconnected_output.as_ref()?;
+        range.rev().find(|&index| {
+            matches!(&self.items[index], Item::AssistantOutput { stream_id: Some(id), text, .. }
+                if reconnect.live_streams.contains(id) && !text.is_empty() && response.starts_with(text.as_str()))
+        })
     }
 
     pub(super) fn assistant_output_item(&self, text: String) -> Item {

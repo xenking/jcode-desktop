@@ -251,26 +251,27 @@ impl Panel {
                 .map_or(self.items.len(), |(_, position)| position + added);
             let old_len = self.items.len();
             let span = &messages[turn..index];
+            let reply = last_reply(span);
             let before = if existing {
                 limit
             } else {
                 self.reconnect_live_row(after_boundary)
                     .filter(|&row| row < limit)
-                    .filter(|&row| {
-                        !self.items[row].assistant_text().is_some_and(|text| {
-                            span.iter().any(|message| {
-                                message.role == "assistant" && message.content.starts_with(text)
-                            })
-                        })
-                    })
+                    .filter(|&row| !self.live_reply_completes_turn(after_boundary, row, reply))
                     .unwrap_or(limit)
             };
             let insertion = if whole_turn_missing {
                 let (items, times) = history_items::build(span.to_vec(), vec![]);
                 let mut cursor = before;
-                for (index, item) in items.into_iter().enumerate().rev() {
-                    if let Some(row) = self.merge_reconnect_assistant(after_boundary..cursor, &item)
+                let mut items = items.into_iter().enumerate().rev().peekable();
+                while let Some((index, item)) = items.next() {
+                    let range = after_boundary..cursor;
+                    if let Item::ResponseStats(stored) = &item
+                        && let Some((_, reply)) = items.peek()
+                        && let Some(row) = self.merge_reconnect_footer(range.clone(), reply, stored)
                     {
+                        cursor = row;
+                    } else if let Some(row) = self.merge_reconnect_assistant(range, &item) {
                         cursor = row;
                     } else {
                         self.insert_transcript_item(cursor, item);
@@ -281,7 +282,7 @@ impl Panel {
                 }
                 before + self.items.len() - old_len
             } else {
-                self.recover_settled_history_assistant(last_reply(span), before)
+                self.recover_settled_history_assistant(reply, before)
             };
             if existing {
                 anchors.pop_front();
@@ -303,6 +304,23 @@ impl Panel {
         turn
     }
 
+    fn live_reply_completes_turn(
+        &self,
+        start: usize,
+        live_row: usize,
+        reply: Option<&jcode_sdk::HistoryMessage>,
+    ) -> bool {
+        let Some((reply, live)) = reply.zip(self.items[live_row].assistant_text()) else {
+            return false;
+        };
+        reply.content.starts_with(live)
+            && !self.items[start..live_row]
+                .iter()
+                .rev()
+                .take_while(|item| !matches!(item, Item::User(_) | Item::Wake(_)))
+                .any(|item| item.assistant_text() == Some(reply.content.as_str()))
+    }
+
     pub(super) fn reconcile_reconnect_response(&mut self) {
         if let Some(response) = self.reconnect_response.take() {
             // Do not flush a different live suffix and append an older stored
@@ -315,10 +333,7 @@ impl Panel {
                     let mut restored: response_stats::ResponseStats = stats.into();
                     restored.at_ms = response.timestamp_ms;
                     if let Some(Item::ResponseStats(existing)) = self.items.last_mut() {
-                        restored.duration_secs = restored.duration_secs.or(existing.duration_secs);
-                        restored.at_ms = restored.at_ms.or(existing.at_ms);
-                        restored.tool_calls = existing.tool_calls;
-                        *existing = restored;
+                        existing.merge_history(restored);
                     } else if !restored.is_empty() {
                         self.items.push(Item::ResponseStats(restored));
                     }

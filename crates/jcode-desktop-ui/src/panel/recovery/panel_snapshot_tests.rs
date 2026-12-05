@@ -321,10 +321,11 @@ fn reconnect_restores_wakes_missed_while_away_once_and_in_order(cx: &mut gpui::T
 
 #[gpui::test]
 fn reconnect_restores_a_missed_wake_before_buffered_reply(cx: &mut gpui::TestAppContext) {
-    for (before_history, after_history, committed) in [
-        ("Done again", "", true),
-        ("Done again", "", false),
-        ("Do", "ne again", false),
+    for (before_history, after_history, reply, committed) in [
+        ("Done", "", "Done", true),
+        ("Done again", "", "Done again", true),
+        ("Done again", "", "Done again", false),
+        ("Do", "ne again", "Done again", false),
     ] {
         let (panel, vcx) = setup(cx);
         panel.update(vcx, |panel, cx| {
@@ -352,7 +353,7 @@ fn reconnect_restores_a_missed_wake_before_buffered_reply(cx: &mut gpui::TestApp
 
             let mut stored = history(&[("user", "question"), ("assistant", "Done")]);
             stored.push(wake("Build · exit 0", 1_000));
-            stored.extend(history(&[("assistant", "Done again")]));
+            stored.extend(history(&[("assistant", reply)]));
             panel.load_history(stored, vec![], cx);
             if !after_history.is_empty() {
                 panel.apply(&delta(after_history), cx);
@@ -366,7 +367,7 @@ fn reconnect_restores_a_missed_wake_before_buffered_reply(cx: &mut gpui::TestApp
                     item => item.assistant_text().map(str::to_string),
                 })
                 .collect();
-            assert_eq!(order, ["Done", "Build · exit 0", "Done again"]);
+            assert_eq!(order, ["Done", "Build · exit 0", reply]);
         });
     }
 }
@@ -445,6 +446,13 @@ fn assert_missed_turn_before_live_wake(
                 },
                 cx,
             );
+            panel.apply(
+                &ApiEvent::TurnDone {
+                    session_id: "reload-test".into(),
+                    pending_soft_interrupts: None,
+                },
+                cx,
+            );
         }
         let live_wake = wake("B", 2_000);
         panel.apply(
@@ -480,6 +488,7 @@ fn assert_missed_turn_before_live_wake(
             ("assistant", "A update"),
             ("assistant", "A reply"),
         ]));
+        stored.last_mut().unwrap().timestamp_ms = Some(1_500);
         stored.push(live_wake);
         stored.extend(history(&[("assistant", "B reply")]));
         for _ in 0..2 {
@@ -491,6 +500,18 @@ fn assert_missed_turn_before_live_wake(
                     "question", "answer", "A", "A update", "A reply", "B", "B reply"
                 ]
             );
+            let footers = panel
+                .items
+                .iter()
+                .take_while(
+                    |item| !matches!(item, Item::Wake(row) if row.divider.detail() == Some("B")),
+                )
+                .filter_map(|item| match item {
+                    Item::ResponseStats(stats) => Some(stats.at_ms),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(footers, [Some(1_500)]);
         }
     });
 }
