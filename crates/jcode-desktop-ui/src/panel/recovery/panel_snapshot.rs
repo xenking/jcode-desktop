@@ -220,8 +220,8 @@ impl Panel {
         if local_users.is_empty() || !history_users.starts_with(&local_users) {
             return;
         }
-        // Everything after the last local prompt, in history order. A wake
-        // ends the turn before it, like a prompt, so that turn is settled.
+        // Restore closed turns in history order, without consuming the live
+        // buffers. Only the turn after the last prompt or wake may use them.
         let after_local = messages
             .iter()
             .enumerate()
@@ -244,10 +244,8 @@ impl Panel {
             let settled =
                 after_local + self.restore_missed_wakes(&messages[after_local..next_user]);
             if let Some(response) = last_reply(&messages[settled..next_user]) {
-                self.recover_history_assistant(response);
+                self.recover_settled_history_assistant(response);
             }
-            self.flush_reasoning();
-            self.flush_streaming();
             for message in &messages[next_user..=latest_user] {
                 if let Some(row) =
                     compaction::WakeRow::new(&message.role, &message.content, message.timestamp_ms)
@@ -301,10 +299,8 @@ impl Panel {
             // A wake this panel saw live means it also saw the turn before it.
             if !row.is_in(&self.items) {
                 if let Some(response) = last_reply(&messages[turn..index]) {
-                    self.recover_history_assistant(response);
+                    self.recover_settled_history_assistant(response);
                 }
-                self.flush_reasoning();
-                self.flush_streaming();
                 self.items.push(Item::Wake(row));
             }
             turn = index + 1;

@@ -249,47 +249,4 @@ impl Panel {
         self.send_queued_prompts(cx);
         cx.notify();
     }
-
-    pub(super) fn recover(&mut self, response: &str) {
-        self.transcript_measurements.invalidate();
-        if self.streaming_text == response {
-            return;
-        }
-        if !self.streaming_text.is_empty() && response.starts_with(&self.streaming_text) {
-            self.streaming_text = response.to_string();
-            return;
-        }
-
-        let latest = self
-            .items
-            .iter()
-            .enumerate()
-            .rev()
-            // A prompt or an automatic wake starts a new reply.
-            .take_while(|(_, item)| !matches!(item, Item::User(_) | Item::Wake(_)))
-            .find(|(_, item)| {
-                item.assistant_text()
-                    .is_some_and(|text| !text.trim().is_empty())
-            });
-        if let Some((index, item)) = latest {
-            if item.assistant_text() == Some(response) {
-                return;
-            }
-            if let Item::Assistant(existing)
-            | Item::AssistantOutput {
-                text: existing,
-                stream_id: None,
-                ..
-            } = &mut self.items[index]
-                && response.starts_with(existing.as_str())
-            {
-                *existing = response.to_string();
-                return;
-            }
-        }
-
-        self.flush_reasoning();
-        self.flush_streaming();
-        self.items.push(Item::Assistant(response.to_string()));
-    }
 }

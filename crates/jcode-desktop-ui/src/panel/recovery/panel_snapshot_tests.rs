@@ -220,6 +220,7 @@ fn reconnect_recovery_respects_user_boundary_and_hydrates_newer_turns(
             panel.items[3],
             Item::Assistant("same prefix extended".into())
         );
+        panel.streaming_text = "latest".into();
         panel.load_history(
             history(&[
                 ("user", "old"),
@@ -236,6 +237,7 @@ fn reconnect_recovery_respects_user_boundary_and_hydrates_newer_turns(
             panel.items.last(),
             Some(&Item::User("while suspended".into()))
         );
+        assert_eq!(panel.streaming_text, "latest");
         idle(panel, cx);
         assert_eq!(panel.items.len(), 6);
         assert_eq!(
@@ -315,6 +317,44 @@ fn reconnect_restores_wakes_missed_while_away_once_and_in_order(cx: &mut gpui::T
             ]
         );
     });
+}
+
+#[gpui::test]
+fn reconnect_restores_a_missed_wake_before_buffered_reply(cx: &mut gpui::TestAppContext) {
+    for (before_history, after_history) in [("Done again", ""), ("Do", "ne again")] {
+        let (panel, vcx) = setup(cx);
+        panel.update(vcx, |panel, cx| {
+            panel.history_loaded = true;
+            *panel.items = vec![
+                Item::User("question".into()),
+                Item::Assistant("Done".into()),
+            ];
+            let delta = |text: &str| ApiEvent::TextDelta {
+                session_id: "reload-test".into(),
+                message_id: Some("wake-reply".into()),
+                text: text.into(),
+            };
+            panel.apply(&delta(before_history), cx);
+
+            let mut stored = history(&[("user", "question"), ("assistant", "Done")]);
+            stored.push(wake("Build · exit 0", 1_000));
+            stored.extend(history(&[("assistant", "Done again")]));
+            panel.load_history(stored, vec![], cx);
+            if !after_history.is_empty() {
+                panel.apply(&delta(after_history), cx);
+            }
+            idle(panel, cx);
+            let order: Vec<_> = panel
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Wake(row) => row.divider.detail().map(str::to_string),
+                    item => item.assistant_text().map(str::to_string),
+                })
+                .collect();
+            assert_eq!(order, ["Done", "Build · exit 0", "Done again"]);
+        });
+    }
 }
 
 #[gpui::test]

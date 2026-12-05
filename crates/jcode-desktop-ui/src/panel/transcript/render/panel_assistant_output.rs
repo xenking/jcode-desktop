@@ -169,18 +169,88 @@ impl Panel {
         self.transcript_measurements.invalidate();
     }
 
+    pub(super) fn recover(&mut self, response: &str) {
+        self.transcript_measurements.invalidate();
+        if self.streaming_text == response {
+            return;
+        }
+        if !self.streaming_text.is_empty() && response.starts_with(&self.streaming_text) {
+            self.streaming_text = response.to_string();
+            return;
+        }
+        if self.reconcile_settled_assistant(response) {
+            return;
+        }
+
+        self.flush_reasoning();
+        self.flush_streaming();
+        self.items.push(Item::Assistant(response.to_string()));
+    }
+
+    fn reconcile_settled_assistant(&mut self, response: &str) -> bool {
+        let latest = self
+            .items
+            .iter()
+            .enumerate()
+            .rev()
+            // A prompt or an automatic wake starts a new reply.
+            .take_while(|(_, item)| !matches!(item, Item::User(_) | Item::Wake(_)))
+            .find(|(_, item)| {
+                item.assistant_text()
+                    .is_some_and(|text| !text.trim().is_empty())
+            });
+        if let Some((index, item)) = latest {
+            if item.assistant_text() == Some(response) {
+                return true;
+            }
+            if let Item::Assistant(existing)
+            | Item::AssistantOutput {
+                text: existing,
+                stream_id: None,
+                ..
+            } = &mut self.items[index]
+                && response.starts_with(existing.as_str())
+            {
+                *existing = response.to_string();
+                return true;
+            }
+        }
+
+        false
+    }
+
     pub(super) fn recover_history_assistant(&mut self, response: &jcode_sdk::HistoryMessage) {
         self.recover_response(&response.content);
         if response.response_stats.is_none() {
             return;
         }
         self.flush_streaming();
+        self.mark_history_assistant_final(&response.content);
+    }
+
+    pub(super) fn recover_settled_history_assistant(
+        &mut self,
+        response: &jcode_sdk::HistoryMessage,
+    ) {
+        self.transcript_measurements.invalidate();
+        let final_reply = response.response_stats.is_some();
+        if !self.reconcile_settled_assistant(&response.content) {
+            self.items.push(Item::history_assistant(
+                response.content.clone(),
+                final_reply,
+            ));
+        } else if final_reply {
+            self.mark_history_assistant_final(&response.content);
+        }
+    }
+
+    fn mark_history_assistant_final(&mut self, response: &str) {
         if let Some(item) = self
             .items
             .iter_mut()
             .rev()
             .take_while(|item| !matches!(item, Item::User(_) | Item::Wake(_)))
-            .find(|item| item.assistant_text() == Some(&response.content))
+            .find(|item| item.assistant_text() == Some(response))
         {
             match item {
                 Item::AssistantOutput { phase, .. } => *phase = AssistantOutputPhase::Final,
