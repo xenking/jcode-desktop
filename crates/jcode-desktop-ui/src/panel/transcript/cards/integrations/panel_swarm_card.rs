@@ -606,7 +606,7 @@ impl Panel {
                                         .child(
                                             div()
                                                 .debug_selector(|| "swarm-body-end".into())
-                                                .child(""),
+                                                .when(!via_codemode, |el| el.child("")),
                                         ),
                                 )
                                 .map(|body| {

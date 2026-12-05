@@ -1462,7 +1462,7 @@ impl Panel {
                                                 .child(
                                                     div()
                                                         .debug_selector(|| "tool-detail-end".into())
-                                                        .child(""),
+                                                        .when(!is_codemode, |el| el.child("")),
                                                 ),
                                         )
                                         .map(|body| crate::transcript_scroll::tracked_vertical(body, &scroll)),
