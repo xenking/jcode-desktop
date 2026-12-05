@@ -780,7 +780,7 @@ mod tests {
             vcx.debug_bounds("sidebar-project-dock").is_none(),
             "projects already have clickable headers in the session list"
         );
-        assert!(vcx.debug_bounds("sidebar-account").is_some());
+        assert!(vcx.debug_bounds("sidebar-account-avatar").is_none());
         assert!(alpha.bottom() <= vcx.debug_bounds("sidebar-session-0").unwrap().top());
         assert!(vcx.debug_bounds("sidebar-session-2").unwrap().bottom() <= beta.top());
 

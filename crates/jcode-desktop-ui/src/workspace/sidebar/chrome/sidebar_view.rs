@@ -127,11 +127,7 @@ impl Workspace {
         fullscreen: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        // Release checks and the packaged automatic-update loop start here, on
-        // the first frame of the window, not from the avatar's update badge: a
-        // fresh packaged launch has no release state yet, so there is nothing
-        // for the badge to show until this runs. Idempotent, so every later
-        // render is free.
+        // Start packaged release checks even while Settings is closed.
         updates::ensure_release_check();
         let sidebar_panels = self
             .sidebar_panel_metadata
@@ -1220,7 +1216,7 @@ impl Workspace {
                         |el| el.child(self.render_sidebar_scrollbar(cx)),
                     ),
             )
-            .child(self.render_sidebar_account(cx))
+            .children(self.render_sidebar_usage(cx))
             .into_any_element()
     }
 }

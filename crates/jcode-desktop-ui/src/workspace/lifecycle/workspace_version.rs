@@ -58,13 +58,6 @@ pub(super) fn update_offer(
 }
 
 /// The avatar's badge, read straight from the updater for the render path.
-pub(super) fn offered_update() -> Option<UpdateOffer> {
-    update_offer(
-        &updates::release_status(),
-        &updates::current(),
-        updates::is_source_build(),
-    )
-}
 
 /// The installed version and update offer shown in About.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -507,110 +500,7 @@ mod tests {
         );
     }
 
-    /// The avatar is the app's only update control: a plain avatar while the
-    /// build is current, a badge only while an update is worth acting on, and
-    /// the press updates instead of opening the account popup.
-    #[gpui::test]
-    fn the_sidebar_avatar_wears_a_badge_only_while_an_update_exists(cx: &mut gpui::TestAppContext) {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static REQUESTS: AtomicUsize = AtomicUsize::new(0);
-        extern "C" fn check() {
-            REQUESTS.fetch_add(1, Ordering::SeqCst);
-        }
-
-        let _guard = updates::test_lock();
-        updates::clear_test_actions();
-        updates::set(UpdateState::Idle);
-        updates::set_release_status(ReleaseStatus::Current {
-            latest: "1.0.0".into(),
-        });
-        let (workspace, vcx) = cx.add_window_view(|_, cx| {
-            let mut w = Workspace::for_test(learning::Coach::new(), cx);
-            w.push_test_panel("badge-header", cx);
-            w.show_sidebar = true;
-            w
-        });
-        let draw = |vcx: &mut gpui::VisualTestContext| {
-            workspace.update(vcx, |_, cx| cx.notify());
-            vcx.draw(
-                gpui::point(px(0.), px(0.)),
-                gpui::size(px(1200.), px(800.)),
-                |_, _| div(),
-            );
-            vcx.run_until_parked();
-        };
-        draw(vcx);
-        assert!(
-            vcx.debug_bounds("sidebar-account-avatar").is_some(),
-            "the plain avatar always paints"
-        );
-        assert!(
-            vcx.debug_bounds("sidebar-update-badge").is_none(),
-            "a current build shows no update badge"
-        );
-
-        // A newer release turns the avatar into the update control.
-        updates::set_release_status(ReleaseStatus::Newer {
-            version: "1.1.0".into(),
-        });
-        unsafe {
-            updates::jcode_update_register_actions(check, check);
-        }
-        draw(vcx);
-        let badge = vcx
-            .debug_bounds("sidebar-update-badge")
-            .expect("a newer release badges the avatar");
-        let avatar = vcx.debug_bounds("sidebar-account-avatar").unwrap();
-        assert!(
-            badge.size.width > px(0.) && badge.size.height > px(0.),
-            "the badge occupies real space: {badge:?}"
-        );
-        assert!(
-            badge.origin.x >= avatar.origin.x - px(4.) && badge.right() <= avatar.right() + px(4.),
-            "the badge sits on the avatar: {badge:?} {avatar:?}"
-        );
-        assert!(
-            vcx.debug_bounds("workspace-version").is_none(),
-            "the old sidebar strip is gone, not duplicated"
-        );
-
-        let before = REQUESTS.load(Ordering::SeqCst);
-        vcx.simulate_click(badge.center(), gpui::Modifiers::default());
-        draw(vcx);
-        assert_eq!(
-            REQUESTS.load(Ordering::SeqCst),
-            before + 1,
-            "pressing the badge runs the update"
-        );
-        assert!(
-            !workspace.read_with(vcx, |w, _| w.account_menu.is_open()),
-            "the badge press must not open the account popup"
-        );
-
-        // A staged build keeps the badge so the restart stays reachable.
-        updates::set(UpdateState::ReadyToRestart {
-            version: "1.1.0".into(),
-        });
-        draw(vcx);
-        assert!(vcx.debug_bounds("sidebar-update-badge").is_some());
-
-        // Back to current: the badge goes away and the avatar is plain again.
-        updates::set(UpdateState::Idle);
-        updates::set_release_status(ReleaseStatus::Current {
-            latest: "1.1.0".into(),
-        });
-        draw(vcx);
-        assert!(vcx.debug_bounds("sidebar-update-badge").is_none());
-        assert!(vcx.debug_bounds("sidebar-account-avatar").is_some());
-        updates::clear_test_actions();
-        updates::set(UpdateState::Idle);
-        updates::set_release_status(ReleaseStatus::Source);
-    }
-
-    /// A fresh packaged launch has no release state yet, so the avatar wears no
-    /// badge and no update surface is on screen. If the check started only from
-    /// renders that need it, a user who stays in the session view would never
-    /// learn about a release and never get an automatic update.
+    /// A fresh packaged launch starts the update check even when Settings is closed.
     #[gpui::test]
     fn session_view_starts_the_release_check_before_any_update_surface_shows(
         cx: &mut gpui::TestAppContext,
@@ -631,7 +521,7 @@ mod tests {
                 updates::is_source_build()
             ),
             None,
-            "an unstarted check offers nothing, so the avatar wears no badge"
+            "an unstarted check offers nothing"
         );
         workspace.update(vcx, |_, cx| cx.notify());
         vcx.draw(
@@ -640,10 +530,8 @@ mod tests {
             |_, _| div(),
         );
         vcx.run_until_parked();
-        assert!(
-            vcx.debug_bounds("sidebar-update-badge").is_none(),
-            "no update surface paints anything yet"
-        );
+        assert!(vcx.debug_bounds("sidebar-account-avatar").is_none());
+        assert!(vcx.debug_bounds("sidebar-update-badge").is_none());
         assert!(
             vcx.debug_bounds("workspace-version").is_none(),
             "the version strip does not exist any more"
