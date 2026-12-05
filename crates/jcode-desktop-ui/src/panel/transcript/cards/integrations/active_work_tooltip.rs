@@ -187,23 +187,48 @@ impl Render for WorkTooltip {
                         .child(format!("+{more} more")),
                 )
             })
-            .child(
-                div()
-                    .debug_selector(|| "active-work-tooltip-finished".into())
-                    .border_t_1()
-                    .border_color(theme.PANEL_BORDER)
-                    .pt_1()
-                    .child(format!(
-                        "Finished · {finished_workers} {} · {finished_jobs} {}",
-                        if finished_workers == 1 {
-                            "worker"
-                        } else {
-                            "workers"
-                        },
-                        if finished_jobs == 1 { "task" } else { "tasks" }
-                    )),
+            .children(
+                finished_summary(finished_workers, finished_jobs).map(|summary| {
+                    div()
+                        .debug_selector(|| "active-work-tooltip-finished".into())
+                        .border_t_1()
+                        .border_color(theme.PANEL_BORDER)
+                        .pt_1()
+                        .child(summary)
+                }),
             )
     }
+}
+
+fn finished_summary(workers: usize, tasks: usize) -> Option<String> {
+    let count = |n, singular, plural| {
+        (n > 0).then(|| format!("{n} {}", if n == 1 { singular } else { plural }))
+    };
+    match (
+        count(workers, "worker", "workers"),
+        count(tasks, "task", "tasks"),
+    ) {
+        (Some(workers), Some(tasks)) => Some(format!("Finished · {workers} · {tasks}")),
+        (Some(kind), None) | (None, Some(kind)) => Some(format!("Finished · {kind}")),
+        (None, None) => None,
+    }
+}
+
+#[test]
+fn finished_summary_only_names_kinds_present() {
+    assert_eq!(finished_summary(0, 0), None);
+    assert_eq!(
+        finished_summary(0, 12).as_deref(),
+        Some("Finished · 12 tasks")
+    );
+    assert_eq!(
+        finished_summary(1, 0).as_deref(),
+        Some("Finished · 1 worker")
+    );
+    assert_eq!(
+        finished_summary(3, 1).as_deref(),
+        Some("Finished · 3 workers · 1 task")
+    );
 }
 
 fn row() -> gpui::Div {
