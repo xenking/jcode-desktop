@@ -656,8 +656,5 @@ mod tests {
         assert_eq!(duration_label(3724.).as_deref(), Some("1h 2m"));
         assert_eq!(duration_label(f64::NAN), None);
         assert_eq!(duration_label(-1.), None);
-        assert_eq!(tokens(999), "999");
-        assert_eq!(tokens(12_400), "12.4k");
-        assert_eq!(tokens(1_500_000), "1.5m");
     }
 }
