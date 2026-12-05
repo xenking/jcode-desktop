@@ -953,6 +953,24 @@ impl Panel {
                         cx,
                     );
                 }
+                if let Some(view) = memory_card::parse(name, input, output, *done, error.as_deref())
+                {
+                    let toggle_id = call_id.clone();
+                    let expanded = self.expanded_regions.contains(call_id);
+                    return memory_card::render(
+                        index,
+                        &view,
+                        tool_card_token_pill(output),
+                        expanded,
+                        cx.listener(move |this, _, _, cx| {
+                            this.toggle_region(&toggle_id, cx);
+                            cx.stop_propagation();
+                        }),
+                        &self.transcript_selection,
+                        window,
+                        cx,
+                    );
+                }
                 let (offset, opacity, animating) = self
                     .arriving_tools
                     .get(call_id)

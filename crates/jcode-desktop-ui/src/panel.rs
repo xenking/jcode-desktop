@@ -297,6 +297,8 @@ mod gmail_draft_card;
 mod gmail_read_card;
 #[path = "panel/transcript/cards/panel_mcp_list_card.rs"]
 mod mcp_list_card;
+#[path = "panel/transcript/cards/panel_memory_card.rs"]
+mod memory_card;
 #[path = "panel/openrig/panel_openrig.rs"]
 pub(crate) mod openrig;
 #[path = "panel/transcript/cards/integrations/panel_orchestration.rs"]

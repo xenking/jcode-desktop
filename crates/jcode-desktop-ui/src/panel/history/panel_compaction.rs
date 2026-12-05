@@ -60,6 +60,13 @@ impl CompactionRow {
         }
     }
 
+    pub(super) fn auto_recalled(content: impl Into<String>) -> Self {
+        Self {
+            content: content.into(),
+            state: CompactionState::Expanded,
+        }
+    }
+
     /// The in-progress divider.
     pub fn running(content: impl Into<String>) -> Self {
         Self {
