@@ -179,6 +179,7 @@ pub(crate) fn is_selector(selector: &str) -> bool {
             selector,
             "sidebar-grouping"
                 | "focused-worker-root-tab"
+                | "sidebar-search-icon"
                 | "sidebar-waiting-on-me"
                 | "sidebar-section-trigger"
                 | "sidebar-settings-tab-expanded"

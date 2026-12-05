@@ -632,10 +632,12 @@ mod tests {
         let row = vcx.debug_bounds("sidebar-navigation-tabs").unwrap();
         let grouping = vcx.debug_bounds("sidebar-grouping").unwrap();
         let search = vcx.debug_bounds("sidebar-search-icon").unwrap();
+        let waiting = vcx.debug_bounds("sidebar-waiting-on-me").unwrap();
         assert!(grouping.right() <= search.left());
         assert!(search.right() <= menu.left());
-        assert!(menu.right() <= toggle.left(), "hide sits rightmost");
-        for button in [grouping, search, menu, toggle] {
+        assert!(menu.right() <= waiting.left());
+        assert!(waiting.right() <= toggle.left(), "hide sits rightmost");
+        for button in [grouping, search, menu, waiting, toggle] {
             assert_eq!(button.center().y, row.center().y);
         }
         assert!(vcx.debug_bounds("default-directory-button").is_none());
