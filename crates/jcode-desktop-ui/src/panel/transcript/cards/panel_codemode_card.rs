@@ -921,7 +921,7 @@ mod tests {
     fn codemode_groups_batch_receipts_identically_after_history_restore(
         cx: &mut gpui::TestAppContext,
     ) {
-        let history = tool_group::screenshot_history().remove(1);
+        let history = tool_group::fixture_row("call_batch");
         let tool = history.tool.as_ref().unwrap();
         for restored in [false, true] {
             let (panel, vcx) = test_panel(cx);

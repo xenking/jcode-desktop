@@ -7,6 +7,8 @@ use std::time::Duration;
 #[path = "tool_group_fixture.rs"]
 mod fixture;
 pub(super) use fixture::history as screenshot_history;
+#[cfg(test)]
+pub(super) use fixture::row as fixture_row;
 
 #[cfg(test)]
 mod tests {
@@ -23,7 +25,7 @@ mod tests {
         });
         let panel = workspace.read_with(vcx, |w, _| w.test_panel(0).unwrap());
         panel.update(vcx, |panel, cx| {
-            panel.load_history(vec![super::screenshot_history().remove(0)], vec![], cx);
+            panel.load_history(vec![super::fixture_row("call_cm3")], vec![], cx);
         });
         vcx.run_until_parked();
         let header = vcx.debug_bounds("tool-group-header").expect("group header");
@@ -161,6 +163,49 @@ mod tests {
         let text = text(&panel, vcx);
         assert!(text.contains("Add one task · 1 call"), "{text}");
         assert!(text.contains("todo Track it"), "{text}");
+    }
+
+    /// D4: the fixture is what core records, and from it each inner call is
+    /// titled as the same call made directly.
+    #[gpui::test]
+    fn recorded_inner_calls_are_titled_by_their_own_intent(cx: &mut gpui::TestAppContext) {
+        let recorded = super::fixture_row("call_cm3");
+        let calls = &recorded
+            .tool
+            .as_ref()
+            .unwrap()
+            .codemode
+            .as_ref()
+            .unwrap()
+            .calls;
+        assert!(
+            calls
+                .iter()
+                .all(|call| call.intent.is_some() && call.started_at_ms.is_some())
+        );
+        let (panel, vcx) = panel(cx, 900.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(vec![recorded], vec![], cx);
+            let id = panel
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    super::super::Item::Tool { call_id, .. } => Some(call_id.clone()),
+                    _ => None,
+                })
+                .unwrap();
+            panel.toggle_line(&id, cx);
+        });
+        vcx.run_until_parked();
+        let text = text(&panel, vcx);
+        for title in [
+            "Plan, run and read · 3 calls",
+            "todo Add a verification task",
+            "bash Write the notes file",
+            "read Read the notes",
+        ] {
+            assert!(text.contains(title), "{title} missing from {text}");
+        }
     }
 
     /// D4: an inner call is titled as the same call made directly.

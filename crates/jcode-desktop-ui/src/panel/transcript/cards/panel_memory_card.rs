@@ -220,7 +220,9 @@ impl Panel {
             .text_size(px(13.))
             .line_height(px(19.))
             .child(header);
-        if expanded {
+        // A card with nothing to show never opens, also when its call id was
+        // expanded by another path.
+        if expanded && expandable {
             let mut body = div()
                 .px_3()
                 .py_2()
@@ -243,7 +245,7 @@ impl Panel {
                                 div()
                                     .flex()
                                     .flex_col()
-                                    .gap_1()
+                                    .gap_3()
                                     .child(div().flex().child(chip(
                                         theme,
                                         group.title.clone(),
@@ -288,18 +290,19 @@ impl Panel {
                                                 .child(relative_time(updated, now)),
                                         )
                                     });
+                                // One memory is its text, then its chips, set
+                                // apart from the next memory.
                                 section =
-                                    section
-                                        .child(row)
-                                        .when(!memory.chips.is_empty(), |section| {
-                                            section.child(
-                                                div().flex().flex_wrap().gap_1().children(
-                                                    memory.chips.iter().map(|text| {
-                                                        chip(theme, text.clone(), theme.TEXT_DIM)
-                                                    }),
-                                                ),
-                                            )
-                                        });
+                                    section.child(div().flex().flex_col().gap_1().child(row).when(
+                                        !memory.chips.is_empty(),
+                                        |entry| {
+                                            entry.child(div().flex().flex_wrap().gap_1().children(
+                                                memory.chips.iter().map(|text| {
+                                                    chip(theme, text.clone(), theme.TEXT_DIM)
+                                                }),
+                                            ))
+                                        },
+                                    ));
                             }
                             body = body.child(section);
                         }
