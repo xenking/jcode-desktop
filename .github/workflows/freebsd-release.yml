@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: xenking/jcode
-          ref: dbd4ceafea0b97f3027ee7c707e9f29076e6551d
+          ref: 87dd7e7ed1ca3f6f673a0f2a9d8146a332ca7b6e
           path: jcode
           submodules: recursive
       - name: Verify runtime source compatibility
