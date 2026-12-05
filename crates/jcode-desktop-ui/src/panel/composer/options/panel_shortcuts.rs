@@ -23,19 +23,34 @@ pub(crate) fn bind_keys(cx: &mut gpui::App) {
 
 impl Panel {
     /// Whether a tool call is in flight and could be moved to the background.
+    /// Running calls as `(name, input)`.
+    fn running_tools(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.items.iter().rev().filter_map(|item| match item {
+            Item::Tool {
+                name,
+                input,
+                done: false,
+                error: None,
+                ..
+            } => Some((name.as_str(), input.as_str())),
+            _ => None,
+        })
+    }
+
+    /// Whether a running call can move to the background. A call that waits
+    /// for the owner's answer is not work, so it never offers Alt+B.
     pub(super) fn has_running_tool(&self) -> bool {
         self.preview_state.is_none()
             && !self.is_pending_session()
-            && self.items.iter().rev().any(|item| {
-                matches!(
-                    item,
-                    Item::Tool {
-                        done: false,
-                        error: None,
-                        ..
-                    }
-                )
-            })
+            && self
+                .running_tools()
+                .any(|(name, input)| !awaits_owner(name, input))
+    }
+
+    /// Whether every running call waits for the owner's answer.
+    pub(in crate::panel) fn waits_for_owner(&self) -> bool {
+        let mut running = self.running_tools().peekable();
+        running.peek().is_some() && running.all(|(name, input)| awaits_owner(name, input))
     }
 
     pub(super) fn background_running_tool_if_any(&mut self, cx: &mut Context<Self>) {
@@ -69,6 +84,25 @@ impl Panel {
         self.transcript_list.scroll_to_end();
         cx.notify();
     }
+}
+
+/// Mirrors the server's owner-input class: `ask`, and an `applet` call with
+/// `wait: true` that mounts or changes a card.
+pub(in crate::panel) fn awaits_owner(name: &str, input: &str) -> bool {
+    if name == "ask" {
+        return true;
+    }
+    if name != "applet" {
+        return false;
+    }
+    let Ok(input) = serde_json::from_str::<serde_json::Value>(input) else {
+        return false;
+    };
+    input.get("wait").and_then(serde_json::Value::as_bool) == Some(true)
+        && match input.get("action") {
+            None | Some(serde_json::Value::Null) => true,
+            Some(action) => matches!(action.as_str(), Some("mount" | "update" | "patch" | "move")),
+        }
 }
 
 /// Outlined keycaps for the Shift+Space jump binding, drawn as icons so the
@@ -261,5 +295,53 @@ mod tests {
         vcx.simulate_click(pill.center(), gpui::Modifiers::none());
         vcx.run_until_parked();
         assert_eq!(drain(&commands), 1);
+    }
+
+    /// An applet card waiting for the owner is a question, not work: no
+    /// Background pill, Alt+B stays a word motion, and the status says the
+    /// session waits for the owner.
+    #[gpui::test]
+    fn an_owner_wait_offers_no_background_and_says_it_waits(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::bind_workspace_keys);
+        cx.update(crate::input::bind_keys);
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new("owner-wait".into(), None, None, bridge, cx));
+        vcx.update(|window, cx| {
+            Panel::connect_input(&panel, cx);
+            let handle = panel.read(cx).input.read(cx).editor_focus();
+            handle.focus(window, cx);
+        });
+        panel.update(vcx, |panel, cx| {
+            panel.items.push(Item::Tool {
+                call_id: "call-card".into(),
+                name: "applet".into(),
+                input: r#"{"express":"root = Text(\"x\")","wait":true}"#.into(),
+                output: String::new(),
+                done: false,
+                error: None,
+                ask: None,
+            });
+            panel.status = "running_tools".into();
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        vcx.simulate_input("hello world");
+        vcx.simulate_keystrokes("alt-b");
+        vcx.run_until_parked();
+        let backgrounded = commands
+            .try_iter()
+            .filter(|c| matches!(c, Command::BackgroundTool { .. }))
+            .count();
+        assert_eq!(backgrounded, 0);
+        if let Some(header) = vcx.debug_bounds("tool-header") {
+            vcx.simulate_click(header.center(), gpui::Modifiers::none());
+            vcx.run_until_parked();
+        }
+        assert!(vcx.debug_bounds("tool-background").is_none());
+        panel.read_with(vcx, |panel, _| {
+            assert!(panel.waits_for_owner());
+            assert!(!panel.has_running_tool());
+        });
     }
 }

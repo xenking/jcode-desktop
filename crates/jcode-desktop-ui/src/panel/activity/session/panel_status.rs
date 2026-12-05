@@ -31,6 +31,9 @@ impl Panel {
         {
             return label;
         }
+        if self.activity_active() && self.status == "running_tools" && self.waits_for_owner() {
+            return "Waiting for you".into();
+        }
         if self.activity_active() {
             // Buffers may still contain an earlier block. The latest semantic
             // event remains authoritative even after ReasoningDone flushes it.

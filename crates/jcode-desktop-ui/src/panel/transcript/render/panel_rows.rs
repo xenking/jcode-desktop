@@ -1363,7 +1363,7 @@ impl Panel {
                                                 .when_some(tool_output::bash_exit_code(name, output).filter(|code| *code != 0), |el, code| {
                                                     el.child(div().debug_selector(|| "tool-detail-exit-code".into()).self_start().mb_2().px_2().py_1().rounded_full().bg(Theme::global().INLINE_CODE_BG).text_color(if code == 0 { Theme::global().OK } else { Theme::global().ERROR }).child(format!("exit {code}")))
                                                 })
-                                                .when(!*done && error.is_none() && self.has_running_tool(), |el| {
+                                                .when(!*done && error.is_none() && !crate::panel::shortcuts::awaits_owner(name, input) && self.has_running_tool(), |el| {
                                                 el.child(
                                                     div()
                                                         .id(("tool-background", index))
