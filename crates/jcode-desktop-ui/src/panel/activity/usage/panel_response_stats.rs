@@ -265,30 +265,34 @@ impl ResponseStats {
     pub(super) fn render(&self, index: usize) -> gpui::Stateful<gpui::Div> {
         let detail = self.detail();
         let time = self.at_ms.and_then(|ms| response_clock(ms, &chrono::Local));
+        let selector = if time.is_some() {
+            "response-time"
+        } else {
+            "response-details"
+        };
+        let label = time.unwrap_or_else(|| "Details".into());
         div()
             .id(("response-stats", index))
             .debug_selector(|| "response-stats".into())
             .flex()
             .justify_end()
             .px_1()
-            .when_some(time, |row, time| {
-                row.child(
-                    div()
-                        .id("response-time")
-                        .debug_selector(|| "response-time".into())
-                        .relative()
-                        .children(crate::fixture_control_targets::marker(
-                            || format!("response-time:{index}"),
-                            || None,
-                        ))
-                        .py_1()
-                        .font_family(Theme::global().FONT_MONO)
-                        .text_size(px(10.))
-                        .text_color(Theme::global().TEXT_DIM)
-                        .tooltip(move |_, cx| cx.new(|_| StatsTooltip(detail.clone())).into())
-                        .child(time),
-                )
-            })
+            .child(
+                div()
+                    .id(selector)
+                    .debug_selector(|| selector.into())
+                    .relative()
+                    .children(crate::fixture_control_targets::marker(
+                        || format!("response-time:{index}"),
+                        || None,
+                    ))
+                    .py_1()
+                    .font_family(Theme::global().FONT_MONO)
+                    .text_size(px(10.))
+                    .text_color(Theme::global().TEXT_DIM)
+                    .tooltip(move |_, cx| cx.new(|_| StatsTooltip(detail.clone())).into())
+                    .child(label),
+            )
     }
 }
 
@@ -618,6 +622,24 @@ mod tests {
             assert_eq!(stats.output_tokens, Some(500));
             assert!(stats.detail().contains(&("Worked", "1m 24s".into())));
         });
+        panel.update(vcx, |panel, cx| {
+            panel.items.clear();
+            panel.history_loaded = false;
+            panel.load_history(history(), vec![], cx);
+        });
+        vcx.run_until_parked();
+        let target = vcx.debug_bounds("response-details").unwrap().center();
+        vcx.simulate_mouse_move(target, None, Default::default());
+        vcx.run_until_parked();
+        vcx.executor().advance_clock(Duration::from_secs(1));
+        vcx.run_until_parked();
+        for selector in [
+            "stats-tooltip-row-0",
+            "stats-tooltip-row-1",
+            "stats-tooltip-row-2",
+        ] {
+            assert!(vcx.debug_bounds(selector).is_some(), "{selector}");
+        }
     }
 
     #[test]
