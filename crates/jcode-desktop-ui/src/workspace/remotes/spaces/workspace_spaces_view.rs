@@ -144,15 +144,61 @@ impl Workspace {
     pub(super) fn show_sidebar_catalog_fixture(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.show_spaces_fixture("one", window, cx);
         let before = swarm_now_ms() as i64;
+        let model_routes = [
+            ("claude", "fox", "claude-opus-4-8", "🦊"),
+            ("claude", "otter", "claude-opus-4-8", "🦦"),
+            ("openai", "solo", "gpt-5.6", "🦉"),
+        ]
+        .map(|(provider, label, model, icon)| jcode_sdk::ModelRouteInfo {
+            account: Some(format!("{provider}:{label}")),
+            icon: Some(icon.into()),
+            speed_options: Vec::new(),
+            reasoning_efforts: None,
+            model: model.into(),
+            provider: provider.into(),
+            api_method: format!("{provider}-oauth@{label}"),
+            available: true,
+            detail: String::new(),
+            usage: None,
+        });
+        let work = self
+            .space_first_row(&format!("paired:{}", "aa".repeat(16)))
+            .unwrap();
+        for (row, titles) in [
+            (2, ["Audit pipeline", "Runtime notes", "Release artifacts"]),
+            (3, ["Check logs", "Rerun staging", "Update playbook"]),
+        ] {
+            for title in titles {
+                let id = format!(
+                    "paired://{}/session_{}",
+                    "aa".repeat(16),
+                    title.replace(' ', "_").to_lowercase()
+                );
+                self.open_session_with_identity(id, Some(title.into()), None, work + row, cx);
+            }
+        }
+        let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"claude","status":"available"},{"id":"openai","status":"available"}]}"#).unwrap();
+        for (account, usage_percent) in accounts.iter_mut().zip([41.0, 23.0]) {
+            account.limits.push(crate::accounts::UsageLimit {
+                name: "5-hour window".into(),
+                usage_percent,
+                reset_in: Some("42m".into()),
+            });
+        }
+        self.active_row = 0;
+        self.active = 0;
+        cx.set_global(crate::account_status::StatusAccounts(accounts));
         let mut template = self.sessions[0].clone();
         template.user_connected = false;
         template.parent_session_id = None;
+        let lead_checkout = std::env::var("JCODE_DESKTOP_CONTROL_CATALOG_LEAD").ok();
+        let worker_checkout = std::env::var("JCODE_DESKTOP_CONTROL_CATALOG_WORKER").ok();
         for (index, slot) in self.slots.iter().enumerate() {
             let panel_id = slot.panel.session_id(cx).to_owned();
             let (title, folder, age, cache) = match panel_id.as_str() {
                 "screenshot-fixture" => (
                     "Confirm the release",
-                    "/projects/desktop",
+                    worker_checkout.as_deref().unwrap_or("/projects/desktop"),
                     14 * 60 + 3,
                     None,
                 ),
@@ -165,6 +211,9 @@ impl Workspace {
                     6 * 24 * 60 + 3,
                     Some(86_400_000),
                 ),
+                id if id.ends_with("/session_deploy_checks") => {
+                    ("Deploy checks", "/work", 35, Some(45 * 60_000))
+                }
                 _ => ("", "/work", 32 + index as i64, None),
             };
             let mut info = template.clone();
@@ -182,7 +231,25 @@ impl Workspace {
                 title.to_owned()
             };
             info.title = Some(title.clone());
+            if panel_id == "screenshot-fixture" {
+                info.parent_session_id = Some("fixture-closed-coordinator".into());
+                info.swarm_status = Some("blocked".into());
+                info.agent_label = Some("Confirm the release".into());
+            }
             slot.panel.update_chat(cx, |panel, cx| {
+                let (model, provider, label, effort) = if panel_id == "session_refactor_the_parser"
+                {
+                    ("claude-opus-4-8", "claude", "fox", "high")
+                } else {
+                    ("gpt-5.6", "openai", "solo", "medium")
+                };
+                panel.model = Some(model.into());
+                panel.provider = Some(provider.into());
+                panel.account_label = Some(label.into());
+                panel.reasoning_effort = Some(effort.into());
+                panel.input.update(cx, |input, cx| {
+                    input.set_model_routes(Vec::new(), &model_routes, Some(model.into()), cx);
+                });
                 panel.set_working_dir(Some(folder.into()), cx);
                 panel.set_title(title, cx);
                 if let Some(age) = cache {
@@ -212,6 +279,37 @@ impl Workspace {
                 self.sidebar_todo_progress.insert(panel_id, (2, 4));
             }
         }
+        let mut coordinator = template.clone();
+        coordinator.session_id = "fixture-closed-coordinator".into();
+        coordinator.title = Some("Release coordinator".into());
+        coordinator.working_dir = Some(lead_checkout.unwrap_or_else(|| "/projects/release".into()));
+        coordinator.last_active_at_ms = Some(before - 2 * 86_400_000);
+        coordinator.status = "closed".into();
+        self.sessions.push(coordinator);
+        for index in 0..7 {
+            let mut worker = template.clone();
+            worker.session_id = format!("fixture-finished-{index}");
+            worker.title = Some(format!("Finished check {}", index + 1));
+            worker.parent_session_id = Some(if index == 0 {
+                "screenshot-fixture".into()
+            } else {
+                "fixture-closed-coordinator".into()
+            });
+            worker.status = "closed".into();
+            worker.last_active_at_ms = Some(before - (index + 1) * 60_000);
+            worker.working_dir = Some("/work/other-checkout".into());
+            self.sessions.push(worker);
+        }
+        let mut orphan = template;
+        orphan.session_id = "fixture-deleted-spawner-worker".into();
+        orphan.title = Some("Recovered orphan".into());
+        orphan.parent_session_id = Some("fixture-deleted-spawner".into());
+        orphan.working_dir = Some("/projects/infra".into());
+        orphan.status = "closed".into();
+        orphan.last_active_at_ms = Some(before - 86_400_000);
+        self.sidebar_closed_sessions
+            .insert(orphan.session_id.clone());
+        self.sessions.push(orphan);
     }
 
     /// Screenshot fixture: this machine and paired machines side by side, with

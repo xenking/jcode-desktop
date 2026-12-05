@@ -246,9 +246,13 @@ class Instance:
         if self.manifest["fixture"] == "orb-todos":
             modes = []
         if self.manifest["fixture"] == "sidebar-catalog":
+            lead, worker = seed_swarm_worktrees(self.profile, env)
             env.update(JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT="expandable",
-                       JCODE_DESKTOP_SCREENSHOT_SIDEBAR_CATALOG="1")
-            modes = []
+                       JCODE_DESKTOP_SCREENSHOT_SIDEBAR_CATALOG="1",
+                       JCODE_DESKTOP_CONTROL_CATALOG_LEAD=str(lead),
+                       JCODE_DESKTOP_CONTROL_CATALOG_WORKER=str(worker),
+                       JCODE_DESKTOP_SCREENSHOT_HIDE_BETA="1")
+            modes = ["--no-sidebar"] if self.manifest.get("no_sidebar") else []
         if self.manifest["fixture"] == "sidebar-todos":
             session = "session_owl_1795071600000_sidebar"
             todos = self.profile / "jcode" / "todos"
@@ -1801,8 +1805,8 @@ def launch(args):
     require_safe_host()
     if args.fullscreen_layout and args.fixture != "tabbar":
         raise RuntimeError("--fullscreen-layout requires --fixture tabbar")
-    if args.no_sidebar and args.fixture != "tabbar":
-        raise RuntimeError("--no-sidebar requires --fixture tabbar")
+    if args.no_sidebar and args.fixture not in ("tabbar", "sidebar-catalog"):
+        raise RuntimeError("--no-sidebar requires --fixture tabbar or sidebar-catalog")
     if args.fixture in ("background-jobs", "swarm-dm", "side-question-history", "open-decision") and not all(
         path and path.is_file() and os.access(path, os.X_OK) for path in (args.jcode_bin, args.bridge_bin)
     ):
@@ -1893,7 +1897,7 @@ def main():
             child.add_argument("--fullscreen-layout", action="store_true",
                                help="render the tabbar fixture without traffic-light insets, without entering a macOS Space")
             child.add_argument("--no-sidebar", action="store_true",
-                               help="render the tabbar fixture with the sidebar closed")
+                               help="render the tabbar or sidebar-catalog fixture with the sidebar closed")
             child.add_argument("--persist-restart-manifest", action="store_true",
                                help="exercise real restart manifests in the private profile")
             child.add_argument("--window-width", type=int, choices=range(360, 1601), metavar="360..1600",

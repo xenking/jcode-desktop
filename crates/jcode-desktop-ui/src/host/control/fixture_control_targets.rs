@@ -175,7 +175,10 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || matches!(
             selector,
             "sidebar-grouping"
+                | "sidebar-waiting-on-me"
                 | "sidebar-section-trigger"
+                | "sidebar-settings-tab-expanded"
+                | "settings-account-status"
                 | "resume-sort-agent-activity"
                 | "resume-sort-recent"
                 | "resume-origin-all"
@@ -192,7 +195,7 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || selector.starts_with("agent-message:")
         || selector == "side-question-promote"
         || (side_questions() && selector.starts_with("side-question-"))
-        || matches!(selector, "sidebar-resize-drag" | "sidebar-resize-up")
+        || matches!(selector, "sidebar-resize-drag" | "sidebar-resize-narrow" | "sidebar-resize-up")
         || (ask_fixture()
             && matches!(selector, "ask-resize-drag" | "ask-resize-up" | "ask-resize-reset"))
         || ((voice_recording() || voice_soniox()) && selector == "composer.voice")
@@ -296,7 +299,10 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
         selector.strip_prefix("hover:").unwrap()
     } else if matches!(selector, "composer:resize-drag" | "composer:resize-reset") {
         "composer:resize"
-    } else if matches!(selector, "sidebar-resize-drag" | "sidebar-resize-up") {
+    } else if matches!(
+        selector,
+        "sidebar-resize-drag" | "sidebar-resize-narrow" | "sidebar-resize-up"
+    ) {
         "sidebar-resize"
     } else if matches!(
         selector,
@@ -336,11 +342,12 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
             window.refresh();
             window.draw(cx).clear(cx);
         };
-        if held == "drag" {
+        if matches!(held, "drag" | "narrow") {
             mouse_down(window, cx);
+            let dx = if held == "narrow" { -120.0 } else { 80.0 };
             window.dispatch_event(
                 PlatformInput::MouseMove(gpui::MouseMoveEvent {
-                    position: grab + point(px(80.), px(0.)),
+                    position: grab + point(px(dx), px(0.)),
                     pressed_button: Some(MouseButton::Left),
                     ..Default::default()
                 }),
