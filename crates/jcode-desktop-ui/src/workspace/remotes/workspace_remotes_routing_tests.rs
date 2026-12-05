@@ -80,6 +80,43 @@ fn work_row_startup_and_reply_stay_on_work(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+fn folder_picker_keeps_a_deferred_draft_in_its_machines_workspace(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let (workspace, vcx, _) = paired_workspace(cx);
+    let directory = tempfile::tempdir().unwrap();
+    let local_row = 1;
+    let (source, work_row) = workspace.update(vcx, |w, cx| {
+        w.sync_spaces();
+        w.select_row(local_row, 0);
+        w.open_local_draft(Some(directory.path().display().to_string()), cx);
+        (
+            w.slots[w.active].panel.entity_id(),
+            w.space_first_row(WORK_HOST).unwrap() + local_row,
+        )
+    });
+
+    for (choice, host, row) in [
+        ("draft-machine-1", Some(WORK_HOST), work_row),
+        ("draft-machine-1", Some(WORK_HOST), work_row),
+        ("draft-machine-0", None, local_row),
+    ] {
+        workspace.update_in(vcx, |w, window, cx| {
+            w.show_folder_picker(Some(source), None, window, cx);
+        });
+        click(vcx, choice);
+        click(vcx, "folder-picker-open");
+
+        workspace.read_with(vcx, |w, cx| {
+            let slot = &w.slots[w.active];
+            assert_eq!(slot.panel.entity_id(), source, "reuse and focus the draft");
+            assert_eq!(pending::remote_draft_host(&slot.panel.session_id(cx)), host);
+            assert_eq!((slot.row, w.active_row), (row, row), "destination {host:?}");
+            assert_eq!(w.new_session_destination().as_deref(), host);
+        });
+    }
+}
+
+#[gpui::test]
 fn work_row_restore_repairs_a_misplaced_work_tab(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx, _) = paired_workspace(cx);
     workspace.update_in(vcx, |w, window, cx| {
