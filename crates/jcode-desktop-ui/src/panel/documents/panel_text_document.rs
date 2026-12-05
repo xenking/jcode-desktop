@@ -259,8 +259,13 @@ fn segments_with_regions(
             ..
         } => {
             if let Some(reason) = classify::blocked_question(item) {
-                push(format!("blocked-ask-heading-{index}"), "Question blocked before display".into());
-                if !display.screenshot_mode { push(format!("blocked-ask-{index}"), reason.to_owned()); }
+                push(
+                    format!("blocked-ask-heading-{index}"),
+                    "Question blocked before display".into(),
+                );
+                if !display.screenshot_mode {
+                    push(format!("blocked-ask-{index}"), reason.to_owned());
+                }
                 return result;
             }
             if name == "ask" && *done {
@@ -287,7 +292,7 @@ fn segments_with_regions(
                 format!("tool-summary-{index}"),
                 tool_row_summary(name, input),
             );
-            if open.card {
+            if open.card && !display.screenshot_mode {
                 if classify::is_swarm(name) {
                     push(
                         format!("tool-detail-{index}"),
@@ -316,6 +321,7 @@ fn segments_with_regions(
                         push(format!("{key}-error"), error.clone());
                     }
                 }
+                let output = tool_output::distinct_output(output, error.as_deref());
                 if let Some((args, result)) =
                     tool_output::bash_sections(name, input, output, error.as_deref())
                 {
@@ -367,12 +373,7 @@ fn segments_with_regions(
                             .into_text(),
                     );
                 }
-            }
-            if let Some(error) = error
-                && (!open.card
-                    || display.diff_display == crate::config::DiffDisplay::Off
-                    || diff_review::inline_result_files(name, input, "").is_empty())
-            {
+            } else if let Some(error) = error {
                 push(
                     format!("tool-error-{index}"),
                     condense(&strip_ansi(error), 300),

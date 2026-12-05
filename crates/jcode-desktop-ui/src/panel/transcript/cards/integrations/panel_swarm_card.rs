@@ -190,10 +190,7 @@ pub(super) fn from_codemode(call: &CodemodeCall, input: &str) -> Call {
 }
 
 pub(super) fn detail(name: &str, input: &str, output: &str, error: Option<&str>) -> String {
-    let output = match error {
-        Some(error) if output.trim() == error.trim() => "",
-        _ => output,
-    };
+    let output = tool_output::distinct_output(output, error);
     tool_output::ToolDetail::new(name, input, output, error).into_text()
 }
 

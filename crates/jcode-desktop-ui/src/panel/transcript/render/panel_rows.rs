@@ -934,11 +934,21 @@ impl Panel {
                 ask,
             } => {
                 if let Some(reason) = classify::blocked_question(item) {
-                    return div().debug_selector(|| "question-not-shown".into()).px_2().py_1()
-                        .text_color(Theme::global().ERROR).child("Question blocked before display")
-                        .when(!display.screenshot_mode && !reason.is_empty(), |row| row.child(
-                            text_selection::plain(self.transcript_selection.clone(), format!("blocked-ask-{index}"),
-                                reason.to_owned(), window, cx)))
+                    return div()
+                        .debug_selector(|| "question-not-shown".into())
+                        .px_2()
+                        .py_1()
+                        .text_color(Theme::global().ERROR)
+                        .child("Question blocked before display")
+                        .when(!display.screenshot_mode && !reason.is_empty(), |row| {
+                            row.child(text_selection::plain(
+                                self.transcript_selection.clone(),
+                                format!("blocked-ask-{index}"),
+                                reason.to_owned(),
+                                window,
+                                cx,
+                            ))
+                        })
                         .into_any_element();
                 }
                 if name == "ask" && *done {
@@ -1062,6 +1072,7 @@ impl Panel {
                     .clone();
                 let click_focus = row_focus.clone();
                 let has_detail = true;
+                let show_detail = detail_visible && !display.screenshot_mode && has_detail;
                 let (token_label, token_color) = tool_output_token_badge(output);
                 let call_id = call_id.clone();
                 let running_veil = (!*done && !failed).then(|| {
@@ -1171,7 +1182,7 @@ impl Panel {
                         failed,
                         running_veil,
                     ))
-                    .when(detail_visible && !display.screenshot_mode && has_detail, |el| {
+                    .when(show_detail, |el| {
                         let scroll = self
                             .swarm_scrolls
                             .borrow_mut()
@@ -1285,6 +1296,7 @@ impl Panel {
                                 ));
                             }
                         }
+                        let detail_output = tool_output::distinct_output(output, error.as_deref());
                         let height = if self.expandable_viewport_height > px(0.) {
                             (f32::from(self.expandable_viewport_height) * 0.6)
                                 .clamp(1., expandable::MAX_HEIGHT)
@@ -1351,17 +1363,17 @@ impl Panel {
                                                         index, &call_id, input, output, error.as_deref(),
                                                         codemode, None, window, cx,
                                                     )
-                                                } else if let Some((args, result)) = tool_output::bash_sections(name, input, output, error.as_deref()) {
+                                                } else if let Some((args, result)) = tool_output::bash_sections(name, input, detail_output, error.as_deref()) {
                                                     div().flex().flex_col()
                                                         .child(div().debug_selector(|| "tool-bash-command".into()).child(tool_output::selectable_arguments(args, index, self.transcript_selection.clone(), window, cx)))
                                                         .when(!result.is_empty(), |el| el.child(div().debug_selector(|| "tool-bash-output-code".into()).p_2().rounded_lg().bg(Theme::global().INLINE_CODE_BG).child(text_selection::plain(self.transcript_selection.clone(), format!("tool-bash-output-{index}"), result, window, cx))))
                                                         .into_any_element()
-                                                } else if let Some(result) = tool_output::background_output(name, output) {
+                                                } else if let Some(result) = tool_output::background_output(name, detail_output) {
                                                     div().flex().flex_col().gap_2()
                                                         .when_some(result.preview, |el, preview| el.child(div().debug_selector(|| "tool-bg-output-code".into()).p_2().rounded_lg().bg(Theme::global().INLINE_CODE_BG).child(text_selection::plain(self.transcript_selection.clone(), format!("tool-bg-preview-{index}"), preview, window, cx))))
                                                         .when_some(error.as_ref(), |el, error| el.child(text_selection::plain(self.transcript_selection.clone(), format!("tool-detail-error-{index}"), format!("Error\n{}", strip_ansi(error)), window, cx)))
                                                         .into_any_element()
-                                                } else if let Some(lines) = tool_output::json_lines(name, output, &call_id, &self.expanded_regions) {
+                                                } else if let Some(lines) = tool_output::json_lines(name, detail_output, &call_id, &self.expanded_regions) {
                                                     let args = tool_output::ToolDetail::arguments(input);
                                                     let mut toggle_index = 0usize;
                                                     let rows = lines.into_iter().enumerate().map(|(line_index, line)| {
@@ -1380,7 +1392,7 @@ impl Panel {
                                                         .children(rows)
                                                         .when_some(error.as_ref(), |el, error| el.child(text_selection::plain(self.transcript_selection.clone(), format!("tool-detail-error-{index}"), format!("Error\n{}", strip_ansi(error)), window, cx)))
                                                         .into_any_element()
-                                                } else if let Some(markdown) = tool_output::markdown_output(name, output) {
+                                                } else if let Some(markdown) = tool_output::markdown_output(name, detail_output) {
                                                     let args = tool_output::ToolDetail::arguments(input);
                                                     div().debug_selector(|| "tool-detail-markdown".into())
                                                         .flex().flex_col().gap_2()
@@ -1389,8 +1401,8 @@ impl Panel {
                                                         .when_some(error.as_ref(), |el, error| el.child(text_selection::plain(self.transcript_selection.clone(), format!("tool-detail-error-{index}"), format!("Error\n{}", strip_ansi(error)), window, cx)))
                                                         .into_any_element()
                                                 } else {
-                                                    div().debug_selector(|| "tool-argument-table".into()).child(div().debug_selector({ let selector = tool_output::selector(name, input, output); move || selector.into() }).child(tool_output::selectable_detail(
-                                                        name, input, tool_output::ToolDetail::new(name, input, output, error.as_deref()),
+                                                    div().debug_selector(|| "tool-argument-table".into()).child(div().debug_selector({ let selector = tool_output::selector(name, input, detail_output); move || selector.into() }).child(tool_output::selectable_detail(
+                                                        name, input, tool_output::ToolDetail::new(name, input, detail_output, error.as_deref()),
                                                         format!("tool-detail-{index}"),
                                                         self.transcript_selection.clone(), window, cx,
                                                     ))).into_any_element()
@@ -1412,15 +1424,13 @@ impl Panel {
                                 )),
                         )
                     })
-                    .when_some(error.as_deref().filter(|_| {
-                        !detail_visible || display.diff_display == crate::config::DiffDisplay::Off
-                            || diff_review::inline_result_files(name, input, "").is_empty()
-                    }), |el, error| {
+                    .when_some(error.as_deref().filter(|_| !show_detail), |el, error| {
                         el.child(div()
                             .debug_selector(|| "tool-error".into())
                             .ml(px(24.))
                             .pr_1()
                             .py_1()
+                            .truncate()
                             .text_size(px(11.5))
                             .font_family(Theme::global().FONT_MONO)
                             .text_color(Theme::global().ERROR)
