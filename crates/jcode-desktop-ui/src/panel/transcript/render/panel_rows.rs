@@ -613,9 +613,13 @@ impl Panel {
                 ))
                 .into_any_element(),
             Item::Compaction(row) => self.render_compaction_divider(index, row, window, cx),
-            Item::Memory(row) => self.render_memory_divider(index, row, window, cx),
+            Item::Memory(row) => {
+                self.render_memory_divider(index, row, display.screenshot_mode, window, cx)
+            }
             Item::CacheMiss(notice) => self.render_cache_miss_notice(index, notice, window, cx),
-            Item::ClientDecision(record) => self.render_client_decision(index, record, window, cx),
+            Item::ClientDecision(record) => {
+                self.render_client_decision(index, record, display.screenshot_mode, window, cx)
+            }
             Item::ResponseStats(stats) => stats.render(index).into_any_element(),
             Item::User(text) if jcode_sdk::todo::is_auto_poke_message(text) => {
                 self.render_auto_poke_notice(index, text, window, cx)
@@ -960,11 +964,14 @@ impl Panel {
                         input,
                         output,
                         error.as_deref(),
+                        display.screenshot_mode,
                         window,
                         cx,
                     );
                 }
-                if let Some(view) = memory_card::parse(name, input, output, *done, error.as_deref())
+                if !display.screenshot_mode
+                    && let Some(view) =
+                        memory_card::parse(name, input, output, *done, error.as_deref())
                 {
                     let toggle_id = call_id.clone();
                     let expanded = self.expanded_regions.contains(call_id);
@@ -1074,6 +1081,13 @@ impl Panel {
                 let click_focus = row_focus.clone();
                 let has_detail = true;
                 let show_detail = detail_visible && !display.screenshot_mode && has_detail;
+                let compact_error = error.as_deref().filter(|_| {
+                    !show_detail
+                        && (!display.screenshot_mode
+                            || !detail_visible
+                            || display.diff_display == crate::config::DiffDisplay::Off
+                            || diff_review::inline_result_files(name, input, "").is_empty())
+                });
                 let (token_label, token_color) = tool_output_token_badge(output);
                 let call_id = call_id.clone();
                 let running_veil = (!*done && !failed).then(|| {
@@ -1425,7 +1439,7 @@ impl Panel {
                                 )),
                         )
                     })
-                    .when_some(error.as_deref().filter(|_| !show_detail), |el, error| {
+                    .when_some(compact_error, |el, error| {
                         el.child(div()
                             .debug_selector(|| "tool-error".into())
                             .ml(px(24.))

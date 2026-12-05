@@ -422,7 +422,9 @@ fn segments_with_regions(
         }
         Item::CacheMiss(notice) => push(format!("{index}-kv-cache-miss"), notice.text()),
         Item::ClientDecision(record) => {
-            for (key, text) in super::decision::client_selection_segments(index, record) {
+            for (key, text) in
+                super::decision::client_selection_segments(index, record, display.screenshot_mode)
+            {
                 push(key, text);
             }
         }
@@ -432,7 +434,7 @@ fn segments_with_regions(
         Item::SwarmWorkerNotice(text) => push(format!("{index}-swarm-worker-notice"), text.clone()),
         Item::Compaction(row) => {
             push(format!("{index}-compaction-label"), row.label().to_string());
-            if row.state.is_expanded()
+            if row.state.is_expanded(display.screenshot_mode)
                 && let Some(detail) = row.detail()
             {
                 push(format!("{index}-compaction-detail"), detail.to_string());
@@ -440,7 +442,7 @@ fn segments_with_regions(
         }
         Item::Memory(row) => {
             push(format!("{index}-memory-label"), row.label().to_string());
-            if row.state.is_expanded()
+            if row.state.is_expanded(display.screenshot_mode)
                 && let Some(detail) = row.detail()
             {
                 push(format!("{index}-memory-detail"), detail.to_string());

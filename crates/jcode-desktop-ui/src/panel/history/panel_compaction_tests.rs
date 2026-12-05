@@ -36,14 +36,28 @@ fn a_divider_splits_into_label_and_detail() {
 #[test]
 fn toggling_a_divider_flips_only_collapsed_and_expanded() {
     let mut row = CompactionRow::complete(DIVIDER_BODY);
-    assert!(row.toggle());
+    assert!(row.toggle(false));
     assert_eq!(row.state, CompactionState::Expanded);
-    assert!(row.toggle());
+    assert!(row.toggle(false));
     assert_eq!(row.state, CompactionState::Collapsed);
 
     let mut running = CompactionRow::running("compacting… · reactive");
-    assert!(!running.toggle(), "a running divider has nothing to expand");
+    assert!(
+        !running.toggle(false),
+        "a running divider has nothing to expand"
+    );
     assert_eq!(running.state, CompactionState::Running);
+}
+
+#[test]
+fn screenshot_mode_does_not_auto_expand_memory_but_allows_manual_disclosure() {
+    let mut row = CompactionRow::auto_recalled("auto-recalled 1 memory\n\nA private note");
+    assert!(row.state.is_expanded(false));
+    assert!(!row.state.is_expanded(true));
+    assert!(row.toggle(true));
+    assert!(row.state.is_expanded(true));
+    assert!(row.toggle(true));
+    assert!(!row.state.is_expanded(false));
 }
 
 #[test]

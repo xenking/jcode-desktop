@@ -41,7 +41,7 @@ fn organization_tool_rows_are_restored_after_a_reload() {
     let rows = memory_rows(&items);
     assert_eq!(rows.len(), 1, "one stored injection, one row: {items:?}");
     assert_eq!(rows[0].label(), "auto-recalled 2 memories");
-    assert!(rows[0].state.is_expanded());
+    assert!(rows[0].state.is_expanded(false));
     assert_eq!(
         rows[0].detail(),
         Some("- [fact] the build uses mold\n- [pref] terse replies")

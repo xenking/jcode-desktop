@@ -13,6 +13,7 @@ fn questions(
     input: &str,
     output: &str,
     error: Option<&str>,
+    screenshot_mode: bool,
 ) -> Vec<DecisionQuestion> {
     if let Some(record) = ask.filter(|record| record.answered()) {
         if record.questions.is_empty()
@@ -53,7 +54,7 @@ fn questions(
             .collect();
     }
     // Nothing was answered: every question shows how the ask ended.
-    let status = terminal_status(ask, input, output, error);
+    let status = terminal_status(ask, input, output, error, screenshot_mode);
     let asked: Vec<String> = match ask.filter(|record| !record.questions.is_empty()) {
         Some(record) => record
             .questions
@@ -109,9 +110,14 @@ fn terminal_status(
     input: &str,
     output: &str,
     error: Option<&str>,
+    screenshot_mode: bool,
 ) -> String {
     if let Some(reason) = ask.and_then(|record| record.withdrawal_reason.as_deref()) {
-        return format!("Withdrawn: {reason}");
+        return if screenshot_mode {
+            "Withdrawn".into()
+        } else {
+            format!("Withdrawn: {reason}")
+        };
     }
     if ask.is_some_and(AskRecord::declined) {
         return "declined".into();
@@ -144,7 +150,7 @@ pub(super) fn selection_segments(
     output: &str,
     error: Option<&str>,
 ) -> Vec<(String, String)> {
-    questions(ask, input, output, error)
+    questions(ask, input, output, error, false)
         .into_iter()
         .enumerate()
         .flat_map(|(i, entry)| {
@@ -157,8 +163,12 @@ pub(super) fn selection_segments(
 }
 
 /// The selectable text of a client decision row, keyed as it renders.
-pub(super) fn client_selection_segments(index: usize, record: &AskRecord) -> Vec<(String, String)> {
-    questions(Some(record), "", "", None)
+pub(super) fn client_selection_segments(
+    index: usize,
+    record: &AskRecord,
+    screenshot_mode: bool,
+) -> Vec<(String, String)> {
+    questions(Some(record), "", "", None, screenshot_mode)
         .into_iter()
         .enumerate()
         .flat_map(|(i, entry)| {
@@ -211,6 +221,7 @@ impl Panel {
         &self,
         index: usize,
         record: &AskRecord,
+        screenshot_mode: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -254,7 +265,7 @@ impl Panel {
                         row.child(div().text_color(theme.TEXT_DIM).child(summary))
                     }),
             );
-        for (i, entry) in questions(Some(record), "", "", None)
+        for (i, entry) in questions(Some(record), "", "", None, screenshot_mode)
             .into_iter()
             .enumerate()
         {
@@ -319,10 +330,11 @@ impl Panel {
         input: &str,
         output: &str,
         error: Option<&str>,
+        screenshot_mode: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let entries = questions(ask, input, output, error);
+        let entries = questions(ask, input, output, error, screenshot_mode);
         let summary = if answered(ask, error) {
             ""
         } else if ask.is_some_and(AskRecord::declined) {
@@ -536,14 +548,29 @@ mod tests {
             assert!(segments.iter().all(|(_, text)| !text.contains("internal")));
         }
         let record = AskRecord::withdrawn(vec![question("Which?", &["A", "B"])], "Obsolete".into());
-        let entries = questions(Some(&record), r#"{"action":"open"}"#, "", None);
+        let entries = questions(Some(&record), r#"{"action":"open"}"#, "", None, false);
         assert_eq!(entries[0].answer, "Withdrawn: Obsolete");
+    }
+
+    #[test]
+    fn screenshot_mode_keeps_the_decision_status_without_the_withdrawal_reason() {
+        let record = AskRecord::withdrawn(
+            vec![question("Which?", &["A", "B"])],
+            "Private withdrawal reason".into(),
+        );
+        let entries = questions(Some(&record), "", &record.model_text(), None, true);
+        assert_eq!(entries[0].title, "Which?");
+        assert_eq!(entries[0].answer, "Withdrawn");
+        assert_eq!(
+            client_selection_segments(0, &record, true)[1].1,
+            "Withdrawn"
+        );
     }
 
     #[test]
     fn typed_answer_marks_choices_and_keeps_multiline_comments() {
         let record = typed_record();
-        let entries = questions(Some(&record), "", "", None);
+        let entries = questions(Some(&record), "", "", None, false);
         assert_eq!(entries[0].title, "Which?");
         assert_eq!(
             entries[0].answer,
@@ -559,11 +586,11 @@ mod tests {
         let legacy = ask::resolve_record("ask", None, prose).expect("legacy prose resolves");
         let typed = typed_record();
         assert_eq!(
-            questions(Some(&legacy), "", prose, None)
+            questions(Some(&legacy), "", prose, None, false)
                 .into_iter()
                 .map(|e| (e.title, e.answer))
                 .collect::<Vec<_>>(),
-            questions(Some(&typed), "", "", None)
+            questions(Some(&typed), "", "", None, false)
                 .into_iter()
                 .map(|e| (e.title, e.answer))
                 .collect::<Vec<_>>(),
@@ -579,13 +606,14 @@ mod tests {
             input,
             jcode_session_types::ASK_DECLINED_MESSAGE,
             None,
+            false,
         );
         assert_eq!(
             (entries[0].title.as_str(), entries[0].answer.as_str()),
             ("Which?", "declined")
         );
         assert!(!answered(declined.as_deref(), None));
-        let cancelled = questions(None, input, "", Some("cancelled by the user"));
+        let cancelled = questions(None, input, "", Some("cancelled by the user"), false);
         assert_eq!(cancelled[0].answer, "cancelled");
         let skipped = AskRecord::new(
             vec![question("Which?", &["A", "B"])],
@@ -596,7 +624,7 @@ mod tests {
             },
         );
         assert_eq!(
-            questions(Some(&skipped), "", "", None)[0].answer,
+            questions(Some(&skipped), "", "", None, false)[0].answer,
             "Unanswered (user skipped)"
         );
     }
