@@ -996,7 +996,10 @@ fn icon_glyph(name: &str) -> &'static str {
         "issue" => "◉",
         "comment" => "✎",
         "branch" => "⑂",
-        _ => "",
+        "file" | "document" => "▢",
+        // An unknown name still marks the spot, so a row's leading icon never
+        // silently disappears.
+        _ => "•",
     }
 }
 
