@@ -147,6 +147,7 @@ pub(crate) fn marker(
 
 pub(crate) fn is_selector(selector: &str) -> bool {
     selector == "swarm-status"
+        || selector == "hover:swarm-status"
         || matches!(
             selector,
             "clean-chat-on" | "clean-chat-off" | "hover:clean-chat-on" | "hover:clean-chat-off"
@@ -163,8 +164,10 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || selector.starts_with("work-row:")
         || selector.starts_with("build-row:")
         || (selector.starts_with("openrig-chat:") && selector.ends_with(":open"))
-        || selector == "finished-workers"
+        || matches!(selector, "finished-workers" | "finished-tasks" | "active-work-resize-drag")
         || selector == "hover:panel-cache"
+        || (matches!(selector, "panel-mode" | "panel-mode-first")
+            && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref() == Ok("mode-picker"))
         || selector == "panel-model-pending"
         // The composer's model chip: the only way to open the picker on a live session.
         || selector == "panel-model"
@@ -294,8 +297,8 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
         "scroll:tool"
     } else if selector == "click:panel-openrig" {
         "hover:panel-openrig"
-    } else if selector == "hover:panel-context-meter" {
-        "panel-context-meter"
+    } else if matches!(selector, "hover:panel-context-meter" | "hover:swarm-status") {
+        selector.strip_prefix("hover:").unwrap()
     } else if matches!(selector, "hover:clean-chat-on" | "hover:clean-chat-off") {
         selector.strip_prefix("hover:").unwrap()
     } else if matches!(selector, "composer:resize-drag" | "composer:resize-reset") {
@@ -310,6 +313,8 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
         "side-question-resize-up" | "side-question-resize-down"
     ) {
         "side-question-resize"
+    } else if selector == "active-work-resize-drag" {
+        "active-work-resize"
     } else if matches!(
         selector,
         "ask-resize-drag" | "ask-resize-up" | "ask-resize-reset"
@@ -467,7 +472,7 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
     let drag_y = match selector {
         "composer:resize-drag" => Some(position.y - px(50.)),
         "side-question-resize-up" | "ask-resize-up" => Some(px(0.)),
-        "ask-resize-drag" => Some(position.y - px(140.)),
+        "ask-resize-drag" | "active-work-resize-drag" => Some(position.y - px(140.)),
         "side-question-resize-down" => Some(window.viewport_size().height - px(1.)),
         _ => None,
     };

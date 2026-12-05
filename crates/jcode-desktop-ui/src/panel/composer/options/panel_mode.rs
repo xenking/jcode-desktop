@@ -232,6 +232,56 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_context_picker_keeps_one_trigger_with_or_without_active_modes(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(crate::bind_workspace_keys);
+        let bridge = crate::harness::spawn_inert();
+        let (panel, vcx) = cx
+            .add_window_view(|_, cx| Panel::new("context-trigger".into(), None, None, bridge, cx));
+        vcx.run_until_parked();
+
+        let plus = vcx.debug_bounds("composer-context-plus").unwrap();
+        assert!(vcx.debug_bounds("panel-mode-icon-selfdev-0").is_none());
+        vcx.simulate_click(plus.center(), Default::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("picker-search").is_some());
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+
+        panel.update(vcx, |panel, cx| panel.seed_mode_picker_fixture(cx));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("composer-context-plus").is_none());
+        let icon = vcx.debug_bounds("panel-mode-icon-selfdev-0").unwrap();
+        assert!(icon.right() < vcx.debug_bounds("panel-mode-icon-swarm-1").unwrap().left());
+        vcx.simulate_click(icon.center(), Default::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("picker-search").is_some());
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+
+        for key in ["enter", "space"] {
+            vcx.update(|window, app| {
+                assert!(
+                    panel.read(app).picker_triggers[PickerKind::Context as usize]
+                        .is_focused(window)
+                );
+            });
+            let keystroke = gpui::Keystroke::parse(key).unwrap();
+            vcx.simulate_event(gpui::KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            vcx.simulate_event(gpui::KeyUpEvent { keystroke });
+            vcx.run_until_parked();
+            assert!(vcx.debug_bounds("picker-search").is_some(), "{key}");
+            vcx.simulate_keystrokes("escape");
+            vcx.run_until_parked();
+        }
+    }
+
+    #[gpui::test]
     fn context_plus_uses_a_skill_for_one_submission(cx: &mut gpui::TestAppContext) {
         cx.update(crate::input::bind_keys);
         let (bridge, commands) = crate::harness::spawn_recording();
@@ -244,8 +294,8 @@ mod tests {
         });
         vcx.run_until_parked();
         while commands.try_recv().is_ok() {}
-        let plus = vcx.debug_bounds("composer-context-plus").unwrap();
-        vcx.simulate_click(plus.center(), Default::default());
+        let icon = vcx.debug_bounds("panel-mode-icon-selfdev-0").unwrap();
+        vcx.simulate_click(icon.center(), Default::default());
         vcx.run_until_parked();
         vcx.simulate_input("verify-jcode");
         vcx.simulate_keystrokes("enter");
@@ -290,8 +340,8 @@ mod tests {
         });
         vcx.simulate_input("Keep this draft");
         let modes = ["selfdev", "swarm", "poteto-mode", "quiet"];
-        let plus = vcx.debug_bounds("composer-context-plus").unwrap();
-        vcx.simulate_click(plus.center(), Default::default());
+        let icon = vcx.debug_bounds("panel-mode-icon-selfdev-0").unwrap();
+        vcx.simulate_click(icon.center(), Default::default());
         vcx.run_until_parked();
         vcx.simulate_input("quiet");
         for pinned in [true, false] {
@@ -343,8 +393,8 @@ mod tests {
         panel.update(vcx, |panel, cx| panel.seed_mode_picker_fixture(cx));
         vcx.run_until_parked();
         let open = |vcx: &mut gpui::VisualTestContext| {
-            let plus = vcx.debug_bounds("composer-context-plus").unwrap();
-            vcx.simulate_click(plus.center(), Default::default());
+            let icon = vcx.debug_bounds("panel-mode-icon-selfdev-0").unwrap();
+            vcx.simulate_click(icon.center(), Default::default());
             vcx.run_until_parked();
         };
         open(vcx);
@@ -460,8 +510,8 @@ mod tests {
         panel.update(vcx, |panel, cx| panel.seed_mode_picker_fixture(cx));
         vcx.run_until_parked();
         let pick = |vcx: &mut gpui::VisualTestContext, name: &str, key: &str| {
-            let plus = vcx.debug_bounds("composer-context-plus").unwrap();
-            vcx.simulate_click(plus.center(), Default::default());
+            let icon = vcx.debug_bounds("panel-mode-icon-selfdev-0").unwrap();
+            vcx.simulate_click(icon.center(), Default::default());
             vcx.run_until_parked();
             vcx.simulate_input(name);
             vcx.simulate_keystrokes(key);
@@ -510,8 +560,8 @@ mod tests {
         vcx.run_until_parked();
         while commands.try_recv().is_ok() {}
         let pick = |vcx: &mut gpui::VisualTestContext, name: &str| {
-            let plus = vcx.debug_bounds("composer-context-plus").unwrap();
-            vcx.simulate_click(plus.center(), Default::default());
+            let icon = vcx.debug_bounds("panel-mode-icon-selfdev-0").unwrap();
+            vcx.simulate_click(icon.center(), Default::default());
             vcx.run_until_parked();
             vcx.simulate_input(name);
             vcx.simulate_keystrokes("enter");

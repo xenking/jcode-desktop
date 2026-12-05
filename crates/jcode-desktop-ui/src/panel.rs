@@ -497,6 +497,7 @@ pub struct Panel {
     swarm_finished_focus: FocusHandle,
     swarm_picker_rows: Vec<FocusHandle>,
     swarm_list_scroll: ScrollHandle,
+    swarm_list_resize: crate::input::VerticalResize,
     swarm_trigger_focus: FocusHandle,
     /// Animated status marks (activity icon, worker spinner and rows).
     swarm_marks: crate::swarm_glyph::Marks,

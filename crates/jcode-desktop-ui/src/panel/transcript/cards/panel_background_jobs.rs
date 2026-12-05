@@ -9,8 +9,11 @@ use jcode_sdk::api::{
 #[derive(Default)]
 pub(super) struct BackgroundJobs {
     pub tasks: Vec<Job>,
-    pub row_focus: HashMap<String, FocusHandle>,
+    pub finished_open: bool,
+    pub finished_focus: Option<FocusHandle>,
+    row_focus: HashMap<String, FocusHandle>,
     selected: Option<String>,
+    reveal_selected: bool,
     output: Option<BackgroundTaskOutput>,
     scroll: gpui::ScrollHandle,
     started: HashMap<String, Instant>,
@@ -34,19 +37,109 @@ impl BackgroundJobs {
 
     pub fn active(&self) -> usize {
         self.tasks
-            .iter()
-            .filter(|job| job.status == Status::Running)
-            .count()
+            .partition_point(|job| job.status == Status::Running)
+    }
+
+    pub fn sections(&self) -> (&[Job], &[Job]) {
+        self.tasks.split_at(self.active())
+    }
+
+    pub fn started_at(&self, id: &str) -> Option<Instant> {
+        self.started.get(id).copied()
     }
 }
 
 impl Panel {
+    pub(super) fn seed_active_work_fixture(&mut self, running_jobs: i64, cx: &mut Context<Self>) {
+        use crate::swarm_view::Worker;
+        use jcode_sdk::{SessionInfo, WorkerMeta, WorkerPhase};
+
+        let now = chrono::Utc::now();
+        let workers = (0..5)
+            .map(|index| {
+                let (animal, label, phase) = match index {
+                    0 => ("vole", "Polish workspace navigation", WorkerPhase::Thinking),
+                    1 => ("fox", "Check transcript cards", WorkerPhase::Tool),
+                    _ => ("otter", "Finish verification", WorkerPhase::Idle),
+                };
+                let active = index < 2;
+                let session: SessionInfo = serde_json::from_value(serde_json::json!({
+                    "session_id": format!("session_{animal}_{index}_a"),
+                    "status": if active { "active" } else { "idle" },
+                    "parent_session_id": self.session_id,
+                    "swarm_status": if active { "running" } else { "ready" },
+                    "agent_label": label,
+                }))
+                .expect("valid active-work fixture session");
+                let meta = WorkerMeta {
+                    provider: Some(if index == 1 { "anthropic" } else { "openai" }.into()),
+                    model: Some(
+                        if index == 1 {
+                            "claude-opus-5-5"
+                        } else {
+                            "gpt-6.2-sol"
+                        }
+                        .into(),
+                    ),
+                    effort: Some("high".into()),
+                    phase: Some(phase),
+                    tool: (index == 1).then(|| "bash".into()),
+                    last_activity_ms: Some(now.timestamp_millis() - 18_000 - index * 1_000),
+                    ..Default::default()
+                };
+                Worker::from_session(&session, Some(&meta), now.timestamp_millis() as u64)
+            })
+            .collect();
+        self.set_swarm_workers(workers, cx);
+
+        let tasks = (0..running_jobs + 12)
+            .map(|index| {
+                let running = index < running_jobs;
+                let label = match index {
+                    0 => "Build the Desktop UI".into(),
+                    1 => "Run focused tests".into(),
+                    _ if running => format!("Running check {index:02}"),
+                    _ => format!("Completed check {index:02}"),
+                };
+                Job {
+                    task_id: format!("active-work-{index}"),
+                    label,
+                    status: if running {
+                        Status::Running
+                    } else {
+                        Status::Completed
+                    },
+                    started_at: (now - chrono::Duration::seconds(18 + index * 3)).to_rfc3339(),
+                    duration_secs: (!running).then_some(76.0),
+                    stalled: false,
+                    can_cancel: running,
+                    progress: None,
+                    error: None,
+                    exit_code: (!running).then_some(0),
+                    cancelled: false,
+                    last_output_line: None,
+                }
+            })
+            .collect();
+        self.apply_background_tasks(
+            &BackgroundTasksSnapshot {
+                tasks,
+                output: None,
+            },
+            cx,
+        );
+    }
+
     pub(super) fn apply_background_tasks(
         &mut self,
         snapshot: &BackgroundTasksSnapshot,
         cx: &mut Context<Self>,
     ) {
         let state = &mut self.background_jobs;
+        let watching_live = state
+            .selected
+            .as_ref()
+            .is_some_and(|id| state.started.contains_key(id));
         state.tasks.clone_from(&snapshot.tasks);
         // Keep running jobs reachable when there is a long history of completed tasks.
         state.tasks.sort_by_key(|job| job.status != Status::Running);
@@ -87,12 +180,22 @@ impl Panel {
             && state.selected.as_ref() == Some(&output.task_id)
             && state.output.as_ref() != Some(output)
         {
+            state.reveal_selected |= state.output.is_none();
             state.output = Some(output.clone());
             state.scroll.scroll_to_bottom();
         }
+        if let Some(id) = &state.selected {
+            match state.tasks.iter().find(|job| &job.task_id == id) {
+                None => self.select_background_job(None, cx),
+                Some(job) if watching_live && job.status != Status::Running => {
+                    state.finished_open = true;
+                    state.reveal_selected = true;
+                }
+                _ => {}
+            }
+        }
         if self.background_jobs.tasks.is_empty() && self.swarm_workers.is_empty() {
             self.swarm_list_open = false;
-            self.select_background_job(None, cx);
         }
         cx.notify();
     }
@@ -104,7 +207,17 @@ impl Panel {
     ) {
         if self.background_jobs.selected != task_id {
             self.background_jobs.selected = task_id.clone();
+            self.background_jobs.reveal_selected = task_id.is_some();
             self.background_jobs.output = None;
+            if crate::harness::screenshot_mode()
+                && let Some(id) = task_id.as_ref().filter(|id| id.starts_with("active-work-"))
+            {
+                self.background_jobs.output = Some(BackgroundTaskOutput {
+                    task_id: id.clone(),
+                    tail: "Checking workspace crates\nCompiled jcode-desktop-ui".into(),
+                    truncated: false,
+                });
+            }
             self.bridge.send(Command::WatchBackgroundTaskOutput {
                 session_id: self.session_id.clone(),
                 task_id,
@@ -113,12 +226,55 @@ impl Panel {
         }
     }
 
-    pub(super) fn render_background_job_row(
+    pub(super) fn toggle_finished_background_jobs(&mut self, cx: &mut Context<Self>) {
+        let jobs = &mut self.background_jobs;
+        jobs.finished_open = !jobs.finished_open;
+        if !jobs.finished_open
+            && jobs
+                .selected
+                .as_ref()
+                .is_some_and(|id| jobs.sections().1.iter().any(|job| &job.task_id == id))
+        {
+            self.select_background_job(None, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn render_background_job_entry(
+        &mut self,
+        index: usize,
+        scroll_index: usize,
+        job: &Job,
+        cx: &mut Context<Self>,
+    ) -> (gpui::AnyElement, FocusHandle) {
+        let focus = self
+            .background_jobs
+            .row_focus
+            .entry(job.task_id.clone())
+            .or_insert_with(|| cx.focus_handle())
+            .clone();
+        let row = self.render_background_job_row(index, job, &focus, cx);
+        let entry = if let Some(detail) = self.render_background_job_detail(job, cx) {
+            if std::mem::take(&mut self.background_jobs.reveal_selected) {
+                self.swarm_list_scroll.scroll_to_item(scroll_index);
+            }
+            div()
+                .flex_none()
+                .min_w_0()
+                .child(row)
+                .child(detail)
+                .into_any_element()
+        } else {
+            row
+        };
+        (entry, focus)
+    }
+
+    fn render_background_job_row(
         &mut self,
         index: usize,
         job: &Job,
         focus: &FocusHandle,
-        detail_index: usize,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let theme = Theme::global();
@@ -228,7 +384,14 @@ impl Panel {
                 .truncate()
                 .child(progress)
         }))
-        .child(div().flex_none().child(status))
+        .when(job.status != Status::Completed, |row| {
+            row.child(
+                div()
+                    .debug_selector(move || format!("background-job-status-{index}"))
+                    .flex_none()
+                    .child(status),
+            )
+        })
         .children(exit.map(|exit| {
             div()
                 .debug_selector(move || format!("background-job-exit-{index}"))
@@ -245,32 +408,23 @@ impl Panel {
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             let task_id = (this.background_jobs.selected.as_ref() != Some(&id)).then(|| id.clone());
-            if task_id.is_some() {
-                // The detail follows all rows. Reveal it even when opening a
-                // task from a list taller than the viewport.
-                this.swarm_list_scroll.scroll_to_item(detail_index);
-            }
             this.select_background_job(task_id, cx);
         }))
         .into_any_element()
     }
 
-    pub(super) fn render_background_job_detail(
+    fn render_background_job_detail(
         &self,
+        job: &Job,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let state = &self.background_jobs;
-        let id = state.selected.as_ref()?;
-        let job = state.tasks.iter().find(|job| &job.task_id == id);
+        if state.selected.as_ref() != Some(&job.task_id) {
+            return None;
+        }
         let theme = Theme::global();
         let text = state.output.as_ref().map_or_else(
-            || {
-                if job.is_some() {
-                    "No output yet".into()
-                } else {
-                    "Task is no longer available".into()
-                }
-            },
+            || "No output yet".into(),
             |output| {
                 if output.tail.is_empty() {
                     return "No output yet".into();
@@ -282,7 +436,7 @@ impl Panel {
                 }
             },
         );
-        let status = job.map(|job| {
+        let status = {
             let mut parts = vec![job_status(job, theme).0.to_owned()];
             if let Some(progress) = &job.progress {
                 parts.push(format_progress_summary(progress));
@@ -291,8 +445,8 @@ impl Panel {
                 parts.push(error.clone());
             }
             parts.join(" · ")
-        });
-        let cancel = job.filter(|job| job.can_cancel).map(|job| {
+        };
+        let cancel = job.can_cancel.then(|| {
             let task_id = job.task_id.clone();
             crate::keyboard::button(div().id("background-job-cancel"))
                 .debug_selector(|| "background-job-cancel".into())
@@ -336,13 +490,7 @@ impl Panel {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .child(status.unwrap_or_default()),
-                        )
+                        .child(div().flex_1().min_w_0().truncate().child(status))
                         .children(cancel),
                 )
                 .child(
