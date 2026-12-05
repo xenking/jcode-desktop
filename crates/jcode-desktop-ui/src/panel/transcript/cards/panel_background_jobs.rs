@@ -384,7 +384,14 @@ impl Panel {
                 .truncate()
                 .child(progress)
         }))
-        .child(div().flex_none().child(status))
+        .when(job.status != Status::Completed, |row| {
+            row.child(
+                div()
+                    .debug_selector(move || format!("background-job-status-{index}"))
+                    .flex_none()
+                    .child(status),
+            )
+        })
         .children(exit.map(|exit| {
             div()
                 .debug_selector(move || format!("background-job-exit-{index}"))

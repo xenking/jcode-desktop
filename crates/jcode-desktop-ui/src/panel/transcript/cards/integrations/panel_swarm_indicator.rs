@@ -1421,10 +1421,17 @@ mod tests {
             let workers = vcx.debug_bounds("work-section-Workers").unwrap();
             let jobs = vcx.debug_bounds("work-section-Background tasks").unwrap();
             assert!(workers.bottom() <= jobs.top());
+            assert!(vcx.debug_bounds("background-job-status-3").is_none());
             for (index, selectors) in [
-                (0, ["mark", "title", "progress", "duration"].as_slice()),
-                (1, ["mark", "title", "exit", "duration"].as_slice()),
-                (2, ["mark", "title", "duration"].as_slice()),
+                (
+                    0,
+                    ["mark", "title", "progress", "status", "duration"].as_slice(),
+                ),
+                (
+                    1,
+                    ["mark", "title", "status", "exit", "duration"].as_slice(),
+                ),
+                (2, ["mark", "title", "status", "duration"].as_slice()),
                 (3, ["mark", "title", "duration"].as_slice()),
             ] {
                 let mut bounds = |field| {
