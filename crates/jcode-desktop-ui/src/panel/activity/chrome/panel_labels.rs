@@ -196,8 +196,69 @@ pub(super) fn trimmed_mcp_original_tokens(output: &str) -> Option<usize> {
     rest.split_once(" to ")?.0.parse().ok()
 }
 
-/// The token badge custom tool cards show in their header, matching the
-/// generic tool row.
+pub(super) fn tool_row_cost_label(
+    model: Option<&str>,
+    name: &str,
+    input: &str,
+    output: &str,
+) -> Option<String> {
+    use jcode_base::compaction::content_token_estimate;
+    use jcode_base::message::{ContentBlock, TokenFamily, estimate_text};
+    use jcode_core::util::format_approx_token_count;
+
+    let family = model.map_or_else(TokenFamily::default, TokenFamily::from_model);
+    let arguments = serde_json::from_str(input).ok().map(|input| {
+        content_token_estimate(
+            family,
+            &[ContentBlock::ToolUse {
+                id: String::new(),
+                name: name.to_owned(),
+                input,
+                thought_signature: None,
+            }],
+        )
+    });
+    // ToolResult in the shared estimator charges only the text. Borrow it
+    // instead of cloning potentially large results into a new ContentBlock.
+    let result = estimate_text(family, output);
+    let compact = |count| {
+        format_approx_token_count(count)
+            .trim_end_matches(" tok")
+            .to_owned()
+    };
+    match arguments {
+        Some(arguments) => Some(format!("{}/{}t", compact(arguments), compact(result))),
+        None if !output.is_empty() => Some(format!("–/{}t", compact(result))),
+        None => None,
+    }
+}
+
+pub(super) fn compact_tool_tokens(
+    index: usize,
+    model: Option<&str>,
+    name: &str,
+    input: &str,
+    output: &str,
+) -> Option<gpui::AnyElement> {
+    let label = tool_row_cost_label(model, name, input, output)?;
+    Some(
+        div()
+            .id(("tool-output-toggle", index))
+            .debug_selector(|| "tool-output-size".into())
+            .flex_none()
+            .whitespace_nowrap()
+            .text_size(px(11.0))
+            .text_color(Theme::global().TEXT_FAINT)
+            .tooltip(|_, cx| {
+                cx.new(|_| chrome::CardActionTooltip("Estimated tokens: arguments / result"))
+                    .into()
+            })
+            .child(label)
+            .into_any_element(),
+    )
+}
+
+/// The more detailed output badge used inside expanded cards.
 pub(crate) fn tool_card_token_pill(output: &str) -> Option<gpui::Div> {
     if output.trim().is_empty() {
         return None;

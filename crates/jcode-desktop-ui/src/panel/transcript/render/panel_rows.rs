@@ -162,14 +162,13 @@ impl Panel {
                 self.transcript_measurements.invalidate();
             }
             let rows = Arc::new(self.transcript_render_rows_with_display(&key.display));
-            if let Some(document) =
-                self.transcript_text_document.sync_with_display(
-                    &self.items,
-                    &rows,
-                    &self.expanded_regions,
-                    &key.display,
-                )
-            {
+            if let Some(document) = self.transcript_text_document.sync_with_display(
+                &self.items,
+                &rows,
+                &self.expanded_regions,
+                &key.display,
+                &self.codemode_summaries,
+            ) {
                 self.transcript_selection
                     .update(cx, |selection, _| selection.set_document(document));
             }
@@ -796,13 +795,13 @@ impl Panel {
             } => {
                 let key = expandable::Key::task(task_id);
                 let expanded = self.expanded_regions.contains(&key);
-                let (row_summary, exit_code) = background_task::summary_parts(summary);
+                let background = background_task::header(summary, *done, detail.as_deref());
                 // One ellipsis budget, with the title ahead of progress text.
                 let mut header = label.clone();
                 let summary_start = header.len();
-                if !row_summary.is_empty() {
+                if !background.summary.is_empty() {
                     header.push_str(" · ");
-                    header.push_str(&row_summary);
+                    header.push_str(&background.summary);
                 }
                 let summary_style = (summary_start < header.len()).then(|| {
                     (
@@ -846,13 +845,7 @@ impl Panel {
                                 }
                                 this.toggle_line(&toggle_key, cx);
                             }))
-                            .child(crate::tool_icon::render_badge(
-                                "bg",
-                                *done,
-                                *done
-                                    && (exit_code.is_some()
-                                        || summary.to_lowercase().contains("failed")),
-                            ))
+                            .child(crate::tool_icon::row_badge("bg", background.status))
                             .child(
                                 div()
                                     .flex_1()
@@ -862,7 +855,7 @@ impl Panel {
                                     .text_color(Theme::global().TOOL_TEXT)
                                     .child(header),
                             )
-                            .when_some(exit_code, |el, code| {
+                            .when_some(background.exit_code, |el, code| {
                                 el.child(
                                     div()
                                         .flex_none()
@@ -894,7 +887,22 @@ impl Panel {
                                     )
                                 },
                             )
-                            .children(tool_card_token_pill(detail.as_deref().unwrap_or("")))
+                            .children(compact_tool_metadata(
+                                compact_tool_tokens(
+                                    index,
+                                    self.model.as_deref(),
+                                    "bg",
+                                    "",
+                                    &background_task::detail_text(
+                                        task_id,
+                                        summary,
+                                        detail.as_deref(),
+                                    ),
+                                ),
+                                background.duration.map(|label| {
+                                    compact_clock().child(label.to_owned()).into_any_element()
+                                }),
+                            ))
                             .when(crate::fixture_control_targets::background_tasks(), |el| {
                                 el.relative()
                                     .children(crate::fixture_control_targets::marker(
@@ -1018,8 +1026,11 @@ impl Panel {
                 let codemode = (is_codemode && *done)
                     .then(|| self.codemode_summaries.get(call_id).map(Box::as_ref))
                     .flatten();
-                let failed = error.is_some()
-                    || (is_codemode && classify::wrapper_failed(codemode, None, output));
+                let status = tool_row_status(name, *done, error.as_deref(), output, codemode);
+                let failed = matches!(
+                    status,
+                    crate::tool_icon::Status::Failed | crate::tool_icon::Status::Cancelled
+                );
                 let nested = codemode.and_then(|summary| {
                     codemode_card::single_swarm(summary).map(|call| (summary, call))
                 });
@@ -1063,6 +1074,7 @@ impl Panel {
                     })
                     .unwrap_or(if expanded { 1.0 } else { 0.0 });
                 let detail_visible = expanded || self.tool_detail_motion.contains_key(call_id);
+                let native_call = codemode.and_then(codemode_card::primary_call);
                 let summary = if display.screenshot_mode {
                     if *done {
                         "finished".into()
@@ -1070,7 +1082,10 @@ impl Panel {
                         "running".into()
                     }
                 } else {
-                    tool_row_summary(name, input)
+                    native_call
+                        .map(codemode_card::receipt_summary)
+                        .filter(|summary| !summary.is_empty())
+                        .unwrap_or_else(|| tool_row_summary(name, input))
                 };
                 let toggle_key = call_id.clone();
                 let bg_task_for_click = if name == "bg" && *done {
@@ -1098,7 +1113,6 @@ impl Panel {
                             || display.diff_display == crate::config::DiffDisplay::Off
                             || diff_review::inline_result_files(name, input, "").is_empty())
                 });
-                let (token_label, token_color) = tool_output_token_badge(output);
                 let call_id = call_id.clone();
                 let running_veil = (!*done && !failed).then(|| {
                     gpui::AnyView::from(self.running_tool_tickers.borrow_mut().get(
@@ -1156,53 +1170,42 @@ impl Panel {
                             .px_1()
                             .py(px(2.0))
                             .text_size(px(14.0))
-                            // Match the token pill's 14px line plus 2px padding per side.
                             .line_height(px(18.0))
-                            .child(crate::tool_icon::render_badge(name, *done, failed))
-                            .when(!summary.is_empty(), |el| {
-                                el.child(
-                                    div()
-                                        .debug_selector(|| "tool-summary".into())
-                                        .id(("tool-summary-text", index))
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(Theme::global().TOOL_TEXT)
-                                        .child(summary),
-                                )
-                            })
-                            .when_some(tool_output::background_output(name, output), |el, result| {
-                                el.when_some(tool_bg_status(name, output), |el, status| el.child(div().flex_none().text_size(px(11.0)).text_color(Theme::global().TEXT_FAINT).child(status)))
-                                  .when_some(output.lines().find_map(|line| line.strip_prefix("Duration: ")), |el, duration| el.child(div().flex_none().text_size(px(11.0)).text_color(Theme::global().TEXT_FAINT).child(duration.to_owned())))
-                                  .when_some(result.exit_code.filter(|code| *code != 0), |el, code| el.child(div().debug_selector(|| "tool-bg-exit-code".into()).flex_none().px_2().rounded_full().bg(Theme::global().INLINE_CODE_BG).text_color(Theme::global().ERROR).child(format!("exit {code}"))))
-                            })
-                            .children(self.render_tool_clock(
-                                index,
-                                &call_id,
-                                *done || failed,
-                                cx,
+                            .child(crate::tool_icon::row_badge(
+                                native_call.map_or(name.as_str(), |call| call.tool.trim_start_matches("functions.")),
+                                status,
                             ))
-                            // The token pill shares the row's click target.
-                            .when(has_detail && !display.screenshot_mode, |el| {
-                                el.child(
-                                    div()
-                                        .id(("tool-output-toggle", index))
-                                        .debug_selector(|| "tool-output-size".into())
-                                        .flex_none()
-                                        .ml_auto()
-                                        .px_2()
-                                        .py(px(2.0))
-                                        .rounded_full()
-                                        .bg(Theme::global().INLINE_CODE_BG)
-                                        .hover(|style| style.bg(Theme::global().TOOL_BORDER))
-                                        .cursor_pointer()
-                                        .text_size(px(10.0))
-                                        .line_height(px(14.0))
-                                        .text_color(token_color)
-                                        .child(token_label),
-                                )
-                            }),
+                            .children(native_call.map(|_| div().flex_none().text_size(px(10.)).text_color(Theme::global().TEXT_FAINT).child("via codemode")))
+                            .child(codemode.and_then(codemode_card::render_rollup).unwrap_or_else(|| {
+                                let has_summary = !summary.is_empty();
+                                div()
+                                    .when(has_summary, |el| el.debug_selector(|| "tool-summary".into()))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(Theme::global().TOOL_TEXT)
+                                    .child(summary)
+                            }))
+                            .when_some(tool_output::background_output(name, output), |el, result| {
+                                el.when_some(result.exit_code.filter(|code| *code != 0), |el, code| el.child(div().debug_selector(|| "tool-bg-exit-code".into()).flex_none().text_size(px(11.0)).text_color(Theme::global().ERROR).child(format!("exit {code}"))))
+                            })
+                            .children(compact_tool_metadata(
+                                if has_detail && !display.screenshot_mode {
+                                    compact_tool_tokens(index, self.model.as_deref(), name, input, output)
+                                } else {
+                                    None
+                                },
+                                self.tool_clock_with_fallback(
+                                    &call_id,
+                                    *done || failed,
+                                    tool_output::background_output(name, output).and_then(|result| {
+                                        result.fields.iter().find_map(|line| line.strip_prefix("Duration: ").map(str::to_owned))
+                                    }),
+                                    None,
+                                    cx,
+                                ),
+                            )),
                         *done,
                         failed,
                         running_veil,
@@ -1356,7 +1359,7 @@ impl Panel {
                                             div()
                                                 .flex()
                                                 .flex_col()
-                                                .children(self.tool_timing_detail(&call_id).map(|finished| div().debug_selector(|| "tool-timing-detail".into()).mb_2().text_color(Theme::global().TEXT_FAINT).child(finished)))
+                                                .children((!is_codemode).then(|| self.tool_timing_detail(&call_id)).flatten().map(|finished| div().debug_selector(|| "tool-timing-detail".into()).mb_2().text_color(Theme::global().TEXT_FAINT).child(finished)))
                                                 .when_some(tool_output::bash_exit_code(name, output).filter(|code| *code != 0), |el, code| {
                                                     el.child(div().debug_selector(|| "tool-detail-exit-code".into()).self_start().mb_2().px_2().py_1().rounded_full().bg(Theme::global().INLINE_CODE_BG).text_color(if code == 0 { Theme::global().OK } else { Theme::global().ERROR }).child(format!("exit {code}")))
                                                 })
@@ -1386,7 +1389,7 @@ impl Panel {
                                                 .child(if is_codemode && *done {
                                                     self.render_codemode_detail(
                                                         index, &call_id, input, output, error.as_deref(),
-                                                        codemode, None, window, cx,
+                                                        codemode, window, cx,
                                                     )
                                                 } else if let Some((args, result)) = tool_output::bash_sections(name, input, detail_output, error.as_deref()) {
                                                     div().flex().flex_col()
@@ -1511,47 +1514,61 @@ impl Panel {
 
     pub(super) fn tool_clock(
         &self,
-        index: usize,
+        _index: usize,
         call_id: &str,
         finished: bool,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        let clock = compact_clock();
-        let start = self
+        self.tool_clock_with_fallback(call_id, finished, None, None, cx)
+    }
+
+    pub(super) fn tool_clock_with_fallback(
+        &self,
+        call_id: &str,
+        finished: bool,
+        fallback_duration: Option<String>,
+        fallback_time: Option<i64>,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let time = self
             .tool_wall_times
             .get(call_id)
-            .and_then(|(start, _)| *start)
+            .and_then(|(start, finish)| start.or(*finish))
+            .or(fallback_time)
             .and_then(tool_clock_label);
-        if finished {
-            let duration = self
-                .tool_durations
+        let elapsed = if finished {
+            self.tool_durations
                 .get(call_id)
-                .map(|duration| format_tool_elapsed(*duration));
-            let label = [start, duration]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" · ");
-            (!label.is_empty()).then(|| clock.child(label).into_any_element())
+                .map(|duration| format_tool_elapsed(*duration))
+                .or(fallback_duration)
+                .map(IntoElement::into_any_element)
         } else {
-            let started = *self.tool_started.get(call_id)?;
-            let _ = index;
-            // Ticks in its own view: refreshing the clock must not rebuild
-            // the transcript around it.
-            let ticker = self.running_tool_tickers.borrow_mut().get(
-                &format!("clock:{call_id}"),
-                crate::pulse_text::Kind::Elapsed {
-                    since: started,
-                    format: format_tool_elapsed,
-                },
-                cx,
-            );
-            Some(
-                clock
-                    .children(start.map(|start| format!("{start} · ")))
-                    .child(ticker)
-                    .into_any_element(),
-            )
+            self.tool_started.get(call_id).map(|&since| {
+                self.running_tool_tickers
+                    .borrow_mut()
+                    .get(
+                        &format!("clock:{call_id}"),
+                        crate::pulse_text::Kind::Elapsed {
+                            since,
+                            format: format_tool_elapsed,
+                        },
+                        cx,
+                    )
+                    .into_any_element()
+            })
+        };
+        if elapsed.is_none() && time.is_none() {
+            return None;
         }
+        Some(
+            compact_clock()
+                .gap_2()
+                .children(
+                    elapsed
+                        .map(|value| div().debug_selector(|| "tool-duration".into()).child(value)),
+                )
+                .children(time.map(tool_wall_clock))
+                .into_any_element(),
+        )
     }
 }

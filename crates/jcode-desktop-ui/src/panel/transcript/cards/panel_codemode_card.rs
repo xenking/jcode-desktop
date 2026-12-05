@@ -14,15 +14,142 @@ pub(super) fn history_summaries(
     })
 }
 
-pub(super) fn single_swarm(summary: &CodemodeSummary) -> Option<&CodemodeCall> {
-    let [call] = summary.calls.as_slice() else {
+type ReceiptSummary = fn(&CodemodeCall) -> String;
+
+const NATIVE_RECEIPTS: &[(&str, ReceiptSummary)] = &[
+    ("swarm", |call| {
+        swarm_card::from_codemode(call, "").receipt_label()
+    }),
+    ("todo", generic_receipt_summary),
+    ("bash", generic_receipt_summary),
+    ("read", generic_receipt_summary),
+    ("edit", generic_receipt_summary),
+    ("agentgrep", generic_receipt_summary),
+    ("bg", generic_receipt_summary),
+];
+
+pub(super) fn tool_name(call: &CodemodeCall) -> &str {
+    call.tool.trim_start_matches("functions.")
+}
+
+fn recognised(call: &CodemodeCall) -> bool {
+    let name = tool_name(call);
+    receipt_renderer(name).is_some() && (name != "swarm" || call.action.is_some())
+}
+
+fn receipt_renderer(name: &str) -> Option<ReceiptSummary> {
+    NATIVE_RECEIPTS
+        .iter()
+        .find_map(|&(tool, render)| (tool == name).then_some(render))
+}
+
+pub(super) fn primary_call(summary: &CodemodeSummary) -> Option<&CodemodeCall> {
+    if summary.calls_omitted != 0 {
         return None;
-    };
-    (summary.calls_omitted == 0
-        && classify::is_swarm(&call.tool)
-        && call.action.is_some()
-        && call.status != CodemodeCallStatus::Interrupted)
-        .then_some(call)
+    }
+    let mut meaningful = summary
+        .calls
+        .iter()
+        .filter(|call| recognised(call) && tool_name(call) != "todo");
+    let primary = meaningful.next()?;
+    (meaningful.next().is_none() && primary.status != CodemodeCallStatus::Interrupted)
+        .then_some(primary)
+}
+
+pub(super) fn single_swarm(summary: &CodemodeSummary) -> Option<&CodemodeCall> {
+    primary_call(summary).filter(|call| classify::is_swarm(&call.tool))
+}
+
+pub(super) fn receipt_status(call: &CodemodeCall) -> crate::tool_icon::Status {
+    use crate::tool_icon::Status;
+    match call.status {
+        CodemodeCallStatus::Success => Status::Succeeded,
+        CodemodeCallStatus::Error => Status::Failed,
+        CodemodeCallStatus::Interrupted => Status::Cancelled,
+    }
+}
+
+pub(super) fn receipt_summary(call: &CodemodeCall) -> String {
+    receipt_renderer(tool_name(call)).unwrap_or(generic_receipt_summary)(call)
+}
+
+fn generic_receipt_summary(call: &CodemodeCall) -> String {
+    if let Some(preview) = &call.preview {
+        return tool_row_summary(
+            tool_name(call),
+            &serde_json::json!({"intent": preview}).to_string(),
+        );
+    }
+    call.action.clone().unwrap_or_default()
+}
+
+fn rollup_labels(summary: &CodemodeSummary) -> Option<(Vec<String>, usize)> {
+    if primary_call(summary).is_some() || !summary.calls.iter().any(recognised) {
+        return None;
+    }
+    const MAX_CHIPS: usize = 3;
+    let visible = summary
+        .calls
+        .iter()
+        .filter(|call| recognised(call))
+        .take(MAX_CHIPS);
+    let labels: Vec<_> = visible
+        .map(|call| {
+            let detail = if classify::is_swarm(&call.tool) {
+                swarm_card::from_codemode(call, "").receipt_peer()
+            } else {
+                call.action.clone().unwrap_or_default()
+            };
+            if detail.is_empty() {
+                tool_name(call).to_owned()
+            } else if tool_name(call) == "swarm" && detail == "await_members" {
+                "swarm await".to_owned()
+            } else {
+                format!("{} {detail}", tool_name(call))
+            }
+        })
+        .collect();
+    let hidden = summary
+        .calls
+        .len()
+        .saturating_add(summary.calls_omitted)
+        .saturating_sub(labels.len());
+    Some((labels, hidden))
+}
+
+pub(super) fn rollup_text(summary: &CodemodeSummary) -> Option<String> {
+    let (mut labels, hidden) = rollup_labels(summary)?;
+    if hidden > 0 {
+        labels.push(format!("+{hidden}"));
+    }
+    Some(labels.join(" · "))
+}
+
+pub(super) fn render_rollup(summary: &CodemodeSummary) -> Option<gpui::Div> {
+    let (labels, hidden) = rollup_labels(summary)?;
+    let theme = Theme::global();
+    Some(
+        div()
+            .debug_selector(|| "codemode-rollup".into())
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .gap_1()
+            .text_size(px(11.))
+            .text_color(theme.TEXT_DIM)
+            .children(labels.into_iter().map(|label| {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .px_2()
+                    .rounded_full()
+                    .bg(theme.INLINE_CODE_BG)
+                    .child(label)
+            }))
+            .children((hidden > 0).then(|| div().flex_none().child(format!("+{hidden}")))),
+    )
 }
 
 fn source(input: &str) -> Option<String> {
@@ -37,10 +164,92 @@ fn separate_error<'a>(body: &str, error: Option<&'a str>) -> Option<&'a str> {
     error.filter(|error| error.trim() != body_diagnostic)
 }
 
+fn receipt_detail(call: &CodemodeCall) -> String {
+    let mut parts = [call.diagnostic.as_deref(), call.preview.as_deref()]
+        .into_iter()
+        .flatten()
+        .map(strip_ansi)
+        .collect::<Vec<_>>();
+    if parts.is_empty() {
+        parts.push("No additional details were recorded for this call.".to_owned());
+    }
+    parts.join("\n")
+}
+
 fn report_body(output: &str, body_bytes: Option<usize>) -> &str {
     body_bytes
         .and_then(|end| output.get(..end))
         .unwrap_or(output)
+}
+
+fn display_result(report: &str) -> &str {
+    match report.strip_prefix("result:\n") {
+        Some(result) if result.trim_end_matches('\n').is_empty() => "\"\"",
+        Some(result) => result,
+        None => report,
+    }
+}
+
+fn compact_details(summary: Option<&CodemodeSummary>) -> bool {
+    summary.is_some_and(|summary| summary.calls.iter().any(recognised))
+}
+
+pub(super) fn detail_segments(
+    index: usize,
+    call_id: &str,
+    input: &str,
+    output: &str,
+    error: Option<&str>,
+    summary: Option<&CodemodeSummary>,
+    regions: &HashSet<String>,
+) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    let report = report_body(
+        output,
+        summary.and_then(|summary| summary.report_body_bytes),
+    );
+    if let Some(error) = separate_error(report, error) {
+        rows.push((format!("codemode-error-{index}"), strip_ansi(error)));
+    }
+    if regions.contains(&format!("codemode-calls:{call_id}"))
+        && let Some(summary) = summary
+    {
+        for (ordinal, call) in summary.calls.iter().enumerate() {
+            let title = format!(
+                "{} {} {}",
+                receipt_status(call).glyph(),
+                tool_name(call),
+                receipt_summary(call)
+            );
+            rows.push((
+                format!("codemode-call-title-{index}-{ordinal}"),
+                title.trim_end().to_owned(),
+            ));
+            if regions.contains(&format!("codemode-call:{call_id}:{ordinal}")) {
+                rows.push((
+                    format!("codemode-call-detail-{index}-{ordinal}"),
+                    receipt_detail(call),
+                ));
+            }
+        }
+    }
+    if !compact_details(summary) || regions.contains(&format!("codemode-result:{call_id}")) {
+        rows.push((
+            format!("codemode-result-{index}"),
+            strip_ansi(display_result(report)),
+        ));
+    }
+    if !compact_details(summary) || regions.contains(&format!("codemode-source:{call_id}")) {
+        if let Some(source) = source(input) {
+            rows.push((format!("codemode-source-{index}"), source));
+        } else {
+            rows.push((
+                format!("tool-detail-{index}"),
+                tool_output::ToolDetail::arguments(input).into_text(),
+            ));
+        }
+    }
+    rows
 }
 
 impl Panel {
@@ -53,7 +262,6 @@ impl Panel {
         output: &str,
         error: Option<&str>,
         summary: Option<&CodemodeSummary>,
-        single: Option<&CodemodeCall>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -63,14 +271,10 @@ impl Panel {
             output,
             summary.and_then(|summary| summary.report_body_bytes),
         );
-        let body = match report.strip_prefix("result:\n") {
-            Some(result) if result.trim_end_matches('\n').is_empty() => "\"\"",
-            Some(result) => result,
-            None => report,
-        };
+        let body = display_result(report);
         let error = separate_error(report, error);
-        let stored = body.starts_with("Result stored (")
-            || body.starts_with("console:\nResult stored (");
+        let stored =
+            body.starts_with("Result stored (") || body.starts_with("console:\nResult stored (");
         let heading = if failed && error.is_none() {
             "Codemode error"
         } else if stored {
@@ -78,15 +282,58 @@ impl Panel {
         } else {
             "Result"
         };
+        let compact = compact_details(summary);
+        let result = (!body.is_empty()).then(|| {
+            self.render_codemode_section(call_id, "result", heading, compact, cx, |this, cx| {
+                this.codemode_section(
+                    if failed && error.is_none() {
+                        "codemode-error"
+                    } else if stored {
+                        "codemode-stored-result"
+                    } else {
+                        "codemode-result"
+                    },
+                    format!("codemode-result-{index}"),
+                    heading,
+                    body,
+                    window,
+                    cx,
+                )
+                .when(failed && error.is_none(), |el| el.text_color(theme.ERROR))
+                .into_any_element()
+            })
+        });
+        let source = if source(input).is_some() {
+            Some(self.render_codemode_section(
+                call_id,
+                "source",
+                "Source",
+                compact,
+                cx,
+                |this, cx| {
+                    this.render_codemode_source(index, input, window, cx)
+                        .expect("source is present")
+                },
+            ))
+        } else {
+            let args = tool_output::ToolDetail::arguments(input);
+            (!args.is_empty()).then(|| {
+                tool_output::selectable_arguments(
+                    args,
+                    index,
+                    self.transcript_selection.clone(),
+                    window,
+                    cx,
+                )
+                .into_any_element()
+            })
+        };
         div()
             .debug_selector(|| "codemode-detail".into())
             .min_w_0()
             .flex()
             .flex_col()
-            .gap_3()
-            .when_some(single, |el, call| {
-                el.child(self.render_codemode_call(index, 0, call, false, window, cx))
-            })
+            .gap_1()
             .when_some(error, |el, error| {
                 el.child(
                     self.codemode_section(
@@ -100,45 +347,65 @@ impl Panel {
                     .text_color(theme.ERROR),
                 )
             })
-            .when(!body.is_empty(), |el| {
-                el.child(
-                    self.codemode_section(
-                        if failed && error.is_none() {
-                            "codemode-error"
-                        } else if stored {
-                            "codemode-stored-result"
-                        } else {
-                            "codemode-result"
-                        },
-                        format!("codemode-result-{index}"),
-                        heading,
-                        body,
-                        window,
-                        cx,
-                    )
-                    .when(failed && error.is_none(), |el| el.text_color(theme.ERROR)),
-                )
-            })
-            .when_some(summary.filter(|_| single.is_none()), |el, summary| {
-                el.child(self.render_codemode_calls(index, call_id, summary, window, cx))
-            })
             .children(
-                self.render_codemode_source(index, input, window, cx)
-                    .or_else(|| {
-                        let arguments = tool_output::ToolDetail::arguments(input);
-                        (!arguments.is_empty()).then(|| {
-                            tool_output::selectable_arguments(
-                                arguments,
-                                index,
-                                self.transcript_selection.clone(),
-                                window,
-                                cx,
-                            )
-                            .into_any_element()
-                        })
-                    }),
+                summary
+                    .map(|summary| self.render_codemode_calls(index, call_id, summary, window, cx)),
             )
+            .children(result)
+            .children(source)
             .into_any_element()
+    }
+
+    fn render_codemode_section(
+        &self,
+        call_id: &str,
+        section: &'static str,
+        heading: &'static str,
+        compact: bool,
+        cx: &mut Context<Self>,
+        body: impl FnOnce(&Self, &mut Context<Self>) -> gpui::AnyElement,
+    ) -> gpui::AnyElement {
+        if !compact {
+            return body(self, cx);
+        }
+        let key = format!("codemode-{section}:{call_id}");
+        let expanded = self.expanded_regions.contains(&key);
+        let selector = format!("codemode-{section}-toggle");
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .gap_1()
+            .child(self.codemode_disclosure(key, selector, heading.to_owned(), expanded, cx))
+            .children(expanded.then(|| body(self, cx)))
+            .into_any_element()
+    }
+
+    fn codemode_disclosure(
+        &self,
+        key: String,
+        selector: String,
+        label: String,
+        expanded: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let theme = Theme::global();
+        crate::keyboard::button(div().id(key.clone()))
+            .debug_selector(move || selector.clone())
+            .aria_expanded(expanded)
+            .cursor_pointer()
+            .self_start()
+            .rounded_full()
+            .px_2()
+            .py(px(1.))
+            .text_size(px(11.))
+            .text_color(theme.TEXT_DIM)
+            .hover(|el| el.bg(theme.TOOL_BORDER))
+            .child(format!("{} {label}", if expanded { "▾" } else { "▸" }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_line(&key, cx);
+            }))
     }
 
     fn render_codemode_calls(
@@ -170,35 +437,17 @@ impl Panel {
             .flex_col()
             .min_w_0()
             .gap_1()
-            .child(
-                crate::keyboard::button(div().id(("codemode-calls", index)))
-                    .debug_selector(|| "codemode-calls-toggle".into())
-                    .aria_expanded(expanded)
-                    .cursor_pointer()
-                    .self_start()
-                    .rounded_full()
-                    .px_2()
-                    .py_1()
-                    .bg(theme.INLINE_CODE_BG)
-                    .hover(|el| el.bg(theme.TOOL_BORDER))
-                    .text_color(theme.TEXT_DIM)
-                    .child(format!(
-                        "{} Calls · {count}",
-                        if expanded { "▾" } else { "▸" }
-                    ))
-                    .when(failures != 0, |el| {
-                        el.child(
-                            div()
-                                .ml_1()
-                                .text_color(theme.ERROR)
-                                .child(format!(" · {failures} with issues")),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.toggle_line(&key, cx);
-                    })),
-            )
+            .child(self.codemode_disclosure(
+                key,
+                "codemode-calls-toggle".into(),
+                if failures == 0 {
+                    format!("Calls · {count}")
+                } else {
+                    format!("Calls · {count} · {failures} with issues")
+                },
+                expanded,
+                cx,
+            ))
             .when(expanded, |el| {
                 el.child(
                     div()
@@ -208,7 +457,7 @@ impl Panel {
                         .gap_2()
                         .pl_2()
                         .children(summary.calls.iter().enumerate().map(|(ordinal, call)| {
-                            self.render_codemode_call(index, ordinal, call, true, window, cx)
+                            self.render_codemode_call(index, call_id, ordinal, call, window, cx)
                         }))
                         .when(summary.calls_omitted > 0, |el| {
                             el.child(
@@ -226,84 +475,59 @@ impl Panel {
     fn render_codemode_call(
         &self,
         index: usize,
+        call_id: &str,
         ordinal: usize,
         call: &CodemodeCall,
-        show_preview: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let theme = Theme::global();
-        let (status, color) = match call.status {
-            CodemodeCallStatus::Success => ("Done", theme.TEXT_FAINT),
-            CodemodeCallStatus::Error => ("Failed", theme.ERROR),
-            CodemodeCallStatus::Interrupted => ("Interrupted", theme.WARN),
-        };
-        let label = match (&call.action, &call.target) {
-            (Some(action), Some(target)) => format!("{} {action} · {target}", call.tool),
-            (Some(action), None) => format!("{} {action}", call.tool),
-            _ => call.tool.clone(),
+        let status = receipt_status(call);
+        let key = format!("codemode-call:{call_id}:{ordinal}");
+        let expanded = self.expanded_regions.contains(&key);
+        let label = receipt_summary(call);
+        let duration = format_tool_elapsed(Duration::from_millis(call.duration_ms));
+        let mut header = crate::keyboard::button(div().id(key.clone()))
+            .aria_expanded(expanded)
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.toggle_line(&key, cx);
+                cx.stop_propagation();
+            }));
+        header = if classify::is_swarm(&call.tool) {
+            swarm_card::render_receipt_row(call, status, duration, header, expanded)
+        } else {
+            header
+                .flex()
+                .items_center()
+                .min_w_0()
+                .gap_2()
+                .child(crate::tool_icon::row_badge(tool_name(call), status))
+                .child(div().flex_1().min_w_0().truncate().child(label))
+                .child(compact_clock().child(duration))
         };
         div()
             .debug_selector(move || format!("codemode-call-{}", ordinal + 1))
             .min_w_0()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .id(SharedString::from(format!(
-                        "codemode-call-{index}-{ordinal}"
-                    )))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_color(theme.TEXT_FAINT)
-                            .child(format!("#{}", ordinal + 1)),
-                    )
-                    .child(div().flex_1().min_w_0().truncate().child(label))
-                    .child(div().flex_none().text_color(color).child(status))
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_color(theme.TEXT_FAINT)
-                            .child(format!("{} ms", call.duration_ms)),
-                    ),
-            )
-            .when_some(call.diagnostic.as_deref(), |el, diagnostic| {
+            .child(header)
+            .when(expanded, |el| {
+                let detail = receipt_detail(call);
                 el.child(
                     div()
                         .debug_selector(|| "codemode-call-diagnostic".into())
                         .pl_4()
-                        .text_color(color)
+                        .text_color(theme.TEXT_DIM)
                         .child(text_selection::plain(
                             self.transcript_selection.clone(),
-                            format!("codemode-call-diagnostic-{index}-{ordinal}"),
-                            strip_ansi(diagnostic),
+                            format!("codemode-call-detail-{index}-{ordinal}"),
+                            detail,
                             window,
                             cx,
                         )),
                 )
             })
-            .when_some(
-                call.preview.as_deref().filter(|_| show_preview),
-                |el, preview| {
-                    el.child(
-                        div()
-                            .pl_4()
-                            .text_color(theme.TEXT_DIM)
-                            .child(text_selection::plain(
-                                self.transcript_selection.clone(),
-                                format!("codemode-call-preview-{index}-{ordinal}"),
-                                strip_ansi(preview),
-                                window,
-                                cx,
-                            )),
-                    )
-                },
-            )
     }
 
     fn codemode_section(
@@ -373,6 +597,8 @@ impl Panel {
 pub(super) fn screenshot_history() -> Vec<jcode_sdk::HistoryMessage> {
     let single = "result:\nChecks scheduled.\n";
     let multi = "result:\n2 tasks remain.\n";
+    let unknown = "result:\nFixture checksum stored.\n";
+    let brief = format!("Check the narrow layout before reporting.\n{}", "Compare the native transcript against the compact reference; check widths, spacing and truncation.\n".repeat(49));
     serde_json::from_value(serde_json::json!([
         {
             "role": "tool", "content": "Direct message sent to camel",
@@ -384,20 +610,32 @@ pub(super) fn screenshot_history() -> Vec<jcode_sdk::HistoryMessage> {
             "content": "DM from camel: The native control flow passes. The remaining check is the compact layout."
         },
         {
-            "role": "tool", "content": format!("{single}\ncalls:\n  #1 swarm ok 39ms 20B\n\n[1 tool call, 0.1s]"),
+            "role": "tool", "timestamp_ms": 1760000001094i64,
+            "content": format!("{single}\ncalls:\n  #1 swarm ok 39ms 20B\n\n[1 tool call, 0.1s]"),
             "tool": {"id": "fixture-codemode-single", "name": "codemode", "duration_ms": 104,
-                "input": {"code": "const send = tools['swa' + 'rm'];\nawait send({ action: 'message', to_session: 'camel', message: 'Check the narrow layout.' });\nreturn 'Checks scheduled.';", "intent": "Ask camel for the narrow layout check"},
+                "input": {"code": format!("await tools.swarm({{ action: 'spawn', label: 'Narrow layout', prompt: {} }});\nreturn 'Checks scheduled.';", serde_json::json!(brief)), "intent": "Spawn a worker to check the narrow layout"},
                 "report_body_bytes": single.len(), "codemode_status": "success", "codemode_calls": [
-                    {"tool": "swarm", "action": "message", "target": "camel", "direction": "outbound", "status": "success", "duration_ms": 39, "preview": "Check the narrow layout."}
+                    {"tool": "swarm", "action": "spawn", "target": "vole", "direction": "outbound", "status": "success", "duration_ms": 39, "preview": "Check the narrow layout before reporting."}
                 ]}
         },
         {
-            "role": "tool", "content": format!("{multi}\ncalls:\n  #1 todo ok 24ms 60000B\n  #2 swarm error 88ms 0B\n\n[2 tool calls, 0.3s]"),
+            "role": "tool", "timestamp_ms": 1760000002873i64, "content": unknown,
+            "tool": {"id": "fixture-codemode-unknown", "name": "codemode", "duration_ms": 260,
+                "input": {"code": "return await tools.fixture_checksum({});", "intent": "Store the fixture checksum"},
+                "report_body_bytes": unknown.len(), "codemode_status": "success", "codemode_calls": [
+                    {"tool": "fixture_checksum", "status": "success", "duration_ms": 120}
+                ]}
+        },
+        {
+            "role": "tool", "timestamp_ms": 1760000004497i64,
+            "content": format!("{multi}\ncalls:\n  #1 swarm ok 25ms 64B\n  #2 swarm error 88ms 0B\n  #3 swarm ok 55ms 116B\n  #4 todo ok 24ms 600B\n\n[4 tool calls, 0.3s]"),
             "tool": {"id": "fixture-codemode-multi", "name": "codemode", "duration_ms": 302,
-                "input": {"code": "const tasks = await tools.todo({});\nawait tools.swarm({ action: 'summary', to_session: 'camel' }).catch(() => null);\nreturn '2 tasks remain.';", "intent": "Summarize the remaining checks"},
+                "input": {"code": "await tools.swarm({ action: 'spawn', label: 'Review left' });\nawait tools.swarm({ action: 'spawn', label: 'Review right' }).catch(() => null);\nawait tools.swarm({ action: 'await_members' });\nawait tools.todo({});\nreturn '2 tasks remain.';", "intent": "Run the remaining checks in parallel"},
                 "report_body_bytes": multi.len(), "codemode_status": "success", "codemode_calls": [
-                    {"tool": "todo", "status": "success", "duration_ms": 24},
-                    {"tool": "swarm", "action": "summary", "target": "camel", "status": "error", "duration_ms": 88, "diagnostic": "Resource not found"}
+                    {"tool": "swarm", "action": "spawn", "target": "horse", "status": "success", "duration_ms": 25, "preview": "Review the left panel"},
+                    {"tool": "swarm", "action": "spawn", "target": "koala", "status": "error", "duration_ms": 88, "diagnostic": "Resource not found"},
+                    {"tool": "swarm", "action": "await_members", "status": "success", "duration_ms": 55},
+                    {"tool": "todo", "status": "success", "duration_ms": 24}
                 ]}
         }
     ])).expect("valid tool cards fixture")
@@ -448,19 +686,30 @@ mod tests {
         let entries = screenshot_history();
         let single = entries[2].tool.as_ref().unwrap().codemode.as_ref().unwrap();
         let swarm = single_swarm(single).unwrap();
-        assert_eq!(swarm.preview.as_deref(), Some("Check the narrow layout."));
+        assert_eq!(
+            swarm.preview.as_deref(),
+            Some("Check the narrow layout before reporting.")
+        );
         assert_eq!(
             report_body(&entries[2].content, single.report_body_bytes),
             "result:\nChecks scheduled.\n"
         );
-        let multi = entries[3].tool.as_ref().unwrap().codemode.as_ref().unwrap();
-        assert_eq!(multi.calls[0].tool, "todo");
+        let unknown = &entries[3].tool.as_ref().unwrap().codemode.as_ref().unwrap();
+        assert!(primary_call(unknown).is_none());
+        assert!(rollup_text(unknown).is_none());
+        let multi = entries[4].tool.as_ref().unwrap().codemode.as_ref().unwrap();
+        assert_eq!(multi.calls[3].tool, "todo");
+        let (labels, hidden) = rollup_labels(multi).unwrap();
+        assert!(labels[0].contains("horse"));
+        assert!(labels[1].contains("koala"));
+        assert_eq!(labels[2], "swarm await");
+        assert_eq!(hidden, 1);
         assert_eq!(
             multi.calls[1].diagnostic.as_deref(),
             Some("Resource not found")
         );
         assert_eq!(
-            report_body(&entries[3].content, multi.report_body_bytes),
+            report_body(&entries[4].content, multi.report_body_bytes),
             "result:\n2 tasks remain.\n"
         );
     }
@@ -535,7 +784,7 @@ mod tests {
         });
         vcx.run_until_parked();
         let header = vcx.debug_bounds("tool-swarm-header").unwrap();
-        assert!(vcx.debug_bounds("tool-card-tokens").is_some());
+        assert!(vcx.debug_bounds("tool-output-size").is_some());
         assert!(vcx.debug_bounds("tool-icon-failed").is_some());
         for width in [480., 1250.] {
             vcx.simulate_window_resize(vcx.window_handle(), gpui::size(px(width), px(720.)));
@@ -543,7 +792,7 @@ mod tests {
             let header = vcx.debug_bounds("tool-swarm-header").unwrap();
             let provenance = vcx.debug_bounds("swarm-codemode-provenance").unwrap();
             let preview = vcx.debug_bounds("tool-swarm-preview").unwrap();
-            let tokens = vcx.debug_bounds("tool-card-tokens").unwrap();
+            let tokens = vcx.debug_bounds("tool-output-size").unwrap();
             assert!(preview.size.width > px(0.));
             assert!(preview.right() <= provenance.left() && tokens.right() <= header.right());
         }
@@ -554,9 +803,10 @@ mod tests {
         let center = vcx.debug_bounds("tool-swarm-header").unwrap().center();
         vcx.simulate_click(center, gpui::Modifiers::none());
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("codemode-error").is_some());
-        assert!(vcx.debug_bounds("codemode-source").is_some());
-        assert!(vcx.debug_bounds("codemode-call-1").is_some());
+        assert!(vcx.debug_bounds("codemode-result-toggle").is_some());
+        assert!(vcx.debug_bounds("codemode-source-toggle").is_some());
+        assert!(vcx.debug_bounds("codemode-source").is_none());
+        assert!(vcx.debug_bounds("codemode-call-1").is_none());
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("codemode-source").is_none());
@@ -585,6 +835,7 @@ mod tests {
         panel.update(vcx, |panel, cx| {
             panel.load_history(vec![stored], vec![], cx);
             panel.toggle_line("fixture-codemode-multi", cx);
+            panel.toggle_line("codemode-result:fixture-codemode-multi", cx);
         });
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("codemode-stored-result").is_some());
@@ -604,17 +855,27 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("tool-inline").is_some());
         assert!(vcx.debug_bounds("codemode-calls-list").is_none());
-        let result = vcx.debug_bounds("codemode-result").unwrap();
+        assert!(vcx.debug_bounds("codemode-rollup").is_some());
+        assert!(vcx.debug_bounds("codemode-result").is_none());
+        assert!(vcx.debug_bounds("codemode-source").is_none());
         let toggle = vcx.debug_bounds("codemode-calls-toggle").unwrap();
         vcx.simulate_click(toggle.center(), gpui::Modifiers::none());
         vcx.run_until_parked();
         let first = vcx.debug_bounds("codemode-call-1").unwrap();
         let second = vcx.debug_bounds("codemode-call-2").unwrap();
-        let diagnostic = vcx.debug_bounds("codemode-call-diagnostic").unwrap();
-        let code = vcx.debug_bounds("codemode-source").unwrap();
-        assert!(result.bottom() <= first.top());
-        assert!(first.bottom() <= second.top() && second.bottom() <= code.top());
-        assert!(diagnostic.top() >= second.top() && diagnostic.bottom() <= second.bottom());
+        assert!(first.bottom() <= second.top());
+        assert!(vcx.debug_bounds("codemode-call-diagnostic").is_none());
+        vcx.simulate_click(second.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("codemode-call-diagnostic").is_some());
+        let result = vcx.debug_bounds("codemode-result-toggle").unwrap();
+        vcx.simulate_click(result.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("codemode-result").is_some());
+        let source = vcx.debug_bounds("codemode-source-toggle").unwrap();
+        vcx.simulate_click(source.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("codemode-source").is_some());
         assert!(vcx.debug_bounds("tool-output-size").is_some());
     }
 
@@ -647,8 +908,17 @@ mod tests {
                 "{mode}"
             );
             assert!(vcx.debug_bounds("tool-inline").is_some(), "{mode}");
-            assert!(vcx.debug_bounds("codemode-result").is_some(), "{mode}");
-            assert!(vcx.debug_bounds("codemode-source").is_some(), "{mode}");
+            let compact = matches!(mode, "partial" | "interrupted");
+            assert_eq!(
+                vcx.debug_bounds("codemode-result-toggle").is_some(),
+                compact,
+                "{mode}"
+            );
+            assert_eq!(
+                vcx.debug_bounds("codemode-source").is_some(),
+                !compact,
+                "{mode}"
+            );
             assert_eq!(
                 vcx.debug_bounds("codemode-no-calls").is_some(),
                 mode == "noop"

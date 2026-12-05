@@ -3,7 +3,7 @@ use super::classify::is_swarm;
 use super::*;
 use crate::swarm_view::friendly_name;
 use jcode_desktop_harness::swarm_usage::WorkerUsage;
-use jcode_sdk::api::{CodemodeCall, CodemodeCallStatus, CodemodeDirection, CodemodeSummary};
+use jcode_sdk::api::{CodemodeCall, CodemodeDirection, CodemodeSummary};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Call {
@@ -13,6 +13,28 @@ pub(super) struct Call {
     text: String,
     direction: Option<Direction>,
     pub external: bool,
+}
+
+impl Call {
+    pub(super) fn receipt_peer(&self) -> String {
+        [self.action.as_str(), self.target.as_str()]
+            .into_iter()
+            .filter(|value| !value.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    pub(super) fn receipt_label(&self) -> String {
+        let peer = self.receipt_peer();
+        let preview = row_preview(&self.text);
+        if preview.is_empty() {
+            peer
+        } else if peer.is_empty() {
+            preview
+        } else {
+            format!("{peer} · {preview}")
+        }
+    }
 }
 
 fn short_name(id: &str) -> &str {
@@ -184,7 +206,9 @@ pub(super) fn from_codemode(call: &CodemodeCall, input: &str) -> Call {
             target
         },
         text,
-        direction: (call.direction == Some(CodemodeDirection::Outbound)).then_some(Direction::To),
+        direction: (call.direction == Some(CodemodeDirection::Outbound)
+            || call.action.as_deref() == Some("spawn"))
+        .then_some(Direction::To),
         external: call.external,
     }
 }
@@ -238,10 +262,32 @@ pub(super) fn row_peer(peer: String) -> gpui::Div {
         .child(peer)
 }
 
+pub(super) fn render_receipt_row(
+    receipt: &CodemodeCall,
+    status: crate::tool_icon::Status,
+    duration: String,
+    header: gpui::Stateful<gpui::Div>,
+    expanded: bool,
+) -> gpui::Stateful<gpui::Div> {
+    let call = from_codemode(receipt, "");
+    Row {
+        action: &call.action,
+        direction: call.direction,
+        external: call.external,
+        peer: row_peer(call.target.clone()).into_any_element(),
+        message: &call.text,
+        clock: Some(compact_clock().child(duration).into_any_element()),
+        tokens: None,
+        via_codemode: false,
+        status,
+    }
+    .render(header, Some(expanded))
+}
+
 pub(super) fn render_swarm_timestamp(ms: i64) -> Option<gpui::AnyElement> {
     Some(
         compact_clock()
-            .child(tool_clock_label(ms)?)
+            .child(tool_wall_clock(tool_clock_label(ms)?))
             .into_any_element(),
     )
 }
@@ -253,10 +299,9 @@ pub(super) struct Row<'a> {
     pub peer: gpui::AnyElement,
     pub message: &'a str,
     pub clock: Option<gpui::AnyElement>,
-    pub tokens: Option<gpui::Div>,
+    pub tokens: Option<gpui::AnyElement>,
     pub via_codemode: bool,
-    pub done: bool,
-    pub failed: bool,
+    pub status: crate::tool_icon::Status,
 }
 
 impl Row<'_> {
@@ -310,7 +355,7 @@ impl Row<'_> {
             })
             .when(!self.external, |el| {
                 el.child(
-                    crate::tool_icon::render_badge("swarm", self.done, self.failed).child(
+                    crate::tool_icon::row_badge("swarm", self.status).child(
                         div()
                             .id("swarm-action")
                             .debug_selector(|| "swarm-action".into())
@@ -362,8 +407,7 @@ impl Row<'_> {
                         .child("via codemode"),
                 )
             })
-            .children(self.clock)
-            .children(self.tokens)
+            .children(compact_tool_metadata(self.tokens, self.clock))
             .when_some(disclosure.filter(|_| self.external), |el, expanded| {
                 el.child(
                     div()
@@ -398,8 +442,7 @@ impl Panel {
                     clock: None,
                     tokens: None,
                     via_codemode: true,
-                    done: true,
-                    failed: false,
+                    status: crate::tool_icon::Status::Succeeded,
                 }
                 .render(div().id(("external-codemode-message", ordinal)), None)
             })
@@ -465,13 +508,21 @@ impl Panel {
             .clone();
         let click_focus = focus.clone();
         let direction = call.direction;
-        let clock = self
-            .render_tool_clock(index, call_id, done || error.is_some(), cx)
-            .or_else(|| {
-                direction?;
-                let (_, finished_at) = self.tool_wall_times.get(call_id)?;
-                finished_at.and_then(render_swarm_timestamp)
-            });
+        let fallback_time = direction.and_then(|_| self.tool_wall_times.get(call_id)?.1);
+        let status = tool_row_status(
+            name,
+            done,
+            error,
+            output,
+            codemode.map(|(summary, _)| summary),
+        );
+        let clock = self.tool_clock_with_fallback(
+            call_id,
+            done || error.is_some(),
+            None,
+            fallback_time,
+            cx,
+        );
         let row = Row {
             action: &call.action,
             direction,
@@ -479,14 +530,9 @@ impl Panel {
             peer: row_peer(call.target.clone()).into_any_element(),
             message: &call.text,
             clock,
-            tokens: tool_card_token_pill(output),
+            tokens: compact_tool_tokens(index, self.model.as_deref(), name, input, output),
             via_codemode: codemode.is_some(),
-            done,
-            failed: error.is_some()
-                || codemode.is_some_and(|(summary, call)| {
-                    classify::wrapper_failed(Some(summary), None, output)
-                        || call.status != CodemodeCallStatus::Success
-                }),
+            status,
         };
         let height = if self.expandable_viewport_height > px(0.) {
             (f32::from(self.expandable_viewport_height) * 0.6).clamp(1., expandable::MAX_HEIGHT)
@@ -551,12 +597,21 @@ impl Panel {
                                     div()
                                         .flex()
                                         .flex_col()
-                                        .children(self.tool_timing_detail(call_id).map(|finished| {
-                                            div().mb_2().text_color(theme.TEXT_FAINT).child(finished)
-                                        }))
+                                        .children(
+                                            codemode
+                                                .is_none()
+                                                .then(|| self.tool_timing_detail(call_id))
+                                                .flatten()
+                                                .map(|finished| {
+                                                    div()
+                                                        .mb_2()
+                                                        .text_color(theme.TEXT_FAINT)
+                                                        .child(finished)
+                                                }),
+                                        )
                                         .text_size(px(12.0))
                                         .text_color(theme.TOOL_TEXT)
-                                        .child(if let Some((summary, call)) = codemode {
+                                        .child(if let Some((summary, _)) = codemode {
                                             self.render_codemode_detail(
                                                 index,
                                                 call_id,
@@ -564,7 +619,6 @@ impl Panel {
                                                 output,
                                                 error,
                                                 Some(summary),
-                                                Some(call),
                                                 window,
                                                 cx,
                                             )
@@ -664,7 +718,7 @@ mod tests {
         vcx.run_until_parked();
         let narrower = vcx.debug_bounds("tool-swarm-preview").unwrap();
         let narrowed_row = vcx.debug_bounds("tool-swarm-header").unwrap();
-        let tokens = vcx.debug_bounds("tool-card-tokens").unwrap();
+        let tokens = vcx.debug_bounds("tool-output-size").unwrap();
         assert!(narrower.size.width > px(0.) && narrower.size.width < preview.size.width);
         assert_eq!(narrowed_row.size.height, row.size.height);
         assert!(narrower.right() <= tokens.left() && tokens.right() <= narrowed_row.right());

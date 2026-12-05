@@ -1,5 +1,6 @@
 //! One-line summaries of tool calls and how long they took.
 use super::*;
+use jcode_sdk::api::{CodemodeCallStatus, CodemodeSummary};
 
 /// The human-readable intent of a tool call, with a useful argument fallback.
 #[cfg(test)]
@@ -154,6 +155,13 @@ pub(super) fn compact_clock() -> gpui::Div {
         .text_color(Theme::global().TEXT_FAINT)
 }
 
+pub(super) fn tool_wall_clock(label: String) -> gpui::Div {
+    div()
+        .debug_selector(|| "tool-wall-clock".into())
+        .text_color(Theme::global().TEXT_DIM)
+        .child(label)
+}
+
 pub(super) fn tool_clock_label(ms: i64) -> Option<String> {
     use chrono::TimeZone;
     Some(
@@ -203,16 +211,74 @@ mod tests {
     }
 }
 
-pub(super) fn tool_bg_status(name: &str, output: &str) -> Option<String> {
-    if name != "bg" {
-        return None;
+pub(super) fn tool_row_status(
+    name: &str,
+    done: bool,
+    error: Option<&str>,
+    output: &str,
+    codemode: Option<&CodemodeSummary>,
+) -> crate::tool_icon::Status {
+    use crate::tool_icon::Status;
+    if matches!(
+        error,
+        Some("Cancelled by user" | "Response stopped before the tool result was received.")
+    ) || codemode.is_some_and(|summary| {
+        !summary.calls.is_empty()
+            && summary
+                .calls
+                .iter()
+                .all(|call| call.status == CodemodeCallStatus::Interrupted)
+    }) {
+        return Status::Cancelled;
     }
-    output
-        .lines()
-        .find_map(|line| line.strip_prefix("Status: "))
-        .map(str::trim)
-        .filter(|status| !status.is_empty())
-        .map(str::to_owned)
+    if error.is_some()
+        || (classify::is_codemode(name) && classify::wrapper_failed(codemode, None, output))
+    {
+        return Status::Failed;
+    }
+    if name == "bg"
+        && let Some(result) = tool_output::background_output(name, output)
+    {
+        if result.fields.iter().any(|line| {
+            matches!(
+                line.as_str(),
+                "Error: Cancelled by user" | "Status: interrupted" | "Status: superseded"
+            )
+        }) {
+            return Status::Cancelled;
+        }
+        if result.exit_code.is_some_and(|code| code != 0)
+            || result.fields.iter().any(|line| line == "Status: failed")
+        {
+            return Status::Failed;
+        }
+    }
+    if tool_output::bash_exit_code(name, output).is_some_and(|code| code != 0) {
+        return Status::Failed;
+    }
+    if let Some(primary) = codemode.and_then(codemode_card::primary_call) {
+        return codemode_card::receipt_status(primary);
+    }
+    if done {
+        Status::Succeeded
+    } else {
+        Status::Running
+    }
+}
+
+pub(super) fn compact_tool_metadata(
+    tokens: Option<gpui::AnyElement>,
+    clock: Option<gpui::AnyElement>,
+) -> Option<gpui::Div> {
+    (tokens.is_some() || clock.is_some()).then(|| {
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_2()
+            .children(tokens)
+            .children(clock)
+    })
 }
 
 /// Keep a block short from the top, noting how much was hidden.
