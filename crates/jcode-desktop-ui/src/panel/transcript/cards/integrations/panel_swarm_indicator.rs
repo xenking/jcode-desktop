@@ -251,46 +251,61 @@ impl Panel {
         }
         let tooltip = tooltip.join("\n");
         let open = self.swarm_list_open;
-        let live = tally.running + tally.waiting + jobs;
-        // Running breathes, the way the activity mark does while thinking;
-        // a swarm parked on dependencies is warm and still; a finished one
-        // is faint, there only to carry the hover.
-        let (color, motion) = if tally.running + jobs > 0 {
-            (theme.ACCENT, Motion::Pulse(Duration::from_millis(1600)))
-        } else if live > 0 {
-            (theme.WARN, Motion::Still)
-        } else {
-            (theme.composer_secondary(), Motion::Still)
-        };
-        let cluster = div()
-            .debug_selector(|| "composer-workers-icon".into())
-            .flex_none()
-            .child(self.swarm_marks.element(
-                "workers-cluster",
-                Mark {
-                    icon: Icon::Workers,
-                    color,
-                    size: super::chrome::BAR_ICON,
-                    motion,
-                },
-                cx,
-            ));
-        let count = (live > 0).then(|| {
-            div()
-                .debug_selector(|| "composer-workers-count".into())
-                .child(live.to_string())
+        let workers = tally.running + tally.waiting;
+        let worker_chip = (workers > 0 || jobs == 0).then(|| {
+            let (color, motion) = if tally.running > 0 {
+                (theme.ACCENT, Motion::Pulse(Duration::from_millis(1600)))
+            } else if workers > 0 {
+                (theme.WARN, Motion::Still)
+            } else {
+                (theme.composer_secondary(), Motion::Still)
+            };
+            work_count_chip(open)
+                .child(
+                    div()
+                        .debug_selector(|| "composer-workers-icon".into())
+                        .flex_none()
+                        .child(self.swarm_marks.element(
+                            "workers-cluster",
+                            Mark {
+                                icon: Icon::Workers,
+                                color,
+                                size: super::chrome::BAR_ICON,
+                                motion,
+                            },
+                            cx,
+                        )),
+                )
+                .when(workers > 0, |chip| {
+                    chip.child(
+                        div()
+                            .debug_selector(|| "composer-workers-count".into())
+                            .child(workers.to_string()),
+                    )
+                })
+        });
+        let job_chip = (jobs > 0).then(|| {
+            work_count_chip(open)
+                .child(
+                    div()
+                        .debug_selector(|| "composer-background-icon".into())
+                        .child(crate::tool_icon::render_colored("bg", theme.ACCENT)),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "composer-background-count".into())
+                        .child(jobs.to_string()),
+                )
         });
         Some(
             crate::keyboard::popover_trigger(
-                super::chrome::composer_pill("composer-workers"),
+                super::chrome::composer_button("composer-workers", true),
                 &self.swarm_trigger_focus,
             )
             .flex_none()
-            .px_2()
-            .gap_1()
-            .when(open, |el| {
-                el.bg(theme.chip_active_background()).text_color(theme.TEXT)
-            })
+            .px_0()
+            .gap(px(2.0))
+            .when(open, |el| el.text_color(theme.TEXT))
             .tooltip(move |_, cx| {
                 cx.new(|_| super::meter::RowsTooltip {
                     title: (if job_total > 0 {
@@ -326,8 +341,8 @@ impl Panel {
                 || "swarm-status".into(),
                 || Some(self.session_id.clone()),
             ))
-            .child(cluster)
-            .children(count)
+            .children(worker_chip)
+            .children(job_chip)
             .into_any_element(),
         )
     }
@@ -765,6 +780,26 @@ impl Panel {
     }
 }
 
+fn work_count_chip(open: bool) -> gpui::Div {
+    let theme = Theme::global();
+    div()
+        .h_full()
+        .px(px(5.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(2.0))
+        .rounded_full()
+        .bg(if open {
+            theme.chip_active_background()
+        } else {
+            theme.chip_background()
+        })
+        .group_hover("composer-workers", |chip| {
+            chip.bg(theme.chip_active_background())
+        })
+}
+
 fn work_section(label: &'static str, title: String, separated: bool) -> gpui::Div {
     let theme = Theme::global();
     div()
@@ -940,6 +975,45 @@ mod tests {
         assert!(vcx.debug_bounds("session-status-idle").is_some());
         assert!(vcx.debug_bounds("composer-workers-count").is_none());
         assert!(vcx.debug_bounds("composer-workers-awaiting").is_none());
+    }
+
+    #[gpui::test]
+    fn active_work_shows_only_the_live_kinds_and_keeps_an_idle_history_trigger(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (panel, vcx) = setup(cx);
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("composer-workers").is_none());
+
+        panel.update(vcx, |panel, cx| panel.seed_active_work_fixture(cx));
+        vcx.run_until_parked();
+        let workers = vcx.debug_bounds("composer-workers-count").unwrap();
+        let jobs = vcx.debug_bounds("composer-background-icon").unwrap();
+        assert!(vcx.debug_bounds("composer-background-count").is_some());
+        assert!(jobs.left() > workers.right());
+
+        panel.update(vcx, |panel, cx| panel.set_swarm_workers(Vec::new(), cx));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("composer-workers-icon").is_none());
+        assert!(vcx.debug_bounds("composer-workers-count").is_none());
+        assert!(vcx.debug_bounds("composer-background-count").is_some());
+
+        panel.update(vcx, |panel, cx| {
+            panel.apply(
+                &event(serde_json::json!({
+                    "ev": "background_tasks",
+                    "snapshot": {"tasks": [{
+                        "task_id": "finished", "label": "Finished", "status": "completed",
+                        "started_at": "2026-11-20T13:00:00Z", "stalled": false, "can_cancel": false
+                    }]}
+                })),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("composer-workers-icon").is_some());
+        assert!(vcx.debug_bounds("composer-workers-count").is_none());
+        assert!(vcx.debug_bounds("composer-background-icon").is_none());
     }
 
     #[gpui::test]
