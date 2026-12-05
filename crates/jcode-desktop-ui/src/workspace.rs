@@ -142,8 +142,6 @@ mod sidebar_header_tests;
 mod sidebar_metadata;
 #[path = "workspace/sidebar/catalog/sidebar_projects.rs"]
 mod sidebar_projects;
-#[path = "workspace/sidebar/chrome/sidebar_quick_actions.rs"]
-mod sidebar_quick_actions;
 #[path = "workspace/sidebar/accounts/sidebar_routing.rs"]
 mod sidebar_routing;
 #[path = "workspace/sidebar/chrome/sidebar_selection.rs"]
@@ -369,6 +367,8 @@ mod live_tabs;
 #[path = "workspace/lifecycle/workspace_version.rs"]
 mod version;
 
+#[path = "workspace/sidebar/chrome/sidebar_cache.rs"]
+mod sidebar_cache;
 #[path = "workspace/sidebar/chrome/sidebar_roller.rs"]
 mod sidebar_roller;
 #[path = "workspace/sidebar/chrome/sidebar_search_button.rs"]
@@ -667,6 +667,7 @@ pub struct Workspace {
     folder_frame: folder_surface::SharedFrame,
     sidebar_view: SidebarView,
     session_catalog: sidebar_session_catalog::Preferences,
+    sidebar_grouping: crate::config::SidebarGrouping,
     worktrees: sidebar_worktrees::State,
     /// User-created collections of sessions (issue #7).
     collections: sidebar_collections::State,
@@ -773,7 +774,6 @@ pub struct Workspace {
     sidebar_title_pulses: crate::pulse_text::Tickers,
     /// Animated status glyphs of nested workers, one leaf view each.
     swarm_marks: crate::swarm_glyph::Marks,
-    sidebar_navigation_scroll: ScrollHandle,
     live_tabs: live_tabs::TabMotion,
     sidebar_roller: sidebar_roller::Roller,
     /// Focus the active panel's input on the next render (set when panels
@@ -959,15 +959,6 @@ impl Render for Workspace {
         }
         self.sidebar_applets = self.render_sidebar_applets(window, cx);
         self.restore_hidden_machine_focus(window, cx);
-        if self.show_sidebar
-            && self.layout_mode == crate::config::LayoutMode::Normal
-            && self.sidebar_navigation_scroll.bounds().size.width == px(0.0)
-        {
-            let workspace = cx.entity().downgrade();
-            window.on_next_frame(move |_, cx| {
-                let _ = workspace.update(cx, |_, cx| cx.notify());
-            });
-        }
         if self.accounts_layout_pending && !self.accounts.is_empty() {
             self.accounts_layout_pending = false;
             // Overlay geometry becomes available after layout. Request just one

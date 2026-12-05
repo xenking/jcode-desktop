@@ -186,7 +186,7 @@ class Instance:
         theme = self.manifest.get("theme")
         theme_line = f'theme = "{theme}"\n' if theme else ""
         layout_line = 'layout_mode = "normal"\n' if self.manifest["fixture"] in ("openrig-live-split", "gallery-navigation") else ""
-        sidebar_line = "sidebar = true\n" if self.manifest["fixture"] in ("swarm-worktree", "swarm-nested") else ""
+        sidebar_line = "sidebar = true\n" if self.manifest["fixture"] in ("swarm-worktree", "swarm-nested", "sidebar-catalog") else ""
         (self.profile / "desktop.toml").write_text(f'[appearance]\n{theme_line}{layout_line}reduce_motion = {reduce_motion}\n[workspace]\n{sidebar_line}coaching_hints = false\n')
         env = environment(self.profile, self.control)
         if self.manifest.get("persist_restart_manifest"):
@@ -244,6 +244,10 @@ class Instance:
                 config.write(f"pinned_working_dir = {json.dumps(str(pinned))}\n")
             modes = []
         if self.manifest["fixture"] == "orb-todos":
+            modes = []
+        if self.manifest["fixture"] == "sidebar-catalog":
+            env.update(JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT="expandable",
+                       JCODE_DESKTOP_SCREENSHOT_SIDEBAR_CATALOG="1")
             modes = []
         if self.manifest["fixture"] == "sidebar-todos":
             session = "session_owl_1795071600000_sidebar"
@@ -1885,7 +1889,7 @@ def main():
         if command == "launch":
             child.add_argument("--theme", choices=("neutral-dark", "neutral-light"),
                                help="override the theme in this private profile")
-            child.add_argument("--fixture", choices=("all", "empty", "expandable", "memory", "rollout-admission", "reasoning", *ASK_FIXTURES, "routing-panel", "routing-panel-alert", "errors", "decision", "decision-legacy", "swarm-worktree", "swarm-nested", "image-prompt", "gallery-preload", "gallery-navigation", "compaction", "orb-todos", "tabbar", "tab-statuses", "sidebar-todos", "mode-picker", "transcript-scroll", "draft-session", "background-tasks", "background-jobs", "swarm-dm", "side-question-history", "cache-card", "resume-preview", "voice-rt", "openrig", "openrig-live", "openrig-live-split", "files-panel"), default="expandable")
+            child.add_argument("--fixture", choices=("all", "empty", "expandable", "memory", "rollout-admission", "reasoning", *ASK_FIXTURES, "routing-panel", "routing-panel-alert", "errors", "decision", "decision-legacy", "swarm-worktree", "swarm-nested", "image-prompt", "gallery-preload", "gallery-navigation", "compaction", "orb-todos", "tabbar", "tab-statuses", "sidebar-todos", "sidebar-catalog", "mode-picker", "transcript-scroll", "draft-session", "background-tasks", "background-jobs", "swarm-dm", "side-question-history", "cache-card", "resume-preview", "voice-rt", "openrig", "openrig-live", "openrig-live-split", "files-panel"), default="expandable")
             child.add_argument("--fullscreen-layout", action="store_true",
                                help="render the tabbar fixture without traffic-light insets, without entering a macOS Space")
             child.add_argument("--no-sidebar", action="store_true",

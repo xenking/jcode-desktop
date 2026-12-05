@@ -365,56 +365,6 @@ fn clicking_the_new_session_button_is_not_keyboard_credit(cx: &mut gpui::TestApp
 }
 
 #[gpui::test]
-fn sidebar_navigation_scrolls_with_wheel_and_track(cx: &mut gpui::TestAppContext) {
-    let (workspace, vcx) = cx.add_window_view(|_, cx| {
-        let mut w = Workspace::for_test(learning::Coach::new(), cx);
-        w.layout_mode = crate::config::LayoutMode::Normal;
-        w
-    });
-    vcx.run_until_parked();
-    let tabs = vcx.debug_bounds("sidebar-navigation-tabs").unwrap();
-    let track = vcx.debug_bounds("sidebar-navigation-scrollbar").unwrap();
-    assert!(
-        track.bottom() <= tabs.top() + px(10.0),
-        "outline scrollbar stays above tab labels and content"
-    );
-    let max = workspace.read_with(vcx, |w, _| w.sidebar_navigation_scroll.max_offset().x);
-    assert!(max > px(0.0), "tabs must retain their widths and overflow");
-    vcx.simulate_event(gpui::ScrollWheelEvent {
-        position: tabs.center(),
-        delta: gpui::ScrollDelta::Lines(gpui::point(0.0, -2.0)),
-        modifiers: gpui::Modifiers::default(),
-        touch_phase: gpui::TouchPhase::Moved,
-    });
-    vcx.run_until_parked();
-    assert!(workspace.read_with(vcx, |w, _| w.sidebar_navigation_scroll.offset().x) < px(0.0));
-    vcx.simulate_click(
-        gpui::point(track.right() - px(1.0), track.center().y),
-        gpui::Modifiers::default(),
-    );
-    vcx.run_until_parked();
-    assert_eq!(
-        workspace.read_with(vcx, |w, _| w.sidebar_navigation_scroll.offset().x),
-        -max
-    );
-    let last = vcx.debug_bounds("sidebar-new-session").unwrap();
-    assert!(
-        last.right() <= tabs.right() + px(1.0),
-        "last tab must be reachable"
-    );
-    vcx.simulate_event(gpui::MouseMoveEvent {
-        position: gpui::point(track.left() + px(1.0), track.center().y),
-        pressed_button: Some(gpui::MouseButton::Left),
-        modifiers: gpui::Modifiers::default(),
-    });
-    vcx.run_until_parked();
-    assert_eq!(
-        workspace.read_with(vcx, |w, _| w.sidebar_navigation_scroll.offset().x),
-        px(0.0)
-    );
-}
-
-#[gpui::test]
 fn inbox_button_lives_in_the_sidebar_and_opens_gmail(cx: &mut gpui::TestAppContext) {
     cx.update(crate::bind_workspace_keys);
     let (workspace, vcx) = cx.add_window_view(|_window, cx| {

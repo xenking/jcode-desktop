@@ -800,6 +800,13 @@ impl Workspace {
                         session.updated_at_ms = Some(now);
                         changed = true;
                     }
+                    if session
+                        .last_active_at_ms
+                        .is_none_or(|previous| previous < now)
+                    {
+                        session.last_active_at_ms = Some(now);
+                        changed = true;
+                    }
                 }
                 let updated_title = match &event {
                     jcode_sdk::ApiEvent::SessionRenamed { display_title, .. } => {

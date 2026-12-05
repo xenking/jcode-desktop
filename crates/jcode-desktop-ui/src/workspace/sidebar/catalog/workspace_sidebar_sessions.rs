@@ -23,8 +23,7 @@ pub(super) fn daemon_running_sessions() -> HashSet<String> {
         .collect()
 }
 
-/// Inputs that can change a virtual row's height, including its section header
-/// and saved divider. Titles stay in a fixed-height box and do not belong here.
+/// Inputs that can change a virtual row's height. Titles stay in a fixed-height box.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct SidebarSessionLayout {
     pub(super) session_id: String,
@@ -34,7 +33,6 @@ pub(super) struct SidebarSessionLayout {
     pub(super) machine_header: Option<usize>,
     pub(super) header: bool,
     pub(super) checkout_header: bool,
-    pub(super) divider: bool,
     pub(super) section: Option<&'static str>,
     pub(super) collapsed: bool,
     pub(super) selected: bool,
@@ -58,11 +56,10 @@ pub(super) struct SidebarRow {
     pub(super) machine_header: Option<usize>,
     pub(super) header: bool,
     pub(super) collapsed: bool,
-    pub(super) divider: bool,
     pub(super) checkout: Option<sidebar_projects::Checkout>,
     /// First thread of a checkout, which carries its branch row.
     pub(super) checkout_header: bool,
-    /// "Live" or "Past" caption above the first row of each group.
+    /// Caption above the first row waiting on the owner.
     pub(super) section: Option<&'static str>,
     /// Nested swarm agents: (total, working).
     pub(super) agents: (usize, usize),
@@ -148,7 +145,7 @@ pub(super) fn machine_sidebar_roots(listed: &[jcode_sdk::SessionInfo]) -> Vec<St
         .iter()
         .filter(|session| !nested.contains(&session.session_id))
         .collect();
-    roots.sort_by_key(|session| sidebar_session_sort_key(session));
+    roots.sort_by_key(|session| std::cmp::Reverse(sidebar_activity_ms(session)));
     roots
         .into_iter()
         .take(MACHINE_SIDEBAR_SESSIONS)
@@ -191,8 +188,8 @@ pub(super) fn same_session_catalog(
     // newest-first order changes. Compare borrowed rows, not transcript data.
     let mut a: Vec<_> = a.iter().collect();
     let mut b: Vec<_> = b.iter().collect();
-    a.sort_by_key(|session| sidebar_session_sort_key(session));
-    b.sort_by_key(|session| sidebar_session_sort_key(session));
+    a.sort_by_key(|session| std::cmp::Reverse(sidebar_activity_ms(session)));
+    b.sort_by_key(|session| std::cmp::Reverse(sidebar_activity_ms(session)));
     a.into_iter()
         .zip(b)
         .all(|(a, b)| a.session_id == b.session_id)
@@ -256,36 +253,63 @@ pub(super) fn sidebar_session_created_ms(session_id: &str) -> Option<u64> {
         .find(|value| (1_000_000_000_000..10_000_000_000_000).contains(value))
 }
 
+pub(super) fn sidebar_activity_ms(session: &jcode_sdk::SessionInfo) -> i64 {
+    session
+        .last_active_at_ms
+        .into_iter()
+        .chain(session.last_message_at_ms())
+        .max()
+        .filter(|&time| time > 0)
+        .unwrap_or_else(|| sidebar_session_recency_ms(session))
+}
+
+pub(super) fn sidebar_age(session: &jcode_sdk::SessionInfo, now_ms: u64) -> Option<String> {
+    let last = sidebar_activity_ms(session);
+    (last > 0).then(|| format_age(last as u64, now_ms))
+}
+
 /// `3m ago` / `2h ago` / `5d ago`, matching the TUI picker's time labels.
 pub(super) fn format_time_ago(created_ms: u64, now_ms: u64) -> String {
+    format!("{} ago", format_age(created_ms, now_ms))
+}
+
+fn format_age(created_ms: u64, now_ms: u64) -> String {
     let seconds = now_ms.saturating_sub(created_ms) / 1_000;
     if seconds < 60 {
-        return format!("{seconds}s ago");
+        return format!("{seconds}s");
     }
     let minutes = seconds / 60;
     if minutes < 60 {
-        return format!("{minutes}m ago");
+        return format!("{minutes}m");
     }
     let hours = minutes / 60;
     if hours < 24 {
-        return format!("{hours}h ago");
+        return format!("{hours}h");
     }
     let days = hours / 24;
     if days < 7 {
-        return format!("{days}d ago");
+        return format!("{days}d");
     }
     if days < 30 {
-        return format!("{}w ago", days / 7);
+        return format!("{}w", days / 7);
     }
-    format!("{}mo ago", days / 30)
+    format!("{}mo", days / 30)
 }
 
 /// `~1.2k tok`, matching the TUI picker's token display. The desktop only has
 /// the stored transcript size, so estimate from bytes with the family-neutral
 /// ratio.
 pub(super) fn format_estimated_tokens(tokens: u64) -> String {
+    format!("{} tok", format_token_count(tokens))
+}
+
+pub(super) fn sidebar_tokens(session: &jcode_sdk::SessionInfo) -> Option<String> {
+    estimated_tokens(session).map(format_token_count)
+}
+
+fn format_token_count(tokens: u64) -> String {
     if tokens < 1_000 {
-        return format!("{tokens} tok");
+        return tokens.to_string();
     }
     const UNITS: &[(f64, &str)] = &[(1.0, ""), (1_000.0, "k"), (1_000_000.0, "M")];
     let value = tokens as f64;
@@ -295,9 +319,9 @@ pub(super) fn format_estimated_tokens(tokens: u64) -> String {
     }
     let scaled = value / UNITS[index].0;
     if scaled >= 100.0 {
-        format!("{:.0}{} tok", scaled, UNITS[index].1)
+        format!("{:.0}{}", scaled, UNITS[index].1)
     } else {
-        format!("{:.1}{} tok", scaled, UNITS[index].1)
+        format!("{:.1}{}", scaled, UNITS[index].1)
     }
 }
 
@@ -322,16 +346,14 @@ pub(super) fn session_meta(
     session: &jcode_sdk::SessionInfo,
     age: Option<String>,
 ) -> Option<String> {
-    let tokens = session
-        .transcript_bytes
-        .filter(|bytes| *bytes > 0)
-        .map(|bytes| {
-            let tokens =
-                jcode_base::message::TokenFamily::default().tokens_for_bytes(bytes as usize);
-            format_estimated_tokens(tokens as u64)
-        });
+    let tokens = estimated_tokens(session).map(format_estimated_tokens);
     match (age, tokens) {
         (Some(age), Some(tokens)) => Some(format!("{age} · {tokens}")),
         (age, tokens) => age.or(tokens),
     }
+}
+
+fn estimated_tokens(session: &jcode_sdk::SessionInfo) -> Option<u64> {
+    let bytes = session.transcript_bytes.filter(|bytes| *bytes > 0)?;
+    Some(jcode_base::message::TokenFamily::default().tokens_for_bytes(bytes as usize) as u64)
 }

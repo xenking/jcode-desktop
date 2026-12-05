@@ -630,7 +630,7 @@ mod tests {
         vcx.simulate_window_resize(handle, gpui::size(px(1440.), px(800.)));
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("sidebar").is_some());
-        click(vcx, "sidebar-hide");
+        click(vcx, "workspace-sidebar-toggle");
         assert!(vcx.debug_bounds("sidebar").is_none());
         assert!(!workspace.read_with(vcx, |w, _| w.show_sidebar));
         click(vcx, "compact-sidebar-toggle");
@@ -643,7 +643,7 @@ mod tests {
         vcx.run_until_parked();
         click(vcx, "compact-sidebar-toggle");
         assert!(workspace.read_with(vcx, |w, _| w.compact_sidebar_open));
-        click(vcx, "sidebar-hide");
+        click(vcx, "workspace-sidebar-toggle");
         workspace.read_with(vcx, |w, _| {
             assert!(!w.compact_sidebar_open);
             assert!(w.show_sidebar);

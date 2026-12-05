@@ -310,6 +310,7 @@ impl Workspace {
                 SidebarView::Sessions
             },
             session_catalog: Default::default(),
+            sidebar_grouping: crate::config::get().workspace.sidebar_grouping,
             worktrees: sidebar_worktrees::State::default(),
             collections: Default::default(),
             collection_menu: Default::default(),
@@ -383,7 +384,6 @@ impl Workspace {
             unfinished_sessions: Vec::new(),
             sidebar_title_pulses: Default::default(),
             swarm_marks: Default::default(),
-            sidebar_navigation_scroll: ScrollHandle::new(),
             live_tabs: live_tabs::TabMotion::default(),
             sidebar_roller: sidebar_roller::Roller::default(),
             focus_pending: false,
@@ -724,6 +724,11 @@ impl Workspace {
             if std::env::var("JCODE_DESKTOP_SCREENSHOT_TAB_STATUSES").as_deref() == Ok("1") {
                 workspace.seed_tab_status_fixture(cx);
             }
+            if crate::fixture_control_targets::enabled()
+                && std::env::var("JCODE_DESKTOP_SCREENSHOT_SIDEBAR_CATALOG").as_deref() == Ok("1")
+            {
+                workspace.show_sidebar_catalog_fixture(window, cx);
+            }
             if let Ok(variant) = std::env::var("JCODE_DESKTOP_SCREENSHOT_SPACES") {
                 workspace.show_spaces_fixture(&variant, window, cx);
             }
@@ -863,9 +868,7 @@ impl Workspace {
     }
 
     pub(super) fn open_startup_draft(&mut self, cx: &mut Context<Self>) {
-        if let Some(host) = self.remotes.default_host.clone()
-            && crate::remote_targets::paired_id(&host).is_some()
-        {
+        if let Some(host) = self.remotes.default_host.clone() {
             self.open_remote_draft(host, cx);
             return;
         }
@@ -964,6 +967,7 @@ impl Workspace {
             last_canvas_width: None,
             sidebar_view: SidebarView::Sessions,
             session_catalog: Default::default(),
+            sidebar_grouping: crate::config::get().workspace.sidebar_grouping,
             worktrees: sidebar_worktrees::State::default(),
             collections: Default::default(),
             collection_menu: Default::default(),
@@ -1037,7 +1041,6 @@ impl Workspace {
             unfinished_sessions: Vec::new(),
             sidebar_title_pulses: Default::default(),
             swarm_marks: Default::default(),
-            sidebar_navigation_scroll: ScrollHandle::new(),
             live_tabs: live_tabs::TabMotion::default(),
             sidebar_roller: sidebar_roller::Roller::default(),
             focus_pending: false,

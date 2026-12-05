@@ -723,7 +723,9 @@ mod tests {
     }
 
     #[gpui::test]
-    fn sessions_group_under_project_headers_with_open_panels_first(cx: &mut gpui::TestAppContext) {
+    fn sessions_group_under_project_headers_in_recent_activity_order(
+        cx: &mut gpui::TestAppContext,
+    ) {
         let (workspace, vcx) = cx.add_window_view(|_, cx| {
             let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
             panel_in(
@@ -742,8 +744,10 @@ mod tests {
             let mut history =
                 super::super::tests::session_info("session_cat_alpha_old", Some("old"));
             history.working_dir = Some("/nowhere/alpha".into());
+            history.last_active_at_ms = Some(200);
             let mut gamma = super::super::tests::session_info("session_elk_gamma", Some("gamma"));
             gamma.working_dir = Some("/nowhere/gamma".into());
+            gamma.last_active_at_ms = Some(100);
             workspace
                 .sidebar_closed_sessions
                 .extend(["session_cat_alpha_old".into(), "session_elk_gamma".into()]);
@@ -763,15 +767,15 @@ mod tests {
         assert_eq!(
             order(&workspace, vcx),
             vec![
+                ("session_cat_alpha_old".into(), 0),
                 ("session_fox_alpha_one".into(), 0),
                 ("session_hare_alpha_two".into(), 0),
-                ("session_cat_alpha_old".into(), 0),
-                ("session_owl_beta_one".into(), 1),
-                ("session_elk_gamma".into(), 2),
+                ("session_elk_gamma".into(), 1),
+                ("session_owl_beta_one".into(), 2),
             ]
         );
         let alpha = vcx.debug_bounds("sidebar-project-0").unwrap();
-        let beta = vcx.debug_bounds("sidebar-project-1").unwrap();
+        let beta = vcx.debug_bounds("sidebar-project-2").unwrap();
         assert!(
             vcx.debug_bounds("sidebar-project-dock").is_none(),
             "projects already have clickable headers in the session list"
@@ -779,21 +783,17 @@ mod tests {
         assert!(vcx.debug_bounds("sidebar-account").is_some());
         assert!(alpha.bottom() <= vcx.debug_bounds("sidebar-session-0").unwrap().top());
         assert!(vcx.debug_bounds("sidebar-session-2").unwrap().bottom() <= beta.top());
-        assert!(
-            vcx.debug_bounds("sidebar-section-2").is_some(),
-            "history is labelled apart from open panels inside a project"
-        );
 
         // Collapsing hides members but keeps the header, and never navigates.
         vcx.simulate_click(beta.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("sidebar-project-1").is_some());
-        assert!(vcx.debug_bounds("sidebar-session-title-3").is_none());
-        let beta = vcx.debug_bounds("sidebar-project-1").unwrap();
+        assert!(vcx.debug_bounds("sidebar-project-2").is_some());
+        assert!(vcx.debug_bounds("sidebar-session-title-4").is_none());
+        let beta = vcx.debug_bounds("sidebar-project-2").unwrap();
         vcx.simulate_click(beta.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("sidebar-session-title-3").is_some());
-        let beta = vcx.debug_bounds("sidebar-project-1").unwrap();
+        assert!(vcx.debug_bounds("sidebar-session-title-4").is_some());
+        let beta = vcx.debug_bounds("sidebar-project-2").unwrap();
         vcx.simulate_click(beta.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
         workspace.read_with(vcx, |w, cx| {
@@ -808,7 +808,7 @@ mod tests {
             cx.notify();
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("sidebar-session-title-3").is_some());
+        assert!(vcx.debug_bounds("sidebar-session-title-4").is_some());
     }
 
     #[gpui::test]
