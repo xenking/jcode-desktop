@@ -619,6 +619,10 @@ impl Workspace {
                     selected,
                     saved: session.saved,
                     details: open_caches.contains_key(&session.session_id)
+                        || session
+                            .context
+                            .as_ref()
+                            .is_some_and(|context| context.cache_expires_at_ms.is_some())
                         || open_todos
                             .get(&session.session_id)
                             .is_some_and(Option::is_some)
@@ -811,8 +815,7 @@ impl Workspace {
                             let todo_session = session.clone();
                             let tokens = sidebar_tokens(session);
                             let age = sidebar_age(session, now_ms);
-                            let cache = open_caches.get(&session.session_id)
-                                .map(|panel| sidebar_cache::render(&session.session_id, panel, window, cx));
+                            let cache = sidebar_cache::render(session, open_caches.get(&session.session_id), window, cx);
                             let has_details = tokens.is_some() || age.is_some() || cache.is_some();
                             // An open panel owns its richer live mark. Otherwise
                             // show the daemon's view, so sessions running in the

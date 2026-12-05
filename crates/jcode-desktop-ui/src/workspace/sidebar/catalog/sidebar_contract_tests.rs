@@ -106,6 +106,30 @@ fn sidebar_contract_grouping_toggle_keeps_recency_and_hides_project_headers(
 }
 
 #[gpui::test]
+fn sidebar_contract_shows_indexed_cache_for_closed_sessions(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx) = window(cx);
+    workspace.update(vcx, |w, cx| {
+        let mut sessions = w.sessions.clone();
+        let now = swarm_now_ms() as i64;
+        for (id, expiry) in [("cached", now + 180_000), ("expired", now - 180_000)] {
+            let mut session = session_info(id, Some(id));
+            session.context = Some(
+                serde_json::from_value(serde_json::json!({
+                    "cache_expires_at_ms": expiry,
+                }))
+                .unwrap(),
+            );
+            w.sidebar_closed_sessions.insert(id.into());
+            sessions.push(session);
+        }
+        w.apply(Update::Sessions { sessions }, cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("sidebar-cache-warm").is_some());
+    assert!(vcx.debug_bounds("sidebar-cache-expired").is_some());
+}
+
+#[gpui::test]
 fn sidebar_contract_remote_draft_is_created_only_on_first_request(cx: &mut gpui::TestAppContext) {
     let (bridge, commands) = harness::spawn_recording();
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
