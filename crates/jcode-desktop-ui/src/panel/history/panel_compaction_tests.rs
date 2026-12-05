@@ -16,6 +16,7 @@ The user asked for a compaction divider.";
 #[gpui::test]
 fn wake_rows_replay_from_typed_roles_and_expand_the_actual_input(cx: &mut gpui::TestAppContext) {
     use jcode_session_types::{WakeKind, WakeKinds};
+    const STORED_AT: i64 = 1_794_720_074_000;
     let kinds = [
         WakeKind::AwaitPending,
         WakeKind::TodoReminder,
@@ -45,7 +46,7 @@ fn wake_rows_replay_from_typed_roles_and_expand_the_actual_input(cx: &mut gpui::
             .map(|kind| jcode_sdk::HistoryMessage {
                 role: WakeKinds::from(kind).display_role(),
                 content: body.into(),
-                timestamp_ms: Some(1_794_720_074_000),
+                timestamp_ms: Some(STORED_AT),
                 attachments: Vec::new(),
                 response_stats: None,
                 tool: None,
@@ -67,12 +68,17 @@ fn wake_rows_replay_from_typed_roles_and_expand_the_actual_input(cx: &mut gpui::
             .collect::<Vec<_>>();
         assert_eq!(actual, kinds.map(WakeKinds::from));
 
+        let replay_time = panel.items.iter().find_map(|item| match item {
+            Item::Wake(row) if row.kinds == WakeKind::AwaitResolved.into() => row.time.clone(),
+            _ => None,
+        });
         let live = serde_json::from_value(serde_json::json!({
             "ev": "soft_interrupt_injected",
             "session_id": "wake-replay",
             "point": "context",
             "content": body,
             "display_role": WakeKinds::from(WakeKind::AwaitResolved).display_role(),
+            "timestamp_ms": STORED_AT,
             "client_ids": [],
         }))
         .unwrap();
@@ -81,6 +87,7 @@ fn wake_rows_replay_from_typed_roles_and_expand_the_actual_input(cx: &mut gpui::
             panic!("live wake missing")
         };
         assert_eq!(row.kinds, WakeKind::AwaitResolved.into());
+        assert_eq!(row.time, replay_time);
         assert_eq!(row.divider.detail(), Some(body));
         assert!(row.divider.toggle(false));
         assert!(row.divider.state.is_expanded(false));

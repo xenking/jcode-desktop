@@ -909,11 +909,12 @@ impl Panel {
             ApiEvent::SoftInterruptInjected {
                 content,
                 display_role,
+                timestamp_ms,
                 ..
             } => {
                 self.settle_assistant_output(AssistantOutputPhase::Update);
                 if let Some(row) = display_role.as_deref().and_then(|role| {
-                    compaction::WakeRow::new(role, content.as_deref()?, response_stats::now_ms())
+                    compaction::WakeRow::new(role, content.as_deref()?, *timestamp_ms)
                 }) {
                     self.items.push(Item::Wake(row));
                 }
