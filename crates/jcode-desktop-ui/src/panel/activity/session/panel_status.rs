@@ -31,7 +31,7 @@ impl Panel {
         {
             return label;
         }
-        if self.activity_active() && self.status == "running_tools" && self.waits_for_owner() {
+        if self.status == "running_tools" && self.waits_for_owner() {
             return "Waiting for you".into();
         }
         if self.activity_active() {

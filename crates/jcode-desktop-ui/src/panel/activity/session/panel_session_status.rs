@@ -170,7 +170,7 @@ impl Panel {
                 .detail("Waiting for your answer")
             };
         }
-        if self.activity_active() && self.waits_for_owner() {
+        if self.status == "running_tools" && self.waits_for_owner() {
             return FooterStatus::new(
                 "session-status-owner",
                 "Waiting for you",

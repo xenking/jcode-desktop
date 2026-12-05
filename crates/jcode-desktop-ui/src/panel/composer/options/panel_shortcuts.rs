@@ -342,6 +342,7 @@ mod tests {
         panel.read_with(vcx, |panel, _| {
             assert!(panel.waits_for_owner());
             assert!(!panel.has_running_tool());
+            assert_eq!(panel.line(), "Waiting for you");
         });
     }
 }
