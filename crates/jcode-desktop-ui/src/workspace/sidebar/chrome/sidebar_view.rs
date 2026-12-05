@@ -206,8 +206,6 @@ impl Workspace {
             .iter()
             .map(|session| session.session_id.clone())
             .collect::<HashSet<_>>();
-        // Keep legacy first-record lookup semantics even for duplicate catalog ids.
-        let duplicate_catalog_ids = known.len() != catalog.len();
         for slot in self.slots.iter().filter(|slot| !slot.closing) {
             let panel = &sidebar_panels[&slot.panel.entity_id()];
             if (panel.supports_voice() || harness::is_remote_session(&panel.session_id))
@@ -247,23 +245,76 @@ impl Workspace {
             })
             .map(|session| session.session_id.clone())
             .collect::<HashSet<_>>();
-        // The TUI shows a coordinator's workers while nobody has that
-        // coordinator open here. A live swarm is live work, not a window's
-        // property, so list it wherever it is driven from.
-        // A worker's own record can outrun a terminal swarm snapshot (a daemon
-        // reload rewrites nothing), so liveness reads both.
-        let live_swarms =
-            sidebar_swarm::live_swarm_roots(&catalog, &self.worker_meta, swarm_now_ms());
+        let live_swarms = sidebar_swarm::live_swarm_roots(&catalog, &self.worker_meta, now_ms);
         kept.extend(live_swarms.iter().cloned());
         kept.extend(self.machine_sidebar_sessions());
-        // Headless swarm workers are never opened or closed in this window,
-        // but they belong under a coordinator that is listed here.
-        sidebar_swarm::keep_workers_of(&catalog, &mut kept);
-        catalog.retain(|session| {
-            kept.contains(&session.session_id)
-                || (session.is_agent_started() && working.contains(&session.session_id))
+        kept.extend(
+            catalog
+                .iter()
+                .filter(|session| {
+                    session.is_agent_started() && working.contains(&session.session_id)
+                })
+                .map(|session| session.session_id.clone()),
+        );
+
+        // Resolve ownership before filtering by window, checkout or connection.
+        // An open worker keeps its catalog root even if the root has no panel.
+        let swarm = sidebar_swarm::groups_by(&catalog, |a, b| {
+            crate::swarm_view::spawn_order(&a.session_id)
+                .cmp(&crate::swarm_view::spawn_order(&b.session_id))
         });
-        let original_catalog = duplicate_catalog_ids.then(|| catalog.clone());
+        let mut attention = self
+            .slots
+            .iter()
+            .filter(|slot| !slot.closing)
+            .map(|slot| &sidebar_panels[&slot.panel.entity_id()])
+            .filter(|panel| panel.tab_ring.is_some_and(|ring| ring.needs_owner()))
+            .map(|panel| panel.session_id.clone())
+            .collect::<HashSet<_>>();
+        let by_project = self.sidebar_grouping == crate::config::SidebarGrouping::ByProject;
+        let mut agents = HashMap::new();
+        let mut nested_workers = HashMap::new();
+        let mut descendant_activity = HashMap::new();
+        let mut roots_of_kept_workers = HashSet::new();
+        for (root, children) in &swarm.children {
+            if children
+                .iter()
+                .any(|child| kept.contains(&child.session.session_id))
+            {
+                roots_of_kept_workers.insert(root.clone());
+                kept.insert(root.clone());
+            }
+            if !kept.contains(root) {
+                continue;
+            }
+
+            let mut running = 0;
+            let mut latest = 0;
+            let mut workers = Vec::with_capacity(children.len());
+            for child in children {
+                let id = &child.session.session_id;
+                let mut worker = crate::swarm_view::Worker::from_session(
+                    &child.session,
+                    self.worker_meta.get(id),
+                    now_ms,
+                );
+                if attention.contains(id) {
+                    attention.insert(root.clone());
+                    worker.state = crate::swarm_view::WorkerState::Blocked;
+                }
+                running += usize::from(worker.is_running());
+                latest = latest.max(sidebar_activity_ms(&child.session)).max(
+                    self.worker_meta
+                        .get(id)
+                        .and_then(|meta| meta.last_activity_ms)
+                        .unwrap_or_default(),
+                );
+                workers.push((child.depth, worker));
+            }
+            agents.insert(root.clone(), (workers.len(), running));
+            descendant_activity.insert(root.clone(), latest);
+            nested_workers.insert(root.clone(), workers);
+        }
         let positions = self
             .slots
             .iter()
@@ -276,94 +327,17 @@ impl Workspace {
             })
             .collect::<HashMap<_, _>>();
         catalog.sort_by_key(|session| {
+            let id = &session.session_id;
+            let latest = sidebar_activity_ms(session)
+                .max(descendant_activity.get(id).copied().unwrap_or_default());
             (
-                std::cmp::Reverse(sidebar_activity_ms(session)),
+                std::cmp::Reverse(latest),
                 positions
-                    .get(session.session_id.as_str())
+                    .get(id.as_str())
                     .copied()
                     .unwrap_or((usize::MAX, usize::MAX)),
             )
         });
-        let ordered_sessions = catalog;
-        let swarm = sidebar_swarm::groups_by(&ordered_sessions, |a, b| {
-            crate::swarm_view::spawn_order(&a.session_id)
-                .cmp(&crate::swarm_view::spawn_order(&b.session_id))
-        });
-        let mut attention = self
-            .slots
-            .iter()
-            .filter(|slot| !slot.closing)
-            .map(|slot| &sidebar_panels[&slot.panel.entity_id()])
-            .filter(|panel| panel.tab_ring.is_some_and(|ring| ring.needs_owner()))
-            .map(|panel| panel.session_id.clone())
-            .collect::<HashSet<_>>();
-        for (root, children) in &swarm.children {
-            if children
-                .iter()
-                .any(|child| attention.contains(&child.session.session_id))
-            {
-                attention.insert(root.clone());
-            }
-        }
-        let by_project = self.sidebar_grouping == crate::config::SidebarGrouping::ByProject;
-        // Swarms and worktrees are one concept here: an agent is a thread. It
-        // nests under its coordinator while it shares that checkout, and
-        // surfaces under its own branch when it works in a separate worktree.
-        let mut agents: HashMap<String, (usize, usize)> = HashMap::new();
-        let mut nested_workers: HashMap<String, Vec<(usize, crate::swarm_view::Worker)>> =
-            HashMap::new();
-        let swarm_now = swarm_now_ms();
-        let mut nested = HashSet::new();
-        for (root, children) in &swarm.children {
-            let root_checkout = original_catalog
-                .as_ref()
-                .unwrap_or(&ordered_sessions)
-                .iter()
-                .find(|session| &session.session_id == root)
-                .and_then(|session| self.sidebar_projects.checkout(session))
-                .map(|checkout| checkout.path);
-            let candidates: Vec<_> = children
-                .iter()
-                .map(|child| {
-                    let own = self
-                        .sidebar_projects
-                        .checkout(&child.session)
-                        .map(|checkout| checkout.path);
-                    let worker = crate::swarm_view::Worker::from_session(
-                        &child.session,
-                        self.worker_meta.get(&child.session.session_id),
-                        swarm_now,
-                    );
-                    let separate_checkout = own.is_some() && own != root_checkout;
-                    (child.depth, worker, separate_checkout)
-                })
-                .collect();
-            let shown = jcode_desktop_harness::swarm_tree::include_ancestors(
-                candidates
-                    .iter()
-                    .map(|(depth, worker, separate)| (*depth, !separate || worker.is_live())),
-            );
-            for ((depth, worker, separate_checkout), show) in candidates.into_iter().zip(shown) {
-                if !show {
-                    continue;
-                }
-                // Live worktree agents remain visible under their coordinator
-                // and in their own checkout.
-                if !separate_checkout {
-                    nested.insert(worker.session_id.clone());
-                }
-                let running = worker.is_running();
-                nested_workers
-                    .entry(root.clone())
-                    .or_default()
-                    .push((depth, worker));
-                let entry = agents.entry(root.clone()).or_default();
-                entry.0 += 1;
-                if running {
-                    entry.1 += 1;
-                }
-            }
-        }
         // Long-running coordinators own dozens of workers. Show the live ones
         // and the latest few finished, fold the rest into "+N finished".
         let mut folded_workers: HashMap<String, usize> = HashMap::new();
@@ -387,11 +361,13 @@ impl Workspace {
             .filter(|slot| slot.closing)
             .map(|slot| sidebar_panels[&slot.panel.entity_id()].session_id.clone())
             .collect::<HashSet<_>>();
-        let mut grouped = ordered_sessions
+        let mut grouped = catalog
             .into_iter()
             .filter(|session| {
-                !closing_sessions.contains(&session.session_id)
-                    && !nested.contains(&session.session_id)
+                let id = &session.session_id;
+                kept.contains(id)
+                    && !swarm.nested.contains(id)
+                    && (!closing_sessions.contains(id) || roots_of_kept_workers.contains(id))
             })
             .collect::<Vec<_>>();
         // Activity order survives within each connection. Owner questions
@@ -403,13 +379,24 @@ impl Workspace {
                 (true, self.session_machine(session))
             }
         });
+        let waiting_on_me = self.sidebar_waiting_on_me;
+        let waiting_count = grouped
+            .iter()
+            .filter(|session| attention.contains(&session.session_id))
+            .count();
+        if waiting_on_me {
+            grouped.retain(|session| attention.contains(&session.session_id));
+        }
         let mut groups: Vec<(sidebar_projects::Project, usize, usize)> = Vec::new();
         let mut group_indices = HashMap::<(bool, usize, String), usize>::new();
         let mut members: Vec<Vec<SidebarRow>> = Vec::new();
         let mut project_checkouts: Vec<Vec<sidebar_projects::Checkout>> = Vec::new();
         for session in grouped {
             let open = open_marks.contains_key(&session.session_id);
-            let live = open || session.user_connected || live_swarms.contains(&session.session_id);
+            let live = open
+                || session.user_connected
+                || live_swarms.contains(&session.session_id)
+                || roots_of_kept_workers.contains(&session.session_id);
             let needs_owner = attention.contains(&session.session_id);
             let project_grouping = by_project && !needs_owner;
             let collection = project_grouping
@@ -490,7 +477,7 @@ impl Workspace {
                 collapsed: false,
                 checkout,
                 checkout_header: false,
-                section: needs_owner.then_some("Needs attention"),
+                section: (needs_owner && !waiting_on_me).then_some("Needs attention"),
                 agents,
             });
         }
@@ -533,6 +520,7 @@ impl Workspace {
         );
         let headers = |index: usize| {
             by_project
+                && !waiting_on_me
                 && members[index][0].section.is_none()
                 && (groups[index].0.key != sidebar_projects::OTHER || groups.len() > 1)
         };
@@ -571,6 +559,7 @@ impl Workspace {
                 if position == 0
                     && row.section.is_none()
                     && machines_shown
+                    && !waiting_on_me
                     && machines_listed.insert(machine)
                 {
                     row.machine_header = Some(machine);
@@ -593,7 +582,9 @@ impl Workspace {
         let first_listed = machines_listed.iter().next().copied();
         let (machines_above, machines_below): (Vec<usize>, Vec<usize>) =
             (0..=self.space_hosts.len())
-                .filter(|machine| machines_shown && !machines_listed.contains(machine))
+                .filter(|machine| {
+                    !waiting_on_me && machines_shown && !machines_listed.contains(machine)
+                })
                 .partition(|machine| {
                     attention.is_empty() && first_listed.is_none_or(|first| *machine < first)
                 });
@@ -612,7 +603,15 @@ impl Workspace {
             .iter()
             .map(|row| {
                 let session = &row.session;
-                let selected = active_id.as_deref() == Some(session.session_id.as_str());
+                let selected = active_id.as_ref().is_some_and(|id| {
+                    id == &session.session_id
+                        || swarm
+                            .children
+                            .get(&session.session_id)
+                            .is_some_and(|children| {
+                                children.iter().any(|child| &child.session.session_id == id)
+                            })
+                });
                 SidebarSessionLayout {
                     session_id: session.session_id.clone(),
                     open: row.open,
@@ -702,7 +701,10 @@ impl Workspace {
             })
             .collect::<Vec<_>>();
         let mut trailing_empty_collections = None;
-        if by_project && let Some(empty) = self.render_empty_collections(&empty_collections, cx) {
+        if by_project
+            && !waiting_on_me
+            && let Some(empty) = self.render_empty_collections(&empty_collections, cx)
+        {
             if attention.is_empty() {
                 list = list.child(empty);
             } else {
@@ -865,7 +867,6 @@ impl Workspace {
                             let close_id = session.session_id.clone();
                             let pin_id = session.session_id.clone();
                             let pinned = session.saved;
-                            let agent_started = session.is_agent_started();
                             let release_id = session.session_id.clone();
                             let release_out_id = session.session_id.clone();
                             let context_id = session.session_id.clone();
@@ -1004,7 +1005,6 @@ impl Workspace {
                                                     None => container.child(title),
                                                 }
                                             })
-                                            .children(agent_started.then(|| sidebar_session_catalog::agent_badge()))
                                             .when(agent_working > 0, |row| row.child(
                                                 div()
                                                     .id(("sidebar-agents", sidebar_index))
@@ -1205,7 +1205,16 @@ impl Workspace {
                     .p_4()
                     .text_size(px(11.0))
                     .text_color(Theme::global().TEXT_DIM)
-                    .child(if self.connected {
+                    .debug_selector(move || {
+                        if waiting_on_me {
+                            "sidebar-waiting-empty".into()
+                        } else {
+                            "sidebar-history-empty".into()
+                        }
+                    })
+                    .child(if waiting_on_me {
+                        "Nothing is waiting on you"
+                    } else if self.connected {
                         "no previous sessions"
                     } else {
                         "loading sessions..."
@@ -1227,7 +1236,7 @@ impl Workspace {
             .on_mouse_move(cx.listener(|this, event, _, _| this.move_sidebar_gesture(event)))
             .relative()
             .when(!folders, |el| el.bg(Theme::global().HEADER_BG))
-            .child(self.render_sidebar_roller(fullscreen, cx))
+            .child(self.render_sidebar_roller(fullscreen, waiting_count, cx))
             .children(self.render_connection_notices())
             .child(
                 div()

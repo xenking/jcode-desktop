@@ -156,6 +156,7 @@ impl Workspace {
     pub(super) fn render_sidebar_roller(
         &mut self,
         fullscreen: bool,
+        waiting_count: usize,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let trigger_focus = self
@@ -282,6 +283,39 @@ impl Workspace {
                 }
                 cx.notify();
             }));
+        let waiting = self.sidebar_waiting_on_me;
+        let waiting_label = if waiting {
+            "Show all sessions"
+        } else {
+            "Show sessions waiting on you"
+        };
+        let waiting_button = IconButton::new("sidebar-waiting-on-me", waiting_label)
+            .relative()
+            .tooltip(Tooltip::text(waiting_label))
+            .children(crate::fixture_control_targets::marker(
+                || "sidebar-waiting-on-me".into(), || None,
+            ))
+            .child(gpui::svg()
+                .data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 5h16l-6.5 8v4.5l-3 1.5v-6z" fill="none" stroke="black" stroke-width="1.7" stroke-linejoin="round"/></svg>"#.as_slice())
+                .size(px(16.0))
+                .text_color(if waiting { Theme::global().ACCENT } else { Theme::global().TEXT_DIM }))
+            .when(waiting, |el| el.bg(Theme::global().ACCENT_DIM))
+            .when(!waiting && waiting_count > 0, |el| el.child(
+                div().absolute().right(px(-1.0)).top(px(-1.0)).px_0p5().rounded_full()
+                    .bg(Theme::global().PANEL_BG).text_color(Theme::global().TEXT)
+                    .text_size(px(8.0)).line_height(px(10.0))
+                    .child(if waiting_count >= 10 { "9+".into() } else { waiting_count.to_string() }),
+            ))
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.sidebar_waiting_on_me = !this.sidebar_waiting_on_me;
+                if !cfg!(test)
+                    && let Err(error) = crate::config::persist_sidebar_waiting_on_me(this.sidebar_waiting_on_me)
+                {
+                    eprintln!("failed to persist sidebar attention filter: {error}");
+                }
+                cx.notify();
+            }));
         let toggle = IconButton::new("workspace-sidebar-toggle", "Hide sidebar")
             .icon(super::sidebar_atoms::HIDE_SIDEBAR_ICON, 16.0)
             .tooltip(Tooltip::text("Hide sidebar").key_hint("Ctrl+B"))
@@ -299,25 +333,25 @@ impl Workspace {
         div()
             .relative()
             .flex_none()
-            .pt(px(sidebar_traffic_light_inset(fullscreen)))
+            .when(self.compact_sidebar_open, |el| {
+                el.pt(px(sidebar_traffic_light_inset(fullscreen)))
+            })
             .child(
                 div()
                     .debug_selector(|| "sidebar-navigation-tabs".into())
                     .flex()
                     .items_center()
-                    .justify_end()
                     .gap_1()
                     .px_3()
-                    .py_1()
-                    .child(
-                        grouping
-                            .relative()
-                            .children(crate::fixture_control_targets::marker(
-                                || "sidebar-grouping".into(),
-                                || None,
-                            )),
-                    )
+                    .py_0p5()
+                    .child(grouping.mr_auto().relative().children(
+                        crate::fixture_control_targets::marker(
+                            || "sidebar-grouping".into(),
+                            || None,
+                        ),
+                    ))
                     .child(self.render_sidebar_search_icon(cx))
+                    .child(waiting_button)
                     .child(trigger)
                     .child(toggle),
             )
@@ -342,6 +376,11 @@ impl Workspace {
                         &self.sidebar_roller.rows[index],
                     )
                     .debug_selector(move || format!("{id}-expanded"))
+                    .relative()
+                    .children(crate::fixture_control_targets::marker(
+                        || format!("{id}-expanded"),
+                        || None,
+                    ))
                     .flex_1()
                     .min_w_0()
                     .h(px(32.0))
@@ -433,7 +472,11 @@ impl Workspace {
             // spans the header column too, so crossing from the control to an
             // option never dismisses the pop-out. That strip is transparent, so
             // the sidebar stays visible while the menu is open.
-            .pl(px(SIDEBAR_WIDTH + 4.0))
+            .pl(px(if self.compact_sidebar_open {
+                SIDEBAR_WIDTH
+            } else {
+                self.sidebar_custom_width
+            } + 4.0))
             .pt(px(6.0))
             .pr_2()
             .pb_2()

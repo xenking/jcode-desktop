@@ -46,7 +46,8 @@ pub(super) fn groups(sessions: &[SessionInfo]) -> Groups {
 /// Add every swarm descendant of a kept session. Headless workers are never
 /// opened in this window, so the window-scoped filter would drop them and
 /// the coordinator would look like it has no workers.
-pub(super) fn keep_workers_of(sessions: &[SessionInfo], kept: &mut HashSet<String>) {
+#[cfg(test)]
+fn keep_workers_of(sessions: &[SessionInfo], kept: &mut HashSet<String>) {
     loop {
         let before = kept.len();
         for session in sessions {
@@ -1675,6 +1676,96 @@ mod tests {
 
     /// What the sidebar decided for one session: is it a row at all, and which
     /// workers hang beneath it.
+    #[gpui::test]
+    fn sidebar_spawners_own_nested_sessions_in_project_flat_and_attention_lists(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
+            workspace.push_test_panel("catalog-worker", cx);
+            let now = swarm_now_ms() as i64;
+            let mut root = session("catalog-coordinator", None);
+            root.status = "closed".into();
+            root.working_dir = Some("/fixture/root".into());
+            root.last_active_at_ms = Some(now - 6000);
+            let mut child = session("catalog-worker", Some("catalog-coordinator"));
+            child.status = "closed".into();
+            child.working_dir = Some("/other/checkout".into());
+            let mut leaf = session("catalog-grandchild", Some("catalog-worker"));
+            leaf.status = "closed".into();
+            leaf.last_active_at_ms = Some(now - 1000);
+            let mut orphan = session("catalog-orphan", Some("catalog-deleted"));
+            orphan.user_connected = true;
+            orphan.last_active_at_ms = Some(now - 2000);
+            workspace.sessions.extend([root, child, leaf, orphan]);
+            workspace
+        });
+        let assert_rows = |vcx: &mut gpui::VisualTestContext, waiting: bool| {
+            vcx.run_until_parked();
+            workspace.read_with(vcx, |w, _| {
+                let rows = &w.sidebar_session_layout;
+                let roots: Vec<_> = rows.iter().map(|row| row.session_id.as_str()).collect();
+                assert!(!roots.contains(&"catalog-worker"), "{roots:?}");
+                assert!(!roots.contains(&"catalog-grandchild"), "{roots:?}");
+                assert_eq!(
+                    roots.first(),
+                    Some(&"catalog-coordinator"),
+                    "grandchild recency determines order"
+                );
+                assert_eq!(roots.contains(&"catalog-orphan"), !waiting);
+                let root = &rows[0];
+                assert!(
+                    root.workers.contains("1:catalog-worker"),
+                    "{}",
+                    root.workers
+                );
+                assert!(
+                    root.workers.contains("2:catalog-grandchild"),
+                    "{}",
+                    root.workers
+                );
+            });
+            assert!(
+                vcx.debug_bounds("live-session-tab-0").is_none(),
+                "an open worker has no independent tab"
+            );
+        };
+        for grouping in [
+            crate::config::SidebarGrouping::OneList,
+            crate::config::SidebarGrouping::ByProject,
+        ] {
+            workspace.update(vcx, |w, cx| {
+                w.sidebar_grouping = grouping;
+                cx.notify();
+            });
+            assert_rows(vcx, false);
+        }
+
+        let click_filter = |vcx: &mut gpui::VisualTestContext| {
+            let button = vcx.debug_bounds("sidebar-waiting-on-me").unwrap();
+            vcx.simulate_click(button.center(), gpui::Modifiers::default());
+            vcx.run_until_parked();
+        };
+        click_filter(vcx);
+        assert!(vcx.debug_bounds("sidebar-waiting-empty").is_some());
+        workspace.update(vcx, |w, cx| {
+            w.slots[w.active].panel.update_chat(cx, |panel, cx| {
+                let event = serde_json::from_value(serde_json::json!({
+                    "ev": "ask_request", "session_id": "catalog-worker",
+                    "request_id": "catalog-ask", "tool_call_id": "catalog-ask-tool",
+                    "questions": [{"header":"Review","question":"Proceed?","options":[{"label":"Yes"},{"label":"No"}]}]
+                })).unwrap();
+                panel.apply(&event, cx);
+            });
+            cx.notify();
+        });
+        assert_rows(vcx, true);
+        assert!(vcx.debug_bounds("sidebar-needs-attention").is_none());
+        click_filter(vcx);
+        assert!(vcx.debug_bounds("sidebar-needs-attention").is_some());
+        assert_rows(vcx, false);
+    }
+
     fn sidebar_row(w: &Workspace, id: &str) -> Option<(bool, String)> {
         w.sidebar_session_layout
             .iter()

@@ -671,6 +671,7 @@ pub struct Workspace {
     sidebar_view: SidebarView,
     session_catalog: sidebar_session_catalog::Preferences,
     sidebar_grouping: crate::config::SidebarGrouping,
+    sidebar_waiting_on_me: bool,
     worktrees: sidebar_worktrees::State,
     /// User-created collections of sessions (issue #7).
     collections: sidebar_collections::State,
@@ -1049,15 +1050,15 @@ impl Render for Workspace {
             sidebar_width
         };
         let hover_sliding = layout_sidebar_width != sidebar_width;
-        let canvas_w = (f32::from(viewport.width)
-            - layout_sidebar_width
-            - connector_width
-            - right_margin
         let sidebar_top = if cfg!(target_os = "macos") {
             STRIP_PADDING_TOP + FOLDER_CONTENT_INSET
         } else {
             0.0
         };
+        let canvas_w = (f32::from(viewport.width)
+            - layout_sidebar_width
+            - connector_width
+            - right_margin
             - if compact { 0.0 } else { files_width })
         .max(0.0);
         let viewport_w = canvas_w.max(1.0);

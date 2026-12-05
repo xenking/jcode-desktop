@@ -1063,6 +1063,22 @@ impl Workspace {
         let can_rename = self.slots.get(self.active).is_some_and(|slot| {
             slot.row == self.active_row && !slot.closing && self.panel_metadata(slot, cx).can_rename
         });
+        let catalog_ids: HashSet<_> = self
+            .sessions
+            .iter()
+            .map(|session| session.session_id.as_str())
+            .collect();
+        let nested: HashSet<_> = self
+            .sessions
+            .iter()
+            .filter_map(|session| {
+                session
+                    .parent_session_id
+                    .as_deref()
+                    .filter(|parent| *parent != session.session_id && catalog_ids.contains(parent))
+                    .map(|_| session.session_id.as_str())
+            })
+            .collect();
         let mut entries = Vec::new();
         for row in 0..self.row_count() {
             // Closing surfaces stay mounted for their fade, but their tabs
@@ -1070,7 +1086,11 @@ impl Workspace {
             // old group, then reverses when the dismissed slot is retired.
             let indices: Vec<_> = self
                 .row_indices(row)
-                .filter(|&index| !self.slots[index].closing)
+                .filter(|&index| {
+                    let slot = &self.slots[index];
+                    !slot.closing
+                        && !nested.contains(self.panel_metadata(slot, cx).session_id.as_str())
+                })
                 .collect();
             if indices.is_empty() && row == self.active_row {
                 entries.push((None, row, 0));
@@ -1234,7 +1254,9 @@ impl Workspace {
         let mut slots = Vec::with_capacity(entries.len());
         for &position in &paint_order {
             let (index, row, _) = entries[position];
-            let focused = position == selected;
+            let focused = position == selected
+                && row == self.active_row
+                && index.is_none_or(|index| index == self.active);
             let hot = Some(position) == hovered;
             let popped = hot && !focused;
             let compact = row != self.active_row && !popped;
@@ -1527,6 +1549,8 @@ impl Workspace {
             }
             let space = row / ROWS_PER_SPACE;
             if named && previous_space != Some(space) {
+                let (label, width) = &machine_labels[space];
+                let machine_width = max_machine_width.min(*width);
                 tabs = tabs.child(
                     div()
                         .debug_selector(move || format!("workspace-tab-machine-{space}"))
@@ -1542,11 +1566,10 @@ impl Workspace {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
+                        .font_family(Theme::global().FONT_MONO)
                         .text_size(px(11.0))
                         .text_color(Theme::global().TEXT_DIM)
                         .child(label.clone()),
-                let (label, width) = &machine_labels[space];
-                let machine_width = max_machine_width.min(*width);
                 );
             }
             previous_space = Some(space);
@@ -1563,7 +1586,6 @@ impl Workspace {
                     .h(px(TAB_HEIGHT))
                     .overflow_hidden()
                     .flex()
-                        .font_family(Theme::global().FONT_MONO)
                     .items_center()
                     .justify_center()
                     .text_size(px(11.0))
