@@ -257,6 +257,19 @@ impl FilePanel {
             .detach();
         } else {
             cx.spawn(async move |file, cx| {
+                let image_path = requested.clone();
+                let image = cx
+                    .background_executor()
+                    .spawn(async move { local_image(&image_path) })
+                    .await;
+                if let Some(image) = image {
+                    let _ = file.update(cx, |file, cx| {
+                        file.image = Some(image);
+                        file.loaded = true;
+                        cx.notify();
+                    });
+                    return;
+                }
                 let (loaded, document) =
                     cx.background_executor()
                         .spawn(async move {
@@ -519,6 +532,14 @@ impl Focusable for FilePanel {
     }
 }
 
+/// A local image file is shown, as one read from a session host is. The text
+/// editor refuses it as binary.
+fn local_image(path: &Path) -> Option<Arc<gpui::Image>> {
+    let media_type = crate::input::file_drop::image_media_type(path)?;
+    let format = gpui::ImageFormat::from_mime_type(media_type)?;
+    Some(crate::image_cache::encoded(format, std::fs::read(path).ok()?))
+}
+
 impl Render for FilePanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _render_scope = crate::render_stats::scope("FilePanel");
@@ -526,6 +547,7 @@ impl Render for FilePanel {
         let preview = self.markdown.as_ref().filter(|preview| preview.visible);
         let body = if let Some(image) = &self.image {
             div()
+                .debug_selector(|| "file-image".into())
                 .flex_1()
                 .min_h_0()
                 .p_3()
