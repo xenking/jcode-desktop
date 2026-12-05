@@ -1050,6 +1050,11 @@ impl Render for Workspace {
             - layout_sidebar_width
             - connector_width
             - right_margin
+        let sidebar_top = if cfg!(target_os = "macos") {
+            STRIP_PADDING_TOP + FOLDER_CONTENT_INSET
+        } else {
+            0.0
+        };
             - if compact { 0.0 } else { files_width })
         .max(0.0);
         let viewport_w = canvas_w.max(1.0);
@@ -1374,18 +1379,15 @@ impl Render for Workspace {
                     .when(hover_sliding, |root| root.overflow_hidden())
                     .on_mouse_move(cx.listener(Self::handle_sidebar_hover_mouse_move))
                     .when(self.show_sidebar && !compact, |root| {
-                        root.child(if cfg!(target_os = "macos") {
+                        root.child(
                             div()
                                 .h_full()
                                 .flex_none()
                                 .flex()
                                 .flex_col()
-                                .pt(px(STRIP_PADDING_TOP + FOLDER_CONTENT_INSET))
-                                .child(sidebar_chrome.clone())
-                                .into_any_element()
-                        } else {
-                            sidebar_chrome.clone().into_any_element()
-                        })
+                                .pt(px(sidebar_top))
+                                .child(sidebar_chrome.clone()),
+                        )
                     })
                     .when(
                         !self.show_sidebar && !compact && self.sidebar_hover_open,
@@ -1405,7 +1407,7 @@ impl Render for Workspace {
                                     .child(
                                         div()
                                             .absolute()
-                                            .top_0()
+                                            .top(px(sidebar_top))
                                             .bottom_0()
                                             .left(px(visible_w - full_w))
                                             .w(px(full_w))
