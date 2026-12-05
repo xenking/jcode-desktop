@@ -283,9 +283,13 @@ fn reconnect_restores_wakes_missed_while_away_once_and_in_order(cx: &mut gpui::T
             .collect();
         assert_eq!(shape, ["answer", "Build · exit 0", "woken reply"]);
 
-        // A wake before newer prompts keeps its place ahead of them.
+        // A missed wake and its reply before newer prompts keep history order.
         stored.push(wake("Tests · exit 0", 2_000));
-        stored.extend(history(&[("user", "while away"), ("assistant", "latest")]));
+        stored.extend(history(&[
+            ("assistant", "tests reply"),
+            ("user", "while away"),
+            ("assistant", "latest"),
+        ]));
         panel.load_history(stored, vec![], cx);
         idle(panel, cx);
         let order: Vec<_> = panel
@@ -294,12 +298,21 @@ fn reconnect_restores_wakes_missed_while_away_once_and_in_order(cx: &mut gpui::T
             .filter_map(|item| match item {
                 Item::Wake(row) => row.divider.detail().map(str::to_string),
                 Item::User(text) => Some(text.as_str().to_string()),
-                _ => None,
+                item => item.assistant_text().map(str::to_string),
             })
             .collect();
         assert_eq!(
             order,
-            ["question", "Build · exit 0", "Tests · exit 0", "while away"]
+            [
+                "question",
+                "answer",
+                "Build · exit 0",
+                "woken reply",
+                "Tests · exit 0",
+                "tests reply",
+                "while away",
+                "latest"
+            ]
         );
     });
 }

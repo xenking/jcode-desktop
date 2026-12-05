@@ -220,8 +220,8 @@ impl Panel {
         if local_users.is_empty() || !history_users.starts_with(&local_users) {
             return;
         }
-        // Wakes stored while this panel was away. Each goes after the last
-        // local prompt, in history order, once.
+        // Everything after the last local prompt, in history order. A wake
+        // ends the turn before it, like a prompt, so that turn is settled.
         let after_local = messages
             .iter()
             .enumerate()
@@ -241,19 +241,20 @@ impl Panel {
             // A newer user boundary proves the preceding turn is historical.
             // Preserve its rich tools/images, then hydrate intervening settled
             // turns without copying the newest assistant over queued deltas.
-            if let Some(response) = messages[..next_user]
-                .iter()
-                .rev()
-                .take_while(|m| m.role != "user")
-                .find(|m| m.role == "assistant" && !m.content.trim().is_empty())
-            {
+            let settled =
+                after_local + self.restore_missed_wakes(&messages[after_local..next_user]);
+            if let Some(response) = last_reply(&messages[settled..next_user]) {
                 self.recover_history_assistant(response);
             }
             self.flush_reasoning();
             self.flush_streaming();
-            self.restore_wakes(&messages[after_local..next_user]);
             for message in &messages[next_user..=latest_user] {
-                if self.restore_wakes(std::slice::from_ref(message)) {
+                if let Some(row) =
+                    compaction::WakeRow::new(&message.role, &message.content, message.timestamp_ms)
+                {
+                    if !row.is_in(&self.items) {
+                        self.items.push(Item::Wake(row));
+                    }
                     continue;
                 }
                 match message.role.as_str() {
@@ -282,31 +283,33 @@ impl Panel {
             }
             tail = latest_user + 1;
         }
-        self.restore_wakes(&messages[tail..]);
-        self.reconnect_response = messages
-            .iter()
-            .rev()
-            .take_while(|message| message.role != "user")
-            .find(|message| message.role == "assistant" && !message.content.trim().is_empty())
-            .cloned();
+        let settled = tail + self.restore_missed_wakes(&messages[tail..]);
+        self.reconnect_response = last_reply(&messages[settled..]).cloned();
     }
 
-    /// Append each stored wake in `messages` the transcript lacks. Returns
-    /// whether any message was a wake.
-    fn restore_wakes(&mut self, messages: &[jcode_sdk::HistoryMessage]) -> bool {
-        let mut any = false;
-        for message in messages {
+    /// Restore the wakes in `messages` (no prompts) that this panel missed,
+    /// each after the reply of the turn it followed. Returns the offset just
+    /// past the last wake, where the still-open turn begins.
+    fn restore_missed_wakes(&mut self, messages: &[jcode_sdk::HistoryMessage]) -> usize {
+        let mut turn = 0;
+        for (index, message) in messages.iter().enumerate() {
             let Some(row) =
                 compaction::WakeRow::new(&message.role, &message.content, message.timestamp_ms)
             else {
                 continue;
             };
-            any = true;
+            // A wake this panel saw live means it also saw the turn before it.
             if !row.is_in(&self.items) {
+                if let Some(response) = last_reply(&messages[turn..index]) {
+                    self.recover_history_assistant(response);
+                }
+                self.flush_reasoning();
+                self.flush_streaming();
                 self.items.push(Item::Wake(row));
             }
+            turn = index + 1;
         }
-        any
+        turn
     }
 
     pub(super) fn reconcile_reconnect_response(&mut self) {
@@ -332,6 +335,14 @@ impl Panel {
             }
         }
     }
+}
+
+/// The last non-empty assistant reply in a span with no prompts.
+fn last_reply(messages: &[jcode_sdk::HistoryMessage]) -> Option<&jcode_sdk::HistoryMessage> {
+    messages
+        .iter()
+        .rev()
+        .find(|m| m.role == "assistant" && !m.content.trim().is_empty())
 }
 
 #[cfg(test)]
