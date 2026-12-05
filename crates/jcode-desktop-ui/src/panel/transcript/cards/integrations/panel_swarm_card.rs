@@ -509,7 +509,7 @@ impl Panel {
             .clone();
         let click_focus = focus.clone();
         let direction = call.direction;
-        let clock = self.tool_clock_with_fallback(call_id, finished, None, cx);
+        let clock = self.tool_clock(index, call_id, finished, cx);
         let compact_codemode = via_codemode && self.compact_codemode_row(window);
         let row = Row {
             action: &call.action,

@@ -899,9 +899,13 @@ impl Panel {
                                         detail.as_deref(),
                                     ),
                                 ),
-                                background.duration.map(|label| {
-                                    compact_clock().child(label.to_owned()).into_any_element()
-                                }),
+                                self.background_row_clock(
+                                    &key,
+                                    task_id,
+                                    "",
+                                    background.duration,
+                                    cx,
+                                ),
                             ))
                             .when(crate::fixture_control_targets::background_tasks(), |el| {
                                 el.relative()
@@ -1100,6 +1104,20 @@ impl Panel {
                 let detail_visible = expanded || self.tool_detail_motion.contains_key(call_id);
                 let native_call = codemode.and_then(codemode_card::primary_call);
                 let compact_codemode = codemode.is_some() && self.compact_codemode_row(window);
+                let linked_job = background_task::linked_job(name, input, output);
+                let clock = match &linked_job {
+                    Some(task_id) => self.background_row_clock(call_id, task_id, output, None, cx),
+                    None => self.tool_clock(index, call_id, *done || failed, cx),
+                };
+                let timing_detail = if linked_job.is_some() {
+                    self.tool_durations
+                        .get(call_id)
+                        .map(|elapsed| format!("Tool call · {}", format_tool_elapsed(*elapsed)))
+                } else if is_codemode {
+                    None
+                } else {
+                    self.tool_timing_detail(call_id)
+                };
                 let summary = if display.screenshot_mode {
                     if *done {
                         "finished".into()
@@ -1221,14 +1239,7 @@ impl Panel {
                                 } else {
                                     None
                                 },
-                                self.tool_clock_with_fallback(
-                                    &call_id,
-                                    *done || failed,
-                                    tool_output::background_output(name, output).and_then(|result| {
-                                        result.fields.iter().find_map(|line| line.strip_prefix("Duration: ").map(str::to_owned))
-                                    }),
-                                    cx,
-                                ),
+                                clock,
                             )),
                         *done,
                         failed,
@@ -1383,7 +1394,7 @@ impl Panel {
                                             div()
                                                 .flex()
                                                 .flex_col()
-                                                .children((!is_codemode).then(|| self.tool_timing_detail(&call_id)).flatten().map(|finished| div().debug_selector(|| "tool-timing-detail".into()).mb_2().text_color(Theme::global().TEXT_FAINT).child(finished)))
+                                                .children(timing_detail.map(|timing| div().debug_selector(|| "tool-timing-detail".into()).mb_2().text_color(Theme::global().TEXT_FAINT).child(timing)))
                                                 .when_some(tool_output::bash_exit_code(name, output).filter(|code| *code != 0), |el, code| {
                                                     el.child(div().debug_selector(|| "tool-detail-exit-code".into()).self_start().mb_2().px_2().py_1().rounded_full().bg(Theme::global().INLINE_CODE_BG).text_color(if code == 0 { Theme::global().OK } else { Theme::global().ERROR }).child(format!("exit {code}")))
                                                 })
