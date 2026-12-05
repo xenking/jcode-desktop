@@ -61,8 +61,10 @@ impl ActiveWorkRows {
     }
 }
 
+type ReadActiveWork = Box<dyn Fn(&App) -> Option<ActiveWorkRows>>;
+
 pub(super) struct WorkTooltip {
-    rows: Box<dyn Fn(&App) -> Option<ActiveWorkRows>>,
+    rows: ReadActiveWork,
     marks: Marks,
     clocks: crate::pulse_text::Tickers,
     _live: Option<gpui::Subscription>,
