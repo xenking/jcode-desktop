@@ -709,8 +709,15 @@ mod tests {
         })
     }
 
+    fn history_call(id: &str) -> jcode_sdk::HistoryMessage {
+        screenshot_history()
+            .into_iter()
+            .find(|message| message.tool.as_ref().is_some_and(|tool| tool.id == id))
+            .unwrap_or_else(|| panic!("missing fixture tool call {id}"))
+    }
+
     fn single_history() -> jcode_sdk::HistoryMessage {
-        screenshot_history().remove(2)
+        history_call("fixture-codemode-single")
     }
 
     #[test]
@@ -887,7 +894,7 @@ mod tests {
         assert!(vcx.debug_bounds("swarm-codemode-provenance").is_some());
         assert!(vcx.debug_bounds("tool-icon-failed").is_some());
 
-        let mut stored = screenshot_history().pop().unwrap();
+        let mut stored = history_call("fixture-codemode-multi");
         let stored_tool = stored.tool.as_mut().unwrap();
         stored_tool.name = "exec".into();
         let body = "result:\nResult stored (605000 bytes). Use read_result.\n";
@@ -911,7 +918,7 @@ mod tests {
         cx: &mut gpui::TestAppContext,
     ) {
         let (panel, vcx) = test_panel(cx);
-        let history = screenshot_history().pop().unwrap();
+        let history = history_call("fixture-codemode-multi");
         panel.update(vcx, |panel, cx| {
             panel.load_history(vec![history], vec![], cx);
             panel.toggle_line("fixture-codemode-multi", cx);
