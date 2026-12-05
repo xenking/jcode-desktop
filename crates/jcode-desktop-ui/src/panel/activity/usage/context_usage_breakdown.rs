@@ -74,9 +74,9 @@ impl<'a> Node<'a> {
     pub fn push_rows(
         &self,
         depth: usize,
-        panel: &Panel,
-        cx: &mut Context<Panel>,
+        opened: &[Branch],
         out: &mut Vec<gpui::AnyElement>,
+        decorate: &mut impl FnMut(gpui::Div, Branch, &str, bool) -> gpui::AnyElement,
     ) {
         let theme = Theme::global();
         let label = self.label.to_owned();
@@ -85,7 +85,7 @@ impl<'a> Node<'a> {
             .map_or_else(|| "—".into(), format_context_tokens);
         let row_selector = format!("context-usage-row-{label}");
         let count_selector = format!("context-usage-count-{label}-{count}");
-        let expanded = self.is_expanded(&panel.context_usage.expanded);
+        let expanded = self.is_expanded(opened);
         let row = div()
             .debug_selector(move || row_selector.clone())
             .flex()
@@ -111,34 +111,13 @@ impl<'a> Node<'a> {
                     .text_color(theme.composer_secondary())
                     .child(count),
             );
-        if let Some(branch) = self.expandable() {
-            let target = format!("context-usage-toggle-{label}");
-            out.push(
-                crate::keyboard::button(row.id(target.clone()))
-                    .relative()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .aria_expanded(expanded)
-                    .hover(|row| row.bg(theme.INLINE_CODE_BG))
-                    .children(marker(|| target, || Some(panel.session_id.clone())))
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        let expanded = &mut panel.context_usage.expanded;
-                        if let Some(index) = expanded.iter().position(|&key| key == branch) {
-                            expanded.remove(index);
-                        } else {
-                            expanded.push(branch);
-                        }
-                        cx.stop_propagation();
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
-        } else {
-            out.push(row.into_any_element());
-        }
+        out.push(match self.expandable() {
+            Some(branch) => decorate(row, branch, &label, expanded),
+            None => row.into_any_element(),
+        });
         if expanded {
             for child in &self.children {
-                child.push_rows(depth + 1, panel, cx, out);
+                child.push_rows(depth + 1, opened, out, decorate);
             }
         }
     }

@@ -827,12 +827,38 @@ impl Panel {
             });
         }
         let mut rows = Vec::new();
+        let opened = &self.context_usage.expanded;
+        let mut decorate = |row: gpui::Div, branch, label: &str, expanded| {
+            let target = format!("context-usage-toggle-{label}");
+            crate::keyboard::button(row.id(target.clone()))
+                .relative()
+                .rounded_full()
+                .cursor_pointer()
+                .aria_expanded(expanded)
+                .hover(|row| row.bg(theme.INLINE_CODE_BG))
+                .children(marker(|| target, || Some(self.session_id.clone())))
+                .on_click(cx.listener(move |panel, _, _, cx| {
+                    let opened = &mut panel.context_usage.expanded;
+                    if let Some(index) = opened.iter().position(|&key| key == branch) {
+                        opened.remove(index);
+                    } else {
+                        opened.push(branch);
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+                .into_any_element()
+        };
         for node in &categories {
-            node.push_rows(0, self, cx, &mut rows);
+            node.push_rows(0, opened, &mut rows, &mut decorate);
         }
         if let Some(tokens) = unmatched {
-            Node::leaf("Provider-side content", Some(tokens), residual_color)
-                .push_rows(0, self, cx, &mut rows);
+            Node::leaf("Provider-side content", Some(tokens), residual_color).push_rows(
+                0,
+                opened,
+                &mut rows,
+                &mut decorate,
+            );
             rows.push(div()
                 .debug_selector(|| "context-usage-provider-side-note".into())
                 .pl_6()
@@ -843,7 +869,12 @@ impl Panel {
                 .into_any_element());
         }
         if let Some(tokens) = remaining {
-            Node::leaf("Remaining", Some(tokens), free_color).push_rows(0, self, cx, &mut rows);
+            Node::leaf("Remaining", Some(tokens), free_color).push_rows(
+                0,
+                opened,
+                &mut rows,
+                &mut decorate,
+            );
         }
         let owner = cx.weak_entity();
         let card = div()
