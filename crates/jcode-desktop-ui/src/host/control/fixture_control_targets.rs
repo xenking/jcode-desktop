@@ -235,6 +235,13 @@ pub(crate) fn is_selector(selector: &str) -> bool {
                 || selector.starts_with("resume-action:")
                 || selector == "resume-preview:wheel"))
         || matches!(selector, "compaction-divider" | "history:scroll-up")
+        || (enabled()
+            && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref() == Ok("memory")
+            && matches!(
+                selector,
+                "memory-divider" | "memory-recall-card" | "memory-save-card"
+                    | "memory-update-card" | "memory-forget-card"
+            ))
         || (context_overlay_fixture() && selector == "scroll:transcript")
         || (gallery_preload()
             && (matches!(selector, "composer:images" | "gallery:wheel")
