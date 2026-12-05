@@ -161,6 +161,32 @@ fn handle_window_request(
                 error("key_unhandled", "composer did not accept typing")
             };
         }
+        if let Some(key) = key.strip_prefix("type-field-character:") {
+            // Typing into a focused native field other than the composer, such
+            // as an applet input focused by a pointer click.
+            if !(key.len() == 1 && key.as_bytes()[0].is_ascii_lowercase()) {
+                return error(
+                    "unsupported_key",
+                    "fixture typing requires one unmodified character",
+                );
+            }
+            if panel.read(cx).composer_focused(window, cx) {
+                return error(
+                    "selector_not_focused",
+                    "field typing requires focus outside the composer",
+                );
+            }
+            let Ok(key) = gpui::Keystroke::parse(key) else {
+                return error("unsupported_key", "invalid fixture character");
+            };
+            window.refresh();
+            window.draw(cx).clear(cx);
+            return if window.dispatch_keystroke(key, cx) {
+                ok(json!({"key": "type-field-character"}))
+            } else {
+                error("key_unhandled", "no focused field accepted typing")
+            };
+        }
         if let Some(text) = key.strip_prefix("paste-text:") {
             if !panel.read(cx).composer_focused(window, cx) {
                 return error("selector_not_focused", "text paste requires composer focus");
@@ -208,6 +234,7 @@ fn handle_window_request(
                 | "e"
                 | "n"
                 | "backspace"
+                | "alt-b"
                 | "pageup"
                 | "alt-shift-up"
                 | "alt-shift-down"
