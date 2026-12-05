@@ -250,6 +250,71 @@ mod tests {
         assert!(!detail.contains("notify"));
     }
 
+    /// A reload shows the outcome the live row showed: a failed call keeps
+    /// its failure mark and error line, from the stored record and from the
+    /// bridge's history alike.
+    #[test]
+    fn a_reloaded_failed_call_keeps_its_failure_and_error_line() {
+        use crate::tool_icon::Status;
+        use jcode_base::message::{ContentBlock, Role};
+        let rows = |messages: Vec<jcode_sdk::HistoryMessage>| {
+            let (items, _) = crate::panel::history_items::build(messages, Vec::new());
+            items
+                .into_iter()
+                .filter_map(|item| match item {
+                    Item::Tool {
+                        name,
+                        done,
+                        error,
+                        output,
+                        ..
+                    } => Some((
+                        tool_row_status(&name, done, error.as_deref(), &output, None, None),
+                        error,
+                    )),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let expected = [
+            (Status::Succeeded, None),
+            (Status::Failed, Some("Error: missing content".to_owned())),
+        ];
+        let mut session =
+            jcode_base::session::Session::create_with_id("reloaded-failure".into(), None, None);
+        for (id, failed, content) in [
+            ("ok", None, "Saved 1 preference"),
+            ("bad", Some(true), "Error: missing content"),
+        ] {
+            session.add_message(
+                Role::Assistant,
+                vec![ContentBlock::ToolUse {
+                    id: id.into(),
+                    name: "memory".into(),
+                    input: serde_json::json!({"action": "remember"}),
+                    thought_signature: None,
+                }],
+            );
+            session.add_message(
+                Role::User,
+                vec![ContentBlock::ToolResult {
+                    tool_use_id: id.into(),
+                    content: content.into(),
+                    is_error: failed,
+                }],
+            );
+        }
+        assert_eq!(rows(crate::persisted_history::render(&session).0), expected);
+        let bridge: Vec<jcode_sdk::HistoryMessage> = serde_json::from_value(serde_json::json!([
+            {"role":"tool", "content":"Saved 1 preference",
+             "tool":{"id":"ok", "name":"memory", "input":{}}},
+            {"role":"tool", "content":"Error: missing content",
+             "tool":{"id":"bad", "name":"memory", "input":{}, "is_error":true}}
+        ]))
+        .unwrap();
+        assert_eq!(rows(bridge), expected);
+    }
+
     #[test]
     fn history_tool_times_reconstruct_start_and_preserve_missing_data() {
         let rows: Vec<jcode_sdk::HistoryMessage> = serde_json::from_value(serde_json::json!([

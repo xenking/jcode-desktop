@@ -146,9 +146,11 @@ pub(super) fn build(
                         call_id: tool.id,
                         name: tool.name,
                         input: tool.input.to_string(),
+                        // A stored failure reads like the live one: the
+                        // daemon reported the result text as the error.
+                        error: tool.is_error.then(|| message.content.clone()),
                         output: message.content,
                         done: true,
-                        error: None,
                     });
                 }
             }
