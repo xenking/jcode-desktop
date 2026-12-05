@@ -7,9 +7,9 @@ pub(super) enum Branch {
 }
 
 pub(super) struct Node<'a> {
-    pub label: &'a str,
-    pub tokens: Option<u64>,
-    pub color: gpui::Rgba,
+    label: &'a str,
+    tokens: Option<u64>,
+    color: gpui::Rgba,
     branch: Option<Branch>,
     children: Vec<Node<'a>>,
 }
@@ -23,6 +23,16 @@ impl<'a> Node<'a> {
             branch: None,
             children: Vec::new(),
         }
+    }
+
+    fn with_children(mut self, branch: Branch, children: Vec<Self>) -> Self {
+        self.branch = Some(branch);
+        self.children = children;
+        self
+    }
+
+    pub fn bar_weight(&self) -> u64 {
+        self.tokens.unwrap_or(0)
     }
 
     fn expandable(&self) -> Option<Branch> {
@@ -148,9 +158,12 @@ impl Segment<'_> {
 }
 
 pub(super) fn categories(snapshot: Option<&ContextBreakdown>) -> Vec<Node<'_>> {
+    let Some(snapshot) = snapshot else {
+        return Vec::new();
+    };
     snapshot
-        .into_iter()
-        .flat_map(|snapshot| &snapshot.categories)
+        .categories
+        .iter()
         .filter_map(|bucket| {
             use ContextBreakdownKind::*;
             let (label, swatch) = match bucket.kind {
@@ -164,40 +177,37 @@ pub(super) fn categories(snapshot: Option<&ContextBreakdown>) -> Vec<Node<'_>> {
                 Snapcompact => ("Snapcompact checkpoint", 0x50bd89),
                 Unattributed => ("Unattributed", 0x878078),
             };
-            let mut node = Node::leaf(label, bucket.tokens, gpui::rgb(swatch));
-            if bucket.kind == Conversation
-                && let Some(conversation) = snapshot?.conversation.as_ref()
-            {
-                node.branch = Some(Branch::Category(bucket.kind));
-                node.children = conversation
-                    .parts
-                    .iter()
-                    .enumerate()
-                    .map(|(index, part)| {
-                        let color = shade(node.color, index, conversation.parts.len());
-                        let mut node = Node::leaf(
-                            conversation_part_label(part.kind),
-                            Some(part.tokens),
-                            color,
-                        );
-                        node.branch = Some(Branch::ConversationPart(part.kind));
-                        node.children = part
-                            .tools
-                            .iter()
-                            .enumerate()
-                            .map(|(index, tool)| {
-                                Node::leaf(
-                                    &tool.name,
-                                    Some(tool.tokens),
-                                    shade(color, index, part.tools.len()),
-                                )
-                            })
-                            .collect();
-                        node
-                    })
-                    .collect();
+            let color = gpui::rgb(swatch);
+            let node = Node::leaf(label, bucket.tokens, color);
+            if bucket.kind != Conversation {
+                return Some(node);
             }
-            Some(node)
+            let Some(conversation) = &snapshot.conversation else {
+                return Some(node);
+            };
+            let children = conversation
+                .parts
+                .iter()
+                .enumerate()
+                .map(|(index, part)| {
+                    let color = shade(color, index, conversation.parts.len());
+                    let tools = part
+                        .tools
+                        .iter()
+                        .enumerate()
+                        .map(|(index, tool)| {
+                            Node::leaf(
+                                &tool.name,
+                                Some(tool.tokens),
+                                shade(color, index, part.tools.len()),
+                            )
+                        })
+                        .collect();
+                    Node::leaf(conversation_part_label(part.kind), Some(part.tokens), color)
+                        .with_children(Branch::ConversationPart(part.kind), tools)
+                })
+                .collect();
+            Some(node.with_children(Branch::Category(Conversation), children))
         })
         .collect()
 }

@@ -792,7 +792,7 @@ impl Panel {
         });
         let sum = categories
             .iter()
-            .filter_map(|node| node.tokens)
+            .map(Node::bar_weight)
             .fold(0u64, u64::saturating_add);
         // Only a material provider-vs-estimate difference is surfaced. Above
         // the threshold it is provider-billed request content the transcript
@@ -810,7 +810,7 @@ impl Panel {
         let residual_color = gpui::rgb(0x9e8b76);
         let mut segments = Vec::new();
         for node in &categories {
-            let fraction = node.tokens.unwrap_or(0) as f64 / category_extent.max(1) as f64;
+            let fraction = node.bar_weight() as f64 / category_extent.max(1) as f64;
             node.push_segments(fraction, &self.context_usage.expanded, &mut segments);
         }
         let residual_fraction =
