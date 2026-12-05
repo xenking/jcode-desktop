@@ -29,7 +29,7 @@ fn open_decision_settlement_renders_identically_live_and_restored(cx: &mut gpui:
             .is_some()
     );
     assert!(
-        vcx.debug_bounds(&format!("decision-answer-{ack}"))
+        vcx.debug_bounds(r#"decision-answer-{"request_id":"ask-open-123","revision":0}"#)
             .is_none()
     );
 
@@ -62,7 +62,7 @@ fn open_decision_settlement_renders_identically_live_and_restored(cx: &mut gpui:
                 .is_none()
         );
         assert!(
-            vcx.debug_bounds(&format!("decision-answer-{ack}"))
+            vcx.debug_bounds(r#"decision-answer-{"request_id":"ask-open-123","revision":0}"#)
                 .is_none()
         );
     }

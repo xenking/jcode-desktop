@@ -1337,7 +1337,7 @@ class Instance:
         def pending():
             panel = state()
             row = open_row(panel)
-            return panel if row and row["ask"] is None and panel["ask"] and panel["status"] == "idle" else None
+            return panel if row and not row.get("ask") and panel["ask"] and panel["status"] == "idle" else None
 
         before = self.runtime_wait(pending, "idle open decision")
         save(self.run / "open-decision-before.json", before)
