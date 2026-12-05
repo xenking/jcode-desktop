@@ -10,7 +10,7 @@ pub(super) use fixture::history as screenshot_history;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::Item;
 
     #[gpui::test]
     fn consecutive_reads_share_a_transcript_row_without_crossing_assistant_text(
