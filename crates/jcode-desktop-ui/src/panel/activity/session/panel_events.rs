@@ -100,8 +100,7 @@ impl Panel {
                     && let Item::Tool { ask, .. } = &mut self.items[index]
                 {
                     *ask = Some(record.clone());
-                    let dirty = &mut self.transcript_measurements.dirty_tool;
-                    *dirty = Some(dirty.map_or(index, |old| old.min(index)));
+                    self.transcript_measurements.note_changed_tool(index);
                 }
             }
             // The record is already stored; show it where the answer landed.
@@ -356,8 +355,7 @@ impl Panel {
             }
             ApiEvent::ToolInputDelta { call_id, delta, .. } => {
                 if let Some(index) = self.find_tool_index(call_id) {
-                    let dirty = &mut self.transcript_measurements.dirty_tool;
-                    *dirty = Some(dirty.map_or(index, |old| old.min(index)));
+                    self.transcript_measurements.note_changed_tool(index);
                     if let Item::Tool { input, name, .. } = &mut self.items[index] {
                         input.push_str(delta);
                         if name == "ask" {

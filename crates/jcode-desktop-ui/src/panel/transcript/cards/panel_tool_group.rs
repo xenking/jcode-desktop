@@ -8,6 +8,46 @@ use std::time::Duration;
 mod fixture;
 pub(super) use fixture::history as screenshot_history;
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn consecutive_reads_share_a_transcript_row_without_crossing_assistant_text(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut workspace =
+                crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+            workspace.push_test_panel("tool-group", cx);
+            workspace
+        });
+        let panel = workspace.read_with(vcx, |w, _| w.test_panel(0).unwrap());
+        panel.update(vcx, |panel, _| {
+            let read = |id: &str| Item::Tool {
+                call_id: id.into(),
+                name: "read".into(),
+                input: format!(r#"{{"file_path":"{id}.rs"}}"#),
+                output: "contents".into(),
+                done: true,
+                error: None,
+                ask: None,
+            };
+            *panel.items = vec![
+                read("one"),
+                read("two"),
+                Item::Assistant("Checking the other file.".into()),
+                read("three"),
+            ];
+            let rows = panel.transcript_render_rows();
+            assert_eq!(
+                rows.iter().map(|row| row.index).collect::<Vec<_>>(),
+                [0, 2, 3]
+            );
+        });
+    }
+}
+
 fn repeat_name(item: &Item) -> Option<&str> {
     let Item::Tool {
         name, ask: None, ..
@@ -200,6 +240,7 @@ impl Panel {
         display: &crate::config::DisplayConfig,
         window: &mut Window,
         cx: &mut Context<Self>,
+        mut render_child: impl FnMut(usize, &mut Window, &mut Context<Self>) -> AnyElement,
     ) -> AnyElement {
         let label = group.label(&self.items);
         let key = group.key(&self.items);
@@ -254,15 +295,7 @@ impl Panel {
         if expanded {
             let mut children = div().pl_3().min_w_0().flex().flex_col();
             for index in group.children.clone() {
-                children = children.child(self.draw_item(
-                    index,
-                    &self.items[index],
-                    display,
-                    false,
-                    px(0.),
-                    window,
-                    cx,
-                ));
+                children = children.child(render_child(index, window, cx));
             }
             view = view.child(children);
         }
@@ -306,8 +339,8 @@ impl Panel {
             .on_key_down(cx.listener(move |panel, event: &KeyDownEvent, window, cx| {
                 let open = panel.expanded_regions.contains(&arrow);
                 match event.keystroke.key.as_str() {
-                    "right" if !open => panel.toggle_region(&arrow, cx),
-                    "left" if open => panel.toggle_region(&arrow, cx),
+                    "right" if !open => panel.toggle_line(&arrow, cx),
+                    "left" if open => panel.toggle_line(&arrow, cx),
                     "left" | "right" => {}
                     _ => return,
                 }
@@ -315,7 +348,7 @@ impl Panel {
                 cx.stop_propagation();
             }))
             .on_click(cx.listener(move |panel, _, _, cx| {
-                panel.toggle_region(&key, cx);
+                panel.toggle_line(&key, cx);
                 cx.stop_propagation();
             }))
             .child(tool_icon::render(name).flex_none())

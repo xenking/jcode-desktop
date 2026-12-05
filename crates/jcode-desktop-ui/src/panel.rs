@@ -773,6 +773,20 @@ struct TranscriptMeasurements {
 }
 
 impl TranscriptMeasurements {
+    fn note_changed_tool(&mut self, index: usize) {
+        self.dirty_tool = Some(self.dirty_tool.map_or(index, |old| old.min(index)));
+    }
+
+    fn resolve_changed_tool(&mut self, resolve: impl FnOnce(usize) -> Option<usize>) {
+        if let Some(index) = self.dirty_tool.take() {
+            if let Some(row) = resolve(index) {
+                self.dirty_from = Some(row);
+            } else {
+                self.invalidate();
+            }
+        }
+    }
+
     /// Settled content changed height somewhere: remeasure every row.
     fn invalidate(&mut self) {
         self.revision = self.revision.wrapping_add(1);

@@ -158,7 +158,7 @@ impl Panel {
                 .cursor_pointer()
                 .on_click(cx.listener(move |panel, _, _, cx| {
                     if let Some(tool_id) = &tool_id {
-                        panel.toggle_region(tool_id, cx);
+                        panel.toggle_line(tool_id, cx);
                     } else if let Some(Item::Memory(row)) = panel.items.get_mut(index) {
                         row.toggle(screenshot_mode);
                         cx.notify();

@@ -947,41 +947,6 @@ fn transcript_rows_stay_compact_and_preserve_sources(cx: &mut gpui::TestAppConte
 }
 
 #[gpui::test]
-fn consecutive_reads_share_a_transcript_row_without_crossing_assistant_text(
-    cx: &mut gpui::TestAppContext,
-) {
-    let (workspace, vcx) = cx.add_window_view(|_, cx| {
-        let mut workspace =
-            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
-        workspace.push_test_panel("tool-group", cx);
-        workspace
-    });
-    let panel = workspace.read_with(vcx, |w, _| w.test_panel(0).unwrap());
-    panel.update(vcx, |panel, _| {
-        let read = |id: &str| Item::Tool {
-            call_id: id.into(),
-            name: "read".into(),
-            input: format!(r#"{{"file_path":"{id}.rs"}}"#),
-            output: "contents".into(),
-            done: true,
-            error: None,
-            ask: None,
-        };
-        *panel.items = vec![
-            read("one"),
-            read("two"),
-            Item::Assistant("Checking the other file.".into()),
-            read("three"),
-        ];
-        let rows = panel.transcript_render_rows();
-        assert_eq!(
-            rows.iter().map(|row| row.index).collect::<Vec<_>>(),
-            [0, 2, 3]
-        );
-    });
-}
-
-#[gpui::test]
 fn reasoning_rows_never_get_role_captions(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace =
