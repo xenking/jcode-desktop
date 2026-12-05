@@ -9,6 +9,7 @@ fn history(prompt: &str) -> Vec<jcode_sdk::HistoryMessage> {
         tool: None,
         role: "user".into(),
         content: prompt.into(),
+        ask: None,
     }]
 }
 

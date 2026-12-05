@@ -117,6 +117,7 @@ pub(in crate::harness) fn event_session_id(event: &ApiEvent) -> Option<&str> {
         | ApiEvent::AskRequest { session_id, .. }
         | ApiEvent::AskClosed { session_id, .. }
         | ApiEvent::AskSettled { session_id, .. }
+        | ApiEvent::ClientAskResolved { session_id, .. }
         | ApiEvent::RoutingDecision { session_id, .. }
         | ApiEvent::RoutingGate { session_id, .. }
         | ApiEvent::RoutingGateClosed { session_id, .. }
@@ -208,6 +209,7 @@ pub(in crate::harness) fn namespace_event(
         | ApiEvent::AskRequest { session_id, .. }
         | ApiEvent::AskClosed { session_id, .. }
         | ApiEvent::AskSettled { session_id, .. }
+        | ApiEvent::ClientAskResolved { session_id, .. }
         | ApiEvent::RoutingDecision { session_id, .. }
         | ApiEvent::RoutingGate { session_id, .. }
         | ApiEvent::RoutingGateClosed { session_id, .. }

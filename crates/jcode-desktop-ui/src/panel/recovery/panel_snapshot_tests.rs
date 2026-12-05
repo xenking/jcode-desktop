@@ -20,6 +20,7 @@ fn history(rows: &[(&str, &str)]) -> Vec<jcode_sdk::HistoryMessage> {
             response_stats: None,
             timestamp_ms: None,
             tool: None,
+            ask: None,
         })
         .collect()
 }

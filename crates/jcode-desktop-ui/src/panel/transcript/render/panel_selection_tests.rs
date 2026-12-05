@@ -399,6 +399,23 @@ fn background_task_selection_copies_expanded_details(cx: &mut gpui::TestAppConte
     );
 }
 
+/// A linked screenshot opens as a picture. The text editor refuses binary files.
+#[gpui::test]
+fn a_local_image_file_is_shown_not_refused_as_binary(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shot.png");
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 30, 30, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    std::fs::write(&path, png).unwrap();
+    let (_, vcx) =
+        cx.add_window_view(|_, cx| crate::panel_item::file_panel::FilePanel::new(path.clone(), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("file-image").is_some());
+    assert!(vcx.debug_bounds("code-editor-text").is_none());
+}
+
 #[gpui::test]
 fn code_file_selection_copies_multiple_lines_without_gutter(cx: &mut gpui::TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

@@ -61,6 +61,7 @@ mod tests {
             tool: None,
             role: role.into(),
             content: content.into(),
+            ask: None,
         }
     }
 

@@ -104,6 +104,18 @@ impl Panel {
                     *dirty = Some(dirty.map_or(index, |old| old.min(index)));
                 }
             }
+            // The record is already stored; show it where the answer landed.
+            ApiEvent::ClientAskResolved {
+                resolution: jcode_sdk::api::ClientAskResolution::Answered { record },
+                ..
+            } => {
+                self.items.push(Item::ClientDecision(record.clone()));
+                self.transcript_measurements.invalidate();
+                if self.stick_to_bottom {
+                    self.transcript_list.scroll_to_end();
+                }
+                cx.notify();
+            }
             ApiEvent::RoutingDecision {
                 account,
                 reason,

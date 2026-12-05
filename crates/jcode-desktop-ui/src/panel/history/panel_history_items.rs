@@ -177,6 +177,17 @@ pub(super) fn build(
                     )));
                 }
             }
+            // The stored record of an ask an attached client opened.
+            "system"
+                if message
+                    .ask
+                    .as_ref()
+                    .is_some_and(|ask| ask.opened_by.is_some()) =>
+            {
+                if let Some(record) = message.ask {
+                    items.push(Item::ClientDecision(record));
+                }
+            }
             _ => {}
         }
     }
@@ -189,4 +200,32 @@ pub(super) fn build(
             .map(|image| Item::Image(TranscriptImage::from_rendered(image))),
     );
     (items, user_times)
+}
+
+#[cfg(test)]
+mod client_decision_tests {
+    use super::*;
+
+    fn system_row(ask: Option<Box<jcode_session_types::AskRecord>>) -> jcode_sdk::HistoryMessage {
+        jcode_sdk::HistoryMessage {
+            timestamp_ms: None,
+            response_stats: None,
+            role: "system".into(),
+            content: "[Decision asked by Review hub (an attached client, not you) in this session; key merge:1748]".into(),
+            attachments: Vec::new(),
+            tool: None,
+            ask,
+        }
+    }
+
+    #[test]
+    fn a_stored_client_ask_record_becomes_a_decision_row_and_other_system_rows_stay_hidden() {
+        let record = Box::new(crate::panel::ask_fixtures::client_record());
+        let (items, prompt_times) = build(
+            vec![system_row(Some(record.clone())), system_row(None)],
+            Vec::new(),
+        );
+        assert_eq!(items, vec![Item::ClientDecision(record)]);
+        assert!(prompt_times.is_empty(), "a decision is not a user prompt");
+    }
 }

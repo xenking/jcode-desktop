@@ -150,6 +150,7 @@ fn reconnect_history_does_not_extend_a_preceding_framed_answer(cx: &mut gpui::Te
             tool: None,
             response_stats: None,
             timestamp_ms: None,
+            ask: None,
         };
         panel.load_history(
             vec![
@@ -198,10 +199,12 @@ fn reconnect_turn_completion_reconciles_idle_and_active_history(cx: &mut gpui::T
             panel.load_history(vec![jcode_sdk::HistoryMessage {
                 attachments: Vec::new(),
                 response_stats: None, timestamp_ms: None, tool: None, role: "user".into(), content: "hello".into(),
+    ask: None,
             }, jcode_sdk::HistoryMessage {
                 attachments: Vec::new(),
                 response_stats: None, timestamp_ms: None, tool: None,
                 role: "assistant".into(), content: "partial response".into(),
+    ask: None,
             }], vec![], cx);
             panel.apply(&ApiEvent::SessionStatus {
                 session_id: panel.session_id.clone(),
@@ -262,6 +265,7 @@ fn reconnect_history_does_not_replay_previous_answer_over_a_new_turn(
                     tool: None,
                     role: "assistant".into(),
                     content: "old answer".into(),
+                    ask: None,
                 },
                 jcode_sdk::HistoryMessage {
                     attachments: Vec::new(),
@@ -270,6 +274,7 @@ fn reconnect_history_does_not_replay_previous_answer_over_a_new_turn(
                     tool: None,
                     role: "user".into(),
                     content: "next".into(),
+                    ask: None,
                 },
             ],
             vec![],

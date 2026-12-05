@@ -284,6 +284,7 @@ impl Panel {
             let form = fixture.as_deref() == Some("ask-form");
             let group = fixture.as_deref() == Some("ask-mcp-group");
             let opened = fixture.as_deref() == Some("ask");
+            let client = fixture.as_deref() == Some("ask-client");
             let kind = ask_fixtures::kind(fixture.as_deref().unwrap_or_default());
             let fixture_session = session_id.clone();
             cx.defer(move |cx| {
@@ -298,6 +299,18 @@ impl Panel {
                 if form {
                     event["revision"] = 0.into();
                     event["body"] = ask_fixtures::form_body();
+                }
+                if client {
+                    event["request_id"] = "client-ask:screenshot:merge:1754".into();
+                    event["tool_call_id"] = "client:merge:1754".into();
+                    event["revision"] = 0.into();
+                    event["requester_label"] = "Review hub".into();
+                    event["opened_by"] = serde_json::json!({"client": "Review hub", "key": "merge:1754"});
+                    event["body"] = ask_fixtures::client_body();
+                    let _ = panel.update(cx, |panel, cx| {
+                        panel.items.push(Item::ClientDecision(Box::new(ask_fixtures::client_record())));
+                        cx.notify();
+                    });
                 }
                 if applet {
                     crate::applet_runtime::get(cx).sync_agent("screenshot-fixture", &ask_fixtures::applet("screenshot-fixture"));

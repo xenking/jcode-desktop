@@ -109,6 +109,16 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
             "ref": "@vladislav.tishchenko",
             "text": "## Review summary\n\nThree findings:\n\n- **Blocker:** The missing sort key can duplicate rows.\n- The migration needs a rollback.\n- The tests do not cover ties.\n\nSee the [review thread](https://example.com/review).",
         }))],
+        // An ask an attached client (a review hub) opened, not the agent.
+        "ask-client" => vec![question(
+            "Merge",
+            "Batch 1754 is approved. Merge it with merge-chain?",
+            false,
+            vec![
+                option("Go", "Plan and run land-orc-mr-chain for this batch"),
+                option("No-go", "Leave the batch unmerged"),
+            ],
+        )],
         "ask-many" => vec![question(
             "Region",
             "Which region should host the new cluster?",
@@ -123,6 +133,23 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
         )],
         _ => return None,
     })
+}
+
+/// The context the client knows without a model: batch link, MRs, heads, approvers.
+pub(in crate::panel) fn client_body() -> Value {
+    json!({"type":"markdown", "text":"[Batch 1754](https://example.com/batches/1754)\n\n- orc/peon!412 `9f3c2a1b` approved by alice, bob\n- orc/war-pacts!88 `41d07e6c` approved by carol"})
+}
+
+/// A decision a client asked earlier in the session, already answered.
+pub(in crate::panel) fn client_record() -> jcode_session_types::AskRecord {
+    serde_json::from_value(json!({
+        "questions": [{"question": "Batch 1748 is approved. Merge it with merge-chain?", "header": "Merge",
+            "options": [{"label": "Go"}, {"label": "No-go"}]}],
+        "response": {"answers": [{"selected": ["Go"]}], "revision": 0},
+        "opened_by": {"client": "Review hub", "key": "merge:1748"},
+        "answered_by": "Jcode Desktop on the host machine"
+    }))
+    .expect("client decision fixture")
 }
 
 /// An MCP approval with the five choices available under annotation policy.

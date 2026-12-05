@@ -36,6 +36,7 @@ fn messages() -> Vec<jcode_sdk::HistoryMessage> {
             } else {
                 format!("History row {i:02}")
             },
+            ask: None,
         })
         .collect()
 }
@@ -299,6 +300,7 @@ fn resume_preview_renders_through_the_chat_panel_without_composer(cx: &mut gpui:
         tool: None,
         role: role.into(),
         content: content.into(),
+        ask: None,
     };
     let (host, vcx) = cx.add_window_view(|_, cx| {
         let panel = preview_panel(

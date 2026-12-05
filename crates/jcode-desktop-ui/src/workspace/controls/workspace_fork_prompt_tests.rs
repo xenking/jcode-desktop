@@ -152,5 +152,6 @@ fn user_message(content: &str) -> jcode_sdk::HistoryMessage {
         role: "user".into(),
         content: content.into(),
         tool: None,
+        ask: None,
     }
 }

@@ -35,6 +35,7 @@ fn organization_tool_rows_are_restored_after_a_reload() {
         role: "memory".into(),
         content: MEMORY_BODY.into(),
         tool: None,
+        ask: None,
     };
     let (items, _) = crate::panel::history_items::build(vec![message], Vec::new());
     let rows = memory_rows(&items);
@@ -63,6 +64,7 @@ fn stored_memory_tool_calls_survive_a_reload() {
             input: serde_json::json!({"action": "remember", "content": "keep replies terse"}),
             ask: None,
         }),
+        ask: None,
     };
     let (items, _) = crate::panel::history_items::build(vec![message], Vec::new());
     assert!(

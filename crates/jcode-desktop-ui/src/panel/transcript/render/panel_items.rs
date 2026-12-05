@@ -296,6 +296,10 @@ pub enum Item {
     Memory(compaction::CompactionRow),
     /// Daemon-reported KV (prompt) cache miss for a provider request.
     CacheMiss(cache_miss::CacheMissNotice),
+    /// A decision an attached client (not the agent) asked in this session,
+    /// with the person's answer. Its record names the client and where the
+    /// answer came from; it is neither a user prompt nor a tool call.
+    ClientDecision(Box<jcode_session_types::AskRecord>),
     /// An applet instance placed in this transcript that is not anchored to
     /// a tool call. Only ever a derived render row, never stored in `items`.
     #[serde(skip)]

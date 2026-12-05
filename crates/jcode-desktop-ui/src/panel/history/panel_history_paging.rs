@@ -405,6 +405,7 @@ mod tests {
                 tool: None,
                 timestamp_ms: None,
                 response_stats: None,
+                ask: None,
             })
             .collect()
     }
@@ -841,6 +842,7 @@ mod tests {
                 timestamp_ms: None,
                 response_stats: None,
                 tool: None,
+                ask: None,
             })
             .collect();
         panel.update(vcx, |panel, cx| {
@@ -1113,6 +1115,7 @@ mod tests {
             timestamp_ms: None,
             response_stats: None,
             tool: None,
+            ask: None,
         }));
         panel.update(vcx, |panel, cx| {
             panel.load_history(initial.clone(), vec![], cx)

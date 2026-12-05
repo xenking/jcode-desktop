@@ -1107,6 +1107,7 @@ pub(super) fn load_preview_history(id: &str) -> Result<PreviewHistory, String> {
             tool: None,
             role: role.into(),
             content,
+            ask: None,
         };
         let name = if id.ends_with("alpha") {
             "Alpha"

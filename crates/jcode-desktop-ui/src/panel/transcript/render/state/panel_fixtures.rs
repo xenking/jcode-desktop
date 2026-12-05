@@ -322,6 +322,14 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("prompts") {
         return prompt::fixture_items();
     }
+    // A decision the review hub asked in the session, between ordinary turns.
+    if crate::harness::screenshot_mode() && fixture.as_deref() == Some("client-decision") {
+        return vec![
+            Item::User("Watch batch 1748 and land it once it is approved".into()),
+            Item::Assistant("Batch 1748 is waiting for its last approval.".into()),
+            Item::ClientDecision(Box::new(crate::panel::ask_fixtures::client_record())),
+        ];
+    }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("gmail-draft") {
         return gmail_draft_card::fixture_items();
     }
