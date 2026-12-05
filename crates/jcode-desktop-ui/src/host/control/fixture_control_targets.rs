@@ -34,6 +34,11 @@ pub(crate) fn context_overlay_fixture() -> bool {
         && std::env::var("JCODE_DESKTOP_SCREENSHOT_CONTEXT_OVERLAY_PROOF").as_deref() == Ok("1")
 }
 
+pub(crate) fn context_usage_fixture() -> bool {
+    enabled()
+        && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref() == Ok("context-usage")
+}
+
 fn gallery_preload() -> bool {
     enabled()
         && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref() == Ok("gallery-preload")
@@ -232,6 +237,8 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || matches!(
             selector,
             "panel-context-meter"
+                | "context-usage-toggle-Conversation"
+                | "context-usage-toggle-Tool results"
                 | "context-usage-compact"
                 | "context-usage-shake"
                 | "context-usage-shake-confirm"

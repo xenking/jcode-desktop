@@ -268,6 +268,7 @@ impl gpui::Render for MemorySelectionFixture {
                 &transcript,
                 &panel.expanded_regions,
                 &self.display,
+                &panel.codemode_summaries,
             ) {
                 selection.update(cx, |selection, _| selection.set_document(document));
             }
@@ -770,7 +771,7 @@ fn continuous_selection_spans_prompt_response_tool_and_final_answer(cx: &mut gpu
     let last = vcx.debug_bounds("selectable-text-3-0").unwrap();
     // The tool name pill reads inline with its command.
     let expected =
-        "Prompt βeta\nFirst paragraph.\nSecond paragraph.\nbash printf hello\nFinal answer.";
+        "Prompt βeta\nFirst paragraph.\nSecond paragraph.\n✓ bash printf hello\nFinal answer.";
     begin_drag(vcx, point(first.left() + px(0.1), first.center().y), false);
     assert_eq!(
         finish_drag_copy(vcx, point(last.right() - px(0.1), last.center().y)),
@@ -838,7 +839,7 @@ fn continuous_selection_includes_expanded_tool_output_and_code(cx: &mut gpui::Te
     assert_eq!(
         copied,
         format!(
-            "Check this\nbash cargo check\n{}\nlet βeta = 1;\nDone.",
+            "Check this\n✓ bash cargo check\n{}\nlet βeta = 1;\nDone.",
             tool_detail("bash", input, "Finished")
         )
     );
