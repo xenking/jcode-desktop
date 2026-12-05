@@ -166,6 +166,49 @@ fn a_full_page_adds_only_the_spawners_of_its_workers() {
 }
 
 #[test]
+fn an_archived_spawner_stays_out_and_leaves_its_worker_at_the_top_level() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("sessions");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (id, content) in [
+        (
+            "worker",
+            r#"{"parent_id":"archived-lead","is_swarm_worker":true,"status":"Closed"}"#,
+        ),
+        (
+            "archived-lead",
+            r#"{"parent_id":"root","is_swarm_worker":true,"status":"Closed"}"#,
+        ),
+        ("root", r#"{"title":"Old root","status":"Closed"}"#),
+    ] {
+        std::fs::write(dir.join(format!("{id}.json")), content).unwrap();
+    }
+    std::fs::write(
+        home.path().join("sdk-archive.json"),
+        r#"{"sessions":{"archived-lead":123}}"#,
+    )
+    .unwrap();
+    let mut full_page = vec![session_info("worker")];
+    full_page.extend(
+        (1..MAX_PERSISTED_SIDEBAR_SESSIONS).map(|index| session_info(&format!("recent-{index}"))),
+    );
+    // A full page lists only the worker. A short page falls back to the disk
+    // scan, which lists the unarchived root on its own.
+    for (page, root_listed) in [(full_page, false), (vec![session_info("worker")], true)] {
+        let rows = merge_persisted_sessions(page, Some(home.path()));
+        let get = |id| rows.iter().find(|row| row.session_id == id);
+        assert!(get("archived-lead").is_none());
+        // The worker keeps its true owner, so the sidebar shows it as an
+        // orphan root, the same as the bridge's `include_archived: false` page.
+        assert_eq!(
+            get("worker").unwrap().parent_session_id.as_deref(),
+            Some("archived-lead")
+        );
+        assert_eq!(get("root").is_some(), root_listed);
+    }
+}
+
+#[test]
 fn sidebar_keeps_side_topics_private_until_promotion() {
     let home = tempfile::tempdir().unwrap();
     let sessions = home.path().join("sessions");

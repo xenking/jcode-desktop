@@ -668,7 +668,7 @@ pub fn merge_persisted_sessions(
             }
         }
         sessions.reverse();
-        include_local_swarm_ancestors(home, &mut sessions, &visibility);
+        include_local_swarm_ancestors(home, &mut sessions, &visibility, &archived);
         return sessions;
     }
 
@@ -723,7 +723,7 @@ pub fn merge_persisted_sessions(
         }
     }
     sessions.extend(disk_sessions);
-    include_local_swarm_ancestors(home, &mut sessions, &visibility);
+    include_local_swarm_ancestors(home, &mut sessions, &visibility, &archived);
     for session in &mut sessions {
         if session
             .title
@@ -794,10 +794,13 @@ fn read_catalog_session(
     })
 }
 
+/// Restore the unlisted spawners of listed workers. An archived spawner stays
+/// out, so its worker shows at the top level, as the bridge reports it.
 fn include_local_swarm_ancestors(
     home: &Path,
     sessions: &mut Vec<SessionInfo>,
     visibility: &HashMap<String, bool>,
+    archived: &HashSet<String>,
 ) {
     let mut known: HashSet<_> = sessions
         .iter()
@@ -815,7 +818,7 @@ fn include_local_swarm_ancestors(
         }) else {
             continue;
         };
-        if !known.insert(parent.to_owned()) {
+        if !known.insert(parent.to_owned()) || archived.contains(parent) {
             continue;
         }
         let path = home.join("sessions").join(format!("{parent}.json"));
