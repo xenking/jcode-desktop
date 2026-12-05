@@ -124,9 +124,13 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
         let mut items: Vec<_> = (1..118)
             .map(|number| Item::User(format!("Offline history item {number}").into()))
             .collect();
-        items.push(Item::User(format!(
-            "Check attachment [#{}], compare it with [#{}], and save both results.", ids[0], ids[1],
-        ).into()));
+        items.push(Item::User(
+            format!(
+                "Check attachment [#{}], compare it with [#{}], and save both results.",
+                ids[0], ids[1],
+            )
+            .into(),
+        ));
         if fixture.as_deref() == Some("image-ordinals-resolved") {
             items.extend(ids.into_iter().zip([113, 114]).map(|(id, ordinal)| {
                 let mut image =
@@ -510,6 +514,7 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
             Some(
                 "empty"
                     | "compaction"
+                    | "context-usage"
                     | "mode-picker"
                     | "draft-session"
                     | "voice-rt"

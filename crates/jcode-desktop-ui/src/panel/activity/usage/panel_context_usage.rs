@@ -1,11 +1,14 @@
 use super::*;
+
+#[path = "context_usage_breakdown.rs"]
+mod breakdown_view;
 use crate::fixture_control_targets::marker;
 use crate::harness::ContextBreakdownTarget;
+use breakdown_view::{Branch, Node, Segment};
 use jcode_sdk::api::{
     ContextActionForecast, ContextActionMeasurement, ContextActionSavings, ContextActionStatus,
-    ContextBreakdown, ContextBreakdownKind, ContextConversationPart, ContextConversationTool,
-    ContextMeter, ContextMeterState, ContextOccupancySource, ConversationPart, ShakeToolsAction,
-    ShakeToolsResult, ShakeToolsStats,
+    ContextBreakdown, ContextBreakdownKind, ContextMeter, ContextMeterState,
+    ContextOccupancySource, ConversationPart, ShakeToolsAction, ShakeToolsResult, ShakeToolsStats,
 };
 
 #[derive(Default)]
@@ -17,6 +20,7 @@ pub(super) struct State {
     meter: Option<ContextMeter>,
     occupancy: Option<(u64, ContextOccupancySource)>,
     breakdown: Option<ContextBreakdown>,
+    expanded: Vec<Branch>,
     action: ActionState,
     shake_supported: Option<bool>,
     shake_task: Option<Task<()>>,
@@ -32,6 +36,7 @@ fn format_context_tokens(tokens: u64) -> String {
     format_tokens(tokens)
         .replace(".0k", "k")
         .replace(".0m", "m")
+        .to_ascii_uppercase()
 }
 
 impl ContextDisplay {
@@ -46,11 +51,15 @@ impl ContextDisplay {
             .map(|(used, threshold)| (used as f64 / threshold as f64 * 100.) as f32)
     }
 
-    pub(super) fn value(&self) -> String {
+    fn value(&self, show_estimate_marker: bool) -> String {
         let occupied = self.meter.occupied_tokens.map(|used| {
             let prefix = match self.meter.source {
                 ContextOccupancySource::LocalEstimate
-                | ContextOccupancySource::CompactionEstimate => "~",
+                | ContextOccupancySource::CompactionEstimate
+                    if show_estimate_marker =>
+                {
+                    "~"
+                }
                 _ => "",
             };
             format!("{prefix}{}", format_context_tokens(used))
@@ -66,18 +75,31 @@ impl ContextDisplay {
     }
 
     pub(super) fn pill_label(&self) -> String {
-        if let Some(percent) = self.percent() { return format!("{percent:.0}%"); }
-        if self.meter.occupied_tokens.is_some() { return format!("{} tok", self.value()); }
+        if let Some(percent) = self.percent() {
+            return format!("{percent:.0}%");
+        }
+        if self.meter.occupied_tokens.is_some() {
+            return format!("{} tok", self.value(true));
+        }
         "No data".into()
     }
 
     pub(super) fn description(&self) -> String {
-        let value = self.value();
-        if self.threshold().is_some() { format!("{value} to compact") }
-        else if self.meter.effective_budget_tokens.is_some_and(|n| n > 0) { format!("{value} effective budget") }
-        else if self.meter.model_window_tokens.is_some_and(|n| n > 0) { format!("{value} model window") }
-        else if self.meter.occupied_tokens.is_some() { format!("{value} tokens") }
-        else { "Occupancy unknown".into() }
+        self.describe_value(self.value(true))
+    }
+
+    fn describe_value(&self, value: String) -> String {
+        if self.threshold().is_some() {
+            format!("{value} to compact")
+        } else if self.meter.effective_budget_tokens.is_some_and(|n| n > 0) {
+            format!("{value} effective budget")
+        } else if self.meter.model_window_tokens.is_some_and(|n| n > 0) {
+            format!("{value} model window")
+        } else if self.meter.occupied_tokens.is_some() {
+            format!("{value} tokens")
+        } else {
+            "Occupancy unknown".into()
+        }
     }
 
     #[cfg(test)]
@@ -107,112 +129,6 @@ impl State {
     pub(super) fn is_open(&self) -> bool {
         self.open
     }
-}
-
-fn category(kind: ContextBreakdownKind, theme: &Palette) -> (&'static str, gpui::Rgba) {
-    match kind {
-        ContextBreakdownKind::SystemPrompt => ("System prompt", theme.TEXT_DIM),
-        ContextBreakdownKind::BuiltinTools => ("Tool definitions", theme.CODE_KEYWORD),
-        ContextBreakdownKind::SkillsModes => ("Skills & modes", theme.WARN),
-        ContextBreakdownKind::DynamicTools => ("MCP & dynamic tools", theme.CODE_ATTRIBUTE),
-        ContextBreakdownKind::Agents => ("Subagent definitions", theme.LINK),
-        ContextBreakdownKind::Conversation => ("Conversation", theme.CODE_STRING),
-        ContextBreakdownKind::Snapcompact => ("Snapcompact checkpoint", theme.CODE_CONTROL),
-        ContextBreakdownKind::Unattributed => ("Unattributed", theme.TEXT_FAINT),
-    }
-}
-
-fn legend_row(label: &'static str, color: gpui::Rgba, value: String, theme: &Palette) -> gpui::Div {
-    let selector = format!("context-usage-count-{label}-{value}");
-    div()
-        .debug_selector(move || format!("context-usage-row-{label}"))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_2()
-        .child(div().flex_none().size(px(10.)).rounded_sm().bg(color))
-        .child(div().flex_1().min_w_0().truncate().child(label))
-        .child(
-            div()
-                .debug_selector(move || selector)
-                .flex_none()
-                .font_family(theme.FONT_MONO)
-                .text_color(theme.composer_secondary())
-                .child(value),
-        )
-}
-
-fn conversation_part_label(kind: ConversationPart) -> &'static str {
-    match kind {
-        ConversationPart::ToolResults => "Tool results",
-        ConversationPart::Reasoning => "Reasoning",
-        ConversationPart::ToolCalls => "Tool calls",
-        ConversationPart::AssistantText => "Assistant text",
-        ConversationPart::UserMessages => "User messages",
-        ConversationPart::Reminders => "Injected reminders",
-        ConversationPart::Images => "Images",
-        ConversationPart::ProviderNative => "Provider-side items",
-    }
-}
-
-fn conversation_part_row(part: &ContextConversationPart, theme: &Palette) -> gpui::Div {
-    let label = conversation_part_label(part.kind);
-    let selector = format!("context-usage-conversation-{label}");
-    div()
-        .debug_selector(move || format!("context-usage-row-{label}"))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_2()
-        .pl_4()
-        .child(div().flex_none().size(px(6.)).rounded_sm().bg(theme.TEXT_DIM))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(px(11.))
-                .text_color(theme.composer_secondary())
-                .child(label),
-        )
-        .child(
-            div()
-                .debug_selector(move || selector)
-                .flex_none()
-                .font_family(theme.FONT_MONO)
-                .text_size(px(11.))
-                .text_color(theme.composer_secondary())
-                .child(format!("~{}", format_context_tokens(part.tokens))),
-        )
-}
-
-fn conversation_tool_row(tool: &ContextConversationTool, theme: &Palette) -> gpui::Div {
-    let name = tool.name.clone();
-    let selector = format!("context-usage-conversation-tool-{name}");
-    div()
-        .debug_selector(move || selector)
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_2()
-        .pl_4()
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(px(11.))
-                .text_color(theme.TEXT_FAINT)
-                .child(format!("· {name}")),
-        )
-        .child(
-            div()
-                .flex_none()
-                .font_family(theme.FONT_MONO)
-                .text_size(px(11.))
-                .text_color(theme.TEXT_FAINT)
-                .child(format!("~{}", format_context_tokens(tool.tokens))),
-        )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -668,6 +584,7 @@ impl Panel {
             return;
         }
         self.context_usage.open = false;
+        self.context_usage.expanded.clear();
         self.discard_context_preview();
         if matches!(
             self.context_usage.action,
@@ -688,6 +605,15 @@ impl Panel {
     }
 
     pub(crate) fn refresh_context_usage(&mut self, cx: &mut Context<Self>) {
+        if crate::fixture_control_targets::enabled()
+            && screenshot_fixture_for(&self.session_id).as_deref() == Some("context-usage")
+        {
+            let snapshot = breakdown_view::fixture();
+            self.context_usage.meter = snapshot.meter.clone();
+            self.context_usage.breakdown = Some(snapshot);
+            cx.notify();
+            return;
+        }
         if self.status.starts_with("lost:")
             || self.waiting_for_gateway_slot()
             || self.is_side_document()
@@ -849,22 +775,9 @@ impl Panel {
         let theme = Theme::global();
         let display = self.context_display();
         let percent = display.percent();
-        let value = display.value();
+        let value = display.value(false);
         let selector = format!("context-usage-value-{value}");
-        let categories: Vec<_> = self
-            .context_usage
-            .breakdown
-            .iter()
-            .flat_map(|snapshot| &snapshot.categories)
-            .filter(|bucket| {
-                bucket.kind != ContextBreakdownKind::Snapcompact
-                    || bucket.tokens.is_some_and(|tokens| tokens > 0)
-            })
-            .map(|bucket| {
-                let (label, color) = category(bucket.kind, theme);
-                (bucket.kind, label, color, bucket.tokens)
-            })
-            .collect();
+        let categories = breakdown_view::categories(self.context_usage.breakdown.as_ref());
         let scale = display.scale();
         let usage = display.meter.occupied_tokens.zip(scale);
         let occupied = usage.map(|(used, scale)| (used as f64 / scale as f64).min(1.) as f32);
@@ -879,7 +792,7 @@ impl Panel {
         });
         let sum = categories
             .iter()
-            .filter_map(|(_, _, _, tokens)| *tokens)
+            .filter_map(|node| node.tokens)
             .fold(0u64, u64::saturating_add);
         // Only a material provider-vs-estimate difference is surfaced. Above
         // the threshold it is provider-billed request content the transcript
@@ -894,6 +807,44 @@ impl Panel {
             .meter
             .occupied_tokens
             .map_or(sum, |used| sum.max(used));
+        let residual_color = gpui::rgb(0x9e8b76);
+        let mut segments = Vec::new();
+        for node in &categories {
+            let fraction = node.tokens.unwrap_or(0) as f64 / category_extent.max(1) as f64;
+            node.push_segments(fraction, &self.context_usage.expanded, &mut segments);
+        }
+        let residual_fraction =
+            category_extent.saturating_sub(sum) as f32 / category_extent.max(1) as f32;
+        if residual_fraction > 0.0 || segments.is_empty() {
+            segments.push(Segment {
+                label: "Provider-side content",
+                fraction: if segments.is_empty() {
+                    1.0
+                } else {
+                    residual_fraction
+                },
+                color: residual_color,
+            });
+        }
+        let mut rows = Vec::new();
+        for node in &categories {
+            node.push_rows(0, self, cx, &mut rows);
+        }
+        if let Some(tokens) = unmatched {
+            Node::leaf("Provider-side content", Some(tokens), residual_color)
+                .push_rows(0, self, cx, &mut rows);
+            rows.push(div()
+                .debug_selector(|| "context-usage-provider-side-note".into())
+                .pl_6()
+                .pb_1()
+                .text_size(px(11.))
+                .text_color(theme.TEXT_FAINT)
+                .child("Billed in the request but not stored in the transcript, such as server-side web search results.")
+                .into_any_element());
+        }
+        if let Some(tokens) = remaining {
+            Node::leaf("Remaining", Some(tokens), free_color).push_rows(0, self, cx, &mut rows);
+        }
         let owner = cx.weak_entity();
         let card = div()
             .id("context-usage")
@@ -965,21 +916,24 @@ impl Panel {
                         percent
                             .map(|percent| div().flex_none().child(format!("{percent:.0}% used"))),
                     )
-                    .child(div().flex_none().debug_selector(move || selector).child(
-                        display.description(),
-                    )),
+                    .child(
+                        div()
+                            .flex_none()
+                            .debug_selector(move || selector)
+                            .child(display.describe_value(value)),
+                    ),
             )
             .child(
                 div()
                     .debug_selector(|| "context-usage-bar".into())
                     .relative()
                     .w_full()
-                    .h(px(8.))
+                    .h(px(12.))
                     .flex_none()
                     .flex()
                     .overflow_hidden()
                     .rounded_full()
-                    .bg(free_color)
+                    .when(occupied.is_none(), |bar| bar.bg(free_color))
                     .children(occupied.map(|occupied| {
                         div()
                             .debug_selector(|| "context-usage-occupied".into())
@@ -987,23 +941,15 @@ impl Panel {
                             .h_full()
                             .flex_none()
                             .flex()
-                            .bg(theme.TEXT_FAINT)
-                            .children(categories.iter().filter_map(|(_, label, color, tokens)| {
-                                let tokens = tokens.filter(|&tokens| tokens > 0)?;
-                                let label = *label;
-                                Some(
-                                    div()
-                                        .debug_selector(move || {
-                                            format!("context-usage-segment-{label}")
-                                        })
-                                        .flex_none()
-                                        .w(relative(
-                                            (tokens as f64 / category_extent as f64) as f32,
-                                        ))
-                                        .h_full()
-                                        .bg(*color),
-                                )
-                            }))
+                            .children(segments.into_iter().map(Segment::render))
+                    }))
+                    .children(occupied.filter(|fraction| *fraction < 1.).map(|occupied| {
+                        div()
+                            .w(relative(1. - occupied))
+                            .h_full()
+                            .flex_none()
+                            .rounded_full()
+                            .bg(free_color)
                     }))
                     .children(marker_fraction.map(|offset| {
                         div()
@@ -1034,61 +980,9 @@ impl Panel {
                         .flex_none()
                         .flex()
                         .flex_col()
-                        .gap_1()
+                        .gap_0p5()
                         .text_size(px(12.))
-                        .children(categories.iter().flat_map(|(kind, label, color, tokens)| {
-                            let value = tokens.map_or_else(
-                                || "—".into(),
-                                |tokens| format!("~{}", format_context_tokens(tokens)),
-                            );
-                            let mut rows = vec![legend_row(label, *color, value, theme)];
-                            if *kind == ContextBreakdownKind::Conversation
-                                && let Some(conversation) = &self
-                                    .context_usage
-                                    .breakdown
-                                    .as_ref()
-                                    .and_then(|snapshot| snapshot.conversation.as_ref())
-                            {
-                                for part in &conversation.parts {
-                                    rows.push(conversation_part_row(part, theme));
-                                    for tool in &part.tools {
-                                        rows.push(conversation_tool_row(tool, theme));
-                                    }
-                                }
-                            }
-                            rows
-                        }))
-                        .children(unmatched.filter(|&tokens| tokens > 0).map(|tokens| {
-                            legend_row(
-                                "Provider-side content",
-                                theme.WARN,
-                                format_context_tokens(tokens),
-                                theme,
-                            )
-                        }))
-                        .when(unmatched.is_some(), |column| {
-                            column.child(
-                                div()
-                                    .debug_selector(|| {
-                                        "context-usage-provider-side-note".into()
-                                    })
-                                    .pl_4()
-                                    .text_size(px(11.))
-                                    .text_color(theme.TEXT_FAINT)
-                                    .child(
-                                        "Billed in the request but not stored in the \
-                                         transcript, such as server-side web search results.",
-                                    ),
-                            )
-                        })
-                        .children(remaining.map(|tokens| {
-                            legend_row(
-                                "Remaining",
-                                free_color,
-                                format_context_tokens(tokens),
-                                theme,
-                            )
-                        })),
+                        .children(rows),
                 )
             })
             .children(match &self.context_usage.action {
@@ -1191,7 +1085,7 @@ impl Panel {
             .gap_1()
             .text_size(px(12.))
             .child(format!(
-                "Shorten {} {} · save ~{} tokens",
+                "Shorten {} {} · save about {} tokens",
                 preview.stats.outputs_elided,
                 if preview.stats.outputs_elided == 1 {
                     "old tool output"

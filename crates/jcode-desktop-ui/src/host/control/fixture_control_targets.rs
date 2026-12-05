@@ -224,6 +224,8 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || matches!(
             selector,
             "panel-context-meter"
+                | "context-usage-toggle-Conversation"
+                | "context-usage-toggle-Tool results"
                 | "context-usage-compact"
                 | "context-usage-shake"
                 | "context-usage-shake-confirm"
