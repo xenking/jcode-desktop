@@ -48,7 +48,15 @@ fn row_handles_follow_the_tool_calls_still_in_the_transcript(cx: &mut gpui::Test
         })
     };
     let (focus, scrolls) = both(&panel, vcx);
-    assert_eq!(focus, ["first", "second", "third"]);
+    assert_eq!(
+        focus,
+        [
+            "first",
+            "operation-group:tool-group:first",
+            "second",
+            "third"
+        ]
+    );
     assert_eq!(scrolls, ["first", "second", "third"]);
 
     panel.update(vcx, |panel, cx| {
@@ -58,7 +66,10 @@ fn row_handles_follow_the_tool_calls_still_in_the_transcript(cx: &mut gpui::Test
     });
     vcx.run_until_parked();
     let (focus, scrolls) = both(&panel, vcx);
-    assert_eq!(focus, ["fourth", "third"]);
+    assert_eq!(
+        focus,
+        ["fourth", "operation-group:tool-group:third", "third"]
+    );
     assert_eq!(scrolls, ["third"]);
 }
 

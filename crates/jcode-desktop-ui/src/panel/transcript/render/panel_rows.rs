@@ -106,9 +106,14 @@ impl Panel {
                 _ => {}
             }
         }
-        self.swarm_row_focus
-            .borrow_mut()
-            .retain(|key, _| live.contains(key.as_str()));
+        self.swarm_row_focus.borrow_mut().retain(|key, _| {
+            let call_id = key
+                .strip_prefix("operation-group:")
+                .map_or(key.as_str(), |group| {
+                    group.strip_prefix("tool-group:").unwrap_or(group)
+                });
+            live.contains(call_id)
+        });
         self.swarm_scrolls
             .borrow_mut()
             .retain(|key, _| live.contains(key.as_str()));

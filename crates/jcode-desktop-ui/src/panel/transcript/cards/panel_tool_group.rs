@@ -13,6 +13,46 @@ mod tests {
     use super::super::Item;
 
     #[gpui::test]
+    fn the_group_opens_and_closes_with_arrows_and_enter(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::bind_workspace_keys);
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut workspace =
+                crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+            workspace.push_test_panel("keyboard-tool-group", cx);
+            workspace
+        });
+        let panel = workspace.read_with(vcx, |w, _| w.test_panel(0).unwrap());
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(vec![super::screenshot_history().remove(0)], vec![], cx);
+        });
+        vcx.run_until_parked();
+        let header = vcx.debug_bounds("tool-group-header").expect("group header");
+        vcx.simulate_click(header.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("operation-group-receipts").is_some());
+        for (key, open) in [
+            ("left", false),
+            ("right", true),
+            ("enter", false),
+            ("enter", true),
+        ] {
+            let keystroke = gpui::Keystroke::parse(key).unwrap();
+            vcx.simulate_event(gpui::KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            vcx.simulate_event(gpui::KeyUpEvent { keystroke });
+            vcx.run_until_parked();
+            assert_eq!(
+                vcx.debug_bounds("operation-group-receipts").is_some(),
+                open,
+                "{key}"
+            );
+        }
+    }
+
+    #[gpui::test]
     fn consecutive_reads_share_a_transcript_row_without_crossing_assistant_text(
         cx: &mut gpui::TestAppContext,
     ) {
@@ -319,8 +359,15 @@ impl Panel {
         let wide = window.viewport_size().width >= px(500.);
         let id = SharedString::from(key.clone());
         let selector = format!("operation-group:{key}");
+        let focus = self
+            .swarm_row_focus
+            .borrow_mut()
+            .entry(selector.clone())
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone();
+        let click_focus = focus.clone();
         let arrow = key.clone();
-        let mut header = crate::keyboard::button(div().id(id))
+        let mut header = crate::keyboard::tracked_button(div().id(id), &focus)
             .debug_selector(|| "tool-group-header".into())
             .relative()
             .children(crate::fixture_control_targets::marker(
@@ -347,7 +394,8 @@ impl Panel {
                 window.prevent_default();
                 cx.stop_propagation();
             }))
-            .on_click(cx.listener(move |panel, _, _, cx| {
+            .on_click(cx.listener(move |panel, _, window, cx| {
+                click_focus.focus(window, cx);
                 panel.toggle_line(&key, cx);
                 cx.stop_propagation();
             }))
