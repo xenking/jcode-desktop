@@ -846,7 +846,7 @@ mod tests {
         for name in ["apply_patch", "edit"] {
             let (workspace, panel, vcx) = selection_workspace(cx, name);
             let mut expected =
-                format!("Before\n✓ {name} Update labels\n{name}\nUpdate labels\nsrc/first.rs\n");
+                format!("Before\n{name} Update labels\n{name}\nUpdate labels\nsrc/first.rs\n");
             if name == "apply_patch" {
                 expected.push_str("apply_patch\nUpdate labels\nsrc/second.rs\n");
             }
@@ -930,7 +930,7 @@ mod tests {
                     gpui::point(before.left() + px(0.1), before.center().y),
                     gpui::point(path.right() - px(0.1), path.center().y)
                 ),
-                format!("Before\n✓ {name} Update labels\n{name}\nUpdate labels\nsrc/first.rs"),
+                format!("Before\n{name} Update labels\n{name}\nUpdate labels\nsrc/first.rs"),
             );
             assert!(vcx.debug_bounds("edit-expanded-body").is_some());
             assert!(workspace.read_with(vcx, |workspace, _| workspace.test_panel(1).is_none()));
@@ -995,7 +995,7 @@ mod tests {
                 gpui::point(after.right() - px(0.1), after.center().y)
             ),
             panel.read_with(vcx, |panel, _| match &panel.items[1] {
-                Item::Tool { name, input, output, .. } => format!("Before\n× edit Update labels\nedit\nUpdate labels\nsrc/first.rs\nNo matching source text\n{}\n\nError\nNo matching source text\nAfter", tool_detail(name, input, output)),
+                Item::Tool { name, input, output, .. } => format!("Before\nedit Update labels\nedit\nUpdate labels\nsrc/first.rs\nNo matching source text\n{}\n\nError\nNo matching source text\nAfter", tool_detail(name, input, output)),
                 _ => unreachable!(),
             })
         );

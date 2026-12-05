@@ -38,7 +38,10 @@ impl Panel {
                 continue;
             }
             // Older snapshots only stored End. Recover the original mount, not a later update.
-            let position = if mounted.instance.applet == jcode_applet_types::agent::APPLET_ID {
+            // A worker's card has no receipt here and pins where it first appears.
+            let position = if mounted.instance.applet == jcode_applet_types::agent::APPLET_ID
+                && !runtime.is_forwarded(&id)
+            {
                 let origins = receipts.get_or_insert_with(|| {
                     let mut origins = HashMap::new();
                     for (index, item) in self.items.iter().enumerate() {
@@ -909,9 +912,13 @@ impl Panel {
                                         detail.as_deref(),
                                     ),
                                 ),
-                                background.duration.map(|label| {
-                                    compact_clock().child(label.to_owned()).into_any_element()
-                                }),
+                                self.background_row_clock(
+                                    &key,
+                                    task_id,
+                                    "",
+                                    background.duration,
+                                    cx,
+                                ),
                             ))
                             .when(crate::fixture_control_targets::background_tasks(), |el| {
                                 el.relative()
@@ -1113,6 +1120,20 @@ impl Panel {
                     })
                     .unwrap_or(if expanded { 1.0 } else { 0.0 });
                 let detail_visible = expanded || self.tool_detail_motion.contains_key(call_id);
+                let linked_job = background_task::linked_job(name, input, output);
+                let clock = match &linked_job {
+                    Some(task_id) => self.background_row_clock(call_id, task_id, output, None, cx),
+                    None => self.tool_clock(index, call_id, *done || failed, cx),
+                };
+                let timing_detail = if linked_job.is_some() {
+                    self.tool_durations
+                        .get(call_id)
+                        .map(|elapsed| format!("Tool call · {}", format_tool_elapsed(*elapsed)))
+                } else if is_codemode {
+                    None
+                } else {
+                    self.tool_timing_detail(call_id)
+                };
                 let summary = if display.screenshot_mode {
                     if *done {
                         "finished".into()
@@ -1227,14 +1248,7 @@ impl Panel {
                                 } else {
                                     None
                                 },
-                                self.tool_clock_with_fallback(
-                                    &call_id,
-                                    *done || failed,
-                                    tool_output::background_output(name, output).and_then(|result| {
-                                        result.fields.iter().find_map(|line| line.strip_prefix("Duration: ").map(str::to_owned))
-                                    }),
-                                    cx,
-                                ),
+                                clock,
                             ))),
                         *done,
                         failed,
@@ -1355,8 +1369,8 @@ impl Panel {
                             }
                         }
                         let detail_output = tool_output::distinct_output(output, error.as_deref());
-                        let height = if self.expandable_viewport_height > px(0.) {
-                            (f32::from(self.expandable_viewport_height) * 0.6)
+                        let height = if self.transcript_viewport.height > px(0.) {
+                            (f32::from(self.transcript_viewport.height) * 0.6)
                                 .clamp(1., expandable::MAX_HEIGHT)
                         } else {
                             expandable::MAX_HEIGHT
@@ -1389,11 +1403,11 @@ impl Panel {
                                             div()
                                                 .flex()
                                                 .flex_col()
-                                                .children((!is_codemode).then(|| self.tool_timing_detail(&call_id)).flatten().map(|finished| div().debug_selector(|| "tool-timing-detail".into()).mb_2().text_color(Theme::global().TEXT_FAINT).child(finished)))
+                                                .children(timing_detail.map(|timing| div().debug_selector(|| "tool-timing-detail".into()).mb_2().text_color(Theme::global().TEXT_FAINT).child(timing)))
                                                 .when_some(tool_output::bash_exit_code(name, output).filter(|code| *code != 0), |el, code| {
                                                     el.child(div().debug_selector(|| "tool-detail-exit-code".into()).self_start().mb_2().px_2().py_1().rounded_full().bg(Theme::global().INLINE_CODE_BG).text_color(if code == 0 { Theme::global().OK } else { Theme::global().ERROR }).child(format!("exit {code}")))
                                                 })
-                                                .when(!*done && error.is_none() && self.has_running_tool(), |el| {
+                                                .when(!*done && error.is_none() && !crate::panel::shortcuts::awaits_owner(name, input) && self.has_running_tool(), |el| {
                                                 el.child(
                                                     div()
                                                         .id(("tool-background", index))
@@ -1468,7 +1482,7 @@ impl Panel {
                                                 .child(
                                                     div()
                                                         .debug_selector(|| "tool-detail-end".into())
-                                                        .child(""),
+                                                        .when(!is_codemode, |el| el.child("")),
                                                 ),
                                         )
                                         .map(|body| crate::transcript_scroll::tracked_vertical(body, &scroll)),

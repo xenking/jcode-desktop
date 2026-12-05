@@ -509,20 +509,25 @@ impl Panel {
             .clone();
         let click_focus = focus.clone();
         let direction = call.direction;
-        let clock = self.tool_clock_with_fallback(call_id, finished, None, cx);
+        let clock = self.tool_clock(index, call_id, finished, cx);
+        let compact_codemode = via_codemode && self.narrow_transcript(window);
         let row = Row {
             action: &call.action,
             direction,
             external: call.external,
-            peer: row_peer(call.target.clone()).into_any_element(),
+            peer: row_peer(call.target.clone())
+                .when(compact_codemode, |el| el.flex_none().max_w(relative(0.38)))
+                .into_any_element(),
             message: &call.text,
             clock,
-            tokens: compact_tool_tokens(index, self.model.as_deref(), name, input, output),
-            via_codemode,
+            tokens: (!compact_codemode)
+                .then(|| compact_tool_tokens(index, self.model.as_deref(), name, input, output))
+                .flatten(),
+            via_codemode: via_codemode && !compact_codemode,
             status,
         };
-        let height = if self.expandable_viewport_height > px(0.) {
-            (f32::from(self.expandable_viewport_height) * 0.6).clamp(1., expandable::MAX_HEIGHT)
+        let height = if self.transcript_viewport.height > px(0.) {
+            (f32::from(self.transcript_viewport.height) * 0.6).clamp(1., expandable::MAX_HEIGHT)
         } else {
             expandable::MAX_HEIGHT
         };
@@ -601,7 +606,7 @@ impl Panel {
                                         .child(
                                             div()
                                                 .debug_selector(|| "swarm-body-end".into())
-                                                .child(""),
+                                                .when(!via_codemode, |el| el.child("")),
                                         ),
                                 )
                                 .map(|body| {

@@ -501,6 +501,7 @@ pub struct Panel {
     swarm_finished_focus: FocusHandle,
     swarm_picker_rows: Vec<FocusHandle>,
     swarm_list_scroll: ScrollHandle,
+    swarm_list_resize: crate::input::VerticalResize,
     swarm_trigger_focus: FocusHandle,
     /// Animated status marks (activity icon, worker spinner and rows).
     swarm_marks: crate::swarm_glyph::Marks,
@@ -548,7 +549,7 @@ pub struct Panel {
     /// A spending limit holds the turn until the person answers.
     routing_gate: Option<crate::routing::gate::GateCard>,
     rewind_selection: Option<history_paging::rewind::Selection>,
-    expandable_viewport_height: gpui::Pixels,
+    transcript_viewport: gpui::Size<gpui::Pixels>,
     transcript_row_count: usize,
     transcript_measurements: TranscriptMeasurements,
     flicker_diagnostics: std::rc::Rc<std::cell::RefCell<flicker::Detector>>,
@@ -897,6 +898,16 @@ impl TodoistPanelState {
 mod publish_panel;
 
 impl Panel {
+    fn narrow_transcript(&self, window: &Window) -> bool {
+        let width = self.transcript_viewport.width;
+        let available = if width > px(0.) {
+            width
+        } else {
+            window.viewport_size().width
+        };
+        available < px(460.)
+    }
+
     pub(crate) fn document_bridge(&self) -> Bridge {
         self.bridge.clone()
     }

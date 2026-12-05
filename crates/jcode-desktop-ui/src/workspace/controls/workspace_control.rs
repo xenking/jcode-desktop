@@ -107,6 +107,23 @@ fn handle_window_request(
             Ok(panel) => panel,
             Err(response) => return response,
         };
+        if key == "sidebar-catalog-resolve"
+            && std::env::var("JCODE_DESKTOP_SCREENSHOT_SIDEBAR_CATALOG").as_deref() == Ok("1")
+        {
+            panel.update(cx, |panel, cx| {
+                panel.apply(
+                    &jcode_sdk::ApiEvent::AskClosed {
+                        session_id: target.session_id.clone(),
+                        request_id: "sidebar-fixture-ask".into(),
+                        closure: jcode_session_types::AskClosure::Answered {
+                            by: "the fixture".into(),
+                        },
+                    },
+                    cx,
+                );
+            });
+            return ok(json!({"key": key}));
+        }
         if let Some(text) = key.strip_prefix("follow-up-text:")
             && crate::fixture_control_targets::side_questions()
         {
@@ -145,7 +162,10 @@ fn handle_window_request(
         }
         if let Some(key) = key.strip_prefix("type-character:") {
             if !(key == "space" || (key.len() == 1 && key.as_bytes()[0].is_ascii_lowercase())) {
-                return error("unsupported_key", "fixture typing requires one unmodified character");
+                return error(
+                    "unsupported_key",
+                    "fixture typing requires one unmodified character",
+                );
             }
             if !panel.read(cx).composer_focused(window, cx) {
                 return error("selector_not_focused", "typing requires composer focus");
@@ -161,11 +181,41 @@ fn handle_window_request(
                 error("key_unhandled", "composer did not accept typing")
             };
         }
+        if let Some(key) = key.strip_prefix("type-field-character:") {
+            // Typing into a focused native field other than the composer, such
+            // as an applet input focused by a pointer click.
+            if !(key.len() == 1 && key.as_bytes()[0].is_ascii_lowercase()) {
+                return error(
+                    "unsupported_key",
+                    "fixture typing requires one unmodified character",
+                );
+            }
+            if panel.read(cx).composer_focused(window, cx) {
+                return error(
+                    "selector_not_focused",
+                    "field typing requires focus outside the composer",
+                );
+            }
+            let Ok(key) = gpui::Keystroke::parse(key) else {
+                return error("unsupported_key", "invalid fixture character");
+            };
+            window.refresh();
+            window.draw(cx).clear(cx);
+            return if window.dispatch_keystroke(key, cx) {
+                ok(json!({"key": "type-field-character"}))
+            } else {
+                error("key_unhandled", "no focused field accepted typing")
+            };
+        }
         if let Some(text) = key.strip_prefix("paste-text:") {
             if !panel.read(cx).composer_focused(window, cx) {
                 return error("selector_not_focused", "text paste requires composer focus");
             }
-            let chord = if cfg!(target_os = "macos") { "super-v" } else { "ctrl-v" };
+            let chord = if cfg!(target_os = "macos") {
+                "super-v"
+            } else {
+                "ctrl-v"
+            };
             let Ok(key) = gpui::Keystroke::parse(chord) else {
                 return error("unsupported_key", "invalid fixture paste chord");
             };
@@ -208,6 +258,7 @@ fn handle_window_request(
                 | "e"
                 | "n"
                 | "backspace"
+                | "alt-b"
                 | "pageup"
                 | "alt-shift-up"
                 | "alt-shift-down"
@@ -252,7 +303,6 @@ fn handle_window_request(
         window.refresh();
         window.draw(cx).clear(cx);
         return ok(json!({"key": key}));
-
     }
     // Hidden windows do not receive compositor frames. Drawing can also
     // update entities, so refresh before leasing the Workspace for capture.

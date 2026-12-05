@@ -224,9 +224,6 @@ fn fingerprint(
             output.hash(&mut state);
             error.hash(&mut state);
             done.hash(&mut state);
-            codemode_card::tool_status(name, *done, error.as_deref(), output, codemode)
-                .glyph()
-                .hash(&mut state);
             if let Some(summary) = codemode {
                 summary.report_body_bytes.hash(&mut state);
                 summary.calls_omitted.hash(&mut state);
@@ -239,7 +236,6 @@ fn fingerprint(
                         &call.diagnostic,
                     )
                         .hash(&mut state);
-                    codemode_card::receipt_status(call).glyph().hash(&mut state);
                 }
             }
             if name == "ask" && *done {
@@ -442,22 +438,11 @@ fn segments_with_regions(
                 }
                 return result;
             }
-            if !codemode
-                .and_then(codemode_card::single_swarm)
-                .is_some_and(|call| call.external)
-                && !swarm_card::parse(name, input, output).is_some_and(|call| call.external)
-            {
-                let status =
-                    codemode_card::tool_status(name, *done, error.as_deref(), output, codemode);
-                push(format!("tool-status-{index}"), status.glyph().to_owned());
-            }
-            push(format!("tool-name-{index}"), name.to_owned());
-            let summary = if let Some(call) = codemode.and_then(codemode_card::single_swarm) {
-                swarm_card::from_codemode(call, input).receipt_label()
-            } else {
-                tool_row_summary(name, input)
-            };
-            push(format!("tool-summary-{index}"), summary);
+            push(format!("tool-name-{index}"), name.clone());
+            push(
+                format!("tool-summary-{index}"),
+                tool_row_summary(name, input),
+            );
             if open.card && classify::is_codemode(name) && *done {
                 for (key, text) in codemode_card::detail_segments(
                     index,
@@ -585,20 +570,13 @@ fn segments_with_regions(
             label,
             summary,
             detail,
-            done,
             ..
         } => {
-            let header = background_task::header(summary, *done, detail.as_deref());
+            push(format!("background-label-{index}"), label.clone());
             push(
-                format!("tool-status-{index}"),
-                header.status.glyph().to_owned(),
+                format!("background-summary-{index}"),
+                background_task::copy_summary(summary),
             );
-            let title = if header.summary.is_empty() {
-                label.clone()
-            } else {
-                format!("{label} · {}", header.summary)
-            };
-            push(format!("background-label-{index}"), title);
             if open.details {
                 push(
                     format!("background-detail-{index}"),
@@ -856,17 +834,14 @@ mod tests {
             *output = "replacement hidden output".into();
         }
         assert!(cache.sync(&items, &rows(&items), &tools).is_none());
-        assert_eq!(cache.rows[&0].1, original[..3]);
+        assert_eq!(cache.rows[&0].1, original[..2]);
         // Visible errors must still invalidate a collapsed row.
         if let Item::Tool { error, .. } = &mut items[0] {
             *error = Some("Visible error".into());
         }
         let doc = cache.sync(&items, &rows(&items), &tools).unwrap();
         assert!(doc.iter().any(|(_, text)| text == "Visible error"));
-        assert!(
-            doc.iter()
-                .any(|(key, text)| key == "tool-status-0" && text == "×")
-        );
+        assert!(doc.iter().all(|(key, _)| !key.starts_with("tool-status-")));
         let mut reordered = rows(&items);
         reordered.reverse();
         let doc = cache.sync(&items, &reordered, &tools).unwrap();

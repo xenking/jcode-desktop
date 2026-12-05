@@ -152,16 +152,6 @@ impl Panel {
         finished: bool,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        self.tool_clock_with_fallback(call_id, finished, None, cx)
-    }
-
-    pub(super) fn tool_clock_with_fallback(
-        &self,
-        call_id: &str,
-        finished: bool,
-        fallback_duration: Option<String>,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
         let time = self
             .tool_wall_times
             .get(call_id)
@@ -171,37 +161,87 @@ impl Panel {
             self.tool_durations
                 .get(call_id)
                 .map(|duration| format_tool_elapsed(*duration))
-                .or(fallback_duration)
                 .map(IntoElement::into_any_element)
         } else {
-            self.tool_started.get(call_id).map(|&since| {
-                self.running_tool_tickers
-                    .borrow_mut()
-                    .get(
-                        &format!("clock:{call_id}"),
-                        crate::pulse_text::Kind::Elapsed {
-                            since,
-                            format: format_tool_elapsed,
-                        },
-                        cx,
-                    )
-                    .into_any_element()
-            })
+            self.tool_started
+                .get(call_id)
+                .map(|&since| self.elapsed_clock(call_id, since, cx))
         };
-        if elapsed.is_none() && time.is_none() {
-            return None;
-        }
-        Some(
-            compact_clock()
-                .gap_2()
-                .children(
-                    elapsed
-                        .map(|value| div().debug_selector(|| "tool-duration".into()).child(value)),
-                )
-                .children(time.map(tool_wall_clock))
-                .into_any_element(),
-        )
+        row_clock(elapsed, time)
     }
+
+    pub(super) fn background_row_clock(
+        &self,
+        row_id: &str,
+        task_id: &str,
+        output: &str,
+        duration_hint: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        use jcode_sdk::api::BackgroundTaskStatus;
+
+        let (mut start, mut duration, mut running) = background_task::reported_timing(output);
+        let mut since = None;
+        if let Some(job) = self
+            .background_jobs
+            .tasks
+            .iter()
+            .find(|job| job.task_id == task_id)
+        {
+            start = background_task::timestamp(&job.started_at).or(start);
+            running = job.status == BackgroundTaskStatus::Running;
+            if running {
+                since = self.background_jobs.started_at(task_id);
+            } else {
+                duration = job
+                    .duration_secs
+                    .and_then(|secs| Duration::try_from_secs_f64(secs).ok())
+                    .or(duration);
+            }
+        }
+        let elapsed = if running {
+            since
+                .or_else(|| {
+                    let elapsed = chrono::Utc::now()
+                        .timestamp_millis()
+                        .saturating_sub(start?)
+                        .max(0);
+                    Instant::now().checked_sub(Duration::from_millis(elapsed as u64))
+                })
+                .map(|since| self.elapsed_clock(row_id, since, cx))
+        } else {
+            duration
+                .or_else(|| duration_hint.and_then(background_task::seconds))
+                .map(|duration| format_tool_elapsed(duration).into_any_element())
+        };
+        row_clock(elapsed, start.and_then(tool_clock_label))
+    }
+
+    fn elapsed_clock(&self, id: &str, since: Instant, cx: &mut Context<Self>) -> gpui::AnyElement {
+        self.running_tool_tickers
+            .borrow_mut()
+            .get(
+                &format!("clock:{id}"),
+                crate::pulse_text::Kind::Elapsed {
+                    since,
+                    format: format_tool_elapsed,
+                },
+                cx,
+            )
+            .into_any_element()
+    }
+}
+
+fn row_clock(elapsed: Option<gpui::AnyElement>, time: Option<String>) -> Option<gpui::AnyElement> {
+    (elapsed.is_some() || time.is_some()).then(|| {
+        compact_clock()
+            .gap_2()
+            .children(
+                elapsed.map(|value| div().debug_selector(|| "tool-duration".into()).child(value)),
+            )
+            .children(time.map(tool_wall_clock))
+            .into_any_element()
+    })
 }
 
 pub(super) fn compact_clock() -> gpui::Div {

@@ -5,10 +5,7 @@
 //! tokens, and what its newest message says it is doing), never from guesses
 //! based on the coordinator's transcript.
 
-use jcode_desktop_harness::{
-    swarm_grants,
-    swarm_tree::{SwarmForest, include_ancestors},
-};
+use jcode_desktop_harness::{swarm_grants, swarm_tree::SwarmForest};
 use jcode_sdk::{SessionInfo, WorkerMeta, WorkerPhase};
 use jcode_session_types::SpawnGrant;
 use std::collections::HashMap;
@@ -184,6 +181,10 @@ pub struct Worker {
 impl Worker {
     pub fn depth(&self) -> usize {
         self.depth
+    }
+
+    pub(crate) fn mark_waiting_on_user(&mut self) {
+        self.state = WorkerState::Blocked;
     }
 
     /// See [`WorkerState::is_live`].
@@ -712,6 +713,7 @@ pub fn visible_workers<T: Clone>(
 /// The composer's compact worker indicator: nothing unless some worker is
 /// still live.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg(test)]
 pub struct Indicator {
     /// Live workers, running first.
     pub workers: Vec<Worker>,
@@ -746,12 +748,14 @@ impl SwarmTally {
         tally
     }
 
+    #[cfg(test)]
     pub fn total(&self) -> usize {
         self.running + self.waiting + self.done
     }
 
     /// `1 running · 2 waiting · 3 done`, with empty parts dropped so a uniform
     /// swarm reads as one phrase.
+    #[cfg(test)]
     pub fn summary(&self) -> String {
         let mut parts = Vec::new();
         for (count, word) in [
@@ -767,9 +771,12 @@ impl SwarmTally {
     }
 }
 
+#[cfg(test)]
 impl Indicator {
     pub fn from_workers(workers: &[Worker]) -> Option<Self> {
-        let visible = include_ancestors(workers.iter().map(|w| (w.depth, w.is_live())));
+        let visible = jcode_desktop_harness::swarm_tree::include_ancestors(
+            workers.iter().map(|w| (w.depth, w.is_live())),
+        );
         let mut live: Vec<_> = workers
             .iter()
             .zip(visible)

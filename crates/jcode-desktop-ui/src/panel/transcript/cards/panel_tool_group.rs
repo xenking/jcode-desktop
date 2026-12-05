@@ -575,6 +575,7 @@ impl Panel {
             title,
             count,
             &aggregate,
+            (normalized == "codemode").then_some(summary),
             expanded,
             display.screenshot_mode,
             window,
@@ -664,6 +665,7 @@ impl Panel {
             label,
             None,
             &aggregate,
+            None,
             expanded,
             display.screenshot_mode,
             window,
@@ -689,13 +691,14 @@ impl Panel {
     /// and metrics as the row of a single call, so a group is exactly as tall
     /// as the row it replaces. The chevron says it opens.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn tool_group_header(
+    fn tool_group_header(
         &self,
         name: &str,
         key: String,
         label: String,
         count: Option<String>,
         aggregate: &Aggregate,
+        receipts: Option<&CodemodeSummary>,
         expanded: bool,
         screenshot_mode: bool,
         window: &Window,
@@ -704,6 +707,11 @@ impl Panel {
         let theme = crate::theme::Theme::global();
         let status = aggregate.status();
         let wide = window.viewport_size().width >= px(500.);
+        let native_todo = !screenshot_mode
+            && receipts.is_some_and(|summary| {
+                summary.calls_omitted == 0
+                    && matches!(summary.calls.as_slice(), [call] if super::codemode_card::tool_name(call) == "todo")
+            });
         let id = SharedString::from(key.clone());
         let selector = format!("operation-group:{key}");
         let focus = self
@@ -747,7 +755,13 @@ impl Panel {
                 panel.toggle_line(&key, cx);
                 cx.stop_propagation();
             }))
-            .child(tool_icon::row_badge(name, status))
+            .child(if native_todo {
+                div()
+                    .debug_selector(|| "codemode-native-todo".into())
+                    .child(tool_icon::row_badge("todo", status))
+            } else {
+                tool_icon::row_badge(name, status)
+            })
             .child(
                 // The title takes what the row has left and truncates; the
                 // count right after it never does.
@@ -784,6 +798,9 @@ impl Panel {
             );
         }
         if wide && !screenshot_mode {
+            if !expanded && let Some(receipts) = receipts {
+                header = header.children(super::codemode_card::render_rollup(receipts));
+            }
             let tokens = super::labels::format_tool_cost(aggregate.arguments, aggregate.result);
             let clock =
                 (aggregate.elapsed.is_some() || aggregate.started_at.is_some()).then(|| {

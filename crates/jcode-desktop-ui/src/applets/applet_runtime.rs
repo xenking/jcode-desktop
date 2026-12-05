@@ -76,6 +76,9 @@ pub(crate) struct Runtime {
     agent_outbox: RefCell<Vec<AgentOutbound>>,
     /// Last accepted server state, separate from locally edited host state.
     agent_states: RefCell<HashMap<String, serde_json::Value>>,
+    /// Agent instances a worker showed in another session's transcript: they
+    /// have no tool receipt there, so they pin where they first appear.
+    forwarded: RefCell<std::collections::HashSet<String>>,
     /// Persistent instances were restored from disk once per process.
     restored: std::cell::Cell<bool>,
     writeback: std::sync::Arc<std::sync::Mutex<InstanceWriteback>>,
@@ -163,6 +166,7 @@ impl Default for Runtime {
             generation: std::cell::Cell::new(0),
             agent_outbox: RefCell::new(Vec::new()),
             agent_states: RefCell::new(HashMap::new()),
+            forwarded: RefCell::new(std::collections::HashSet::new()),
             effects: RefCell::new(Vec::new()),
             restored: std::cell::Cell::new(false),
             writeback: Default::default(),
@@ -232,6 +236,11 @@ impl Runtime {
     /// Inline, composer and sidebar instances shown with one session.
     pub fn inline_instances(&self, session_id: &str) -> Vec<Mounted> {
         self.host.borrow().inline_for(session_id).cloned().collect()
+    }
+
+    /// Whether an agent instance was shown here by a worker of this session.
+    pub fn is_forwarded(&self, instance: &str) -> bool {
+        self.forwarded.borrow().contains(instance)
     }
 
     /// Composer strip instances of one session.
@@ -417,6 +426,14 @@ impl Runtime {
             changed |= host.remove_silently(&id);
         }
         server_states.retain(|id, _| !id.starts_with(&prefix) || keep.contains(id));
+        let mut forwarded = self.forwarded.borrow_mut();
+        forwarded.retain(|id| !id.starts_with(&prefix));
+        forwarded.extend(
+            snapshot
+                .requesters
+                .keys()
+                .map(|local| agent_instance_id(session_id, local)),
+        );
         drop(host);
         if changed {
             self.bump();

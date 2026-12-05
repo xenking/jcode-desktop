@@ -101,6 +101,76 @@ pub(super) fn receipt_title(call: &CodemodeCall) -> String {
     tool_row_summary(tool_name(call), &receipt_input(call))
 }
 
+pub(super) fn render_rollup(summary: &CodemodeSummary) -> Option<Div> {
+    let mut calls = summary.calls.iter().filter(|call| match tool_name(call) {
+        "swarm" => call.action.is_some(),
+        "todo" | "bash" | "read" | "edit" | "agentgrep" | "bg" => true,
+        _ => false,
+    });
+    let (first, second) = (calls.next()?, calls.next()?);
+    let theme = Theme::global();
+    Some(
+        div()
+            .debug_selector(|| "codemode-rollup".into())
+            .min_w_0()
+            .max_w(gpui::relative(0.28))
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .gap_1()
+            .text_size(px(11.))
+            .text_color(theme.TEXT_DIM)
+            .children(
+                [first, second]
+                    .into_iter()
+                    .chain(calls.take(1))
+                    .map(|call| {
+                        let name = tool_name(call);
+                        let detail = if name == "swarm" {
+                            swarm_card::from_codemode(call, "").receipt_peer()
+                        } else {
+                            call.action.clone().unwrap_or_default()
+                        };
+                        let label = match detail.as_str() {
+                            "" => name.to_owned(),
+                            "await_members" if name == "swarm" => "swarm await".to_owned(),
+                            _ => format!("{name} {detail}"),
+                        };
+                        let status = receipt_status(call);
+                        let failed = matches!(
+                            status,
+                            crate::tool_icon::Status::Failed | crate::tool_icon::Status::Cancelled
+                        );
+                        div()
+                            .debug_selector(move || {
+                                if failed {
+                                    "codemode-chip-with-issue"
+                                } else {
+                                    "codemode-chip"
+                                }
+                                .into()
+                            })
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .rounded_full()
+                            .bg(theme.INLINE_CODE_BG)
+                            .when(failed, |el| {
+                                el.child(
+                                    div()
+                                        .flex_none()
+                                        .text_color(theme.ERROR)
+                                        .child(status.glyph()),
+                                )
+                            })
+                            .child(div().min_w_0().truncate().child(label))
+                    }),
+            ),
+    )
+}
+
 fn source(input: &str) -> Option<String> {
     let args: serde_json::Value = serde_json::from_str(input).ok()?;
     ["code", "script", "source", "js"]
@@ -680,6 +750,14 @@ pub(super) fn screenshot_history() -> Vec<jcode_sdk::HistoryMessage> {
                     {"tool": "swarm", "action": "await_members", "status": "success", "duration_ms": 55},
                     {"tool": "todo", "status": "success", "duration_ms": 24}
                 ]}
+        },
+        {
+            "role": "tool", "timestamp_ms": 1760000005022i64, "content": "result:\nTodo updated.\n",
+            "tool": {"id": "fixture-codemode-todo", "name": "codemode", "duration_ms": 47,
+                "input": {"code": "return await tools.todo({action: 'list'});", "intent": "List active tasks"},
+                "codemode_status": "success", "codemode_calls": [
+                    {"tool": "todo", "action": "list", "status": "success", "duration_ms": 22, "preview": "List active tasks"}
+                ]}
         }
     ])).expect("valid tool cards fixture")
 }
@@ -701,8 +779,15 @@ mod tests {
         })
     }
 
+    fn history_call(id: &str) -> jcode_sdk::HistoryMessage {
+        screenshot_history()
+            .into_iter()
+            .find(|message| message.tool.as_ref().is_some_and(|tool| tool.id == id))
+            .unwrap_or_else(|| panic!("missing fixture tool call {id}"))
+    }
+
     fn single_history() -> jcode_sdk::HistoryMessage {
-        screenshot_history().remove(2)
+        history_call("fixture-codemode-single")
     }
 
     #[test]
@@ -752,6 +837,17 @@ mod tests {
             report_body(&entries[4].content, multi.report_body_bytes),
             "result:\n2 tasks remain.\n"
         );
+    }
+
+    #[gpui::test]
+    fn single_todo_uses_a_native_badge_on_its_group(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = test_panel(cx);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(vec![history_call("fixture-codemode-todo")], vec![], cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("tool-group-header").is_some());
+        assert!(vcx.debug_bounds("codemode-native-todo").is_some());
     }
 
     #[test]
@@ -864,7 +960,7 @@ mod tests {
         assert!(vcx.debug_bounds("swarm-codemode-provenance").is_some());
         assert!(vcx.debug_bounds("tool-icon-failed").is_some());
 
-        let mut stored = screenshot_history().pop().unwrap();
+        let mut stored = history_call("fixture-codemode-multi");
         let stored_tool = stored.tool.as_mut().unwrap();
         stored_tool.name = "exec".into();
         let body = "result:\nResult stored (605000 bytes). Use read_result.\n";
@@ -888,12 +984,13 @@ mod tests {
         cx: &mut gpui::TestAppContext,
     ) {
         let (panel, vcx) = test_panel(cx);
-        let history = screenshot_history().pop().unwrap();
+        let history = history_call("fixture-codemode-multi");
         panel.update(vcx, |panel, cx| {
             panel.load_history(vec![history], vec![], cx);
         });
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("tool-group-failure").is_some());
+        assert!(vcx.debug_bounds("codemode-chip-with-issue").is_some());
         assert!(vcx.debug_bounds("operation-group-receipts").is_none());
         assert!(vcx.debug_bounds("codemode-result").is_none());
         assert!(vcx.debug_bounds("codemode-source").is_none());

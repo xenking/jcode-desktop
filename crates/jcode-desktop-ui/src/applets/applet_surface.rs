@@ -69,7 +69,16 @@ pub(crate) fn render_document(
         selection,
         emit,
         compact,
-        control_session: None,
+        control_session: match &mounted.instance.scope {
+            jcode_applet_types::Scope::Session { session_id }
+                if mounted.instance.applet == jcode_applet_types::agent::APPLET_ID
+                    && crate::fixture_control_targets::enabled()
+                    && crate::harness::controlled_runtime_socket().is_some() =>
+            {
+                Some(session_id)
+            }
+            _ => None,
+        },
         session_tasks: session_tasks.and_then(|(session, tasks)| {
             (matches!(&mounted.instance.scope, jcode_applet_types::Scope::Session { session_id } if session_id == session)
                 && matches!(&mounted.instance.placement, jcode_applet_types::Placement::Inline { session_id, .. } if session_id == session))

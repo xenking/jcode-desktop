@@ -116,7 +116,7 @@ fn a_machine_named_strip_reserves_its_name_before_that_machines_first_workspace_
     // Workspace 2 of the same machine carries only its digit; the next machine
     // brings its own name.
     assert!((between(&named, 2) - (TAB_GROUP_GAP + label)).abs() < 0.001);
-    assert!((between(&named, 3) - (TAB_GROUP_GAP + label + machine)).abs() < 0.001);
+    assert!((between(&named, 3) - (TAB_CONNECTION_GAP + label + machine)).abs() < 0.001);
     assert!((between(&named, 4) - (TAB_GROUP_GAP + label)).abs() < 0.001);
 }
 
@@ -174,7 +174,7 @@ fn workspace_tab_groups_prioritize_current_row_and_keep_number_order() {
 
 #[test]
 fn crowded_workspace_tabs_keep_the_original_overlap() {
-    let tabs = TabLayout::grouped(892.0, &[0; 12], 0);
+    let tabs = TabLayout::grouped(868.0 + TAB_GROUP_LABEL_WIDTH, &[0; 12], 0);
     assert_eq!(tabs[1].left + tabs[1].width - tabs[2].left, 136.0);
 }
 

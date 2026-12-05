@@ -167,7 +167,7 @@ fn pulse_opacity(phase: f32) -> f32 {
     0.7 + 0.3 * (phase * std::f32::consts::TAU).cos()
 }
 
-fn render_colored(name: &str, color: Rgba) -> Div {
+pub(crate) fn render_colored(name: &str, color: Rgba) -> Div {
     div()
         .debug_selector(|| "tool-type-icon".into())
         .size(px(14.0))
