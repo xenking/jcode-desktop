@@ -46,6 +46,12 @@ impl VerticalResize {
             .clamp(*bounds.start(), *bounds.end())
     }
 
+    pub(crate) fn content_cap(&self, automatic: Pixels, bounds: &RangeInclusive<Pixels>) -> Pixels {
+        self.requested_height().map_or(automatic, |height| {
+            height.clamp(*bounds.start(), *bounds.end())
+        })
+    }
+
     fn set_height(&self, height: Pixels, bounds: RangeInclusive<Pixels>) {
         let height = height.clamp(*bounds.start(), *bounds.end());
         let mut state = self.state.get();

@@ -554,6 +554,7 @@ impl Panel {
             swarm_finished_focus: cx.focus_handle(),
             swarm_picker_rows: Vec::new(),
             swarm_list_scroll: ScrollHandle::new(),
+            swarm_list_resize: crate::input::VerticalResize::default(),
             swarm_trigger_focus: cx.focus_handle(),
             swarm_marks: Default::default(),
             swarm_usage: Default::default(),

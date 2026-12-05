@@ -636,7 +636,13 @@ impl Panel {
             }
         }
         let scroll = self.swarm_list_scroll.clone();
-        let limit = popup::scroll_height(window.viewport_size().height, false);
+        let measure = scroll.clone();
+        let viewport = window.viewport_size().height;
+        let automatic = popup::scroll_height(viewport, false);
+        let resize_bounds = px(80.).min(automatic)..=(viewport * 0.8).max(automatic);
+        let limit = self
+            .swarm_list_resize
+            .content_cap(automatic, &resize_bounds);
         let row_focus = std::rc::Rc::new(row_focus);
         let focus_row: std::rc::Rc<dyn Fn(&FocusHandle, &mut Window, &mut App)> = {
             let rows = row_focus.clone();
@@ -725,6 +731,13 @@ impl Panel {
                         .border_color(theme.PANEL_BORDER_FOCUS)
                         .shadow_lg()
                         .occlude()
+                        .child(self.swarm_list_resize.handle(
+                            "active-work-resize",
+                            "active-work-resize",
+                            move || measure.bounds().size.height,
+                            resize_bounds,
+                            cx,
+                        ))
                         .child(
                             div()
                                 .id("swarm-list-scroll")
@@ -1243,6 +1256,61 @@ mod tests {
             assert_eq!(opened.borrow_mut().pop().as_deref(), Some(id), "{key:?}");
             assert!(vcx.debug_bounds("swarm-list").is_none());
         }
+    }
+
+    #[gpui::test]
+    fn resizing_active_work_keeps_the_composer_and_transcript_in_place(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (panel, vcx) = setup(cx);
+        panel.update(vcx, |panel, cx| {
+            panel.apply(
+                &event(serde_json::json!({"ev":"text_delta","text":"Transcript before resizing."})),
+                cx,
+            );
+            panel.seed_active_work_fixture(cx);
+        });
+        vcx.run_until_parked();
+        let pill = vcx.debug_bounds("composer-workers").unwrap().center();
+        vcx.simulate_click(pill, Default::default());
+        vcx.run_until_parked();
+        let history = vcx
+            .debug_bounds("work-section-Finished tasks")
+            .unwrap()
+            .center();
+        vcx.simulate_click(history, Default::default());
+        vcx.run_until_parked();
+
+        let overlay = vcx.debug_bounds("swarm-list").unwrap();
+        let composer = vcx.debug_bounds("composer").unwrap();
+        let transcript = panel.update(vcx, |panel, _| panel.transcript_list.viewport_bounds());
+        let start = vcx.debug_bounds("active-work-resize").unwrap().center();
+        let end = start - gpui::point(px(0.), px(140.));
+        vcx.simulate_mouse_down(start, gpui::MouseButton::Left, Default::default());
+        vcx.simulate_mouse_move(end, Some(gpui::MouseButton::Left), Default::default());
+        vcx.simulate_mouse_up(end, gpui::MouseButton::Left, Default::default());
+        vcx.run_until_parked();
+
+        let taller = vcx.debug_bounds("swarm-list").unwrap();
+        assert!(taller.top() < overlay.top());
+        assert_eq!(taller.bottom(), overlay.bottom());
+        assert_eq!(composer, vcx.debug_bounds("composer").unwrap());
+        assert_eq!(
+            transcript,
+            panel.update(vcx, |panel, _| panel.transcript_list.viewport_bounds())
+        );
+
+        vcx.simulate_click(pill, Default::default());
+        vcx.run_until_parked();
+        vcx.simulate_click(pill, Default::default());
+        vcx.run_until_parked();
+        let history = vcx
+            .debug_bounds("work-section-Finished tasks")
+            .unwrap()
+            .center();
+        vcx.simulate_click(history, Default::default());
+        vcx.run_until_parked();
+        assert_eq!(taller, vcx.debug_bounds("swarm-list").unwrap());
     }
 
     #[gpui::test]
