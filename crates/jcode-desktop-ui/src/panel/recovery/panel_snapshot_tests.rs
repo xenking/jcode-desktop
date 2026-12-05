@@ -245,6 +245,65 @@ fn reconnect_recovery_respects_user_boundary_and_hydrates_newer_turns(
     });
 }
 
+fn wake(content: &str, at: i64) -> jcode_sdk::HistoryMessage {
+    jcode_sdk::HistoryMessage {
+        role: jcode_session_types::WakeKinds::from(
+            jcode_session_types::WakeKind::BackgroundFinished,
+        )
+        .display_role(),
+        content: content.into(),
+        timestamp_ms: Some(at),
+        ..history(&[("user", "")]).remove(0)
+    }
+}
+
+#[gpui::test]
+fn reconnect_restores_wakes_missed_while_away_once_and_in_order(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = setup(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.history_loaded = true;
+        *panel.items = vec![
+            Item::User("question".into()),
+            Item::Assistant("answer".into()),
+        ];
+        let mut stored = history(&[("user", "question"), ("assistant", "answer")]);
+        stored.push(wake("Build · exit 0", 1_000));
+        stored.extend(history(&[("assistant", "woken reply")]));
+        for _ in 0..2 {
+            panel.load_history(stored.clone(), vec![], cx);
+            idle(panel, cx);
+        }
+        let shape: Vec<_> = panel
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Wake(row) => Some(row.divider.detail().unwrap_or_default().to_string()),
+                item => item.assistant_text().map(str::to_string),
+            })
+            .collect();
+        assert_eq!(shape, ["answer", "Build · exit 0", "woken reply"]);
+
+        // A wake before newer prompts keeps its place ahead of them.
+        stored.push(wake("Tests · exit 0", 2_000));
+        stored.extend(history(&[("user", "while away"), ("assistant", "latest")]));
+        panel.load_history(stored, vec![], cx);
+        idle(panel, cx);
+        let order: Vec<_> = panel
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Wake(row) => row.divider.detail().map(str::to_string),
+                Item::User(text) => Some(text.as_str().to_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            order,
+            ["question", "Build · exit 0", "Tests · exit 0", "while away"]
+        );
+    });
+}
+
 #[gpui::test]
 fn reload_before_first_history_preserves_echo_and_stream_without_duplicates(
     cx: &mut gpui::TestAppContext,

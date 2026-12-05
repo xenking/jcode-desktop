@@ -82,7 +82,18 @@ fn wake_rows_replay_from_typed_roles_and_expand_the_actual_input(cx: &mut gpui::
             "client_ids": [],
         }))
         .unwrap();
+        let rows = panel.items.len();
         panel.apply(&live, cx);
+        assert_eq!(
+            panel.items.len(),
+            rows,
+            "a live wake that history already stored is not a second row"
+        );
+        let mut later = live.clone();
+        if let ApiEvent::SoftInterruptInjected { timestamp_ms, .. } = &mut later {
+            *timestamp_ms = Some(STORED_AT + 1_000);
+        }
+        panel.apply(&later, cx);
         let Some(Item::Wake(row)) = panel.items.last_mut() else {
             panic!("live wake missing")
         };
@@ -91,6 +102,53 @@ fn wake_rows_replay_from_typed_roles_and_expand_the_actual_input(cx: &mut gpui::
         assert_eq!(row.divider.detail(), Some(body));
         assert!(row.divider.toggle(false));
         assert!(row.divider.state.is_expanded(false));
+    });
+}
+
+#[gpui::test]
+fn a_live_wake_before_the_first_history_reply_stays_one_row(cx: &mut gpui::TestAppContext) {
+    use jcode_session_types::{WakeKind, WakeKinds};
+    let (panel, vcx) = cx.add_window_view(|_, cx| {
+        Panel::new(
+            "wake-race".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
+    });
+    panel.update(vcx, |panel, cx| {
+        let role = WakeKinds::from(WakeKind::BackgroundFinished).display_role();
+        let live = serde_json::from_value(serde_json::json!({
+            "ev": "soft_interrupt_injected",
+            "session_id": "wake-race",
+            "point": "turn_start",
+            "content": "Build · exit 0",
+            "display_role": role,
+            "timestamp_ms": 1_794_720_074_000_i64,
+            "client_ids": [],
+        }))
+        .unwrap();
+        panel.apply(&live, cx);
+        panel.load_history(
+            vec![jcode_sdk::HistoryMessage {
+                role,
+                content: "Build · exit 0".into(),
+                timestamp_ms: Some(1_794_720_074_000),
+                attachments: Vec::new(),
+                response_stats: None,
+                tool: None,
+                ask: None,
+            }],
+            vec![],
+            cx,
+        );
+        let wakes = panel
+            .items
+            .iter()
+            .filter(|item| matches!(item, Item::Wake(_)))
+            .count();
+        assert_eq!(wakes, 1, "{:?}", panel.items);
     });
 }
 

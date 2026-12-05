@@ -114,6 +114,10 @@ pub struct WakeRow {
     pub divider: CompactionRow,
     #[serde(default)]
     pub time: Option<String>,
+    /// When the runtime stored this input. Identifies one wake seen both live
+    /// and in history.
+    #[serde(default)]
+    pub at_ms: Option<i64>,
 }
 
 impl WakeRow {
@@ -147,7 +151,19 @@ impl WakeRow {
             kinds,
             divider: CompactionRow::complete(format!("{icon} {summary}\n\n{text}")),
             time: timestamp.and_then(super::response_stats::clock_label),
+            at_ms: timestamp,
         })
+    }
+
+    /// Whether `items` already holds this stored wake. Without a stored time a
+    /// repeated identical wake is a new one, so nothing is treated as a copy.
+    pub(crate) fn is_in(&self, items: &[super::Item]) -> bool {
+        self.at_ms.is_some()
+            && items.iter().any(|item| {
+                matches!(item, super::Item::Wake(row) if row.at_ms == self.at_ms
+                    && row.kinds == self.kinds
+                    && row.divider.content == self.divider.content)
+            })
     }
 }
 

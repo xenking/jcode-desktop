@@ -220,6 +220,15 @@ impl Panel {
         if local_users.is_empty() || !history_users.starts_with(&local_users) {
             return;
         }
+        // Wakes stored while this panel was away. Each goes after the last
+        // local prompt, in history order, once.
+        let after_local = messages
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.role == "user")
+            .nth(local_users.len() - 1)
+            .map_or(0, |(index, _)| index + 1);
+        let mut tail = after_local;
         if history_users.len() > local_users.len() {
             let next_user = messages
                 .iter()
@@ -242,7 +251,11 @@ impl Panel {
             }
             self.flush_reasoning();
             self.flush_streaming();
+            self.restore_wakes(&messages[after_local..next_user]);
             for message in &messages[next_user..=latest_user] {
+                if self.restore_wakes(std::slice::from_ref(message)) {
+                    continue;
+                }
                 match message.role.as_str() {
                     "user" => {
                         let item = agent_message::history_user_item_with_attachments(
@@ -267,13 +280,33 @@ impl Panel {
                     _ => {}
                 }
             }
+            tail = latest_user + 1;
         }
+        self.restore_wakes(&messages[tail..]);
         self.reconnect_response = messages
             .iter()
             .rev()
             .take_while(|message| message.role != "user")
             .find(|message| message.role == "assistant" && !message.content.trim().is_empty())
             .cloned();
+    }
+
+    /// Append each stored wake in `messages` the transcript lacks. Returns
+    /// whether any message was a wake.
+    fn restore_wakes(&mut self, messages: &[jcode_sdk::HistoryMessage]) -> bool {
+        let mut any = false;
+        for message in messages {
+            let Some(row) =
+                compaction::WakeRow::new(&message.role, &message.content, message.timestamp_ms)
+            else {
+                continue;
+            };
+            any = true;
+            if !row.is_in(&self.items) {
+                self.items.push(Item::Wake(row));
+            }
+        }
+        any
     }
 
     pub(super) fn reconcile_reconnect_response(&mut self) {

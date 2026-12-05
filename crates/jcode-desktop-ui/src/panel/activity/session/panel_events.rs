@@ -915,7 +915,8 @@ impl Panel {
                 self.settle_assistant_output(AssistantOutputPhase::Update);
                 if let Some(row) = display_role.as_deref().and_then(|role| {
                     compaction::WakeRow::new(role, content.as_deref()?, *timestamp_ms)
-                }) {
+                }) && !row.is_in(&self.items)
+                {
                     self.items.push(Item::Wake(row));
                 }
             }
