@@ -1296,9 +1296,12 @@ class Instance:
             return [(row["Wake"]["kinds"], row["Wake"]["divider"]["content"], row["Wake"]["time"])
                     for row in state["loaded_transcript_items"] if "Wake" in row]
 
-        def footers(state):
-            return [row["ResponseStats"].get("at_ms")
-                    for row in state["loaded_transcript_items"] if "ResponseStats" in row]
+        def wake_reply_footer(state):
+            """Arrival time of the reply the first wake row started, to the second."""
+            rows = state["loaded_transcript_items"]
+            start = next(index for index, row in enumerate(rows) if "Wake" in row)
+            at_ms = next(row["ResponseStats"]["at_ms"] for row in rows[start:] if "ResponseStats" in row)
+            return at_ms, time.strftime("%H:%M:%S", time.localtime(at_ms / 1000))
 
         self.runtime_debug("message", "[e2e:reload-bg:desktop] verify-bg-success", "--session", session, "--wait")
         (self.profile / "desktop.progress").touch()
@@ -1327,11 +1330,13 @@ class Instance:
         save(self.run / "wake-restore-restored.json", restored)
         restored_frame = self.screenshot("wake-restore-restored.png")
         proof = {"journey": "wake-restore", "live_wakes": wake_rows(live), "restored_wakes": wake_rows(restored),
-                 "live_footer_at_ms": footers(live), "restored_footer_at_ms": footers(restored),
+                 "live_reply_time": wake_reply_footer(live), "restored_reply_time": wake_reply_footer(restored),
                  "screenshots": [live_frame, restored_frame],
                  "scope": "hidden native UI, private daemon and bridge restarted, Desktop restarted"}
+        # The live footer is stamped on arrival, the restored one from the stored
+        # message, so they agree to the displayed second, not the millisecond.
         proof["passed"] = (proof["live_wakes"] == proof["restored_wakes"]
-                           and proof["live_footer_at_ms"] == proof["restored_footer_at_ms"])
+                           and proof["live_reply_time"][1] == proof["restored_reply_time"][1])
         save(self.run / "wake-restore-proof.json", proof)
         if not proof["passed"]:
             raise RuntimeError(f"restored wake rows or reply times differ: {proof}")
