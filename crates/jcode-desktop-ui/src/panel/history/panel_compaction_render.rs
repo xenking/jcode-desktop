@@ -131,7 +131,11 @@ impl super::Panel {
         let mut line = div()
             .relative()
             .children(crate::fixture_control_targets::marker(
-                || selector.into(),
+                // Wake rows repeat, so the control addresses each one by index.
+                || match kind {
+                    Divider::Wake => format!("{selector}:{index}"),
+                    _ => selector.into(),
+                },
                 || Some(self.session_id.clone()),
             ))
             .debug_selector(move || selector.into())

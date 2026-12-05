@@ -276,6 +276,11 @@ impl ResponseStats {
                     div()
                         .id("response-time")
                         .debug_selector(|| "response-time".into())
+                        .relative()
+                        .children(crate::fixture_control_targets::marker(
+                            || format!("response-time:{index}"),
+                            || None,
+                        ))
                         .py_1()
                         .font_family(Theme::global().FONT_MONO)
                         .text_size(px(10.))

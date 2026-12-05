@@ -444,6 +444,8 @@ class Instance:
             return self.swarm_journey(name)
         if name == "compaction":
             return self.compaction_journey()
+        if name == "wake-rows":
+            return self.wake_rows_journey()
         if name == "tab-statuses":
             return self.tab_status_journey()
         if name == "mode-picker":
@@ -1242,6 +1244,41 @@ class Instance:
         save(self.run / "compaction-proof.json", proof)
         return proof
 
+    def wake_rows_journey(self):
+        if self.manifest["fixture"] != "wake-rows":
+            raise RuntimeError("journey requires the wake-rows fixture")
+        before = self.drive("state")
+        items = before["panel"]["loaded_transcript_items"]
+        wakes = [(index, row["Wake"]) for index, row in enumerate(items) if "Wake" in row]
+        if len(wakes) != 6 or any(row["divider"]["state"] != "Collapsed" for _, row in wakes):
+            raise RuntimeError(f"the fixture must start with six collapsed wake rows: {wakes}")
+        collapsed = self.screenshot("wake-rows-before.png")
+        index, row = wakes[1]
+        self.drive("click", {"selector": f"wake-divider:{index}"})
+        after = self.drive("state")
+        rows = after["panel"]["loaded_transcript_items"]
+        expanded = rows[index]["Wake"]
+        if (expanded["divider"]["state"] != "Expanded"
+                or expanded["divider"]["content"] != row["divider"]["content"]
+                or [rows[other]["Wake"]["divider"]["state"] for other, _ in wakes if other != index] != ["Collapsed"] * 5):
+            raise RuntimeError(f"clicking one wake row did not expand only that row: {expanded}")
+        opened = self.screenshot("wake-rows-expanded.png")
+        if opened["sha256"] == collapsed["sha256"]:
+            raise RuntimeError("expanding a wake row produced no screenshot change")
+        footer = next(index for index, row in enumerate(rows) if "ResponseStats" in row)
+        self.drive("click", {"selector": f"hover:response-time:{footer}"})
+        time.sleep(1.5)
+        tooltip = self.screenshot("wake-rows-tooltip.png")
+        if tooltip["sha256"] == opened["sha256"]:
+            raise RuntimeError("hovering the reply time showed no tooltip")
+        save(self.run / "wake-rows-before.json", before)
+        save(self.run / "wake-rows-after.json", after)
+        proof = {"journey": "wake-rows", "passed": True, "expanded_index": index,
+                 "expanded_row": expanded, "footer_index": footer,
+                 "screenshots": [collapsed, opened, tooltip], "scope": "native UI on offline fixture"}
+        save(self.run / "wake-rows-proof.json", proof)
+        return proof
+
     def start_background_runtime(self, env):
         self.runtime_env = {**env, "JCODE_TEST_SESSION": "1"}
         runtime = self.runtime_env
@@ -1907,7 +1944,7 @@ def main():
             child.add_argument("--lifetime", type=int, choices=range(30, 3601), default=900, metavar="30..3600")
         elif command == "drive":
             group = child.add_mutually_exclusive_group(required=True)
-            group.add_argument("--journey", choices=("routing-quota", "tools", "background-tasks", "background-jobs", "open-decision", "composer", "composer-arrows", "composer-advanced", "composer-footer", "search", "compaction", "tab-statuses", "mode-picker", "transcript-scroll", "draft-session", "side-question", "side-question-history", "resume-preview", "swarm-dm", *SWARM_JOURNEYS))
+            group.add_argument("--journey", choices=("routing-quota", "tools", "background-tasks", "background-jobs", "open-decision", "composer", "composer-arrows", "composer-advanced", "composer-footer", "search", "compaction", "wake-rows", "tab-statuses", "mode-picker", "transcript-scroll", "draft-session", "side-question", "side-question-history", "resume-preview", "swarm-dm", *SWARM_JOURNEYS))
             group.add_argument("--action", choices=ACTIONS)
             child.add_argument("--params", default="{}", help="JSON action parameters, routing is supplied by helper")
             child.add_argument("--session", help="another already-open private session ID")
