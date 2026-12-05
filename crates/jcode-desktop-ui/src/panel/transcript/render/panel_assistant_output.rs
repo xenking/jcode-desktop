@@ -9,6 +9,7 @@ pub(super) struct LiveAssistantOutput {
 pub(super) struct DisconnectedOutput {
     text: Option<DisconnectedText>,
     reasoning: bool,
+    live_streams: HashSet<String>,
 }
 
 enum DisconnectedText {
@@ -29,6 +30,7 @@ impl Panel {
                         (!self.streaming_text.is_empty()).then_some(DisconnectedText::Buffered)
                     }),
                 reasoning: !self.streaming_reasoning.is_empty(),
+                live_streams: HashSet::new(),
             });
     }
 
@@ -56,12 +58,28 @@ impl Panel {
         if let Some(id) = id
             && self.live_assistant_output.is_none()
         {
+            if let Some(reconnect) = &mut self.disconnected_output
+                && !matches!(&reconnect.text, Some(DisconnectedText::Stream(old)) if old == id)
+            {
+                reconnect.live_streams.insert(id.to_owned());
+            }
             self.live_assistant_output = Some(LiveAssistantOutput {
                 id: id.to_owned(),
                 closed: false,
             });
         }
         self.streaming_text.push_str(text);
+    }
+
+    pub(super) fn reconnect_live_row(&self, after: usize) -> Option<usize> {
+        let reconnect = self.disconnected_output.as_ref()?;
+        self.items[after..]
+            .iter()
+            .position(|item| {
+                matches!(item, Item::AssistantOutput { stream_id: Some(id), .. }
+                    if reconnect.live_streams.contains(id))
+            })
+            .map(|offset| after + offset)
     }
 
     pub(super) fn assistant_output_item(&self, text: String) -> Item {

@@ -321,7 +321,11 @@ fn reconnect_restores_wakes_missed_while_away_once_and_in_order(cx: &mut gpui::T
 
 #[gpui::test]
 fn reconnect_restores_a_missed_wake_before_buffered_reply(cx: &mut gpui::TestAppContext) {
-    for (before_history, after_history) in [("Done again", ""), ("Do", "ne again")] {
+    for (before_history, after_history, committed) in [
+        ("Done again", "", true),
+        ("Done again", "", false),
+        ("Do", "ne again", false),
+    ] {
         let (panel, vcx) = setup(cx);
         panel.update(vcx, |panel, cx| {
             panel.history_loaded = true;
@@ -336,6 +340,15 @@ fn reconnect_restores_a_missed_wake_before_buffered_reply(cx: &mut gpui::TestApp
                 text: text.into(),
             };
             panel.apply(&delta(before_history), cx);
+            if committed {
+                panel.apply(
+                    &ApiEvent::TextDone {
+                        session_id: "reload-test".into(),
+                        message_id: Some("wake-reply".into()),
+                    },
+                    cx,
+                );
+            }
 
             let mut stored = history(&[("user", "question"), ("assistant", "Done")]);
             stored.push(wake("Build · exit 0", 1_000));

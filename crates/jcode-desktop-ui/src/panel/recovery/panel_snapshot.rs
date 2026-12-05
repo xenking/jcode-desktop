@@ -243,10 +243,14 @@ impl Panel {
         let mut turn = 0;
         let mut added = 0;
         let mut whole_turn_missing = false;
+        let mut after_anchor = 0;
         for (index, boundary) in boundaries {
-            let before = anchors
-                .front()
-                .map_or(self.items.len(), |(_, position)| position + added);
+            let before = if let Some((_, position)) = anchors.front() {
+                position + added
+            } else {
+                self.reconnect_live_row(after_anchor)
+                    .unwrap_or(self.items.len())
+            };
             let old_len = self.items.len();
             let span = &messages[turn..index];
             let insertion = if whole_turn_missing {
@@ -263,6 +267,7 @@ impl Panel {
             };
             if anchors.front().is_some_and(|(seen, _)| *seen == index) {
                 anchors.pop_front();
+                after_anchor = insertion + 1;
                 whole_turn_missing = false;
             } else {
                 let timestamp = messages[index]
