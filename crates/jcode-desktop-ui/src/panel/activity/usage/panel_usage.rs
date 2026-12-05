@@ -224,7 +224,10 @@ pub(crate) fn quota_card(account: &Account, chip: &QuotaChip) -> LimitsTooltip {
         chip.account.as_deref(),
     );
     let credit_billed = report.is_some_and(|report| {
-        report.identity.as_ref().is_some_and(|identity| identity.kind == crate::accounts::LoginKind::Credits)
+        report
+            .identity
+            .as_ref()
+            .is_some_and(|identity| identity.kind == crate::accounts::LoginKind::Credits)
             || (account.id == "cursor" && report.credits.is_some())
     });
     let limits = report
@@ -250,7 +253,8 @@ pub(crate) fn quota_card(account: &Account, chip: &QuotaChip) -> LimitsTooltip {
             credit.reset = None;
         }
     }
-    if !credit_billed && !limits.is_empty()
+    if !credit_billed
+        && !limits.is_empty()
         && let Some(credits) = report
             .and_then(|r| r.credits.as_ref())
             .filter(|credits| credits.known)
@@ -329,10 +333,12 @@ fn quota_chips_with(accounts: &[Account], show_used: bool) -> Vec<QuotaChip> {
                 .collect()
         };
         for (report_index, report) in reports {
-            let credit_billed = report.is_some_and(|report| {
-                report.identity.as_ref().is_some_and(|identity| identity.kind == crate::accounts::LoginKind::Credits)
-                    || (account.id == "cursor" && report.credits.is_some())
-            });
+            let credit_billed =
+                report.is_some_and(|report| {
+                    report.identity.as_ref().is_some_and(|identity| {
+                        identity.kind == crate::accounts::LoginKind::Credits
+                    }) || (account.id == "cursor" && report.credits.is_some())
+                });
             let label = report.and_then(|report| {
                 report.account_label.clone().or_else(|| {
                     report
@@ -416,7 +422,9 @@ fn quota_chips_with(accounts: &[Account], show_used: bool) -> Vec<QuotaChip> {
                         credits
                             .summary
                             .split(" · ")
-                            .filter(|part| part.starts_with("on-demand") || !part.ends_with(" used"))
+                            .filter(|part| {
+                                part.starts_with("on-demand") || !part.ends_with(" used")
+                            })
                             .map(str::to_owned),
                     );
                 }
@@ -965,11 +973,14 @@ mod tests {
     #[test]
     fn business_and_cursor_chips_use_billing_cycle_not_rolling_windows() {
         let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"openai","status":"available"},{"id":"cursor","status":"available"}]}"#).unwrap();
-        crate::accounts::merge_usage_for_tests(&mut accounts, r#"{"providers":[
+        crate::accounts::merge_usage_for_tests(
+            &mut accounts,
+            r#"{"providers":[
             {"provider_name":"OpenAI (ChatGPT)","account":{"label":"personal","display_name":"Personal","kind":"subscription","active":true},"limits":[{"name":"Weekly","usage_percent":53}]},
             {"provider_name":"OpenAI (ChatGPT)","account":{"label":"business","display_name":"Business","kind":"credits","active":false},"limits":[{"name":"Weekly","usage_percent":53}],"credits":{"state":"known","unit":"credits","balance":2374.5,"used":125.5,"limit":2500,"summary":"2374.5 credits left · 125.5 of 2500 credits used","resets_at":"2026-12-01T00:00:00Z"}},
             {"provider_name":"Cursor Team","limits":[{"name":"Included","usage_percent":0.6}],"credits":{"state":"known","unit":"usd","balance":87.75,"used":2.25,"limit":90,"summary":"$87.75 left · $2.25 of $90.00 used · on-demand $0.00 of $25000.00","resets_at":"2099-01-01T00:00:00.000Z"}}
-        ]}"#);
+        ]}"#,
+        );
         let chips = quota_chips_with(&accounts, false);
         assert_eq!(chips[0].label(), "47%");
         assert_eq!(chips[1].label(), "125.50");
@@ -982,8 +993,15 @@ mod tests {
                 "2374.5 credits left".into(),
             ])
         );
-        assert!(card.notes.iter().any(|note| note == "Billing cycle resets now (2026-12-01)"));
-        let bar = card.credit.as_ref().expect("a credit-billed card draws a bar");
+        assert!(
+            card.notes
+                .iter()
+                .any(|note| note == "Billing cycle resets now (2026-12-01)")
+        );
+        let bar = card
+            .credit
+            .as_ref()
+            .expect("a credit-billed card draws a bar");
         assert!((bar.fraction - 125.5 / 2500.).abs() < 1e-4);
         assert_eq!(bar.reset, None, "the note states the reset, with its date");
         let cursor = quota_card(&accounts[1], &chips[2]);
@@ -995,17 +1013,29 @@ mod tests {
                 "on-demand $0.00 of $25000.00".into(),
             ])
         );
-        let note = cursor.notes.iter().find(|note| note.starts_with("Billing cycle resets in ")).expect("relative cycle note");
+        let note = cursor
+            .notes
+            .iter()
+            .find(|note| note.starts_with("Billing cycle resets in "))
+            .expect("relative cycle note");
         assert!(note.ends_with("(2099-01-01)"), "{note}");
-        assert!(!cursor.notes.iter().any(|note| note.contains("T00:00")), "raw timestamp leaked");
+        assert!(
+            !cursor.notes.iter().any(|note| note.contains("T00:00")),
+            "raw timestamp leaked"
+        );
     }
 
     #[test]
     fn billed_chips_take_their_colour_from_the_cycle_spend() {
-        let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"openai","status":"available"}]}"#).unwrap();
-        crate::accounts::merge_usage_for_tests(&mut accounts, r#"{"providers":[
+        let mut accounts =
+            crate::accounts::parse(r#"{"providers":[{"id":"openai","status":"available"}]}"#)
+                .unwrap();
+        crate::accounts::merge_usage_for_tests(
+            &mut accounts,
+            r#"{"providers":[
             {"provider_name":"OpenAI (ChatGPT)","account":{"label":"business","display_name":"Business","kind":"credits","active":true},"limits":[],"credits":{"state":"known","unit":"credits","balance":250,"used":2250,"limit":2500,"summary":"250 credits left · 2250 of 2500 credits used"}}
-        ]}"#);
+        ]}"#,
+        );
         let chip = &quota_chips_with(&accounts, false)[0];
         assert_eq!(chip.label(), "2250.00");
         assert_eq!(chip.percent, None);
@@ -1014,10 +1044,16 @@ mod tests {
 
     #[test]
     fn a_login_without_limits_never_shows_estimated_cost_as_spend() {
-        let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"claude","status":"available","auth_kind":"OAuth"}]}"#).unwrap();
-        crate::accounts::merge_usage_for_tests(&mut accounts, r#"{"providers":[
+        let mut accounts = crate::accounts::parse(
+            r#"{"providers":[{"id":"claude","status":"available","auth_kind":"OAuth"}]}"#,
+        )
+        .unwrap();
+        crate::accounts::merge_usage_for_tests(
+            &mut accounts,
+            r#"{"providers":[
             {"provider_name":"Anthropic (Claude)","limits":[],"extra_info":[["Account label","spare"],["Usage","Unknown (this account reports no limits)"],["Today","15.978 Mil in · 94,665 out · $4.38 est."]]}
-        ]}"#);
+        ]}"#,
+        );
         let chip = &quota_chips_with(&accounts, false)[0];
         assert_eq!(chip.label(), "—");
         assert_eq!(
@@ -1134,19 +1170,34 @@ mod tests {
     }
 
     #[gpui::test]
-    fn work_context_without_compact_threshold_shows_model_window_before_click(cx: &mut gpui::TestAppContext) {
+    fn work_context_without_compact_threshold_shows_model_window_before_click(
+        cx: &mut gpui::TestAppContext,
+    ) {
         let id = crate::harness::remote_session_id("work", "session-context");
         let (bridge, commands) = crate::harness::spawn_recording();
-        let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new(id.clone(), None, None, bridge, cx));
-        panel.update(vcx, |panel, cx| { panel.provider = Some("cursor".into()); panel.prime_context_meter(cx); });
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new(id.clone(), None, None, bridge, cx));
+        panel.update(vcx, |panel, cx| {
+            panel.provider = Some("cursor".into());
+            panel.prime_context_meter(cx);
+        });
         vcx.run_until_parked();
-        let Ok(Command::ReadContextBreakdown {reply,..}) = commands.try_recv() else { panic!("expected meter") };
+        let Ok(Command::ReadContextBreakdown { reply, .. }) = commands.try_recv() else {
+            panic!("expected meter")
+        };
         let breakdown = serde_json::from_value(serde_json::json!({"session_id":"session-context", "estimated":false, "total_tokens":117658,"categories":[],"meter":{"state":"saved", "source":"provider_reported", "occupied_tokens":117658,"model_window_tokens":200000}})).unwrap();
-        reply.try_send(crate::harness::ContextInspection{breakdown:Some(breakdown),shake_supported:false}).unwrap();
+        reply
+            .try_send(crate::harness::ContextInspection {
+                breakdown: Some(breakdown),
+                shake_supported: false,
+            })
+            .unwrap();
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("context-pill-value-59%").is_some());
         assert!(vcx.debug_bounds("context-usage").is_none());
-        panel.read_with(vcx, |p,_| assert!(p.context_display().description().ends_with("model window")));
+        panel.read_with(vcx, |p, _| {
+            assert!(p.context_display().description().ends_with("model window"))
+        });
     }
 
     #[gpui::test]
@@ -1243,7 +1294,7 @@ mod tests {
             .unwrap();
         vcx.run_until_parked();
         assert!(
-            vcx.debug_bounds("context-usage-value-382.6k / 400k")
+            vcx.debug_bounds("context-usage-value-382.6K / 400K")
                 .is_some()
         );
         for action in ["context-usage-compact", "context-usage-shake"] {
@@ -1381,11 +1432,14 @@ mod tests {
             .unwrap();
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("context-usage-breakdown").is_some());
-        assert!(vcx.debug_bounds("context-usage-conversation-Tool results").is_some());
-        assert!(vcx.debug_bounds("context-usage-conversation-tool-bash").is_some());
-        assert!(vcx.debug_bounds("context-usage-conversation-Tool calls").is_some());
-        assert!(vcx.debug_bounds("context-usage-provider-side-note").is_none());
-        assert!(vcx.debug_bounds("context-usage-value-41k / 65k").is_some());
+        assert!(vcx.debug_bounds("context-usage-row-Tool results").is_none());
+        assert!(vcx.debug_bounds("context-usage-row-bash").is_none());
+        assert!(vcx.debug_bounds("context-usage-row-Tool calls").is_none());
+        assert!(
+            vcx.debug_bounds("context-usage-provider-side-note")
+                .is_none()
+        );
+        assert!(vcx.debug_bounds("context-usage-value-41K / 65K").is_some());
         let percent = vcx.debug_bounds("context-pill-value-63%").unwrap();
         let ring = vcx.debug_bounds("panel-context-ring").unwrap();
         assert_eq!(ring.size, gpui::size(px(13.), px(13.)));
@@ -1399,13 +1453,13 @@ mod tests {
         let chat = vcx
             .debug_bounds("context-usage-segment-Conversation")
             .unwrap();
-        assert!(f32::from(chat.left() - tools.right()).abs() <= 1.);
+        assert!((1. ..=3.).contains(&f32::from(chat.left() - tools.right())));
         let checkpoint = vcx
             .debug_bounds("context-usage-segment-Snapcompact checkpoint")
             .unwrap();
-        assert!(f32::from(checkpoint.left() - chat.right()).abs() <= 1.);
+        assert!((1. ..=3.).contains(&f32::from(checkpoint.left() - chat.right())));
         let occupied_width = f32::from(bar.size.width) * (41. / 65.);
-        assert!((f32::from(checkpoint.right() - bar.left()) - occupied_width).abs() <= 1.);
+        assert!((f32::from(checkpoint.right() - bar.left()) - occupied_width + 2.).abs() <= 1.);
         let marker = vcx.debug_bounds("context-usage-billing-marker").unwrap();
         let marker_offset = f32::from(bar.size.width) * (30. / 65.);
         assert!((f32::from(marker.left() - bar.left()) - marker_offset).abs() <= 1.);
@@ -1421,26 +1475,58 @@ mod tests {
             .unwrap();
         let chat_row = vcx.debug_bounds("context-usage-row-Conversation").unwrap();
         let tools_count = vcx
-            .debug_bounds("context-usage-count-Tool definitions-~11k")
+            .debug_bounds("context-usage-count-Tool definitions-11K")
             .unwrap();
         let chat_count = vcx
-            .debug_bounds("context-usage-count-Conversation-~25k")
+            .debug_bounds("context-usage-count-Conversation-25K")
             .unwrap();
         let checkpoint_count = vcx
-            .debug_bounds("context-usage-count-Snapcompact checkpoint-~8k")
+            .debug_bounds("context-usage-count-Snapcompact checkpoint-8K")
             .unwrap();
         let free_count = vcx
-            .debug_bounds("context-usage-count-Remaining-24k")
+            .debug_bounds("context-usage-count-Remaining-24K")
             .unwrap();
         assert!(tool_row.bottom() <= chat_row.top());
         assert!(tool_row.contains(&tools_count.center()));
         assert!(chat_row.contains(&chat_count.center()));
-        assert_eq!(tools_count.right(), bar.right());
-        assert_eq!(chat_count.right(), bar.right());
-        assert_eq!(checkpoint_count.right(), bar.right());
-        assert_eq!(free_count.right(), bar.right());
+        assert_eq!(tools_count.right(), chat_count.right());
+        assert_eq!(tools_count.right(), checkpoint_count.right());
+        assert_eq!(tools_count.right(), free_count.right());
         assert!(checkpoint_count.top() > chat_count.bottom());
         assert!(free_count.top() > checkpoint_count.bottom());
+        let click_row = |vcx: &mut gpui::VisualTestContext, selector: &'static str| {
+            let row = vcx.debug_bounds(selector).unwrap();
+            vcx.simulate_click(row.center(), gpui::Modifiers::default());
+            vcx.run_until_parked();
+        };
+        click_row(vcx, "context-usage-row-Conversation");
+        assert!(
+            vcx.debug_bounds("context-usage-segment-Conversation")
+                .is_none()
+        );
+        let results = vcx
+            .debug_bounds("context-usage-segment-Tool results")
+            .unwrap();
+        let calls = vcx
+            .debug_bounds("context-usage-segment-Tool calls")
+            .unwrap();
+        assert_eq!(results.left(), chat.left());
+        assert!((f32::from(calls.right() - chat.right())).abs() <= 1.);
+        assert!(
+            vcx.debug_bounds("context-usage-count-Tool results-20K")
+                .is_some()
+        );
+        assert!(vcx.debug_bounds("context-usage-row-bash").is_none());
+        click_row(vcx, "context-usage-row-Tool results");
+        let bash = vcx.debug_bounds("context-usage-segment-bash").unwrap();
+        assert!(bash.size.width < results.size.width);
+        assert!(vcx.debug_bounds("context-usage-count-bash-12K").is_some());
+        click_row(vcx, "context-usage-row-Conversation");
+        assert!(vcx.debug_bounds("context-usage-row-bash").is_none());
+        assert_eq!(
+            vcx.debug_bounds("context-usage-segment-Conversation"),
+            Some(chat)
+        );
         assert_eq!(
             panel.read_with(vcx, |panel, _| panel.items.len()),
             item_count
@@ -1661,7 +1747,7 @@ mod tests {
         };
         reply.try_send(inspection(10_000)).unwrap();
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("context-usage-value-10k / 65k").is_some());
+        assert!(vcx.debug_bounds("context-usage-value-10K / 65K").is_some());
         let compact = vcx.debug_bounds("context-usage-compact").unwrap();
         vcx.simulate_click(compact.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
@@ -1694,7 +1780,7 @@ mod tests {
         };
         reply.try_send(inspection(12_000)).unwrap();
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("context-usage-value-12k / 65k").is_some());
+        assert!(vcx.debug_bounds("context-usage-value-12K / 65K").is_some());
         assert!(vcx.debug_bounds("context-usage-result").is_some());
         let input = vcx.debug_bounds("prompt-input").unwrap();
         vcx.simulate_click(input.center(), gpui::Modifiers::default());

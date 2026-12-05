@@ -274,6 +274,13 @@ mod tests {
             vcx.debug_bounds("tool-elapsed").unwrap().size.height,
             clock.size.height
         );
+        let tokens = vcx.debug_bounds("tool-output-size").unwrap();
+        let duration = vcx.debug_bounds("tool-duration").unwrap();
+        let time = vcx.debug_bounds("tool-wall-clock").unwrap();
+        let summary = vcx.debug_bounds("tool-summary").unwrap();
+        assert!(summary.right() <= tokens.left());
+        assert!(tokens.right() < duration.left());
+        assert!(duration.right() < time.left());
         assert_eq!(
             vcx.debug_bounds("tool-header").unwrap().size.height,
             header.size.height

@@ -1,5 +1,6 @@
 //! One-line summaries of tool calls and how long they took.
 use super::*;
+use jcode_sdk::api::{CodemodeCallStatus, CodemodeSummary};
 
 /// The human-readable intent of a tool call, with a useful argument fallback.
 #[cfg(test)]
@@ -143,6 +144,66 @@ pub(super) fn history_tool_times(messages: &[jcode_sdk::HistoryMessage]) -> Hist
         .collect()
 }
 
+impl Panel {
+    pub(super) fn tool_clock(
+        &self,
+        _index: usize,
+        call_id: &str,
+        finished: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        self.tool_clock_with_fallback(call_id, finished, None, cx)
+    }
+
+    pub(super) fn tool_clock_with_fallback(
+        &self,
+        call_id: &str,
+        finished: bool,
+        fallback_duration: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let time = self
+            .tool_wall_times
+            .get(call_id)
+            .and_then(|(start, finish)| start.or(*finish))
+            .and_then(tool_clock_label);
+        let elapsed = if finished {
+            self.tool_durations
+                .get(call_id)
+                .map(|duration| format_tool_elapsed(*duration))
+                .or(fallback_duration)
+                .map(IntoElement::into_any_element)
+        } else {
+            self.tool_started.get(call_id).map(|&since| {
+                self.running_tool_tickers
+                    .borrow_mut()
+                    .get(
+                        &format!("clock:{call_id}"),
+                        crate::pulse_text::Kind::Elapsed {
+                            since,
+                            format: format_tool_elapsed,
+                        },
+                        cx,
+                    )
+                    .into_any_element()
+            })
+        };
+        if elapsed.is_none() && time.is_none() {
+            return None;
+        }
+        Some(
+            compact_clock()
+                .gap_2()
+                .children(
+                    elapsed
+                        .map(|value| div().debug_selector(|| "tool-duration".into()).child(value)),
+                )
+                .children(time.map(tool_wall_clock))
+                .into_any_element(),
+        )
+    }
+}
+
 pub(super) fn compact_clock() -> gpui::Div {
     div()
         .debug_selector(|| "tool-elapsed".into())
@@ -152,6 +213,13 @@ pub(super) fn compact_clock() -> gpui::Div {
         .whitespace_nowrap()
         .text_size(px(11.0))
         .text_color(Theme::global().TEXT_FAINT)
+}
+
+pub(super) fn tool_wall_clock(label: String) -> gpui::Div {
+    div()
+        .debug_selector(|| "tool-wall-clock".into())
+        .text_color(Theme::global().TEXT_DIM)
+        .child(label)
 }
 
 pub(super) fn tool_clock_label(ms: i64) -> Option<String> {
@@ -203,16 +271,72 @@ mod tests {
     }
 }
 
-pub(super) fn tool_bg_status(name: &str, output: &str) -> Option<String> {
-    if name != "bg" {
-        return None;
+pub(super) fn tool_row_status(
+    name: &str,
+    done: bool,
+    error: Option<&str>,
+    output: &str,
+    codemode: Option<&CodemodeSummary>,
+    receipt_status: Option<crate::tool_icon::Status>,
+) -> crate::tool_icon::Status {
+    use crate::tool_icon::Status;
+    if matches!(
+        error,
+        Some("Cancelled by user" | "Response stopped before the tool result was received.")
+    ) || codemode.is_some_and(|summary| {
+        !summary.calls.is_empty()
+            && summary
+                .calls
+                .iter()
+                .all(|call| call.status == CodemodeCallStatus::Interrupted)
+    }) {
+        return Status::Cancelled;
     }
-    output
-        .lines()
-        .find_map(|line| line.strip_prefix("Status: "))
-        .map(str::trim)
-        .filter(|status| !status.is_empty())
-        .map(str::to_owned)
+    if error.is_some()
+        || (classify::is_codemode(name) && classify::wrapper_failed(codemode, None, output))
+    {
+        return Status::Failed;
+    }
+    if name == "bg"
+        && let Some(result) = tool_output::background_output(name, output)
+    {
+        if result.fields.iter().any(|line| {
+            matches!(
+                line.as_str(),
+                "Error: Cancelled by user" | "Status: interrupted" | "Status: superseded"
+            )
+        }) {
+            return Status::Cancelled;
+        }
+        if result.exit_code.is_some_and(|code| code != 0)
+            || result.fields.iter().any(|line| line == "Status: failed")
+        {
+            return Status::Failed;
+        }
+    }
+    if tool_output::bash_exit_code(name, output).is_some_and(|code| code != 0) {
+        return Status::Failed;
+    }
+    receipt_status.unwrap_or(if done {
+        Status::Succeeded
+    } else {
+        Status::Running
+    })
+}
+
+pub(super) fn compact_tool_metadata(
+    tokens: Option<gpui::AnyElement>,
+    clock: Option<gpui::AnyElement>,
+) -> Option<gpui::Div> {
+    (tokens.is_some() || clock.is_some()).then(|| {
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_2()
+            .children(tokens)
+            .children(clock)
+    })
 }
 
 /// Keep a block short from the top, noting how much was hidden.
