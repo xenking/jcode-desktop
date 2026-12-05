@@ -5,13 +5,87 @@
 //! 2. a collapsed divider is one rule line and a click reveals the summary;
 //! 3. the running divider is replaced by the completed one, never stacked.
 
-use super::super::{ApiEvent, Item};
+use super::super::{ApiEvent, Item, Panel};
 use super::{CompactionRow, CompactionState};
 
 const DIVIDER_BODY: &str = "compacted · snapcompact · 180k→26k · 12s\n\n\
 trigger: reactive\n\
 messages summarized: 84\n\
 The user asked for a compaction divider.";
+
+#[gpui::test]
+fn wake_rows_replay_from_typed_roles_and_expand_the_actual_input(cx: &mut gpui::TestAppContext) {
+    use jcode_session_types::{WakeKind, WakeKinds};
+    let kinds = [
+        WakeKind::AwaitPending,
+        WakeKind::TodoReminder,
+        WakeKind::BackgroundElapsed,
+        WakeKind::BackgroundStalled,
+        WakeKind::AwaitResolved,
+        WakeKind::BackgroundFinished,
+        WakeKind::Scheduled,
+        WakeKind::WorkerReported,
+        WakeKind::DecisionAnswered,
+        WakeKind::WorkerStalled,
+        WakeKind::TodoContinuation,
+    ];
+    let (panel, vcx) = cx.add_window_view(|_, cx| {
+        Panel::new(
+            "wake-replay".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
+    });
+    panel.update(vcx, |panel, cx| {
+        let body = "A payload with no identifying prefix.\n\nThe full model input.";
+        let messages = kinds
+            .into_iter()
+            .map(|kind| jcode_sdk::HistoryMessage {
+                role: WakeKinds::from(kind).display_role(),
+                content: body.into(),
+                timestamp_ms: Some(1_794_720_074_000),
+                attachments: Vec::new(),
+                response_stats: None,
+                tool: None,
+                ask: None,
+            })
+            .collect();
+        panel.load_history(messages, vec![], cx);
+        let actual = panel
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Wake(row) => {
+                    assert!(row.time.is_some());
+                    assert_eq!(row.divider.detail(), Some(body));
+                    Some(row.kinds)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(actual, kinds.map(WakeKinds::from));
+
+        let live = serde_json::from_value(serde_json::json!({
+            "ev": "soft_interrupt_injected",
+            "session_id": "wake-replay",
+            "point": "context",
+            "content": body,
+            "display_role": WakeKinds::from(WakeKind::AwaitResolved).display_role(),
+            "client_ids": [],
+        }))
+        .unwrap();
+        panel.apply(&live, cx);
+        let Some(Item::Wake(row)) = panel.items.last_mut() else {
+            panic!("live wake missing")
+        };
+        assert_eq!(row.kinds, WakeKind::AwaitResolved.into());
+        assert_eq!(row.divider.detail(), Some(body));
+        assert!(row.divider.toggle(false));
+        assert!(row.divider.state.is_expanded(false));
+    });
+}
 
 fn compaction_rows(items: &[Item]) -> Vec<CompactionRow> {
     items

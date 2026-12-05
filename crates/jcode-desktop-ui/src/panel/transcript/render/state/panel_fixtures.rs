@@ -95,6 +95,9 @@ pub(super) fn demo_tool_times(fixture: Option<&str>) -> DemoToolTimes {
 /// real session through each case.
 pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
     let fixture = fixture.map(str::to_owned);
+    if crate::harness::screenshot_mode() && fixture.as_deref() == Some("wake-rows") {
+        return compaction::wake_fixture();
+    }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("clean-chat") {
         return clean_chat::screenshot_fixture();
     }

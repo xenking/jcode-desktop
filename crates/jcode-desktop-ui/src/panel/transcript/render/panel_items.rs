@@ -294,6 +294,7 @@ pub enum Item {
     /// `auto-recalled N memories` that expands to what was recalled. Live and
     /// reloaded rows share the body the daemon stores, so they cannot drift.
     Memory(compaction::CompactionRow),
+    Wake(compaction::WakeRow),
     /// Daemon-reported KV (prompt) cache miss for a provider request.
     CacheMiss(cache_miss::CacheMissNotice),
     /// A decision an attached client (not the agent) asked in this session,

@@ -16,6 +16,7 @@ pub(super) enum Divider {
     Compaction,
     /// `─── auto-recalled 3 memories ───`
     Memory,
+    Wake,
 }
 
 impl Divider {
@@ -23,6 +24,7 @@ impl Divider {
         match self {
             Self::Compaction => "compaction-divider",
             Self::Memory => "memory-divider",
+            Self::Wake => "wake-divider",
         }
     }
 
@@ -30,8 +32,14 @@ impl Divider {
         match self {
             Self::Compaction => format!("{index}-compaction-detail"),
             Self::Memory => format!("{index}-memory-detail"),
+            Self::Wake => format!("{index}-wake-detail"),
         }
     }
+}
+
+struct DividerLine<'a> {
+    kind: Divider,
+    time: Option<&'a str>,
 }
 
 impl super::Panel {
@@ -43,7 +51,17 @@ impl super::Panel {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        self.render_transcript_divider(index, row, Divider::Compaction, false, window, cx)
+        self.render_transcript_divider(
+            index,
+            row,
+            DividerLine {
+                kind: Divider::Compaction,
+                time: None,
+            },
+            false,
+            window,
+            cx,
+        )
     }
 
     /// One memory-injection row: the same rule, labelled with what was recalled.
@@ -55,25 +73,56 @@ impl super::Panel {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        self.render_transcript_divider(index, row, Divider::Memory, screenshot_mode, window, cx)
+        self.render_transcript_divider(
+            index,
+            row,
+            DividerLine {
+                kind: Divider::Memory,
+                time: None,
+            },
+            screenshot_mode,
+            window,
+            cx,
+        )
+    }
+
+    pub(super) fn render_wake_divider(
+        &self,
+        index: usize,
+        row: &super::compaction::WakeRow,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        self.render_transcript_divider(
+            index,
+            &row.divider,
+            DividerLine {
+                kind: Divider::Wake,
+                time: row.time.as_deref(),
+            },
+            false,
+            window,
+            cx,
+        )
     }
 
     fn render_transcript_divider(
         &self,
         index: usize,
         row: &CompactionRow,
-        kind: Divider,
+        line: DividerLine<'_>,
         screenshot_mode: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let DividerLine { kind, time } = line;
         let theme = Theme::global();
         let running = row.state.is_running();
         let expanded = row.state.is_expanded(screenshot_mode);
         let tone = match kind {
             Divider::Memory => theme.LINK,
             Divider::Compaction if running => theme.WARN,
-            Divider::Compaction => theme.TEXT_DIM,
+            Divider::Compaction | Divider::Wake => theme.TEXT_DIM,
         };
         let rule = div().flex_1().h(px(1.)).bg(theme.PANEL_BORDER);
 
@@ -94,12 +143,24 @@ impl super::Panel {
             .child(rule)
             .child(
                 div()
-                    .flex_none()
+                    .when(kind == Divider::Wake, |label| {
+                        label.min_w_0().max_w_full().whitespace_nowrap().truncate()
+                    })
+                    .when(kind != Divider::Wake, |label| label.flex_none())
                     .text_size(px(11.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(tone)
                     .child(label),
-            );
+            )
+            .when_some(time, |line, time| {
+                line.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(10.))
+                        .text_color(tone)
+                        .child(time.to_owned()),
+                )
+            });
         if row.has_detail() {
             line = line.child(
                 div()
@@ -157,6 +218,12 @@ impl super::Panel {
         // `items` derefs mutably, which bumps the transcript revision, so the
         // cached transcript documents are rebuilt after a toggle.
         let row = match kind {
+            Divider::Wake => {
+                let Some(Item::Wake(row)) = self.items.get_mut(index) else {
+                    return false;
+                };
+                &mut row.divider
+            }
             Divider::Compaction => {
                 let Some(Item::Compaction(row)) = self.items.get_mut(index) else {
                     return false;

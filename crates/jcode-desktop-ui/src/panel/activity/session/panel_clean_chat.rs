@@ -22,6 +22,7 @@ pub(super) fn conversation_item(item: &Item) -> bool {
         | Item::ProviderGuardrailRetry { .. }
         | Item::Compaction(_)
         | Item::Memory(_)
+        | Item::Wake(_)
         | Item::CacheMiss(_) => false,
         Item::SwarmWorkerNotice(_) | Item::ClientDecision(_) => true,
     }

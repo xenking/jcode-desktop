@@ -906,8 +906,17 @@ impl Panel {
                         .push(Item::Error(ErrorRow::runtime(*code, message.clone())));
                 }
             }
-            ApiEvent::SoftInterruptInjected { .. } => {
+            ApiEvent::SoftInterruptInjected {
+                content,
+                display_role,
+                ..
+            } => {
                 self.settle_assistant_output(AssistantOutputPhase::Update);
+                if let Some(row) = display_role.as_deref().and_then(|role| {
+                    compaction::WakeRow::new(role, content.as_deref()?, response_stats::now_ms())
+                }) {
+                    self.items.push(Item::Wake(row));
+                }
             }
             _ => {}
         }

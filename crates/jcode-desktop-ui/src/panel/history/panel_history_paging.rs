@@ -103,6 +103,9 @@ impl HistoryPaging {
                         left.content == right.content
                     }
                     (Item::Memory(left), Item::Memory(right)) => left.content == right.content,
+                    (Item::Wake(left), Item::Wake(right)) => {
+                        left.kinds == right.kinds && left.divider.detail() == right.divider.detail()
+                    }
                     _ => left == right,
                 })
         })
