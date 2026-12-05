@@ -306,6 +306,8 @@ class Instance:
             self.side_question_desktop_env = env
         if self.manifest["fixture"] == "open-decision":
             self.open_decision_desktop_env = env
+        if self.manifest["fixture"] == "background-jobs":
+            self.background_jobs_desktop_env = env
         if self.manifest.get("queued"):
             env["JCODE_DESKTOP_SCREENSHOT_QUEUED"] = str(self.manifest["queued"])
         if self.manifest.get("queue_edit"):
@@ -448,6 +450,10 @@ class Instance:
             return self.swarm_journey(name)
         if name == "compaction":
             return self.compaction_journey()
+        if name == "wake-rows":
+            return self.wake_rows_journey()
+        if name == "wake-restore":
+            return self.wake_restore_journey()
         if name == "tab-statuses":
             return self.tab_status_journey()
         if name == "mode-picker":
@@ -1246,6 +1252,100 @@ class Instance:
         save(self.run / "compaction-proof.json", proof)
         return proof
 
+    def wake_rows_journey(self):
+        if self.manifest["fixture"] != "wake-rows":
+            raise RuntimeError("journey requires the wake-rows fixture")
+        before = self.drive("state")
+        items = before["panel"]["loaded_transcript_items"]
+        wakes = [(index, row["Wake"]) for index, row in enumerate(items) if "Wake" in row]
+        if len(wakes) != 6 or any(row["divider"]["state"] != "Collapsed" for _, row in wakes):
+            raise RuntimeError(f"the fixture must start with six collapsed wake rows: {wakes}")
+        collapsed = self.screenshot("wake-rows-before.png")
+        index, row = wakes[1]
+        self.drive("click", {"selector": f"wake-divider:{index}"})
+        after = self.drive("state")
+        rows = after["panel"]["loaded_transcript_items"]
+        expanded = rows[index]["Wake"]
+        if (expanded["divider"]["state"] != "Expanded"
+                or expanded["divider"]["content"] != row["divider"]["content"]
+                or [rows[other]["Wake"]["divider"]["state"] for other, _ in wakes if other != index] != ["Collapsed"] * 5):
+            raise RuntimeError(f"clicking one wake row did not expand only that row: {expanded}")
+        opened = self.screenshot("wake-rows-expanded.png")
+        if opened["sha256"] == collapsed["sha256"]:
+            raise RuntimeError("expanding a wake row produced no screenshot change")
+        footer = next(index for index, row in enumerate(rows) if "ResponseStats" in row)
+        self.drive("click", {"selector": f"hover:response-time:{footer}"})
+        time.sleep(1.5)
+        tooltip = self.screenshot("wake-rows-tooltip.png")
+        if tooltip["sha256"] == opened["sha256"]:
+            raise RuntimeError("hovering the reply time showed no tooltip")
+        save(self.run / "wake-rows-before.json", before)
+        save(self.run / "wake-rows-after.json", after)
+        proof = {"journey": "wake-rows", "passed": True, "expanded_index": index,
+                 "expanded_row": expanded, "footer_index": footer,
+                 "screenshots": [collapsed, opened, tooltip], "scope": "native UI on offline fixture"}
+        save(self.run / "wake-rows-proof.json", proof)
+        return proof
+
+    def wake_restore_journey(self):
+        """A live automatic wake row survives a daemon, bridge and Desktop restart."""
+        if self.manifest["fixture"] != "background-jobs":
+            raise RuntimeError("journey requires the background-jobs fixture")
+        session = self.target["session_id"]
+
+        def panel():
+            return self.drive("state")["panel"]
+
+        def wake_rows(state):
+            return [(row["Wake"]["kinds"], row["Wake"]["divider"]["content"], row["Wake"]["time"])
+                    for row in state["loaded_transcript_items"] if "Wake" in row]
+
+        def wake_reply_footer(state):
+            """Arrival time of the reply the first wake row started, to the second."""
+            rows = state["loaded_transcript_items"]
+            start = next(index for index, row in enumerate(rows) if "Wake" in row)
+            at_ms = next(row["ResponseStats"]["at_ms"] for row in rows[start:] if "ResponseStats" in row)
+            return at_ms, time.strftime("%H:%M:%S", time.localtime(at_ms / 1000))
+
+        self.runtime_debug("message", "[e2e:reload-bg:desktop] verify-bg-success", "--session", session, "--wait")
+        (self.profile / "desktop.progress").touch()
+        (self.profile / "desktop.release").touch()
+
+        def woken():
+            state = panel()
+            return state if wake_rows(state) and state["status"] == "idle" else None
+
+        live = self.runtime_wait(woken, "live background-finished wake row")
+        save(self.run / "wake-restore-live.json", live)
+        live_frame = self.screenshot("wake-restore-live.png")
+        self.runtime_stop(self.process)
+        self.runtime_stop(self.api_bridge)
+        self.runtime_stop(self.daemon)
+        self.api_socket.unlink(missing_ok=True)
+        self.legacy_socket.unlink(missing_ok=True)
+        self.start_background_daemon()
+        self.start_desktop(self.background_jobs_desktop_env, [], suffix="-restored")
+
+        def restored_rows():
+            state = panel()
+            return state if len(wake_rows(state)) == len(wake_rows(live)) else None
+
+        restored = self.runtime_wait(restored_rows, "wake rows restored from history")
+        save(self.run / "wake-restore-restored.json", restored)
+        restored_frame = self.screenshot("wake-restore-restored.png")
+        proof = {"journey": "wake-restore", "live_wakes": wake_rows(live), "restored_wakes": wake_rows(restored),
+                 "live_reply_time": wake_reply_footer(live), "restored_reply_time": wake_reply_footer(restored),
+                 "screenshots": [live_frame, restored_frame],
+                 "scope": "hidden native UI, private daemon and bridge restarted, Desktop restarted"}
+        # The live footer is stamped on arrival, the restored one from the stored
+        # message, so they agree to the displayed second, not the millisecond.
+        proof["passed"] = (proof["live_wakes"] == proof["restored_wakes"]
+                           and proof["live_reply_time"][1] == proof["restored_reply_time"][1])
+        save(self.run / "wake-restore-proof.json", proof)
+        if not proof["passed"]:
+            raise RuntimeError(f"restored wake rows or reply times differ: {proof}")
+        return proof
+
     def start_background_runtime(self, env):
         self.runtime_env = {**env, "JCODE_TEST_SESSION": "1"}
         runtime = self.runtime_env
@@ -1893,7 +1993,7 @@ def main():
         if command == "launch":
             child.add_argument("--theme", choices=("neutral-dark", "neutral-light"),
                                help="override the theme in this private profile")
-            child.add_argument("--fixture", choices=("all", "empty", "expandable", "memory", "rollout-admission", "reasoning", *ASK_FIXTURES, "routing-panel", "routing-panel-alert", "errors", "decision", "decision-legacy", "swarm-worktree", "swarm-nested", "image-prompt", "gallery-preload", "gallery-navigation", "compaction", "context-usage", "tool-cards", "tool-cards-details", "tool-rows", "orb-todos", "tabbar", "tab-statuses", "sidebar-todos", "sidebar-catalog", "mode-picker", "transcript-scroll", "draft-session", "background-tasks", "background-jobs", "active-work", "active-work-overflow", "open-decision", "swarm-dm", "side-question-history", "cache-card", "resume-preview", "voice-rt", "openrig", "openrig-live", "openrig-live-split", "files-panel"), default="expandable")
+            child.add_argument("--fixture", choices=("all", "empty", "expandable", "memory", "rollout-admission", "reasoning", *ASK_FIXTURES, "routing-panel", "routing-panel-alert", "errors", "decision", "decision-legacy", "swarm-worktree", "swarm-nested", "image-prompt", "gallery-preload", "gallery-navigation", "compaction", "wake-rows", "context-usage", "tool-cards", "tool-cards-details", "tool-rows", "orb-todos", "tabbar", "tab-statuses", "sidebar-todos", "sidebar-catalog", "mode-picker", "transcript-scroll", "draft-session", "background-tasks", "background-jobs", "active-work", "active-work-overflow", "open-decision", "swarm-dm", "side-question-history", "cache-card", "resume-preview", "voice-rt", "openrig", "openrig-live", "openrig-live-split", "files-panel"), default="expandable")
             child.add_argument("--fullscreen-layout", action="store_true",
                                help="render the tabbar fixture without traffic-light insets, without entering a macOS Space")
             child.add_argument("--no-sidebar", action="store_true",
@@ -1911,7 +2011,7 @@ def main():
             child.add_argument("--lifetime", type=int, choices=range(30, 3601), default=900, metavar="30..3600")
         elif command == "drive":
             group = child.add_mutually_exclusive_group(required=True)
-            group.add_argument("--journey", choices=("routing-quota", "tools", "background-tasks", "background-jobs", "open-decision", "composer", "composer-arrows", "composer-advanced", "composer-footer", "search", "compaction", "tab-statuses", "mode-picker", "transcript-scroll", "draft-session", "side-question", "side-question-history", "resume-preview", "swarm-dm", *SWARM_JOURNEYS))
+            group.add_argument("--journey", choices=("routing-quota", "tools", "background-tasks", "background-jobs", "open-decision", "composer", "composer-arrows", "composer-advanced", "composer-footer", "search", "compaction", "wake-rows", "wake-restore", "tab-statuses", "mode-picker", "transcript-scroll", "draft-session", "side-question", "side-question-history", "resume-preview", "swarm-dm", *SWARM_JOURNEYS))
             group.add_argument("--action", choices=ACTIONS)
             child.add_argument("--params", default="{}", help="JSON action parameters, routing is supplied by helper")
             child.add_argument("--session", help="another already-open private session ID")

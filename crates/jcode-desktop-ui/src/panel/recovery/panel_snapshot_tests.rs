@@ -174,16 +174,21 @@ fn reconnect_history_waits_for_idle_and_never_duplicates_buffered_delta(
             cx,
         );
         idle(panel, cx);
-        assert_eq!(panel.items.len(), 2);
+        assert_eq!(panel.items.len(), 3);
         assert_eq!(panel.items[0], Item::User("question".into()));
         assert_eq!(panel.items[1].assistant_text(), Some("partial"));
+        assert!(matches!(panel.items[2], Item::ResponseStats(_)));
         panel.load_history(
             history(&[("user", "question"), ("assistant", "partial")]),
             vec![],
             cx,
         );
         idle(panel, cx);
-        assert_eq!(panel.items.len(), 2);
+        assert_eq!(
+            panel.items.len(),
+            3,
+            "history must not duplicate text or its time footer"
+        );
     });
 }
 
@@ -215,6 +220,7 @@ fn reconnect_recovery_respects_user_boundary_and_hydrates_newer_turns(
             panel.items[3],
             Item::Assistant("same prefix extended".into())
         );
+        panel.streaming_text = "latest".into();
         panel.load_history(
             history(&[
                 ("user", "old"),
@@ -231,12 +237,343 @@ fn reconnect_recovery_respects_user_boundary_and_hydrates_newer_turns(
             panel.items.last(),
             Some(&Item::User("while suspended".into()))
         );
+        assert_eq!(panel.streaming_text, "latest");
         idle(panel, cx);
         assert_eq!(panel.items.len(), 6);
         assert_eq!(
             panel.items.last(),
             Some(&Item::Assistant("latest answer".into()))
         );
+    });
+}
+
+fn wake(content: &str, at: i64) -> jcode_sdk::HistoryMessage {
+    jcode_sdk::HistoryMessage {
+        role: jcode_session_types::WakeKinds::from(
+            jcode_session_types::WakeKind::BackgroundFinished,
+        )
+        .display_role(),
+        content: content.into(),
+        timestamp_ms: Some(at),
+        ..history(&[("user", "")]).remove(0)
+    }
+}
+
+#[gpui::test]
+fn reconnect_restores_wakes_missed_while_away_once_and_in_order(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = setup(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.history_loaded = true;
+        *panel.items = vec![
+            Item::User("question".into()),
+            Item::Assistant("answer".into()),
+        ];
+        let mut stored = history(&[("user", "question"), ("assistant", "answer")]);
+        stored.push(wake("Build · exit 0", 1_000));
+        stored.extend(history(&[("assistant", "woken reply")]));
+        for _ in 0..2 {
+            panel.load_history(stored.clone(), vec![], cx);
+            idle(panel, cx);
+        }
+        let shape: Vec<_> = panel
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Wake(row) => Some(row.divider.detail().unwrap_or_default().to_string()),
+                item => item.assistant_text().map(str::to_string),
+            })
+            .collect();
+        assert_eq!(shape, ["answer", "Build · exit 0", "woken reply"]);
+
+        // A missed wake and its reply before newer prompts keep history order.
+        stored.push(wake("Tests · exit 0", 2_000));
+        stored.extend(history(&[
+            ("assistant", "tests reply"),
+            ("user", "while away"),
+            ("assistant", "latest"),
+        ]));
+        panel.load_history(stored, vec![], cx);
+        idle(panel, cx);
+        let order: Vec<_> = panel
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Wake(row) => row.divider.detail().map(str::to_string),
+                Item::User(text) => Some(text.as_str().to_string()),
+                item => item.assistant_text().map(str::to_string),
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                "question",
+                "answer",
+                "Build · exit 0",
+                "woken reply",
+                "Tests · exit 0",
+                "tests reply",
+                "while away",
+                "latest"
+            ]
+        );
+    });
+}
+
+#[gpui::test]
+fn reconnect_restores_a_missed_wake_before_buffered_reply(cx: &mut gpui::TestAppContext) {
+    for (before_history, after_history, reply, committed) in [
+        ("Done", "", "Done", true),
+        ("Done again", "", "Done again", true),
+        ("Done again", "", "Done again", false),
+        ("Do", "ne again", "Done again", false),
+    ] {
+        let (panel, vcx) = setup(cx);
+        panel.update(vcx, |panel, cx| {
+            panel.history_loaded = true;
+            *panel.items = vec![
+                Item::User("question".into()),
+                Item::Assistant("Done".into()),
+            ];
+            panel.connection_lost("stream closed", cx);
+            let delta = |text: &str| ApiEvent::TextDelta {
+                session_id: "reload-test".into(),
+                message_id: Some("wake-reply".into()),
+                text: text.into(),
+            };
+            panel.apply(&delta(before_history), cx);
+            if committed {
+                panel.apply(
+                    &ApiEvent::TextDone {
+                        session_id: "reload-test".into(),
+                        message_id: Some("wake-reply".into()),
+                    },
+                    cx,
+                );
+            }
+
+            let mut stored = history(&[("user", "question"), ("assistant", "Done")]);
+            stored.push(wake("Build · exit 0", 1_000));
+            stored.extend(history(&[("assistant", reply)]));
+            panel.load_history(stored, vec![], cx);
+            if !after_history.is_empty() {
+                panel.apply(&delta(after_history), cx);
+            }
+            idle(panel, cx);
+            let order: Vec<_> = panel
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Wake(row) => row.divider.detail().map(str::to_string),
+                    item => item.assistant_text().map(str::to_string),
+                })
+                .collect();
+            assert_eq!(order, ["Done", "Build · exit 0", reply]);
+        });
+    }
+}
+
+#[gpui::test]
+fn reconnect_settles_a_buffered_reply_before_the_next_turn(cx: &mut gpui::TestAppContext) {
+    for (live, boundary) in [
+        (false, history(&[("user", "next")]).remove(0)),
+        (false, wake("next", 1_000)),
+        (true, wake("next", 1_000)),
+    ] {
+        let (panel, vcx) = setup(cx);
+        panel.update(vcx, |panel, cx| {
+            panel.history_loaded = true;
+            *panel.items = vec![Item::User("question".into())];
+            let delta = |id: &str, text: &str| ApiEvent::TextDelta {
+                session_id: "reload-test".into(),
+                message_id: Some(id.into()),
+                text: text.into(),
+            };
+            panel.apply(&delta("earlier", "First"), cx);
+            panel.connection_lost("stream closed", cx);
+            if live {
+                panel.apply(&delta("later", "Second"), cx);
+            }
+            let mut stored = history(&[("user", "question"), ("assistant", "First answer")]);
+            stored.push(boundary);
+            stored.extend(history(&[("assistant", "Second answer")]));
+            panel.load_history(stored, vec![], cx);
+            idle(panel, cx);
+            assert_eq!(
+                transcript_order(&panel.items),
+                ["question", "First answer", "next", "Second answer"]
+            );
+        });
+    }
+}
+
+#[gpui::test]
+fn reconnect_restores_missed_turns_before_a_wake_seen_live(cx: &mut gpui::TestAppContext) {
+    let mut user = history(&[("user", "A")]).remove(0);
+    user.timestamp_ms = Some(1_000);
+    for live_a in [true, false] {
+        for boundary in [user.clone(), wake("A", 1_000)] {
+            assert_missed_turn_before_live_wake(cx, boundary, live_a);
+        }
+    }
+}
+
+fn assert_missed_turn_before_live_wake(
+    cx: &mut gpui::TestAppContext,
+    missed: jcode_sdk::HistoryMessage,
+    live_a: bool,
+) {
+    let (panel, vcx) = setup(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.history_loaded = true;
+        *panel.items = vec![
+            Item::User("question".into()),
+            Item::Assistant("answer".into()),
+        ];
+        panel.connection_lost("stream closed", cx);
+        if live_a {
+            panel.apply(
+                &ApiEvent::TextDelta {
+                    session_id: "reload-test".into(),
+                    message_id: Some("reply-a".into()),
+                    text: "A reply".into(),
+                },
+                cx,
+            );
+            panel.apply(
+                &ApiEvent::TextDone {
+                    session_id: "reload-test".into(),
+                    message_id: Some("reply-a".into()),
+                },
+                cx,
+            );
+            panel.apply(
+                &ApiEvent::TurnDone {
+                    session_id: "reload-test".into(),
+                    pending_soft_interrupts: None,
+                },
+                cx,
+            );
+        }
+        let live_wake = wake("B", 2_000);
+        panel.apply(
+            &ApiEvent::SoftInterruptInjected {
+                session_id: "reload-test".into(),
+                point: "turn_start".into(),
+                content: Some(live_wake.content.clone()),
+                display_role: Some(live_wake.role.clone()),
+                timestamp_ms: live_wake.timestamp_ms,
+                client_ids: vec![],
+                tools_skipped: None,
+            },
+            cx,
+        );
+        panel.apply(
+            &ApiEvent::TextDelta {
+                session_id: "reload-test".into(),
+                message_id: Some("reply-b".into()),
+                text: "B reply".into(),
+            },
+            cx,
+        );
+        panel.apply(
+            &ApiEvent::TextDone {
+                session_id: "reload-test".into(),
+                message_id: Some("reply-b".into()),
+            },
+            cx,
+        );
+        let mut stored = history(&[("user", "question"), ("assistant", "answer")]);
+        stored.push(missed);
+        stored.extend(history(&[
+            ("assistant", "A update"),
+            ("assistant", "A reply"),
+        ]));
+        stored.last_mut().unwrap().timestamp_ms = Some(1_500);
+        stored.push(live_wake);
+        stored.extend(history(&[("assistant", "B reply")]));
+        for _ in 0..2 {
+            panel.load_history(stored.clone(), vec![], cx);
+            idle(panel, cx);
+            assert_eq!(
+                transcript_order(&panel.items),
+                [
+                    "question", "answer", "A", "A update", "A reply", "B", "B reply"
+                ]
+            );
+            let footers = panel
+                .items
+                .iter()
+                .take_while(
+                    |item| !matches!(item, Item::Wake(row) if row.divider.detail() == Some("B")),
+                )
+                .filter_map(|item| match item {
+                    Item::ResponseStats(stats) => Some(stats.at_ms),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(footers, [Some(1_500)]);
+        }
+    });
+}
+
+#[gpui::test]
+fn reload_before_history_restores_wakes_before_a_local_prompt(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = setup(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.history_loaded = false;
+        *panel.items = vec![Item::User("next".into())];
+        panel.restore_transcript(panel.transcript_snapshot());
+        let mut stored = history(&[("user", "question"), ("assistant", "First answer")]);
+        stored.push(wake("Build · exit 0", 1_000));
+        stored.extend(history(&[("assistant", "Wake answer"), ("user", "next")]));
+        panel.load_history(stored, vec![], cx);
+        assert_eq!(
+            transcript_order(&panel.items),
+            [
+                "question",
+                "First answer",
+                "Build · exit 0",
+                "Wake answer",
+                "next"
+            ]
+        );
+    });
+}
+
+fn transcript_order(items: &[Item]) -> Vec<&str> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            Item::User(text) => Some(text.as_str()),
+            Item::Wake(row) => row.divider.detail(),
+            item => item.assistant_text(),
+        })
+        .collect()
+}
+
+#[gpui::test]
+fn a_wake_reply_that_repeats_the_previous_reply_stays_its_own_row(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = setup(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.history_loaded = true;
+        *panel.items = vec![
+            Item::User("question".into()),
+            Item::Assistant("Done".into()),
+        ];
+        let mut stored = history(&[("user", "question"), ("assistant", "Done")]);
+        stored.push(wake("Build · exit 0", 1_000));
+        stored.extend(history(&[("assistant", "Done again")]));
+        panel.load_history(stored, vec![], cx);
+        idle(panel, cx);
+        let order: Vec<_> = panel
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Wake(row) => row.divider.detail().map(str::to_string),
+                item => item.assistant_text().map(str::to_string),
+            })
+            .collect();
+        assert_eq!(order, ["Done", "Build · exit 0", "Done again"]);
     });
 }
 

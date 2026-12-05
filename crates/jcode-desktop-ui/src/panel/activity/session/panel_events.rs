@@ -906,8 +906,19 @@ impl Panel {
                         .push(Item::Error(ErrorRow::runtime(*code, message.clone())));
                 }
             }
-            ApiEvent::SoftInterruptInjected { .. } => {
+            ApiEvent::SoftInterruptInjected {
+                content,
+                display_role,
+                timestamp_ms,
+                ..
+            } => {
                 self.settle_assistant_output(AssistantOutputPhase::Update);
+                if let Some(row) = display_role.as_deref().and_then(|role| {
+                    compaction::WakeRow::new(role, content.as_deref()?, *timestamp_ms)
+                }) && Item::wake_position(&self.items, &row).is_none()
+                {
+                    self.items.push(Item::Wake(row));
+                }
             }
             _ => {}
         }
@@ -1053,30 +1064,5 @@ impl Panel {
             self.items.len()
         });
         self.insert_transcript_image(insertion, TranscriptImage::from_rendered(image));
-    }
-
-    pub(super) fn insert_transcript(&mut self, insertion: usize, image: TranscriptImage) {
-        for index in &mut self.pending_users {
-            if *index >= insertion {
-                *index += 1;
-            }
-        }
-        self.accepted_users = std::mem::take(&mut self.accepted_users)
-            .into_iter()
-            .map(|(index, at)| (index + usize::from(index >= insertion), at))
-            .collect();
-        self.user_times = std::mem::take(&mut self.user_times)
-            .into_iter()
-            .map(|(index, at)| (index + usize::from(index >= insertion), at))
-            .collect();
-        let shift = |index| index + usize::from(index >= insertion);
-        self.offscreen_prompt = self.offscreen_prompt.map(shift);
-        self.expanded_pinned_prompt = self.expanded_pinned_prompt.map(shift);
-        if let Some(selected) = &mut self.image_pane_selected
-            && *selected >= insertion
-        {
-            *selected += 1;
-        }
-        self.items.insert(insertion, Item::Image(image));
     }
 }

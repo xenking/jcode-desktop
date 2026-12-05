@@ -294,6 +294,7 @@ pub enum Item {
     /// `auto-recalled N memories` that expands to what was recalled. Live and
     /// reloaded rows share the body the daemon stores, so they cannot drift.
     Memory(compaction::CompactionRow),
+    Wake(compaction::WakeRow),
     /// Daemon-reported KV (prompt) cache miss for a provider request.
     CacheMiss(cache_miss::CacheMissNotice),
     /// A decision an attached client (not the agent) asked in this session,
@@ -728,6 +729,12 @@ impl Item {
             Self::Stopped(notice) => notice.dismissed,
             _ => false,
         }
+    }
+
+    pub(super) fn wake_position(items: &[Self], wake: &compaction::WakeRow) -> Option<usize> {
+        items
+            .iter()
+            .position(|item| matches!(item, Self::Wake(row) if row.same_event(wake)))
     }
 
     pub(super) fn assistant_text(&self) -> Option<&str> {

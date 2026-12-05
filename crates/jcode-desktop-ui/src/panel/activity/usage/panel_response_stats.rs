@@ -41,7 +41,7 @@ pub(super) fn fixture() -> ResponseStats {
         cache_read_tokens: Some(18_200),
         cache_creation_tokens: None,
         tool_calls: Some(5),
-        at_ms: None,
+        at_ms: Some(1_794_720_074_000),
         cache_at_ms: None,
     }
 }
@@ -120,7 +120,7 @@ impl Tracker {
         finished.stats.duration_secs = finished.started.map(|at| at.elapsed().as_secs_f64());
         finished.stats.cache_at_ms = finished.cache_touch.map(|(at, _)| at);
         finished.stats.at_ms = now_ms();
-        (!finished.stats.stat_labels().is_empty()).then_some(finished.stats)
+        (!finished.stats.is_empty()).then_some(finished.stats)
     }
 }
 
@@ -151,6 +151,18 @@ pub(super) fn clock_label(ms: i64) -> Option<String> {
     clock_label_in(ms, &chrono::Local)
 }
 
+fn response_clock<Tz: chrono::TimeZone>(ms: i64, zone: &Tz) -> Option<String>
+where
+    Tz::Offset: std::fmt::Display,
+{
+    Some(
+        zone.timestamp_millis_opt(ms)
+            .single()?
+            .format("%H:%M:%S")
+            .to_string(),
+    )
+}
+
 fn add(total: &mut Option<u64>, value: u64) {
     *total = Some(total.unwrap_or_default().saturating_add(value));
 }
@@ -169,16 +181,6 @@ fn duration_label(seconds: f64) -> Option<String> {
     } else {
         format!("{}h {}m", seconds / 3600, seconds % 3600 / 60)
     })
-}
-
-fn tokens(value: u64) -> String {
-    if value >= 1_000_000 {
-        format!("{:.1}m", value as f64 / 1_000_000.)
-    } else if value >= 1_000 {
-        format!("{:.1}k", value as f64 / 1_000.)
-    } else {
-        value.to_string()
-    }
 }
 
 struct StatsTooltip(Vec<(&'static str, String)>);
@@ -203,7 +205,7 @@ impl Render for StatsTooltip {
                 div()
                     .text_color(Theme::global().TEXT)
                     .font_weight(FontWeight::MEDIUM)
-                    .child("Response tokens"),
+                    .child("Response details"),
             )
             .children(self.0.iter().enumerate().map(|(index, (label, value))| {
                 div()
@@ -224,39 +226,35 @@ impl Render for StatsTooltip {
 }
 
 impl ResponseStats {
+    pub(super) fn merge_history(&mut self, stored: Self) {
+        self.duration_secs = stored.duration_secs.or(self.duration_secs);
+        self.input_tokens = stored.input_tokens.or(self.input_tokens);
+        self.output_tokens = stored.output_tokens.or(self.output_tokens);
+        self.cache_read_tokens = stored.cache_read_tokens.or(self.cache_read_tokens);
+        self.cache_creation_tokens = stored.cache_creation_tokens.or(self.cache_creation_tokens);
+        self.tool_calls = stored.tool_calls.or(self.tool_calls);
+        self.at_ms = stored.at_ms.or(self.at_ms);
+        self.cache_at_ms = stored.cache_at_ms.or(self.cache_at_ms);
+    }
+
     pub(super) fn is_empty(&self) -> bool {
-        self.stat_labels().is_empty()
-    }
-
-    /// The meta line: arrival time first, then the response accounting.
-    fn labels(&self) -> Vec<String> {
-        let mut labels: Vec<String> = self.at_ms.and_then(clock_label).into_iter().collect();
-        labels.extend(self.stat_labels());
-        labels
-    }
-
-    fn stat_labels(&self) -> Vec<String> {
-        let mut labels = Vec::new();
-        if let Some(duration) = self.duration_secs.and_then(duration_label) {
-            labels.push(format!("Worked {duration}"));
-        }
-        if let Some(input) = self.input_tokens {
-            labels.push(format!("↑ {} in", tokens(input)));
-        }
-        if let Some(output) = self.output_tokens {
-            labels.push(format!("↓ {} out", tokens(output)));
-        }
-        if let Some(count) = self.tool_calls.filter(|count| *count > 0) {
-            labels.push(format!(
-                "{count} {}",
-                if count == 1 { "tool" } else { "tools" }
-            ));
-        }
-        labels
+        self.at_ms.is_none()
+            && self.duration_secs.is_none()
+            && self.input_tokens.is_none()
+            && self.output_tokens.is_none()
+            && self.cache_read_tokens.is_none()
+            && self.cache_creation_tokens.is_none()
+            && self.tool_calls.is_none_or(|count| count == 0)
     }
 
     fn detail(&self) -> Vec<(&'static str, String)> {
         let mut details = Vec::new();
+        if let Some(duration) = self.duration_secs.and_then(duration_label) {
+            details.push(("Worked", duration));
+        }
+        if let Some(count) = self.tool_calls.filter(|count| *count > 0) {
+            details.push(("Tools", count.to_string()));
+        }
         if let Some(input) = self.input_tokens {
             details.push(("Input", input.to_string()));
         }
@@ -277,27 +275,35 @@ impl ResponseStats {
 
     pub(super) fn render(&self, index: usize) -> gpui::Stateful<gpui::Div> {
         let detail = self.detail();
+        let time = self.at_ms.and_then(|ms| response_clock(ms, &chrono::Local));
+        let selector = if time.is_some() {
+            "response-time"
+        } else {
+            "response-details"
+        };
+        let label = time.unwrap_or_else(|| "Details".into());
         div()
             .id(("response-stats", index))
             .debug_selector(|| "response-stats".into())
             .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x_2()
-            .gap_y_1()
+            .justify_end()
             .px_1()
-            .py_1()
-            .font_family(Theme::global().FONT_MONO)
-            .text_size(px(10.))
-            .text_color(Theme::global().TEXT_DIM)
-            .tooltip(move |_, cx| cx.new(|_| StatsTooltip(detail.clone())).into())
-            .children(self.labels().into_iter().enumerate().map(|(index, label)| {
-                div().flex_none().child(if index == 0 {
-                    label
-                } else {
-                    format!("· {label}")
-                })
-            }))
+            .child(
+                div()
+                    .id(selector)
+                    .debug_selector(|| selector.into())
+                    .relative()
+                    .children(crate::fixture_control_targets::marker(
+                        || format!("response-time:{index}"),
+                        || None,
+                    ))
+                    .py_1()
+                    .font_family(Theme::global().FONT_MONO)
+                    .text_size(px(10.))
+                    .text_color(Theme::global().TEXT_DIM)
+                    .tooltip(move |_, cx| cx.new(|_| StatsTooltip(detail.clone())).into())
+                    .child(label),
+            )
     }
 }
 
@@ -350,20 +356,14 @@ mod tests {
     }
 
     #[test]
-    fn meta_line_starts_with_the_arrival_time_from_the_message_record() {
+    fn footer_clock_includes_seconds_and_uses_the_message_record() {
         // 2026-11-15T05:21:14Z rendered in a fixed +11:00 zone.
         let zone = chrono::FixedOffset::east_opt(11 * 3600).unwrap();
         assert_eq!(
-            clock_label_in(1_794_720_074_000, &zone).as_deref(),
-            Some("16:21")
+            response_clock(1_794_720_074_000, &zone).as_deref(),
+            Some("16:21:14")
         );
-        let mut stats = fixture();
-        stats.at_ms = Some(1_794_720_074_000);
-        let labels = stats.labels();
-        assert_eq!(labels[0], clock_label(1_794_720_074_000).unwrap());
-        assert_eq!(labels[1], "Worked 1m 24s");
-        stats.at_ms = None;
-        assert_eq!(stats.labels()[0], "Worked 1m 24s");
+        assert!(fixture().detail().contains(&("Worked", "1m 24s".into())));
     }
 
     #[gpui::test]
@@ -410,7 +410,14 @@ mod tests {
                 panic!("missing stats")
             };
             assert_eq!(stats.at_ms, Some(1_794_720_074_000));
-            assert_eq!(stats.labels()[0], clock_label(1_794_720_074_000).unwrap());
+            assert_eq!(
+                response_clock(
+                    stats.at_ms.unwrap(),
+                    &chrono::FixedOffset::east_opt(11 * 3600).unwrap()
+                )
+                .as_deref(),
+                Some("16:21:14")
+            );
         });
     }
 
@@ -488,15 +495,17 @@ mod tests {
             let Item::ResponseStats(stats) = &panel.items[1] else {
                 panic!("missing footer")
             };
-            assert_eq!(
-                stats.labels()[1..],
-                ["Worked 1m 24s", "↑ 24.6k in", "↓ 1.8k out"]
-            );
+            assert!(stats.detail().contains(&("Worked", "1m 24s".into())));
+            assert!(stats.detail().contains(&("Input", "24600".into())));
+            assert!(stats.detail().contains(&("Output", "1800".into())));
         });
         vcx.run_until_parked();
         let answer = vcx.debug_bounds("assistant-response").unwrap();
         let footer = vcx.debug_bounds("response-stats").unwrap();
         assert!(footer.size.height > px(0.));
+        let time = vcx.debug_bounds("response-time").unwrap();
+        assert!(time.left() > footer.left() + footer.size.width / 2.);
+        assert!(time.right() <= footer.right());
         assert!(
             footer.top() >= answer.bottom(),
             "footer must follow the response"
@@ -517,10 +526,10 @@ mod tests {
             );
         }
         let stats = tracker.finish().unwrap();
-        assert_eq!(stats.stat_labels(), ["2 tools"]);
+        assert_eq!(stats.tool_calls, Some(2));
         assert!(stats.at_ms.is_some(), "a finished live response is stamped");
         assert_eq!(stats.input_tokens, None);
-        assert_eq!(stats.detail(), [("Usage", "Not reported".into())]);
+        assert_eq!(stats.detail(), [("Tools", "2".into())]);
         assert!(tracker.finish().is_none());
     }
 
@@ -570,7 +579,14 @@ mod tests {
             let Item::ResponseStats(stats) = &panel.items[2] else {
                 panic!("missing saved stats")
             };
-            assert_eq!(stats.labels(), ["↑ 12.0k in", "↓ 500 out", "1 tool"]);
+            assert_eq!(
+                stats.detail(),
+                [
+                    ("Tools", "1".into()),
+                    ("Input", "12000".into()),
+                    ("Output", "500".into())
+                ]
+            );
             for _ in 0..2 {
                 panel.load_history(history(), vec![], cx);
                 panel.apply(
@@ -615,8 +631,26 @@ mod tests {
                 "authoritative history replaces partial telemetry"
             );
             assert_eq!(stats.output_tokens, Some(500));
-            assert_eq!(stats.stat_labels()[0], "Worked 1m 24s");
+            assert!(stats.detail().contains(&("Worked", "1m 24s".into())));
         });
+        panel.update(vcx, |panel, cx| {
+            panel.items.clear();
+            panel.history_loaded = false;
+            panel.load_history(history(), vec![], cx);
+        });
+        vcx.run_until_parked();
+        let target = vcx.debug_bounds("response-details").unwrap().center();
+        vcx.simulate_mouse_move(target, None, Default::default());
+        vcx.run_until_parked();
+        vcx.executor().advance_clock(Duration::from_secs(1));
+        vcx.run_until_parked();
+        for selector in [
+            "stats-tooltip-row-0",
+            "stats-tooltip-row-1",
+            "stats-tooltip-row-2",
+        ] {
+            assert!(vcx.debug_bounds(selector).is_some(), "{selector}");
+        }
     }
 
     #[test]
@@ -631,7 +665,7 @@ mod tests {
         assert_eq!(stats.input_tokens, Some(27_000));
         assert_eq!(stats.output_tokens, Some(1_400));
         assert_eq!(stats.cache_read_tokens, Some(18_000));
-        assert_eq!(stats.stat_labels()[0], "Worked 1m 24s");
+        assert!(stats.detail().contains(&("Worked", "1m 24s".into())));
         assert!(tracker.finish().is_none());
         tracker.observe(&usage(100, 20, None), Some("openai"));
         assert_eq!(tracker.finish().unwrap().input_tokens, Some(100));
@@ -650,7 +684,11 @@ mod tests {
             },
             None,
         );
-        assert!(tracker.finish().is_none());
+        let time_only = tracker
+            .finish()
+            .expect("plain reply has a time even without telemetry");
+        assert!(time_only.at_ms.is_some());
+        assert_eq!(time_only.detail(), [("Usage", "Not reported".into())]);
     }
 
     #[test]
@@ -660,8 +698,5 @@ mod tests {
         assert_eq!(duration_label(3724.).as_deref(), Some("1h 2m"));
         assert_eq!(duration_label(f64::NAN), None);
         assert_eq!(duration_label(-1.), None);
-        assert_eq!(tokens(999), "999");
-        assert_eq!(tokens(12_400), "12.4k");
-        assert_eq!(tokens(1_500_000), "1.5m");
     }
 }

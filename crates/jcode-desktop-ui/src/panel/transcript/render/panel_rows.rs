@@ -619,6 +619,7 @@ impl Panel {
                 ))
                 .into_any_element(),
             Item::Compaction(row) => self.render_compaction_divider(index, row, window, cx),
+            Item::Wake(row) => self.render_wake_divider(index, row, window, cx),
             Item::Memory(row) => {
                 self.render_memory_divider(index, row, display.screenshot_mode, window, cx)
             }

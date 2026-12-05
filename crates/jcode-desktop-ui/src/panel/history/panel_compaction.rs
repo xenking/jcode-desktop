@@ -107,6 +107,117 @@ impl CompactionRow {
     }
 }
 
+/// Automatic model input, at its actual position in the transcript.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct WakeRow {
+    pub kinds: jcode_session_types::WakeKinds,
+    pub divider: CompactionRow,
+    #[serde(default)]
+    pub time: Option<String>,
+    /// When the runtime stored this input. Identifies one wake seen both live
+    /// and in history.
+    #[serde(default)]
+    pub at_ms: Option<i64>,
+}
+
+impl WakeRow {
+    pub(super) fn new(role: &str, text: &str, timestamp: Option<i64>) -> Option<Self> {
+        use jcode_session_types::{WakeKind, WakeKinds};
+        let kinds = WakeKinds::from_display_role(role)?;
+        let icon = match kinds.iter().next()? {
+            WakeKind::AwaitPending | WakeKind::AwaitResolved => "◷",
+            WakeKind::TodoReminder | WakeKind::TodoContinuation => "☑",
+            WakeKind::BackgroundElapsed => "⌛",
+            WakeKind::BackgroundStalled | WakeKind::WorkerStalled => "⚠",
+            WakeKind::DecisionAnswered => "◇",
+            WakeKind::Scheduled => "◴",
+            WakeKind::BackgroundFinished | WakeKind::WorkerReported => "▣",
+        };
+        let first_line = text.lines().next().unwrap_or("").trim();
+        let summary = if kinds.iter().all(WakeKind::is_batched) && !first_line.is_empty() {
+            first_line.to_string()
+        } else {
+            let title = kinds.label();
+            if first_line.is_empty() {
+                title
+            } else {
+                format!(
+                    "{title} · {}",
+                    first_line.replace("**", "").replace('`', "")
+                )
+            }
+        };
+        Some(Self {
+            kinds,
+            divider: CompactionRow::complete(format!("{icon} {summary}\n\n{text}")),
+            time: timestamp.and_then(super::response_stats::clock_label),
+            at_ms: timestamp,
+        })
+    }
+
+    /// Without a stored time, identical text need not be the same wake.
+    pub(super) fn same_event(&self, other: &Self) -> bool {
+        self.at_ms.is_some()
+            && self.at_ms == other.at_ms
+            && self.kinds == other.kinds
+            && self.divider.content == other.divider.content
+    }
+}
+
+pub(super) fn wake_fixture() -> Vec<super::Item> {
+    use super::Item;
+    use jcode_session_types::{WakeKind, WakeKinds};
+    let mut items = vec![Item::User(
+        "Keep watching the workers while the checks run.".into(),
+    )];
+    for (kind, summary, detail) in [
+        (
+            WakeKind::AwaitPending,
+            "await still pending · vole, horse, koala running",
+            "Three workers are still active. Await status unchanged.",
+        ),
+        (
+            WakeKind::TodoReminder,
+            "todo reminder · 6 open",
+            "Actionable todos: compare native snapshots and record checks.",
+        ),
+        (
+            WakeKind::BackgroundElapsed,
+            "elapsed review · Build 300s",
+            "Build has been running for 300 seconds. Last line: compiling.",
+        ),
+        (
+            WakeKind::BackgroundStalled,
+            "background task stalled · Tests",
+            "No new output from Tests in 90 seconds.",
+        ),
+        (
+            WakeKind::AwaitResolved,
+            "vole, horse, koala finished",
+            "All workers matched the requested terminal state.",
+        ),
+        (
+            WakeKind::BackgroundFinished,
+            "Formatting · exit 0",
+            "The command completed successfully.",
+        ),
+    ] {
+        let role = WakeKinds::from(kind).display_role();
+        let row = WakeRow::new(
+            &role,
+            &format!("{summary}\n\n{detail}"),
+            Some(1_794_720_074_000),
+        )
+        .expect("fixture uses a wake kind");
+        items.push(Item::Wake(row));
+    }
+    items.push(Item::Assistant(
+        "All checks passed. The worker results are ready.".into(),
+    ));
+    items.push(Item::ResponseStats(super::response_stats::fixture()));
+    items
+}
+
 #[cfg(test)]
 #[path = "panel_compaction_tests.rs"]
 mod tests;

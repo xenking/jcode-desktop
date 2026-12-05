@@ -5,13 +5,152 @@
 //! 2. a collapsed divider is one rule line and a click reveals the summary;
 //! 3. the running divider is replaced by the completed one, never stacked.
 
-use super::super::{ApiEvent, Item};
+use super::super::{ApiEvent, Item, Panel};
 use super::{CompactionRow, CompactionState};
 
 const DIVIDER_BODY: &str = "compacted · snapcompact · 180k→26k · 12s\n\n\
 trigger: reactive\n\
 messages summarized: 84\n\
 The user asked for a compaction divider.";
+
+#[gpui::test]
+fn wake_rows_replay_from_typed_roles_and_expand_the_actual_input(cx: &mut gpui::TestAppContext) {
+    use jcode_session_types::{WakeKind, WakeKinds};
+    const STORED_AT: i64 = 1_794_720_074_000;
+    let kinds = [
+        WakeKind::AwaitPending,
+        WakeKind::TodoReminder,
+        WakeKind::BackgroundElapsed,
+        WakeKind::BackgroundStalled,
+        WakeKind::AwaitResolved,
+        WakeKind::BackgroundFinished,
+        WakeKind::Scheduled,
+        WakeKind::WorkerReported,
+        WakeKind::DecisionAnswered,
+        WakeKind::WorkerStalled,
+        WakeKind::TodoContinuation,
+    ];
+    let (panel, vcx) = cx.add_window_view(|_, cx| {
+        Panel::new(
+            "wake-replay".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
+    });
+    panel.update(vcx, |panel, cx| {
+        let body = "A payload with no identifying prefix.\n\nThe full model input.";
+        let messages = kinds
+            .into_iter()
+            .map(|kind| jcode_sdk::HistoryMessage {
+                role: WakeKinds::from(kind).display_role(),
+                content: body.into(),
+                timestamp_ms: Some(STORED_AT),
+                attachments: Vec::new(),
+                response_stats: None,
+                tool: None,
+                ask: None,
+            })
+            .collect();
+        panel.load_history(messages, vec![], cx);
+        let actual = panel
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Wake(row) => {
+                    assert!(row.time.is_some());
+                    assert_eq!(row.divider.detail(), Some(body));
+                    Some(row.kinds)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(actual, kinds.map(WakeKinds::from));
+
+        let replay_time = panel.items.iter().find_map(|item| match item {
+            Item::Wake(row) if row.kinds == WakeKind::AwaitResolved.into() => row.time.clone(),
+            _ => None,
+        });
+        let live = serde_json::from_value(serde_json::json!({
+            "ev": "soft_interrupt_injected",
+            "session_id": "wake-replay",
+            "point": "context",
+            "content": body,
+            "display_role": WakeKinds::from(WakeKind::AwaitResolved).display_role(),
+            "timestamp_ms": STORED_AT,
+            "client_ids": [],
+        }))
+        .unwrap();
+        let rows = panel.items.len();
+        panel.apply(&live, cx);
+        assert_eq!(
+            panel.items.len(),
+            rows,
+            "a live wake that history already stored is not a second row"
+        );
+        let mut later = live.clone();
+        if let ApiEvent::SoftInterruptInjected { timestamp_ms, .. } = &mut later {
+            *timestamp_ms = Some(STORED_AT + 1_000);
+        }
+        panel.apply(&later, cx);
+        let Some(Item::Wake(row)) = panel.items.last_mut() else {
+            panic!("live wake missing")
+        };
+        assert_eq!(row.kinds, WakeKind::AwaitResolved.into());
+        assert_eq!(row.time, replay_time);
+        assert_eq!(row.divider.detail(), Some(body));
+        assert!(row.divider.toggle(false));
+        assert!(row.divider.state.is_expanded(false));
+    });
+}
+
+#[gpui::test]
+fn a_live_wake_before_the_first_history_reply_stays_one_row(cx: &mut gpui::TestAppContext) {
+    use jcode_session_types::{WakeKind, WakeKinds};
+    let (panel, vcx) = cx.add_window_view(|_, cx| {
+        Panel::new(
+            "wake-race".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
+    });
+    panel.update(vcx, |panel, cx| {
+        let role = WakeKinds::from(WakeKind::BackgroundFinished).display_role();
+        let live = serde_json::from_value(serde_json::json!({
+            "ev": "soft_interrupt_injected",
+            "session_id": "wake-race",
+            "point": "turn_start",
+            "content": "Build · exit 0",
+            "display_role": role,
+            "timestamp_ms": 1_794_720_074_000_i64,
+            "client_ids": [],
+        }))
+        .unwrap();
+        panel.apply(&live, cx);
+        panel.load_history(
+            vec![jcode_sdk::HistoryMessage {
+                role,
+                content: "Build · exit 0".into(),
+                timestamp_ms: Some(1_794_720_074_000),
+                attachments: Vec::new(),
+                response_stats: None,
+                tool: None,
+                ask: None,
+            }],
+            vec![],
+            cx,
+        );
+        let wakes = panel
+            .items
+            .iter()
+            .filter(|item| matches!(item, Item::Wake(_)))
+            .count();
+        assert_eq!(wakes, 1, "{:?}", panel.items);
+    });
+}
 
 fn compaction_rows(items: &[Item]) -> Vec<CompactionRow> {
     items
