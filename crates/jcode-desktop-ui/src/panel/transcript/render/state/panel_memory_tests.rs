@@ -353,6 +353,7 @@ fn a_read_and_a_write_in_one_turn_are_two_rows(cx: &mut gpui::TestAppContext) {
 #[gpui::test]
 fn restored_memory_calls_paint_the_same_rows_as_live_events(cx: &mut gpui::TestAppContext) {
     let message = |id: &str, input: serde_json::Value, output: &str| jcode_sdk::HistoryMessage {
+        ask: None,
         attachments: Vec::new(),
         timestamp_ms: None,
         response_stats: None,
