@@ -155,15 +155,12 @@ impl WakeRow {
         })
     }
 
-    /// Whether `items` already holds this stored wake. Without a stored time a
-    /// repeated identical wake is a new one, so nothing is treated as a copy.
-    pub(crate) fn is_in(&self, items: &[super::Item]) -> bool {
+    /// Without a stored time, identical text need not be the same wake.
+    pub(super) fn same_event(&self, other: &Self) -> bool {
         self.at_ms.is_some()
-            && items.iter().any(|item| {
-                matches!(item, super::Item::Wake(row) if row.at_ms == self.at_ms
-                    && row.kinds == self.kinds
-                    && row.divider.content == self.divider.content)
-            })
+            && self.at_ms == other.at_ms
+            && self.kinds == other.kinds
+            && self.divider.content == other.divider.content
     }
 }
 

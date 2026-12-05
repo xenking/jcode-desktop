@@ -219,7 +219,7 @@ impl Panel {
             self.streaming_text = response.to_string();
             return;
         }
-        if self.reconcile_settled_assistant(response, None) {
+        if self.reconcile_settled_assistant(response, self.items.len(), None) {
             return;
         }
 
@@ -228,9 +228,13 @@ impl Panel {
         self.items.push(Item::Assistant(response.to_string()));
     }
 
-    fn reconcile_settled_assistant(&mut self, response: &str, old_stream: Option<&str>) -> bool {
-        let latest = self
-            .items
+    fn reconcile_settled_assistant(
+        &mut self,
+        response: &str,
+        before: usize,
+        old_stream: Option<&str>,
+    ) -> bool {
+        let latest = self.items[..before]
             .iter()
             .enumerate()
             .rev()
@@ -268,51 +272,70 @@ impl Panel {
             return;
         }
         self.flush_streaming();
-        self.mark_history_assistant_final(&response.content);
+        self.mark_history_assistant_final(&response.content, self.items.len());
     }
 
     pub(super) fn recover_settled_history_assistant(
         &mut self,
         response: Option<&jcode_sdk::HistoryMessage>,
-    ) {
+        before: usize,
+    ) -> usize {
         // A newly discovered boundary closes output we already had when the
         // stream disconnected, not a new output started during the retry.
-        let mut old_stream = None;
-        if let Some(output) = self.disconnected_output.take() {
-            if output.reasoning {
-                self.flush_reasoning();
-            }
-            let current_id = self
-                .live_assistant_output
-                .as_ref()
-                .map(|output| output.id.as_str());
-            match output.text {
-                Some(DisconnectedText::Buffered) if current_id.is_none() => self.flush_streaming(),
-                Some(DisconnectedText::Stream(id)) => {
-                    if current_id == Some(id.as_str()) {
-                        self.settle_assistant_output(AssistantOutputPhase::Update);
-                    }
-                    old_stream = Some(id);
-                }
-                _ => {}
-            }
-        }
-        let Some(response) = response else { return };
+        let (before, old_stream) = if before == self.items.len() {
+            let old_stream = self.settle_disconnected_output();
+            (self.items.len(), old_stream)
+        } else {
+            let old_stream = match &self.disconnected_output {
+                Some(DisconnectedOutput {
+                    text: Some(DisconnectedText::Stream(id)),
+                    ..
+                }) => Some(id.clone()),
+                _ => None,
+            };
+            (before, old_stream)
+        };
+        let Some(response) = response else {
+            return before;
+        };
         self.transcript_measurements.invalidate();
         let final_reply = response.response_stats.is_some();
-        if !self.reconcile_settled_assistant(&response.content, old_stream.as_deref()) {
-            self.items.push(Item::history_assistant(
-                response.content.clone(),
-                final_reply,
-            ));
+        if !self.reconcile_settled_assistant(&response.content, before, old_stream.as_deref()) {
+            self.insert_transcript_item(
+                before,
+                Item::history_assistant(response.content.clone(), final_reply),
+            );
+            return before + 1;
         } else if final_reply {
-            self.mark_history_assistant_final(&response.content);
+            self.mark_history_assistant_final(&response.content, before);
         }
+        before
     }
 
-    fn mark_history_assistant_final(&mut self, response: &str) {
-        if let Some(item) = self
-            .items
+    fn settle_disconnected_output(&mut self) -> Option<String> {
+        let output = self.disconnected_output.take()?;
+        if output.reasoning {
+            self.flush_reasoning();
+        }
+        let current_id = self
+            .live_assistant_output
+            .as_ref()
+            .map(|output| output.id.as_str());
+        match output.text {
+            Some(DisconnectedText::Buffered) if current_id.is_none() => self.flush_streaming(),
+            Some(DisconnectedText::Stream(id)) => {
+                if current_id == Some(id.as_str()) {
+                    self.settle_assistant_output(AssistantOutputPhase::Update);
+                }
+                return Some(id);
+            }
+            _ => {}
+        }
+        None
+    }
+
+    fn mark_history_assistant_final(&mut self, response: &str, before: usize) {
+        if let Some(item) = self.items[..before]
             .iter_mut()
             .rev()
             .take_while(|item| !matches!(item, Item::User(_) | Item::Wake(_)))

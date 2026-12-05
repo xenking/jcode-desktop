@@ -1483,7 +1483,37 @@ impl Panel {
     }
 
     pub(super) fn insert_transcript_image(&mut self, insertion: usize, image: TranscriptImage) {
-        self.insert_transcript(insertion, image)
+        self.insert_transcript_item(insertion, Item::Image(image));
+    }
+
+    fn insert_transcript_item(&mut self, insertion: usize, item: Item) {
+        if insertion == self.items.len() {
+            self.items.push(item);
+            return;
+        }
+        let shift = |index| index + usize::from(index >= insertion);
+        for index in &mut self.pending_users {
+            *index = shift(*index);
+        }
+        self.accepted_users = std::mem::take(&mut self.accepted_users)
+            .into_iter()
+            .map(|(index, at)| (shift(index), at))
+            .collect();
+        self.user_times = std::mem::take(&mut self.user_times)
+            .into_iter()
+            .map(|(index, at)| (shift(index), at))
+            .collect();
+        self.offscreen_prompt = self.offscreen_prompt.map(shift);
+        self.expanded_pinned_prompt = self.expanded_pinned_prompt.map(shift);
+        self.image_pane_selected = self.image_pane_selected.map(shift);
+        for index in self.applet_positions.values_mut() {
+            *index = shift(*index);
+        }
+        for (index, _) in &mut self.applet_rows {
+            *index = shift(*index);
+        }
+        self.applet_rows_version = self.applet_rows_version.wrapping_add(1);
+        self.items.insert(insertion, item);
     }
 }
 

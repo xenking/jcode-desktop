@@ -393,6 +393,60 @@ fn reconnect_settles_a_buffered_reply_before_the_next_turn(cx: &mut gpui::TestAp
 }
 
 #[gpui::test]
+fn reconnect_restores_missed_turns_before_a_wake_seen_live(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = setup(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.history_loaded = true;
+        *panel.items = vec![
+            Item::User("question".into()),
+            Item::Assistant("answer".into()),
+        ];
+        panel.connection_lost("stream closed", cx);
+        let live_wake = wake("B", 2_000);
+        panel.apply(
+            &ApiEvent::SoftInterruptInjected {
+                session_id: "reload-test".into(),
+                point: "turn_start".into(),
+                content: Some(live_wake.content.clone()),
+                display_role: Some(live_wake.role.clone()),
+                timestamp_ms: live_wake.timestamp_ms,
+                client_ids: vec![],
+                tools_skipped: None,
+            },
+            cx,
+        );
+        panel.apply(
+            &ApiEvent::TextDelta {
+                session_id: "reload-test".into(),
+                message_id: Some("reply-b".into()),
+                text: "B reply".into(),
+            },
+            cx,
+        );
+        panel.apply(
+            &ApiEvent::TextDone {
+                session_id: "reload-test".into(),
+                message_id: Some("reply-b".into()),
+            },
+            cx,
+        );
+        let mut stored = history(&[("user", "question"), ("assistant", "answer")]);
+        stored.push(wake("A", 1_000));
+        stored.extend(history(&[("assistant", "A reply")]));
+        stored.push(live_wake);
+        stored.extend(history(&[("assistant", "B reply")]));
+        for _ in 0..2 {
+            panel.load_history(stored.clone(), vec![], cx);
+            idle(panel, cx);
+            assert_eq!(
+                transcript_order(&panel.items),
+                ["question", "answer", "A", "A reply", "B", "B reply"]
+            );
+        }
+    });
+}
+
+#[gpui::test]
 fn reload_before_history_restores_wakes_before_a_local_prompt(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = setup(cx);
     panel.update(vcx, |panel, cx| {

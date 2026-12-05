@@ -219,12 +219,15 @@ impl Panel {
             // turns without copying the newest assistant over queued deltas.
             let settled =
                 after_local + self.restore_missed_wakes(&messages[after_local..next_user]);
-            self.recover_settled_history_assistant(last_reply(&messages[settled..next_user]));
+            self.recover_settled_history_assistant(
+                last_reply(&messages[settled..next_user]),
+                self.items.len(),
+            );
             for message in &messages[next_user..=latest_user] {
                 if let Some(row) =
                     compaction::WakeRow::new(&message.role, &message.content, message.timestamp_ms)
                 {
-                    if !row.is_in(&self.items) {
+                    if Item::wake_position(&self.items, &row).is_none() {
                         self.items.push(Item::Wake(row));
                     }
                     continue;
@@ -260,22 +263,42 @@ impl Panel {
         self.disconnected_output = None;
     }
 
-    /// Restore the wakes in `messages` (no prompts) that this panel missed,
-    /// each after the reply of the turn it followed. Returns the offset just
-    /// past the last wake, where the still-open turn begins.
+    /// Reconcile closed wake turns in history order. Wakes already in the
+    /// transcript anchor any missing turns before them.
     fn restore_missed_wakes(&mut self, messages: &[jcode_sdk::HistoryMessage]) -> usize {
+        let wakes: Vec<_> = messages
+            .iter()
+            .enumerate()
+            .filter_map(|(index, message)| {
+                let row = compaction::WakeRow::new(
+                    &message.role,
+                    &message.content,
+                    message.timestamp_ms,
+                )?;
+                Some((index, row))
+            })
+            .collect();
+        let mut anchors: VecDeque<_> = wakes
+            .iter()
+            .filter_map(|(index, row)| {
+                Item::wake_position(&self.items, row).map(|position| (*index, position))
+            })
+            .collect();
         let mut turn = 0;
-        for (index, message) in messages.iter().enumerate() {
-            let Some(row) =
-                compaction::WakeRow::new(&message.role, &message.content, message.timestamp_ms)
-            else {
-                continue;
-            };
-            // A wake this panel saw live means it also saw the turn before it.
-            if !row.is_in(&self.items) {
-                self.recover_settled_history_assistant(last_reply(&messages[turn..index]));
-                self.items.push(Item::Wake(row));
+        let mut added = 0;
+        for (index, row) in wakes {
+            let before = anchors
+                .front()
+                .map_or(self.items.len(), |(_, position)| position + added);
+            let old_len = self.items.len();
+            let insertion =
+                self.recover_settled_history_assistant(last_reply(&messages[turn..index]), before);
+            if anchors.front().is_some_and(|(seen, _)| *seen == index) {
+                anchors.pop_front();
+            } else {
+                self.insert_transcript_item(insertion, Item::Wake(row));
             }
+            added += self.items.len() - old_len;
             turn = index + 1;
         }
         turn

@@ -223,7 +223,7 @@ impl Panel {
                 .iter()
                 .any(|row| matches!(row, Item::SwarmWorkerNotice(held) if held == text)),
             // A live wake that history also stored is already one of its rows.
-            Item::Wake(row) => !row.is_in(&items),
+            Item::Wake(row) => Item::wake_position(&items, row).is_none(),
             _ => true,
         });
         let history_len = items.len();

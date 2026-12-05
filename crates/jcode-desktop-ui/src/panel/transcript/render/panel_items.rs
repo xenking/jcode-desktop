@@ -731,6 +731,12 @@ impl Item {
         }
     }
 
+    pub(super) fn wake_position(items: &[Self], wake: &compaction::WakeRow) -> Option<usize> {
+        items
+            .iter()
+            .position(|item| matches!(item, Self::Wake(row) if row.same_event(wake)))
+    }
+
     pub(super) fn assistant_text(&self) -> Option<&str> {
         match self {
             Self::Assistant(text) | Self::AssistantOutput { text, .. } => Some(text),
