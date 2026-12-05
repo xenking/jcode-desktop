@@ -47,9 +47,30 @@ impl Panel {
                 .any(|(name, input)| !awaits_owner(name, input))
     }
 
-    /// Whether every running call waits for the owner's answer.
+    /// Whether every call still running in the current turn waits for the
+    /// owner's answer. Calls from earlier turns that never finished do not
+    /// count: they are not what the session waits on now.
     pub(in crate::panel) fn waits_for_owner(&self) -> bool {
-        let mut running = self.running_tools().peekable();
+        let turn = self
+            .items
+            .iter()
+            .rposition(|item| matches!(item, Item::User(_)))
+            .map_or(0, |index| index + 1);
+        let mut running = self
+            .items
+            .iter()
+            .skip(turn)
+            .filter_map(|item| match item {
+                Item::Tool {
+                    name,
+                    input,
+                    done: false,
+                    error: None,
+                    ..
+                } => Some((name.as_str(), input.as_str())),
+                _ => None,
+            })
+            .peekable();
         running.peek().is_some() && running.all(|(name, input)| awaits_owner(name, input))
     }
 
@@ -342,6 +363,24 @@ mod tests {
         panel.read_with(vcx, |panel, _| {
             assert!(panel.waits_for_owner());
             assert!(!panel.has_running_tool());
+            assert_eq!(panel.line(), "Waiting for you");
+        });
+        // A call left running by an earlier turn does not hide the wait.
+        panel.update(vcx, |panel, _| {
+            panel.items.insert(
+                0,
+                Item::Tool {
+                    call_id: "stale".into(),
+                    name: "read".into(),
+                    input: "{}".into(),
+                    output: String::new(),
+                    done: false,
+                    error: None,
+                    ask: None,
+                },
+            );
+            panel.items.insert(1, Item::User("show the card".into()));
+            assert!(panel.waits_for_owner());
             assert_eq!(panel.line(), "Waiting for you");
         });
     }
