@@ -572,7 +572,6 @@ impl Panel {
                 .into_any_element(),
             );
         }
-        let detail_index = rows.len() + jobs.len();
         for (index, job) in jobs.iter().enumerate() {
             let focus = self
                 .background_jobs
@@ -581,7 +580,22 @@ impl Panel {
                 .or_insert_with(|| cx.focus_handle())
                 .clone();
             scroll_indices.push(rows.len());
-            rows.push(self.render_background_job_row(index, job, &focus, detail_index, cx));
+            let row = self.render_background_job_row(index, job, &focus, cx);
+            rows.push(
+                if let Some(detail) = self.render_background_job_detail(job, cx) {
+                    if std::mem::take(&mut self.background_jobs.reveal_selected) {
+                        self.swarm_list_scroll.scroll_to_item(rows.len());
+                    }
+                    div()
+                        .flex_none()
+                        .min_w_0()
+                        .child(row)
+                        .child(detail)
+                        .into_any_element()
+                } else {
+                    row
+                },
+            );
             row_focus.push(focus);
         }
         let scroll = self.swarm_list_scroll.clone();
@@ -684,8 +698,7 @@ impl Panel {
                                 .overflow_y_scroll()
                                 .flex()
                                 .flex_col()
-                                .children(rows)
-                                .children(self.render_background_job_detail(cx)),
+                                .children(rows),
                         ),
                     px(5.),
                 )
@@ -1266,7 +1279,9 @@ mod tests {
             let frame = serde_json::json!({
                 "ev": "background_tasks", "session_id": "activity-bar",
                 "snapshot": {"tasks": [{"task_id":"job123","label":"Compile","status":status,
-                    "started_at":"2026-11-20T13:00:00Z","stalled":false,"can_cancel": status == "running"}],
+                    "started_at":"2026-11-20T13:00:00Z","stalled":false,"can_cancel": status == "running"},
+                    {"task_id":"next","label":"Watch logs","status":"running",
+                    "started_at":"2026-11-20T13:00:00Z","stalled":false,"can_cancel":true}],
                 "output": tail.map(|tail| serde_json::json!({"task_id":"job123","tail":tail,"truncated":false}))},
             });
             serde_json::from_value::<jcode_sdk::ApiEvent>(frame).unwrap()
@@ -1301,6 +1316,14 @@ mod tests {
                 vcx.debug_bounds("background-job-detail").is_some(),
                 "{key:?}"
             );
+            let row = vcx.debug_bounds("background-job-row-0").unwrap();
+            let detail = vcx.debug_bounds("background-job-detail").unwrap();
+            let following = vcx.debug_bounds("background-job-row-1").unwrap();
+            assert!(row.bottom() <= detail.top() && detail.bottom() <= following.top());
+            assert!(inside(
+                detail,
+                vcx.debug_bounds("swarm-list-scroll").unwrap()
+            ));
             panel.update(vcx, |panel, cx| {
                 panel.apply(&snapshot("completed", Some("last line")), cx)
             });

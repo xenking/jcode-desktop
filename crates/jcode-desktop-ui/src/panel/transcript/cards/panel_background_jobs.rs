@@ -11,6 +11,7 @@ pub(super) struct BackgroundJobs {
     pub tasks: Vec<Job>,
     pub row_focus: HashMap<String, FocusHandle>,
     selected: Option<String>,
+    pub reveal_selected: bool,
     output: Option<BackgroundTaskOutput>,
     scroll: gpui::ScrollHandle,
     started: HashMap<String, Instant>,
@@ -166,12 +167,19 @@ impl Panel {
             && state.selected.as_ref() == Some(&output.task_id)
             && state.output.as_ref() != Some(output)
         {
+            state.reveal_selected |= state.output.is_none();
             state.output = Some(output.clone());
             state.scroll.scroll_to_bottom();
         }
+        if state
+            .selected
+            .as_ref()
+            .is_some_and(|id| !state.tasks.iter().any(|job| &job.task_id == id))
+        {
+            self.select_background_job(None, cx);
+        }
         if self.background_jobs.tasks.is_empty() && self.swarm_workers.is_empty() {
             self.swarm_list_open = false;
-            self.select_background_job(None, cx);
         }
         cx.notify();
     }
@@ -183,6 +191,7 @@ impl Panel {
     ) {
         if self.background_jobs.selected != task_id {
             self.background_jobs.selected = task_id.clone();
+            self.background_jobs.reveal_selected = task_id.is_some();
             self.background_jobs.output = None;
             if crate::harness::screenshot_mode()
                 && let Some(id) = task_id.as_ref().filter(|id| id.starts_with("active-work-"))
@@ -206,7 +215,6 @@ impl Panel {
         index: usize,
         job: &Job,
         focus: &FocusHandle,
-        detail_index: usize,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let theme = Theme::global();
@@ -333,11 +341,6 @@ impl Panel {
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             let task_id = (this.background_jobs.selected.as_ref() != Some(&id)).then(|| id.clone());
-            if task_id.is_some() {
-                // The detail follows all rows. Reveal it even when opening a
-                // task from a list taller than the viewport.
-                this.swarm_list_scroll.scroll_to_item(detail_index);
-            }
             this.select_background_job(task_id, cx);
         }))
         .into_any_element()
@@ -345,20 +348,16 @@ impl Panel {
 
     pub(super) fn render_background_job_detail(
         &self,
+        job: &Job,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let state = &self.background_jobs;
-        let id = state.selected.as_ref()?;
-        let job = state.tasks.iter().find(|job| &job.task_id == id);
+        if state.selected.as_ref() != Some(&job.task_id) {
+            return None;
+        }
         let theme = Theme::global();
         let text = state.output.as_ref().map_or_else(
-            || {
-                if job.is_some() {
-                    "No output yet".into()
-                } else {
-                    "Task is no longer available".into()
-                }
-            },
+            || "No output yet".into(),
             |output| {
                 if output.tail.is_empty() {
                     return "No output yet".into();
@@ -370,7 +369,7 @@ impl Panel {
                 }
             },
         );
-        let status = job.map(|job| {
+        let status = {
             let mut parts = vec![job_status(job, theme).0.to_owned()];
             if let Some(progress) = &job.progress {
                 parts.push(format_progress_summary(progress));
@@ -379,8 +378,8 @@ impl Panel {
                 parts.push(error.clone());
             }
             parts.join(" · ")
-        });
-        let cancel = job.filter(|job| job.can_cancel).map(|job| {
+        };
+        let cancel = job.can_cancel.then(|| {
             let task_id = job.task_id.clone();
             crate::keyboard::button(div().id("background-job-cancel"))
                 .debug_selector(|| "background-job-cancel".into())
@@ -424,13 +423,7 @@ impl Panel {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .child(status.unwrap_or_default()),
-                        )
+                        .child(div().flex_1().min_w_0().truncate().child(status))
                         .children(cancel),
                 )
                 .child(
