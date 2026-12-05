@@ -123,6 +123,7 @@ fn sidebar_contract_shows_indexed_cache_for_closed_sessions(cx: &mut gpui::TestA
             sessions.push(session);
         }
         w.apply(Update::Sessions { sessions }, cx);
+        cx.notify();
     });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("sidebar-cache-warm").is_some());

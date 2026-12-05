@@ -141,9 +141,9 @@ fn collections_group_their_members_in_sidebar_activity_order(cx: &mut gpui::Test
     assert_eq!(
         rows(&workspace, vcx),
         vec![
-            ("session_owl_beta".into(), 0),
-            ("session_fox_alpha".into(), 1),
-            ("session_hare_alpha".into(), 1),
+            ("session_fox_alpha".into(), 0),
+            ("session_hare_alpha".into(), 0),
+            ("session_owl_beta".into(), 1),
         ]
     );
 

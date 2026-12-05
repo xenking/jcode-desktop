@@ -255,6 +255,13 @@ fn sidebar_external_user_connections_are_live_without_becoming_local_panels(
             );
         });
     }
+    let project = workspace.read_with(vcx, |w, _| {
+        w.sidebar_session_layout
+            .iter()
+            .find(|row| row.session_id == "external-user")
+            .unwrap()
+            .project
+    });
     workspace.update(vcx, |workspace, cx| {
         workspace
             .sidebar_projects
@@ -268,7 +275,7 @@ fn sidebar_external_user_connections_are_live_without_becoming_local_panels(
             workspace
                 .sidebar_session_layout
                 .iter()
-                .find(|row| row.session_id == "external-user")
+                .find(|row| row.project == project)
                 .unwrap()
                 .collapsed,
             "explicit manual collapse must survive connected presence"

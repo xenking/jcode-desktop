@@ -744,8 +744,10 @@ mod tests {
             let mut history =
                 super::super::tests::session_info("session_cat_alpha_old", Some("old"));
             history.working_dir = Some("/nowhere/alpha".into());
+            history.last_active_at_ms = Some(200);
             let mut gamma = super::super::tests::session_info("session_elk_gamma", Some("gamma"));
             gamma.working_dir = Some("/nowhere/gamma".into());
+            gamma.last_active_at_ms = Some(100);
             workspace
                 .sidebar_closed_sessions
                 .extend(["session_cat_alpha_old".into(), "session_elk_gamma".into()]);
