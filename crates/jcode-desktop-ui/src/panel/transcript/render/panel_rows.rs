@@ -539,7 +539,7 @@ impl Panel {
         index: usize,
         item: &Item,
         display: &crate::config::DisplayConfig,
-        _show_avatar: bool,
+        group_child: bool,
         _response_viewport_height: gpui::Pixels,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1223,7 +1223,7 @@ impl Panel {
                             .when_some(tool_output::background_output(name, output), |el, result| {
                                 el.when_some(result.exit_code.filter(|code| *code != 0), |el, code| el.child(div().debug_selector(|| "tool-bg-exit-code".into()).flex_none().text_size(px(11.0)).text_color(Theme::global().ERROR).child(format!("exit {code}"))))
                             })
-                            .children(compact_tool_metadata(
+                            .when(!group_child || window.viewport_size().width >= px(500.), |header| header.children(compact_tool_metadata(
                                 if has_detail && !display.screenshot_mode {
                                     compact_tool_tokens(index, self.model.as_deref(), name, input, output)
                                 } else {
@@ -1237,7 +1237,7 @@ impl Panel {
                                     }),
                                     cx,
                                 ),
-                            )),
+                            ))),
                         *done,
                         failed,
                         running_veil,

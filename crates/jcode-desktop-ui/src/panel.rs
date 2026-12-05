@@ -1539,7 +1539,7 @@ impl Panel {
             index,
             item,
             display,
-            _show_avatar,
+            false,
             _response_viewport_height,
             window,
             cx,

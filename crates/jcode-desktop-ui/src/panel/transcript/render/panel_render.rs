@@ -558,7 +558,7 @@ impl Render for Panel {
                                 let mut render_item = || markdown::with_search_terms(&terms, || {
                                     if let TranscriptRowSource::Group(group) = &row.source {
                                         return panel.render_repeated_tool_group(group, &display, window, cx, |index, window, cx| {
-                                            panel.draw_item(index, &panel.items[index], &display, false, response_viewport_height, window, cx)
+                                            panel.draw_item(index, &panel.items[index], &display, true, response_viewport_height, window, cx)
                                         });
                                     }
                                     panel.render_item(
