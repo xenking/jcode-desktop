@@ -172,7 +172,7 @@ pub(super) fn build(
             // expandable detail, so the reloaded row matches the live one.
             "memory" => {
                 if !message.content.trim().is_empty() {
-                    items.push(Item::Memory(compaction::CompactionRow::complete(
+                    items.push(Item::Memory(compaction::CompactionRow::auto_recalled(
                         message.content,
                     )));
                 }

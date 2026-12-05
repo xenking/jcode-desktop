@@ -396,6 +396,9 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
             Item::User(
                 "Check how the build is linked and my reply preferences, then write them down.".into(),
             ),
+            Item::Memory(compaction::CompactionRow::auto_recalled(
+                "auto-recalled 1 memory\n\n- [fact] the CI build runs on Linux",
+            )),
             Item::Tool {
                 call_id: "memory-recall-fixture".into(),
                 name: "memory".into(),
@@ -412,10 +415,10 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
                 input: serde_json::json!({
                     "action": "remember",
                     "category": "preference",
-                    "content": "Reply to Vlad in terse Russian"
+                    "content": "Keep replies concise"
                 })
                 .to_string(),
-                output: "Remembered preference (project): \"Reply to Vlad in terse Russian\" [id: mem_9]"
+                output: "Remembered preference (project): \"Keep replies concise\" [id: mem_9]"
                     .into(),
                 done: true,
                 error: None,

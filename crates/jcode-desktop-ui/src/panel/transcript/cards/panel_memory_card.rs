@@ -16,65 +16,66 @@ use crate::theme::{Palette, Theme};
 use gpui::{prelude::*, *};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Entry {
-    pub category: String,
-    pub content: String,
+struct Entry {
+    category: String,
+    content: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Kind {
-    Recalled,
-    Saved { category: String },
+enum Kind {
+    Recalled(Vec<Entry>),
+    Saved { category: String, note: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct View {
-    pub kind: Kind,
-    pub entries: Vec<Entry>,
-    pub note: String,
+pub(super) struct View<'a> {
+    kind: Kind,
     /// The tool's raw output, shown one click away. It carries the memory ids
     /// and relevance scores the TUI drops from its tiles.
-    pub raw: String,
+    raw: &'a str,
 }
 
-impl View {
+impl View<'_> {
     /// The TUI header wording, without its emoji: the badge already carries
     /// the memory glyph and name.
-    pub(super) fn label(&self) -> String {
+    fn label(&self) -> String {
         match &self.kind {
-            Kind::Recalled => {
-                let count = self.entries.len();
+            Kind::Recalled(entries) => {
+                let count = entries.len();
                 format!(
                     "recalled {count} memor{}",
                     if count == 1 { "y" } else { "ies" }
                 )
             }
-            Kind::Saved { category } => format!("saved ({category})"),
+            Kind::Saved { category, .. } => format!("saved ({category})"),
         }
     }
 
-    /// What a drag selection reaches while the row is collapsed.
-    pub(super) fn body(&self) -> String {
+    pub(super) fn selection_segments(&self, index: usize, expanded: bool) -> Vec<(String, String)> {
+        let mut segments = vec![(format!("memory-label-{index}"), self.label())];
         match &self.kind {
-            Kind::Recalled => self
-                .entries
-                .iter()
-                .map(|entry| {
-                    if entry.content.is_empty() {
-                        format!("- [{}]", entry.category)
-                    } else {
-                        format!("- [{}] {}", entry.category, entry.content)
+            Kind::Recalled(entries) => {
+                for (n, entry) in entries.iter().enumerate() {
+                    segments.push((entry_key(index, n, "category"), entry.category.clone()));
+                    if !entry.content.is_empty() {
+                        segments.push((entry_key(index, n, "content"), entry.content.clone()));
                     }
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-            Kind::Saved { .. } => self.note.clone(),
+                }
+            }
+            Kind::Saved { note, .. } if !note.is_empty() => {
+                segments.push((format!("memory-note-{index}"), note.clone()));
+            }
+            Kind::Saved { .. } => {}
         }
+        if expanded && !self.raw.is_empty() {
+            segments.push((format!("memory-raw-{index}"), self.raw.to_owned()));
+        }
+        segments
     }
 
     fn selector(&self) -> &'static str {
         match self.kind {
-            Kind::Recalled => "memory-recall-card",
+            Kind::Recalled(_) => "memory-recall-card",
             Kind::Saved { .. } => "memory-save-card",
         }
     }
@@ -82,20 +83,24 @@ impl View {
     /// Recall reads cool, save reads warm, the distinction the TUI paints.
     fn accent(&self, theme: &Palette) -> Rgba {
         match self.kind {
-            Kind::Recalled => theme.LINK,
+            Kind::Recalled(_) => theme.LINK,
             Kind::Saved { .. } => theme.WARN,
         }
     }
 }
 
+fn entry_key(index: usize, entry: usize, part: &str) -> String {
+    format!("memory-entry-{index}-{entry}-{part}")
+}
+
 /// A finished, successful `memory` call that has something to show.
-pub(super) fn parse(
+pub(super) fn parse<'a>(
     name: &str,
     input: &str,
-    output: &str,
+    output: &'a str,
     done: bool,
     error: Option<&str>,
-) -> Option<View> {
+) -> Option<View<'a>> {
     if name.trim_start_matches("functions.") != "memory" || !done || error.is_some() {
         return None;
     }
@@ -109,13 +114,14 @@ pub(super) fn parse(
                 return None;
             }
             Some(View {
-                kind: Kind::Recalled,
-                entries,
-                note: String::new(),
-                raw: output.trim().to_owned(),
+                kind: Kind::Recalled(entries),
+                raw: output.trim(),
             })
         }
-        "remember" => {
+        "remember"
+            if output.trim_start().starts_with("Remembered ")
+                || matches!(output.trim(), "Remembered." | "Saved memory") =>
+        {
             let note = input
                 .get("content")
                 .and_then(|value| value.as_str())
@@ -129,10 +135,8 @@ pub(super) fn parse(
                 .unwrap_or("fact")
                 .to_owned();
             Some(View {
-                kind: Kind::Saved { category },
-                entries: Vec::new(),
-                note,
-                raw: output.trim().to_owned(),
+                kind: Kind::Saved { category, note },
+                raw: output.trim(),
             })
         }
         _ => None,
@@ -163,7 +167,7 @@ fn recall_entries(output: &str) -> Vec<Entry> {
     entries
 }
 
-fn category_chip(theme: &Palette, category: &str, accent: Rgba) -> Div {
+fn category_chip(theme: &Palette, category: impl IntoElement, accent: Rgba) -> Div {
     div()
         .flex_none()
         .pt(px(2.0))
@@ -171,13 +175,13 @@ fn category_chip(theme: &Palette, category: &str, accent: Rgba) -> Div {
         .text_size(px(10.5))
         .line_height(px(14.0))
         .text_color(accent)
-        .child(category.to_owned())
+        .child(category)
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render(
     index: usize,
-    view: &View,
+    view: &View<'_>,
     tokens: Option<Div>,
     expanded: bool,
     on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -214,7 +218,7 @@ pub(super) fn render(
                 .truncate()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(accent)
-                .child(view.label()),
+                .child(plain(format!("memory-label-{index}"), view.label())),
         )
         .when_some(tokens, |el, tokens| el.child(tokens))
         .child(
@@ -225,15 +229,11 @@ pub(super) fn render(
                 .child(if expanded { "▾" } else { "▸" }),
         );
 
-    let body = match &view.kind {
-        Kind::Recalled => div().flex().flex_col().gap_1().px_3().py_2().children(
-            view.entries
-                .iter()
-                .enumerate()
-                .filter(|(_, entry)| !entry.content.is_empty())
-                .map(|(n, entry)| {
+    let body =
+        match &view.kind {
+            Kind::Recalled(entries) => div().flex().flex_col().gap_1().px_3().py_2().children(
+                entries.iter().enumerate().map(|(n, entry)| {
                     div()
-                        .id(("memory-entry", index * 256 + n))
                         .debug_selector(|| "memory-entry".into())
                         .flex()
                         .flex_row()
@@ -243,20 +243,26 @@ pub(super) fn render(
                         .py(px(3.0))
                         .rounded_full()
                         .bg(theme.INLINE_CODE_BG)
-                        .child(category_chip(theme, &entry.category, accent))
-                        .child(div().flex_1().min_w_0().text_color(theme.TEXT).child(plain(
-                            format!("memory-entry-{index}-{n}"),
-                            entry.content.clone(),
-                        )))
+                        .child(category_chip(
+                            theme,
+                            plain(entry_key(index, n, "category"), entry.category.clone()),
+                            accent,
+                        ))
+                        .when(!entry.content.is_empty(), |row| {
+                            row.child(div().flex_1().min_w_0().text_color(theme.TEXT).child(plain(
+                                entry_key(index, n, "content"),
+                                entry.content.clone(),
+                            )))
+                        })
                 }),
-        ),
-        Kind::Saved { .. } if !view.note.is_empty() => div()
-            .px_3()
-            .py_2()
-            .text_color(theme.TEXT)
-            .child(plain(format!("memory-note-{index}"), view.note.clone())),
-        Kind::Saved { .. } => div(),
-    };
+            ),
+            Kind::Saved { note, .. } if !note.is_empty() => div()
+                .px_3()
+                .py_2()
+                .text_color(theme.TEXT)
+                .child(plain(format!("memory-note-{index}"), note.clone())),
+            Kind::Saved { .. } => div(),
+        };
 
     let raw = (expanded && !view.raw.is_empty()).then(|| {
         div()
@@ -270,7 +276,7 @@ pub(super) fn render(
             .text_size(px(11.0))
             .line_height(relative(1.45))
             .text_color(theme.CODE_TEXT)
-            .child(plain(format!("memory-raw-{index}"), view.raw.clone()))
+            .child(plain(format!("memory-raw-{index}"), view.raw.to_owned()))
     });
 
     div()

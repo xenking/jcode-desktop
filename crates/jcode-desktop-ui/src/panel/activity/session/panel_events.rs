@@ -466,7 +466,7 @@ impl Panel {
                     self.flush_reasoning();
                     self.flush_streaming();
                     self.items
-                        .push(Item::Memory(compaction::CompactionRow::complete(
+                        .push(Item::Memory(compaction::CompactionRow::auto_recalled(
                             content.clone(),
                         )));
                 }

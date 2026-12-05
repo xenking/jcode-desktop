@@ -2,7 +2,7 @@
 //! pipeline step in the composer status.
 //!
 //! Three contracts matter:
-//! 1. a live `memory_injected` event adds one collapsed row;
+//! 1. a live `memory_injected` event adds one expanded row;
 //! 2. history carries the same row, so a reload shows it in place;
 //! 3. a `memory` tool call reads as what it did, not as raw arguments.
 
@@ -40,6 +40,7 @@ fn organization_tool_rows_are_restored_after_a_reload() {
     let rows = memory_rows(&items);
     assert_eq!(rows.len(), 1, "one stored injection, one row: {items:?}");
     assert_eq!(rows[0].label(), "auto-recalled 2 memories");
+    assert!(rows[0].state.is_expanded());
     assert_eq!(
         rows[0].detail(),
         Some("- [fact] the build uses mold\n- [pref] terse replies")
@@ -103,7 +104,7 @@ fn memory_tool_summaries_name_the_action_like_the_tui() {
 }
 
 #[gpui::test]
-fn a_live_memory_event_adds_one_collapsible_row(cx: &mut gpui::TestAppContext) {
+fn a_live_memory_event_shows_recalled_content_by_default(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = memory_panel(cx);
     panel.update(vcx, |panel, cx| {
         panel.apply(&live_memory_event(), cx);
@@ -114,10 +115,11 @@ fn a_live_memory_event_adds_one_collapsible_row(cx: &mut gpui::TestAppContext) {
         assert_eq!(rows[0].label(), "auto-recalled 2 memories");
         assert!(rows[0].has_detail());
     });
+    assert!(document_text(&panel, vcx).contains("the build uses mold"));
 }
 
 #[gpui::test]
-fn clicking_a_memory_row_reveals_what_was_recalled(cx: &mut gpui::TestAppContext) {
+fn clicking_an_automatic_memory_row_can_hide_and_reveal_content(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = memory_panel(cx);
     panel.update(vcx, |panel, cx| {
         panel.apply(&live_memory_event(), cx);
@@ -129,12 +131,32 @@ fn clicking_a_memory_row_reveals_what_was_recalled(cx: &mut gpui::TestAppContext
         .expect("the memory row paints");
     vcx.simulate_click(row.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
+    assert!(!document_text(&panel, vcx).contains("the build uses mold"));
+
+    vcx.simulate_click(row.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
 
     panel.read_with(vcx, |panel, _| {
         let rows = memory_rows(&panel.items);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].state, CompactionState::Expanded);
     });
+}
+
+#[gpui::test]
+fn a_failed_memory_write_without_a_live_error_does_not_paint_as_saved(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (panel, vcx) = panel_with(
+        cx,
+        vec![memory_call(
+            "failed-save",
+            "remember",
+            "Error: invalid memory category",
+        )],
+    );
+    assert!(vcx.debug_bounds("memory-save-card").is_none());
+    assert!(!document_text(&panel, vcx).contains("saved (fact)"));
 }
 
 #[gpui::test]
@@ -327,7 +349,7 @@ fn a_read_and_a_write_in_one_turn_are_two_rows(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
-fn a_restored_memory_call_paints_the_same_row_as_a_live_one(cx: &mut gpui::TestAppContext) {
+fn restored_memory_calls_paint_the_same_rows_as_live_events(cx: &mut gpui::TestAppContext) {
     let message = |id: &str, input: serde_json::Value, output: &str| jcode_sdk::HistoryMessage {
         attachments: Vec::new(),
         timestamp_ms: None,
@@ -359,8 +381,51 @@ fn a_restored_memory_call_paints_the_same_row_as_a_live_one(cx: &mut gpui::TestA
             SAVE_OUTPUT,
         ),
     ];
-    let (items, _) = crate::panel::history_items::build(messages, Vec::new());
-    let (panel, vcx) = panel_with(cx, items);
+    let (live, vcx) = panel_with(cx, Vec::new());
+    live.update(vcx, |panel, cx| {
+        for message in &messages {
+            let tool = message.tool.as_ref().unwrap();
+            let session_id = panel.session_id.clone();
+            panel.apply(
+                &ApiEvent::ToolStart {
+                    session_id: session_id.clone(),
+                    call_id: tool.id.clone(),
+                    name: tool.name.clone(),
+                },
+                cx,
+            );
+            panel.apply(
+                &ApiEvent::ToolInputDelta {
+                    session_id: session_id.clone(),
+                    call_id: tool.id.clone(),
+                    delta: tool.input.to_string(),
+                },
+                cx,
+            );
+            panel.apply(
+                &ApiEvent::ToolDone {
+                    session_id,
+                    call_id: tool.id.clone(),
+                    name: tool.name.clone(),
+                    output: message.content.clone(),
+                    error: None,
+                    codemode: None,
+                    ask: None,
+                },
+                cx,
+            );
+        }
+    });
+    vcx.run_until_parked();
+    vcx.debug_bounds("memory-recall-card").expect("live recall");
+    vcx.debug_bounds("memory-save-card").expect("live save");
+    let live_text = document_text(&live, vcx);
+
+    let (panel, vcx) = panel_with(cx, Vec::new());
+    panel.update(vcx, |panel, cx| {
+        panel.load_history_body(messages, Vec::new(), cx);
+    });
+    vcx.run_until_parked();
     vcx.debug_bounds("memory-recall-card")
         .expect("a restored memory read keeps its row");
     vcx.debug_bounds("memory-save-card")
@@ -368,4 +433,5 @@ fn a_restored_memory_call_paints_the_same_row_as_a_live_one(cx: &mut gpui::TestA
     let text = document_text(&panel, vcx);
     assert!(text.contains("recalled 2 memories"), "{text}");
     assert!(text.contains("saved (fact)"), "{text}");
+    assert_eq!(text, live_text);
 }

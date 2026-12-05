@@ -3,7 +3,7 @@
 //! Kept next to [`super::compaction`] rather than in `render_item` so the divider
 //! can be reused by the preview, the snapshot and the live transcript without
 //! three copies of the rule geometry. Compactions and automatic memory
-//! injections share it: both are a collapsed rule line that expands in place.
+//! injections share its geometry. Memory starts expanded, like in the TUI.
 
 use gpui::prelude::*;
 
@@ -68,7 +68,11 @@ impl super::Panel {
         let theme = Theme::global();
         let running = row.state.is_running();
         let expanded = row.state.is_expanded();
-        let tone = if running { theme.WARN } else { theme.TEXT_DIM };
+        let tone = match kind {
+            Divider::Memory => theme.LINK,
+            Divider::Compaction if running => theme.WARN,
+            Divider::Compaction => theme.TEXT_DIM,
+        };
         let rule = div().flex_1().h(px(1.)).bg(theme.PANEL_BORDER);
 
         let selector = kind.selector();
