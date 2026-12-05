@@ -618,7 +618,7 @@ impl Panel {
             routing_popover_focus: cx.focus_handle(),
             routing_trigger_focus: cx.focus_handle(),
             routing_gate: None,
-            expandable_viewport_height: px(0.),
+            transcript_viewport: Default::default(),
             transcript_row_count: 0,
             transcript_measurements: Default::default(),
             flicker_diagnostics: Default::default(),

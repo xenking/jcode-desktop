@@ -547,7 +547,7 @@ pub struct Panel {
     /// A spending limit holds the turn until the person answers.
     routing_gate: Option<crate::routing::gate::GateCard>,
     rewind_selection: Option<history_paging::rewind::Selection>,
-    expandable_viewport_height: gpui::Pixels,
+    transcript_viewport: gpui::Size<gpui::Pixels>,
     transcript_row_count: usize,
     transcript_measurements: TranscriptMeasurements,
     flicker_diagnostics: std::rc::Rc<std::cell::RefCell<flicker::Detector>>,

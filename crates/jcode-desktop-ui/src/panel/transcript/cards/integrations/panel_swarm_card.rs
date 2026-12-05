@@ -526,8 +526,8 @@ impl Panel {
             via_codemode: via_codemode && !compact_codemode,
             status,
         };
-        let height = if self.expandable_viewport_height > px(0.) {
-            (f32::from(self.expandable_viewport_height) * 0.6).clamp(1., expandable::MAX_HEIGHT)
+        let height = if self.transcript_viewport.height > px(0.) {
+            (f32::from(self.transcript_viewport.height) * 0.6).clamp(1., expandable::MAX_HEIGHT)
         } else {
             expandable::MAX_HEIGHT
         };
