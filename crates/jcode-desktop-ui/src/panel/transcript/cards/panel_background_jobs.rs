@@ -43,10 +43,14 @@ impl BackgroundJobs {
     pub fn sections(&self) -> (&[Job], &[Job]) {
         self.tasks.split_at(self.active())
     }
+
+    pub fn started_at(&self, id: &str) -> Option<Instant> {
+        self.started.get(id).copied()
+    }
 }
 
 impl Panel {
-    pub(super) fn seed_active_work_fixture(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn seed_active_work_fixture(&mut self, running_jobs: i64, cx: &mut Context<Self>) {
         use crate::swarm_view::Worker;
         use jcode_sdk::{SessionInfo, WorkerMeta, WorkerPhase};
 
@@ -88,12 +92,13 @@ impl Panel {
             .collect();
         self.set_swarm_workers(workers, cx);
 
-        let tasks = (0..14)
+        let tasks = (0..running_jobs + 12)
             .map(|index| {
-                let running = index < 2;
+                let running = index < running_jobs;
                 let label = match index {
                     0 => "Build the Desktop UI".into(),
                     1 => "Run focused tests".into(),
+                    _ if running => format!("Running check {index:02}"),
                     _ => format!("Completed check {index:02}"),
                 };
                 Job {

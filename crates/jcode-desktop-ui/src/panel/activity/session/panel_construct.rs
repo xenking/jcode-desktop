@@ -721,8 +721,12 @@ impl Panel {
             models_loaded: false,
             models_error: None,
         };
-        if crate::harness::screenshot_mode() && fixture.as_deref() == Some("active-work") {
-            panel.seed_active_work_fixture(cx);
+        if crate::harness::screenshot_mode() {
+            match fixture.as_deref() {
+                Some("active-work") => panel.seed_active_work_fixture(2, cx),
+                Some("active-work-overflow") => panel.seed_active_work_fixture(8, cx),
+                _ => {}
+            }
         }
         panel
     }

@@ -3,7 +3,10 @@
 use super::*;
 use crate::input::popup::{self, Popup};
 use crate::swarm_glyph::{Icon, Mark, Motion};
-use crate::swarm_view::{Indicator, Worker};
+use crate::swarm_view::Worker;
+
+#[path = "active_work_tooltip.rs"]
+mod active_work_tooltip;
 
 #[path = "swarm_picker_tree.rs"]
 mod picker_tree;
@@ -212,11 +215,10 @@ impl Panel {
 
     #[cfg(test)]
     pub(crate) fn test_swarm_indicator_count(&self) -> usize {
-        self.swarm_indicator().map_or(0, |i| i.count())
-    }
-
-    pub(super) fn swarm_indicator(&self) -> Option<Indicator> {
-        Indicator::from_workers(&self.swarm_workers)
+        self.swarm_workers
+            .iter()
+            .filter(|worker| worker.is_live())
+            .count()
     }
 
     /// The worker cluster and count of live workers and jobs. Finished
@@ -232,24 +234,7 @@ impl Panel {
             return None;
         }
         let theme = Theme::global();
-        let mut tooltip = Vec::new();
-        if let Some(line) = self.await_line() {
-            tooltip.push(line);
-        }
-        let summary = tally.summary();
-        if !summary.is_empty() {
-            tooltip.push(summary);
-        }
-        if let Some(indicator) = self.swarm_indicator() {
-            tooltip.push(indicator.tooltip());
-        }
-        if job_total > 0 {
-            tooltip.push(format!(
-                "Background tasks: {jobs} active, {} finished",
-                job_total - jobs
-            ));
-        }
-        let tooltip = tooltip.join("\n");
+        let panel = cx.weak_entity();
         let open = self.swarm_list_open;
         let workers = tally.running + tally.waiting;
         let worker_chip = (workers > 0 || jobs == 0).then(|| {
@@ -307,16 +292,8 @@ impl Panel {
             .gap(px(2.0))
             .when(open, |el| el.text_color(theme.TEXT))
             .tooltip(move |_, cx| {
-                cx.new(|_| super::meter::RowsTooltip {
-                    title: (if job_total > 0 {
-                        "Active work"
-                    } else {
-                        "Workers"
-                    })
-                    .into(),
-                    rows: tooltip.lines().map(str::to_owned).collect(),
-                })
-                .into()
+                cx.new(|cx| active_work_tooltip::WorkTooltip::new(panel.clone(), cx))
+                    .into()
             })
             .on_click(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();
@@ -985,7 +962,7 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("composer-workers").is_none());
 
-        panel.update(vcx, |panel, cx| panel.seed_active_work_fixture(cx));
+        panel.update(vcx, |panel, cx| panel.seed_active_work_fixture(2, cx));
         vcx.run_until_parked();
         let workers = vcx.debug_bounds("composer-workers-count").unwrap();
         let jobs = vcx.debug_bounds("composer-background-icon").unwrap();
@@ -1014,6 +991,31 @@ mod tests {
         assert!(vcx.debug_bounds("composer-workers-icon").is_some());
         assert!(vcx.debug_bounds("composer-workers-count").is_none());
         assert!(vcx.debug_bounds("composer-background-icon").is_none());
+    }
+
+    #[gpui::test]
+    fn active_work_hover_orders_live_rows_and_caps_them_before_finished_summary(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (panel, vcx) = setup(cx);
+        panel.update(vcx, |panel, cx| panel.seed_active_work_fixture(8, cx));
+        vcx.run_until_parked();
+        let pill = vcx.debug_bounds("composer-workers").unwrap();
+        vcx.simulate_mouse_move(pill.center(), None, Default::default());
+        vcx.run_until_parked();
+        vcx.executor().advance_clock(Duration::from_secs(1));
+        vcx.run_until_parked();
+
+        let worker = vcx.debug_bounds("active-work-tooltip-worker-1").unwrap();
+        let first_job = vcx.debug_bounds("active-work-tooltip-job-0").unwrap();
+        let last_job = vcx.debug_bounds("active-work-tooltip-job-5").unwrap();
+        let more = vcx.debug_bounds("active-work-tooltip-more").unwrap();
+        let summary = vcx.debug_bounds("active-work-tooltip-finished").unwrap();
+        assert!(worker.bottom() <= first_job.top());
+        assert!(last_job.bottom() <= more.top());
+        assert!(more.bottom() <= summary.top());
+        assert!(vcx.debug_bounds("active-work-tooltip-worker-2").is_none());
+        assert!(vcx.debug_bounds("active-work-tooltip-job-6").is_none());
     }
 
     #[gpui::test]
@@ -1342,7 +1344,7 @@ mod tests {
                 &event(serde_json::json!({"ev":"text_delta","text":"Transcript before resizing."})),
                 cx,
             );
-            panel.seed_active_work_fixture(cx);
+            panel.seed_active_work_fixture(2, cx);
         });
         vcx.run_until_parked();
         let pill = vcx.debug_bounds("composer-workers").unwrap().center();

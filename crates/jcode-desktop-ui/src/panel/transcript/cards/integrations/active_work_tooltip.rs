@@ -1,0 +1,225 @@
+use super::*;
+use crate::swarm_glyph::Marks;
+use crate::swarm_view::SwarmTally;
+
+const ROW_LIMIT: usize = 8;
+
+struct ActiveWorkRows {
+    title: &'static str,
+    awaiting: Option<String>,
+    workers: Vec<Worker>,
+    jobs: Vec<JobRow>,
+    more: usize,
+    finished_workers: usize,
+    finished_jobs: usize,
+}
+
+struct JobRow {
+    id: String,
+    title: String,
+    started_at: Option<Instant>,
+}
+
+impl ActiveWorkRows {
+    fn of(panel: &Panel) -> Self {
+        let jobs = &panel.background_jobs;
+        let (running, finished) = jobs.sections();
+        let tally = SwarmTally::of(&panel.swarm_workers);
+        let workers: Vec<_> = panel
+            .swarm_workers
+            .iter()
+            .filter(|worker| worker.is_live())
+            .take(ROW_LIMIT)
+            .cloned()
+            .collect();
+        let visible_jobs: Vec<_> = running
+            .iter()
+            .take(ROW_LIMIT - workers.len())
+            .map(|job| JobRow {
+                id: job.task_id.clone(),
+                title: job.label.split_whitespace().collect::<Vec<_>>().join(" "),
+                started_at: jobs.started_at(&job.task_id),
+            })
+            .collect();
+        Self {
+            title: if running.is_empty() && finished.is_empty() {
+                "Workers"
+            } else {
+                "Active work"
+            },
+            awaiting: panel.await_line(),
+            more: tally.running + tally.waiting + running.len()
+                - workers.len()
+                - visible_jobs.len(),
+            workers,
+            jobs: visible_jobs,
+            finished_workers: tally.done,
+            finished_jobs: finished.len(),
+        }
+    }
+}
+
+pub(super) struct WorkTooltip {
+    panel: gpui::WeakEntity<Panel>,
+    marks: Marks,
+    clocks: crate::pulse_text::Tickers,
+    _live: Option<gpui::Subscription>,
+}
+
+impl WorkTooltip {
+    pub(super) fn new(panel: gpui::WeakEntity<Panel>, cx: &mut Context<Self>) -> Self {
+        let live = panel
+            .upgrade()
+            .map(|panel| cx.observe(&panel, |_, _, cx| cx.notify()));
+        Self {
+            panel,
+            marks: Marks::default(),
+            clocks: crate::pulse_text::Tickers::default(),
+            _live: live,
+        }
+    }
+
+    fn worker_row(&mut self, index: usize, worker: &Worker, cx: &mut Context<Self>) -> gpui::Div {
+        let theme = Theme::global();
+        let mark = worker.glyph().map(|glyph| {
+            self.marks
+                .element(&worker.session_id, Mark::glyph(glyph, 11.), cx)
+        });
+        let model = worker.model_label().map(|name| {
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(3.))
+                .child(worker.provider_mark(11., theme.composer_secondary()))
+                .child(name)
+        });
+        let effort = worker
+            .effort_level()
+            .and_then(|effort| crate::effort_icon::icon(&effort, 11.));
+        row()
+            .debug_selector(move || format!("active-work-tooltip-worker-{index}"))
+            .child(div().flex_none().size(px(11.)).children(mark))
+            .children(worker.icon_text())
+            .child(label(worker.name.clone()))
+            .children(model)
+            .children(effort)
+            .child(
+                div()
+                    .flex_none()
+                    .max_w(gpui::relative(0.32))
+                    .truncate()
+                    .child(worker.status_text()),
+            )
+    }
+}
+
+impl Render for WorkTooltip {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::global();
+        let mut card = div()
+            .debug_selector(|| "active-work-tooltip".into())
+            .w(px(320.).min(window.viewport_size().width - px(24.)))
+            .px_3()
+            .py_2()
+            .rounded_xl()
+            .bg(theme.HEADER_BG)
+            .border_1()
+            .border_color(theme.PANEL_BORDER)
+            .text_size(px(11.))
+            .text_color(theme.composer_secondary())
+            .flex()
+            .flex_col()
+            .gap(px(3.));
+        let Some(panel) = self.panel.upgrade() else {
+            return card;
+        };
+        let ActiveWorkRows {
+            title,
+            awaiting,
+            workers,
+            jobs,
+            more,
+            finished_workers,
+            finished_jobs,
+        } = ActiveWorkRows::of(panel.read(cx));
+        card = card.child(
+            div()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(theme.TEXT)
+                .child(title),
+        );
+        if let Some(awaiting) = awaiting {
+            card = card.child(div().truncate().child(awaiting));
+        }
+        self.marks
+            .retain(|key| workers.iter().any(|worker| worker.session_id == key));
+        self.clocks
+            .retain(|key| jobs.iter().any(|job| job.id == key));
+        let mut rows = Vec::with_capacity(workers.len() + jobs.len());
+        for (index, worker) in workers.iter().enumerate() {
+            rows.push(self.worker_row(index, worker, cx));
+        }
+        for (index, job) in jobs.into_iter().enumerate() {
+            let clock = job.started_at.map(|since| {
+                self.clocks.get(
+                    &job.id,
+                    crate::pulse_text::Kind::Elapsed {
+                        since,
+                        format: format_tool_elapsed,
+                    },
+                    cx,
+                )
+            });
+            rows.push(
+                row()
+                    .debug_selector(move || format!("active-work-tooltip-job-{index}"))
+                    .child(crate::tool_icon::render("bg"))
+                    .child(label(job.title))
+                    .child(div().flex_none().children(clock)),
+            );
+        }
+        card.children(rows)
+            .when(more > 0, |card| {
+                card.child(
+                    div()
+                        .debug_selector(|| "active-work-tooltip-more".into())
+                        .child(format!("+{more} more")),
+                )
+            })
+            .child(
+                div()
+                    .debug_selector(|| "active-work-tooltip-finished".into())
+                    .border_t_1()
+                    .border_color(theme.PANEL_BORDER)
+                    .pt_1()
+                    .child(format!(
+                        "Finished · {finished_workers} {} · {finished_jobs} {}",
+                        if finished_workers == 1 {
+                            "worker"
+                        } else {
+                            "workers"
+                        },
+                        if finished_jobs == 1 { "task" } else { "tasks" }
+                    )),
+            )
+    }
+}
+
+fn row() -> gpui::Div {
+    div()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .whitespace_nowrap()
+}
+
+fn label(text: String) -> gpui::Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_color(Theme::global().TEXT)
+        .child(text)
+}
