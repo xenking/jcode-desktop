@@ -1,5 +1,21 @@
 //! Presentation of background task completions.
 
+pub(in crate::panel) fn copy_summary(summary: &str) -> String {
+    summary
+        .split('·')
+        .map(str::trim)
+        .filter(|part| {
+            !part.is_empty()
+                && *part != "exit n/a"
+                && !part
+                    .strip_prefix("exit ")
+                    .is_some_and(|code| code.parse::<i32>().is_ok())
+        })
+        .map(|part| part.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 use crate::tool_icon::Status;
 
 pub(super) struct Header<'a> {

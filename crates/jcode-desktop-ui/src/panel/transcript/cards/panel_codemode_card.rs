@@ -134,14 +134,6 @@ fn rollup_labels(summary: &CodemodeSummary) -> Option<(Vec<String>, usize)> {
     Some((labels, hidden))
 }
 
-pub(super) fn rollup_text(summary: &CodemodeSummary) -> Option<String> {
-    let (mut labels, hidden) = rollup_labels(summary)?;
-    if hidden > 0 {
-        labels.push(format!("+{hidden}"));
-    }
-    Some(labels.join(" · "))
-}
-
 pub(super) fn render_rollup(summary: &CodemodeSummary) -> Option<gpui::Div> {
     let (labels, hidden) = rollup_labels(summary)?;
     let theme = Theme::global();
@@ -232,12 +224,7 @@ pub(super) fn detail_segments(
         && let Some(summary) = summary
     {
         for (ordinal, call) in summary.calls.iter().enumerate() {
-            let title = format!(
-                "{} {} {}",
-                receipt_status(call).glyph(),
-                tool_name(call),
-                receipt_summary(call)
-            );
+            let title = format!("{} {}", tool_name(call), receipt_summary(call));
             rows.push((
                 format!("codemode-call-title-{index}-{ordinal}"),
                 title.trim_end().to_owned(),
@@ -713,7 +700,7 @@ mod tests {
         );
         let unknown = &entries[3].tool.as_ref().unwrap().codemode.as_ref().unwrap();
         assert!(primary_call(unknown).is_none());
-        assert!(rollup_text(unknown).is_none());
+        assert!(rollup_labels(unknown).is_none());
         let multi = entries[4].tool.as_ref().unwrap().codemode.as_ref().unwrap();
         assert_eq!(multi.calls[3].tool, "todo");
         let (labels, hidden) = rollup_labels(multi).unwrap();

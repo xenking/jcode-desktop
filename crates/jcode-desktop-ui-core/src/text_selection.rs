@@ -1037,7 +1037,7 @@ fn copied_pill(selected: Bounds<Pixels>) -> gpui::AnyElement {
 
 /// Keys whose text reads inline with the following segment when copied.
 fn is_inline_label(key: &str) -> bool {
-    key.starts_with("tool-name-") || key.starts_with("tool-status-")
+    key.starts_with("tool-name-")
 }
 
 /// Install once, before the text children, on the scrollable transcript. The
