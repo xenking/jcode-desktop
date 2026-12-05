@@ -142,6 +142,11 @@ mod tests {
                 count.size.width > gpui::px(0.) && count.right() <= group.right(),
                 "{width}"
             );
+            let title = vcx.debug_bounds("tool-group-title").expect("title");
+            assert!(
+                count.left() - title.right() <= gpui::px(8.5),
+                "the count follows the title at {width}: {title:?} {count:?}"
+            );
             let text = text(&panel, vcx);
             assert!(
                 text.contains(
@@ -744,23 +749,30 @@ impl Panel {
             }))
             .child(tool_icon::row_badge(name, status))
             .child(
+                // The title takes what the row has left and truncates; the
+                // count right after it never does.
                 div()
-                    .debug_selector(|| "tool-summary".into())
+                    .flex_1()
                     .min_w_0()
-                    .truncate()
+                    .flex()
+                    .items_center()
+                    .gap_2()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.TOOL_TEXT)
-                    .child(label),
-            )
-            .children(count.map(|count| {
-                div()
-                    .debug_selector(|| "tool-group-count".into())
-                    .flex_none()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.TOOL_TEXT)
-                    .child(count)
-            }))
-            .child(div().flex_1());
+                    .child(
+                        div()
+                            .debug_selector(|| "tool-group-title".into())
+                            .min_w_0()
+                            .truncate()
+                            .child(label),
+                    )
+                    .children(count.map(|count| {
+                        div()
+                            .debug_selector(|| "tool-group-count".into())
+                            .flex_none()
+                            .child(count)
+                    })),
+            );
         if aggregate.failed > 0 {
             header = header.child(
                 div()
