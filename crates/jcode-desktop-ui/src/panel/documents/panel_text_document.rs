@@ -275,6 +275,15 @@ fn segments_with_regions(
                 .map(|(key, text)| (key.into(), text.into()))
                 .collect();
             }
+            if let Some(card) = memory_card::parse(name, input, output, *done, error.as_deref()) {
+                push(format!("tool-name-{index}"), name.clone());
+                push(format!("memory-label-{index}"), card.label());
+                push(format!("memory-body-{index}"), card.body());
+                if open.card {
+                    push(format!("memory-raw-{index}"), card.raw.clone());
+                }
+                return result;
+            }
             push(format!("tool-name-{index}"), name.clone());
             push(
                 format!("tool-summary-{index}"),
