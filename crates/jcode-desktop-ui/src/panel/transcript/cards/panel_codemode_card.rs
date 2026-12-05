@@ -50,7 +50,7 @@ pub(super) fn primary_call(summary: &CodemodeSummary) -> Option<&CodemodeCall> {
     let mut meaningful = summary
         .calls
         .iter()
-        .filter(|call| recognised(call) && tool_name(call) != "todo");
+        .filter(|call| recognised(call) && (summary.calls.len() == 1 || tool_name(call) != "todo"));
     let primary = meaningful.next()?;
     (meaningful.next().is_none() && primary.status != CodemodeCallStatus::Interrupted)
         .then_some(primary)
@@ -650,6 +650,14 @@ pub(super) fn screenshot_history() -> Vec<jcode_sdk::HistoryMessage> {
                     {"tool": "swarm", "action": "await_members", "status": "success", "duration_ms": 55},
                     {"tool": "todo", "status": "success", "duration_ms": 24}
                 ]}
+        },
+        {
+            "role": "tool", "timestamp_ms": 1760000005022i64, "content": "result:\nTodo updated.\n",
+            "tool": {"id": "fixture-codemode-todo", "name": "codemode", "duration_ms": 47,
+                "input": {"code": "return await tools.todo({action: 'list'});", "intent": "List active tasks"},
+                "codemode_status": "success", "codemode_calls": [
+                    {"tool": "todo", "action": "list", "status": "success", "duration_ms": 22, "preview": "List active tasks"}
+                ]}
         }
     ])).expect("valid tool cards fixture")
 }
@@ -728,6 +736,14 @@ mod tests {
             report_body(&entries[4].content, multi.report_body_bytes),
             "result:\n2 tasks remain.\n"
         );
+    }
+
+    #[test]
+    fn single_todo_uses_native_badge_and_does_not_render_a_rollup() {
+        let todo = screenshot_history().pop().unwrap();
+        let summary = todo.tool.unwrap().codemode.unwrap();
+        assert_eq!(primary_call(&summary).map(tool_name), Some("todo"));
+        assert!(rollup_labels(&summary, false).is_none());
     }
 
     #[test]
