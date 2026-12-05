@@ -175,6 +175,7 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || matches!(
             selector,
             "sidebar-grouping"
+                | "focused-worker-root-tab"
                 | "sidebar-waiting-on-me"
                 | "sidebar-section-trigger"
                 | "sidebar-settings-tab-expanded"
