@@ -21,8 +21,12 @@ class RuntimeSourceTests(unittest.TestCase):
         sources.update({
             'crates/jcode-harness-api/src/events.rs': (
                 'pub user_connected: bool\naccount_label: Option<String>\neffective_budget: Option<usize>\n'
+                'ToolReceipts {\n'
+            ),
+            'crates/jcode-harness-api/src/events/history.rs': (
                 'pub struct HistoryTool {\npub tool: Option<HistoryTool>\n'
-                'pub codemode: Option<Box<jcode_session_types::CodemodeSummary>>'
+                'pub codemode: Option<Box<jcode_session_types::CodemodeSummary>>\n'
+                'pub memory: Option<Box<jcode_session_types::MemoryDisplay>>'
             ),
             'crates/jcode-sdk/src/client.rs': 'pub supports_user_response: bool\npub supports_applets: bool\npub fn runtime_command(',
             'crates/jcode-sdk/src/ssh.rs': 'pub supports_user_response: bool\npub supports_applets: bool',
@@ -76,15 +80,20 @@ class RuntimeSourceTests(unittest.TestCase):
                     RUNTIME.verify(ROOT, sources.__getitem__)
 
     def test_required_runtime_metadata_fields_cannot_be_omitted(self):
-        path = 'crates/jcode-harness-api/src/events.rs'
-        for field in ('account_label: Option<String>', 'effective_budget: Option<usize>',
-                      'pub struct HistoryTool', 'pub tool: Option<HistoryTool>',
-                      'codemode: Option<Box<jcode_session_types::CodemodeSummary>>'):
-            with self.subTest(field=field):
-                sources = self.sources()
-                sources[path] = sources[path].replace(field, '')
-                with self.assertRaisesRegex(ValueError, 'Missing required runtime API'):
-                    RUNTIME.verify(ROOT, sources.__getitem__)
+        event = 'crates/jcode-harness-api/src/events.rs'
+        history = 'crates/jcode-harness-api/src/events/history.rs'
+        for path, fields in (
+            (event, ('account_label: Option<String>', 'effective_budget: Option<usize>', 'ToolReceipts {')),
+            (history, ('pub struct HistoryTool', 'pub tool: Option<HistoryTool>',
+                       'codemode: Option<Box<jcode_session_types::CodemodeSummary>>',
+                       'memory: Option<Box<jcode_session_types::MemoryDisplay>>')),
+        ):
+            for field in fields:
+                with self.subTest(field=field):
+                    sources = self.sources()
+                    sources[path] = sources[path].replace(field, '')
+                    with self.assertRaisesRegex(ValueError, 'Missing required runtime API'):
+                        RUNTIME.verify(ROOT, sources.__getitem__)
 
     def test_missing_capture_feature_fails(self):
         sources = self.sources()

@@ -18,9 +18,13 @@ API_REQUIREMENTS = {
         r"pub\s+user_connected\s*:\s*bool",
         r"account_label\s*:\s*Option<String>",
         r"effective_budget\s*:\s*Option<usize>",
+        r"\bToolReceipts\s*\{",
+    ),
+    "crates/jcode-harness-api/src/events/history.rs": (
         r"pub\s+struct\s+HistoryTool\b",
         r"pub\s+tool\s*:\s*Option<HistoryTool>",
         r"codemode\s*:\s*Option<Box<(?:jcode_session_types::)?CodemodeSummary>>",
+        r"pub\s+memory\s*:\s*Option<Box<(?:jcode_session_types::)?MemoryDisplay>>",
     ),
     "crates/jcode-sdk/src/client.rs": (
         r"pub\s+supports_user_response\s*:\s*bool",
