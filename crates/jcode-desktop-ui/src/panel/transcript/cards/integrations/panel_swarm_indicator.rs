@@ -544,7 +544,7 @@ impl Panel {
                     &self.swarm_finished_focus,
                 )
                 .cursor_pointer()
-                .rounded_md()
+                .rounded_full()
                 .hover(|el| el.bg(theme.USER_BG))
                 .on_click(cx.listener(|this, _, _, cx| {
                     cx.stop_propagation();
