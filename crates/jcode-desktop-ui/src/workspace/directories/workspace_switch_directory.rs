@@ -123,12 +123,14 @@ impl Workspace {
     }
 
     fn retarget_unsubmitted_draft(&mut self, chosen: &Chosen, cx: &mut Context<Self>) -> bool {
-        let Some(panel) = chosen.source.and_then(|source| {
+        let Some(index) = chosen.source.and_then(|source| {
             self.slots
                 .iter()
-                .find(|slot| !slot.closing && slot.panel.entity_id() == source)
-                .and_then(|slot| slot.panel.chat().cloned())
+                .position(|slot| !slot.closing && slot.panel.entity_id() == source)
         }) else {
+            return false;
+        };
+        let Some(panel) = self.slots[index].panel.chat().cloned() else {
             return false;
         };
         let draft = panel.read(cx);
@@ -150,6 +152,11 @@ impl Workspace {
             if *draft == previous {
                 draft.clone_from(&request);
             }
+        }
+        let row = self.bound_row(chosen.remote_host.as_deref(), self.slots[index].row);
+        if self.slots[index].row != row {
+            self.slots[index].row = row;
+            self.set_active(index, cx);
         }
         true
     }
