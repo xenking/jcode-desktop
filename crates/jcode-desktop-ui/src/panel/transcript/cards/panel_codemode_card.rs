@@ -499,18 +499,23 @@ impl Panel {
         let key = format!("codemode-call:{call_id}:{ordinal}");
         let expanded = self.expanded_regions.contains(&key);
         let duration = format_tool_elapsed(Duration::from_millis(call.duration_ms));
-        let clock = compact_clock()
-            .gap_2()
-            .child(
-                div()
-                    .debug_selector(|| "tool-duration".into())
-                    .child(duration.clone()),
-            )
-            .children(
-                call.started_at_ms
-                    .and_then(tool_clock_label)
-                    .map(tool_wall_clock),
-            );
+        // In a narrow window every inner call gives its metrics' room to its
+        // title, the swarm row included.
+        let clock = (window.viewport_size().width >= px(500.)).then(|| {
+            compact_clock()
+                .gap_2()
+                .child(
+                    div()
+                        .debug_selector(|| "tool-duration".into())
+                        .child(duration),
+                )
+                .children(
+                    call.started_at_ms
+                        .and_then(tool_clock_label)
+                        .map(tool_wall_clock),
+                )
+                .into_any_element()
+        });
         let header = crate::keyboard::button(div().id(key.clone()))
             .aria_expanded(expanded)
             .cursor_pointer()
@@ -519,7 +524,7 @@ impl Panel {
                 cx.stop_propagation();
             }));
         let header = if classify::is_swarm(&call.tool) {
-            swarm_card::render_receipt_row(call, status, clock.into_any_element(), header, expanded)
+            swarm_card::render_receipt_row(call, status, clock, header, expanded)
         } else {
             header
                 .flex()
@@ -542,11 +547,7 @@ impl Panel {
                         .text_color(theme.TOOL_TEXT)
                         .child(receipt_title(call)),
                 )
-                .children(
-                    (window.viewport_size().width >= px(500.))
-                        .then(|| compact_tool_metadata(None, Some(clock.into_any_element())))
-                        .flatten(),
-                )
+                .children(compact_tool_metadata(None, clock))
         };
         div()
             .debug_selector(move || format!("codemode-call-{}", ordinal + 1))

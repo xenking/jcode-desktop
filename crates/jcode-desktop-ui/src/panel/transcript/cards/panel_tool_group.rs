@@ -208,6 +208,23 @@ mod tests {
         }
     }
 
+    /// In a narrow window no inner call keeps its metrics, the swarm row too,
+    /// so every title starts and ends in the same columns.
+    #[gpui::test]
+    fn narrow_inner_calls_all_give_their_metrics_to_titles(cx: &mut gpui::TestAppContext) {
+        let recorded = super::fixture_row("call_spawn");
+        let id = recorded.tool.as_ref().unwrap().id.clone();
+        let (panel, vcx) = panel(cx, 420.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(vec![recorded], vec![], cx);
+            panel.toggle_line(&id, cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("swarm-action").is_some());
+        assert!(vcx.debug_bounds("codemode-call-3").is_some());
+        assert!(vcx.debug_bounds("tool-duration").is_none());
+    }
+
     /// D4: an inner call is titled as the same call made directly.
     #[gpui::test]
     fn inner_calls_are_titled_like_direct_calls(cx: &mut gpui::TestAppContext) {
