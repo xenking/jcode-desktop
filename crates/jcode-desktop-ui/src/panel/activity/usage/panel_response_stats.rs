@@ -646,7 +646,11 @@ mod tests {
             },
             None,
         );
-        assert!(tracker.finish().is_none());
+        let time_only = tracker
+            .finish()
+            .expect("plain reply has a time even without telemetry");
+        assert!(time_only.at_ms.is_some());
+        assert_eq!(time_only.detail(), [("Usage", "Not reported".into())]);
     }
 
     #[test]
