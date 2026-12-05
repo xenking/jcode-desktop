@@ -170,6 +170,19 @@ impl Panel {
                 .detail("Waiting for your answer")
             };
         }
+        if self.status == "running_tools" && self.waits_for_owner() {
+            return FooterStatus::new(
+                "session-status-owner",
+                "Waiting for you",
+                Mark {
+                    icon: Icon::Ask,
+                    color: theme.WARN,
+                    size: BAR_ICON,
+                    motion: Motion::Pulse(Duration::from_millis(1200)),
+                },
+            )
+            .detail("Answer the card to continue");
+        }
         if self.activity_active() {
             if self.has_live_wait_tool() {
                 return FooterStatus::waiting("Waiting for background work");

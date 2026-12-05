@@ -414,3 +414,44 @@ fn transcript_applet_keeps_draft_and_routes_real_click(cx: &mut gpui::TestAppCon
         )
     });
 }
+
+/// A worker's card shown in its root has no `applet` receipt in the root's
+/// transcript. It still appears, pinned where it first arrived, while a root
+/// card without a loaded receipt stays hidden.
+#[gpui::test]
+fn a_workers_card_appears_in_the_root_transcript(cx: &mut gpui::TestAppContext) {
+    let (_, vcx) = cx.add_window_view(|_, cx| {
+        let mut panel = Panel::new(
+            "session-root".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        );
+        panel.items.push(Item::User("spawn a worker".into()));
+        panel.items.push(Item::Assistant("Spawned.".into()));
+        let mut state = snapshot(1, "");
+        let mut worker = state.instances[0].clone();
+        worker.id = "w1234abcd.pick".into();
+        worker.document.title = "Worker \"lane\": Pick".into();
+        state.instances.push(worker);
+        state
+            .requesters
+            .insert("w1234abcd.pick".into(), "session-worker".into());
+        crate::applet_runtime::get(cx).sync_agent("session-root", &state);
+        for clean in [false, true] {
+            panel.set_clean_chat(Some(clean), cx);
+            panel.sync_applet_rows(cx);
+            assert_eq!(
+                panel.applet_rows,
+                vec![(2, agent_instance_id("session-root", "w1234abcd.pick"))],
+                "clean={clean}"
+            );
+        }
+        panel.items.push(Item::Assistant("Later.".into()));
+        panel.sync_applet_rows(cx);
+        assert_eq!(panel.applet_rows[0].0, 2, "the card moved with the tail");
+        panel
+    });
+    vcx.run_until_parked();
+}

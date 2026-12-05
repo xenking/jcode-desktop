@@ -268,7 +268,7 @@ impl Workspace {
 
     /// Deliver queued applet work that needs the workspace: agent intents
     /// to the SDK, new chats and prompts, and toasts.
-    pub(crate) fn drain_applet_work(&mut self, cx: &mut Context<Self>) {
+    fn drain_applet_work(&mut self, agent_only: bool, cx: &mut Context<Self>) {
         let crate::applet_runtime::Work {
             agent: outbound,
             effects,
@@ -300,6 +300,9 @@ impl Workspace {
                 session_id,
                 operation,
             });
+        }
+        if agent_only {
+            return;
         }
         for effect in effects {
             match effect {
@@ -376,7 +379,8 @@ impl Workspace {
 /// The loop only notifies when the shared runtime changed.
 pub(crate) fn install(workspace: &Entity<Workspace>, window: &mut Window, app: &mut App) {
     workspace.update(app, |workspace, cx| workspace.start_local_applets(cx));
-    if crate::harness::screenshot_mode() || cfg!(test) {
+    let controlled = crate::harness::controlled_runtime_socket().is_some();
+    if cfg!(test) || (crate::harness::screenshot_mode() && !controlled) {
         return;
     }
     let weak = workspace.downgrade();
@@ -392,11 +396,15 @@ pub(crate) fn install(workspace: &Entity<Workspace>, window: &mut Window, app: &
                 };
                 let result = cx.update(|window, app| {
                     let runtime = crate::applet_runtime::get(app);
-                    runtime.pump();
+                    if !controlled {
+                        runtime.pump();
+                    }
                     let generation = runtime.generation.get();
                     let pending = runtime.has_work();
                     if pending {
-                        workspace.update(app, |workspace, cx| workspace.drain_applet_work(cx));
+                        workspace.update(app, |workspace, cx| {
+                            workspace.drain_applet_work(controlled, cx)
+                        });
                     }
                     if generation != seen {
                         seen = generation;

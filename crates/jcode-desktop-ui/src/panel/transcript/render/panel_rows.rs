@@ -38,7 +38,10 @@ impl Panel {
                 continue;
             }
             // Older snapshots only stored End. Recover the original mount, not a later update.
-            let position = if mounted.instance.applet == jcode_applet_types::agent::APPLET_ID {
+            // A worker's card has no receipt here and pins where it first appears.
+            let position = if mounted.instance.applet == jcode_applet_types::agent::APPLET_ID
+                && !runtime.is_forwarded(&id)
+            {
                 let origins = receipts.get_or_insert_with(|| {
                     let mut origins = HashMap::new();
                     for (index, item) in self.items.iter().enumerate() {
@@ -1398,7 +1401,7 @@ impl Panel {
                                                 .when_some(tool_output::bash_exit_code(name, output).filter(|code| *code != 0), |el, code| {
                                                     el.child(div().debug_selector(|| "tool-detail-exit-code".into()).self_start().mb_2().px_2().py_1().rounded_full().bg(Theme::global().INLINE_CODE_BG).text_color(if code == 0 { Theme::global().OK } else { Theme::global().ERROR }).child(format!("exit {code}")))
                                                 })
-                                                .when(!*done && error.is_none() && self.has_running_tool(), |el| {
+                                                .when(!*done && error.is_none() && !crate::panel::shortcuts::awaits_owner(name, input) && self.has_running_tool(), |el| {
                                                 el.child(
                                                     div()
                                                         .id(("tool-background", index))

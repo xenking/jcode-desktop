@@ -996,7 +996,10 @@ fn icon_glyph(name: &str) -> &'static str {
         "issue" => "◉",
         "comment" => "✎",
         "branch" => "⑂",
-        _ => "",
+        "file" | "document" => "▢",
+        // An unknown name still marks the spot, so a row's leading icon never
+        // silently disappears.
+        _ => "•",
     }
 }
 
@@ -1217,7 +1220,7 @@ fn text_input(
     } else {
         "applet-input".into()
     };
-    div()
+    let field = div()
         .debug_selector(move || selector)
         .px_3()
         // The inner editor already carries its own vertical padding.
@@ -1228,5 +1231,22 @@ fn text_input(
         .border_color(theme.INPUT_BORDER)
         .when(multiline, |el| el.min_h(px(64.)))
         .child(input)
-        .into_any_element()
+        .into_any_element();
+    // In the isolated fixture a keyed field can be clicked by its key, like a
+    // keyed button, so native text entry is testable.
+    match (&node_ref.key, cx.control_session) {
+        (Some(key), Some(session)) => {
+            let key = key.clone();
+            let session = session.to_owned();
+            div()
+                .relative()
+                .children(crate::fixture_control_targets::marker(
+                    move || key,
+                    move || Some(session),
+                ))
+                .child(field)
+                .into_any_element()
+        }
+        _ => field,
+    }
 }
