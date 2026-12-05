@@ -4,7 +4,7 @@ use crate::swarm_view::SwarmTally;
 
 const ROW_LIMIT: usize = 8;
 
-struct ActiveWorkRows {
+pub(super) struct ActiveWorkRows {
     title: &'static str,
     awaiting: Option<String>,
     workers: Vec<Worker>,
@@ -21,12 +21,14 @@ struct JobRow {
 }
 
 impl ActiveWorkRows {
-    fn of(panel: &Panel) -> Self {
-        let jobs = &panel.background_jobs;
+    pub(super) fn of(
+        workers: &[Worker],
+        jobs: &background_jobs::BackgroundJobs,
+        awaiting: Option<String>,
+    ) -> Self {
         let (running, finished) = jobs.sections();
-        let tally = SwarmTally::of(&panel.swarm_workers);
-        let workers: Vec<_> = panel
-            .swarm_workers
+        let tally = SwarmTally::of(workers);
+        let workers: Vec<_> = workers
             .iter()
             .filter(|worker| worker.is_live())
             .take(ROW_LIMIT)
@@ -47,7 +49,7 @@ impl ActiveWorkRows {
             } else {
                 "Active work"
             },
-            awaiting: panel.await_line(),
+            awaiting,
             more: tally.running + tally.waiting + running.len()
                 - workers.len()
                 - visible_jobs.len(),
@@ -60,19 +62,23 @@ impl ActiveWorkRows {
 }
 
 pub(super) struct WorkTooltip {
-    panel: gpui::WeakEntity<Panel>,
+    rows: Box<dyn Fn(&App) -> Option<ActiveWorkRows>>,
     marks: Marks,
     clocks: crate::pulse_text::Tickers,
     _live: Option<gpui::Subscription>,
 }
 
 impl WorkTooltip {
-    pub(super) fn new(panel: gpui::WeakEntity<Panel>, cx: &mut Context<Self>) -> Self {
-        let live = panel
+    pub(super) fn new<T: 'static>(
+        source: gpui::WeakEntity<T>,
+        project: impl Fn(&T) -> ActiveWorkRows + 'static,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let live = source
             .upgrade()
-            .map(|panel| cx.observe(&panel, |_, _, cx| cx.notify()));
+            .map(|source| cx.observe(&source, |_, _, cx| cx.notify()));
         Self {
-            panel,
+            rows: Box::new(move |cx| source.upgrade().map(|source| project(source.read(cx)))),
             marks: Marks::default(),
             clocks: crate::pulse_text::Tickers::default(),
             _live: live,
@@ -131,10 +137,7 @@ impl Render for WorkTooltip {
             .flex()
             .flex_col()
             .gap(px(3.));
-        let Some(panel) = self.panel.upgrade() else {
-            return card;
-        };
-        let ActiveWorkRows {
+        let Some(ActiveWorkRows {
             title,
             awaiting,
             workers,
@@ -142,7 +145,10 @@ impl Render for WorkTooltip {
             more,
             finished_workers,
             finished_jobs,
-        } = ActiveWorkRows::of(panel.read(cx));
+        }) = (self.rows)(cx)
+        else {
+            return card;
+        };
         card = card.child(
             div()
                 .font_weight(gpui::FontWeight::MEDIUM)

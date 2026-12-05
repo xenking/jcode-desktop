@@ -183,6 +183,10 @@ impl Worker {
         self.depth
     }
 
+    pub(crate) fn mark_waiting_on_user(&mut self) {
+        self.state = WorkerState::Blocked;
+    }
+
     /// See [`WorkerState::is_live`].
     pub fn is_live(&self) -> bool {
         self.state.is_live()

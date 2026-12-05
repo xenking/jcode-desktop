@@ -292,8 +292,20 @@ impl Panel {
             .gap(px(2.0))
             .when(open, |el| el.text_color(theme.TEXT))
             .tooltip(move |_, cx| {
-                cx.new(|cx| active_work_tooltip::WorkTooltip::new(panel.clone(), cx))
-                    .into()
+                cx.new(|cx| {
+                    active_work_tooltip::WorkTooltip::new(
+                        panel.clone(),
+                        |panel| {
+                            active_work_tooltip::ActiveWorkRows::of(
+                                &panel.swarm_workers,
+                                &panel.background_jobs,
+                                panel.await_line(),
+                            )
+                        },
+                        cx,
+                    )
+                })
+                .into()
             })
             .on_click(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();

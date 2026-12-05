@@ -880,6 +880,16 @@ impl TodoistPanelState {
 mod publish_panel;
 
 impl Panel {
+    fn narrow_transcript(&self, window: &Window) -> bool {
+        let width = self.transcript_viewport.width;
+        let available = if width > px(0.) {
+            width
+        } else {
+            window.viewport_size().width
+        };
+        available < px(460.)
+    }
+
     pub(crate) fn document_bridge(&self) -> Bridge {
         self.bridge.clone()
     }

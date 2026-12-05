@@ -242,13 +242,7 @@ impl Workspace {
                 } else {
                     ("gpt-5.6", "openai", "solo", "medium")
                 };
-                panel.model = Some(model.into());
-                panel.provider = Some(provider.into());
-                panel.account_label = Some(label.into());
-                panel.reasoning_effort = Some(effort.into());
-                panel.input.update(cx, |input, cx| {
-                    input.set_model_routes(Vec::new(), &model_routes, Some(model.into()), cx);
-                });
+                panel.seed_model_route_fixture(model, provider, label, effort, &model_routes, cx);
                 panel.set_working_dir(Some(folder.into()), cx);
                 panel.set_title(title, cx);
                 if let Some(age) = cache {

@@ -285,16 +285,6 @@ pub(super) fn detail_segments(
 }
 
 impl Panel {
-    pub(super) fn compact_codemode_row(&self, window: &Window) -> bool {
-        let width = self.transcript_viewport.width;
-        let available = if width > px(0.) {
-            width
-        } else {
-            window.viewport_size().width
-        };
-        available < px(460.)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_codemode_detail(
         &self,

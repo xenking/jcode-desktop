@@ -301,7 +301,7 @@ impl Workspace {
                 );
                 if attention.contains(id) {
                     attention.insert(root.clone());
-                    worker.state = crate::swarm_view::WorkerState::Blocked;
+                    worker.mark_waiting_on_user();
                 }
                 running += usize::from(worker.is_running());
                 latest = latest.max(sidebar_activity_ms(&child.session)).max(

@@ -1103,7 +1103,7 @@ impl Panel {
                     .unwrap_or(if expanded { 1.0 } else { 0.0 });
                 let detail_visible = expanded || self.tool_detail_motion.contains_key(call_id);
                 let native_call = codemode.and_then(codemode_card::primary_call);
-                let compact_codemode = codemode.is_some() && self.compact_codemode_row(window);
+                let compact_codemode = codemode.is_some() && self.narrow_transcript(window);
                 let linked_job = background_task::linked_job(name, input, output);
                 let clock = match &linked_job {
                     Some(task_id) => self.background_row_clock(call_id, task_id, output, None, cx),

@@ -1521,6 +1521,10 @@ mod tests {
         let bash = vcx.debug_bounds("context-usage-segment-bash").unwrap();
         assert!(bash.size.width < results.size.width);
         assert!(vcx.debug_bounds("context-usage-count-bash-12K").is_some());
+        let other = vcx.debug_bounds("context-usage-segment-Other").unwrap();
+        assert!(bash.right() <= other.left());
+        assert_eq!(other.right(), results.right());
+        assert!(vcx.debug_bounds("context-usage-count-Other-8K").is_some());
         click_row(vcx, "context-usage-row-Conversation");
         assert!(vcx.debug_bounds("context-usage-row-bash").is_none());
         assert_eq!(

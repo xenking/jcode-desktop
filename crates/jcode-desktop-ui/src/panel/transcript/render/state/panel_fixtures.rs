@@ -2,6 +2,110 @@
 //! before any runtime has answered.
 use super::*;
 
+impl Panel {
+    pub(super) fn seed_active_work_fixture(&mut self, running_jobs: i64, cx: &mut Context<Self>) {
+        use crate::swarm_view::Worker;
+        use jcode_sdk::api::{
+            BackgroundTaskStatus as Status, BackgroundTaskSummary as Job, BackgroundTasksSnapshot,
+        };
+        use jcode_sdk::{SessionInfo, WorkerMeta, WorkerPhase};
+
+        let now = chrono::Utc::now();
+        let workers = (0..5)
+            .map(|index| {
+                let (animal, label, phase) = match index {
+                    0 => ("vole", "Polish workspace navigation", WorkerPhase::Thinking),
+                    1 => ("fox", "Check transcript cards", WorkerPhase::Tool),
+                    _ => ("otter", "Finish verification", WorkerPhase::Idle),
+                };
+                let active = index < 2;
+                let session: SessionInfo = serde_json::from_value(serde_json::json!({
+                    "session_id": format!("session_{animal}_{index}_a"),
+                    "status": if active { "active" } else { "idle" },
+                    "parent_session_id": self.session_id,
+                    "swarm_status": if active { "running" } else { "ready" },
+                    "agent_label": label,
+                }))
+                .expect("valid active-work fixture session");
+                let meta = WorkerMeta {
+                    provider: Some(if index == 1 { "anthropic" } else { "openai" }.into()),
+                    model: Some(
+                        if index == 1 {
+                            "claude-opus-5-5"
+                        } else {
+                            "gpt-6.2-sol"
+                        }
+                        .into(),
+                    ),
+                    effort: Some("high".into()),
+                    phase: Some(phase),
+                    tool: (index == 1).then(|| "bash".into()),
+                    last_activity_ms: Some(now.timestamp_millis() - 18_000 - index * 1_000),
+                    ..Default::default()
+                };
+                Worker::from_session(&session, Some(&meta), now.timestamp_millis() as u64)
+            })
+            .collect();
+        self.set_swarm_workers(workers, cx);
+
+        let tasks = (0..running_jobs + 12)
+            .map(|index| {
+                let running = index < running_jobs;
+                let label = match index {
+                    0 => "Build the Desktop UI".into(),
+                    1 => "Run focused tests".into(),
+                    _ if running => format!("Running check {index:02}"),
+                    _ => format!("Completed check {index:02}"),
+                };
+                Job {
+                    task_id: format!("active-work-{index}"),
+                    label,
+                    status: if running {
+                        Status::Running
+                    } else {
+                        Status::Completed
+                    },
+                    started_at: (now - chrono::Duration::seconds(18 + index * 3)).to_rfc3339(),
+                    duration_secs: (!running).then_some(76.0),
+                    stalled: false,
+                    can_cancel: running,
+                    progress: None,
+                    error: None,
+                    exit_code: (!running).then_some(0),
+                    cancelled: false,
+                    last_output_line: None,
+                }
+            })
+            .collect();
+        self.apply_background_tasks(
+            &BackgroundTasksSnapshot {
+                tasks,
+                output: None,
+            },
+            cx,
+        );
+    }
+
+    pub(crate) fn seed_model_route_fixture(
+        &mut self,
+        model: &str,
+        provider: &str,
+        account_label: &str,
+        effort: &str,
+        routes: &[jcode_sdk::ModelRouteInfo],
+        cx: &mut Context<Self>,
+    ) {
+        self.model = Some(model.into());
+        self.provider = Some(provider.into());
+        self.account_label = Some(account_label.into());
+        self.reasoning_effort = Some(effort.into());
+        self.input.update(cx, |input, cx| {
+            input.set_model_routes(Vec::new(), routes, Some(model.into()), cx);
+        });
+        cx.notify();
+    }
+}
+
 pub(super) fn screenshot_fixture_for(session_id: &str) -> Option<String> {
     let per_panel = std::env::var("JCODE_DESKTOP_SCREENSHOT_PANEL_TRANSCRIPTS").ok();
     let global = std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").ok();

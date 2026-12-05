@@ -144,38 +144,6 @@ impl<'a> Node<'a> {
     }
 }
 
-#[test]
-fn expanded_tool_results_give_the_remainder_its_own_legend_shade() {
-    let fixture = fixture();
-    let categories = categories(Some(&fixture));
-    let conversation = categories
-        .iter()
-        .find(|node| node.label == "Conversation")
-        .unwrap();
-    let results = conversation
-        .children
-        .iter()
-        .find(|node| node.label == "Tool results")
-        .unwrap();
-    let other = results.children.last().unwrap();
-    assert_eq!((other.label, other.tokens), ("Other", Some(12_000)));
-    assert_ne!(other.color, results.color);
-    assert!(
-        results.children[..3]
-            .iter()
-            .all(|child| child.color != other.color)
-    );
-    let mut segments = Vec::new();
-    results.push_segments(
-        1.0,
-        &[Branch::ConversationPart(ConversationPart::ToolResults)],
-        &mut segments,
-    );
-    let segment = segments.last().unwrap();
-    assert_eq!((segment.label, segment.color), (other.label, other.color));
-    assert!((segments.iter().map(|segment| segment.fraction).sum::<f32>() - 1.0).abs() < 1e-6);
-}
-
 pub(super) struct Segment<'a> {
     pub label: &'a str,
     pub color: gpui::Rgba,
