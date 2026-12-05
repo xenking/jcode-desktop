@@ -126,6 +126,46 @@ fn transcript_forks_do_not_nest_as_swarm_workers() {
 }
 
 #[test]
+fn a_full_page_adds_only_the_spawners_of_its_workers() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("sessions");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (id, content) in [
+        (
+            "worker",
+            r#"{"parent_id":"closed-spawner","is_swarm_worker":true,"status":"Closed"}"#,
+        ),
+        (
+            "closed-spawner",
+            r#"{"parent_id":"root","is_swarm_worker":true,"status":"Closed"}"#,
+        ),
+        ("root", r#"{"title":"Old root","status":"Closed"}"#),
+        (
+            "unrelated",
+            r#"{"title":"Outside the page","status":"Closed"}"#,
+        ),
+    ] {
+        std::fs::write(dir.join(format!("{id}.json")), content).unwrap();
+    }
+    let mut page = vec![session_info("worker")];
+    page.extend(
+        (1..MAX_PERSISTED_SIDEBAR_SESSIONS).map(|index| session_info(&format!("recent-{index}"))),
+    );
+    let rows = merge_persisted_sessions(page, Some(home.path()));
+    let get = |id| rows.iter().find(|row| row.session_id == id);
+    assert_eq!(
+        get("worker").unwrap().parent_session_id.as_deref(),
+        Some("closed-spawner")
+    );
+    assert_eq!(
+        get("closed-spawner").unwrap().parent_session_id.as_deref(),
+        Some("root")
+    );
+    assert_eq!(get("root").unwrap().title.as_deref(), Some("Old root"));
+    assert!(get("unrelated").is_none());
+}
+
+#[test]
 fn sidebar_keeps_side_topics_private_until_promotion() {
     let home = tempfile::tempdir().unwrap();
     let sessions = home.path().join("sessions");
