@@ -394,6 +394,17 @@ fn reconnect_settles_a_buffered_reply_before_the_next_turn(cx: &mut gpui::TestAp
 
 #[gpui::test]
 fn reconnect_restores_missed_turns_before_a_wake_seen_live(cx: &mut gpui::TestAppContext) {
+    let mut user = history(&[("user", "A")]).remove(0);
+    user.timestamp_ms = Some(1_000);
+    for boundary in [user, wake("A", 1_000)] {
+        assert_missed_turn_before_live_wake(cx, boundary);
+    }
+}
+
+fn assert_missed_turn_before_live_wake(
+    cx: &mut gpui::TestAppContext,
+    missed: jcode_sdk::HistoryMessage,
+) {
     let (panel, vcx) = setup(cx);
     panel.update(vcx, |panel, cx| {
         panel.history_loaded = true;
@@ -431,8 +442,11 @@ fn reconnect_restores_missed_turns_before_a_wake_seen_live(cx: &mut gpui::TestAp
             cx,
         );
         let mut stored = history(&[("user", "question"), ("assistant", "answer")]);
-        stored.push(wake("A", 1_000));
-        stored.extend(history(&[("assistant", "A reply")]));
+        stored.push(missed);
+        stored.extend(history(&[
+            ("assistant", "A update"),
+            ("assistant", "A reply"),
+        ]));
         stored.push(live_wake);
         stored.extend(history(&[("assistant", "B reply")]));
         for _ in 0..2 {
@@ -440,7 +454,9 @@ fn reconnect_restores_missed_turns_before_a_wake_seen_live(cx: &mut gpui::TestAp
             idle(panel, cx);
             assert_eq!(
                 transcript_order(&panel.items),
-                ["question", "answer", "A", "A reply", "B", "B reply"]
+                [
+                    "question", "answer", "A", "A update", "A reply", "B", "B reply"
+                ]
             );
         }
     });

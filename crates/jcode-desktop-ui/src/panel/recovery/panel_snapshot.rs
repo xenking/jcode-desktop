@@ -204,99 +204,75 @@ impl Panel {
             .filter(|(_, m)| m.role == "user")
             .nth(local_users.len() - 1)
             .map_or(0, |(index, _)| index + 1);
-        let mut tail = after_local;
-        if history_users.len() > local_users.len() {
-            let next_user = messages
-                .iter()
-                .enumerate()
-                .filter(|(_, m)| m.role == "user")
-                .nth(local_users.len())
-                .map(|(index, _)| index)
-                .unwrap();
-            let latest_user = messages.iter().rposition(|m| m.role == "user").unwrap();
-            // A newer user boundary proves the preceding turn is historical.
-            // Preserve its rich tools/images, then hydrate intervening settled
-            // turns without copying the newest assistant over queued deltas.
-            let settled =
-                after_local + self.restore_missed_wakes(&messages[after_local..next_user]);
-            self.recover_settled_history_assistant(
-                last_reply(&messages[settled..next_user]),
-                self.items.len(),
-            );
-            for message in &messages[next_user..=latest_user] {
-                if let Some(row) =
-                    compaction::WakeRow::new(&message.role, &message.content, message.timestamp_ms)
-                {
-                    if Item::wake_position(&self.items, &row).is_none() {
-                        self.items.push(Item::Wake(row));
-                    }
-                    continue;
-                }
-                match message.role.as_str() {
-                    "user" => {
-                        let item = agent_message::history_user_item_with_attachments(
-                            message.content.clone(),
-                            message.attachments.clone(),
-                            false,
-                            message.timestamp_ms,
-                        );
-                        if let Some(at) = message.timestamp_ms
-                            && matches!(item, Item::User(_))
-                        {
-                            self.user_times.insert(self.items.len(), at);
-                        }
-                        self.items.push(item);
-                    }
-                    "assistant" if !message.content.trim().is_empty() => {
-                        self.items.push(Item::history_assistant(
-                            message.content.clone(),
-                            message.response_stats.is_some(),
-                        ))
-                    }
-                    _ => {}
-                }
-            }
-            tail = latest_user + 1;
-        }
-        let settled = tail + self.restore_missed_wakes(&messages[tail..]);
+        let settled = after_local + self.restore_closed_turns(&messages[after_local..]);
         self.reconnect_response = last_reply(&messages[settled..]).cloned();
         self.disconnected_output = None;
     }
 
-    /// Reconcile closed wake turns in history order. Wakes already in the
-    /// transcript anchor any missing turns before them.
-    fn restore_missed_wakes(&mut self, messages: &[jcode_sdk::HistoryMessage]) -> usize {
-        let wakes: Vec<_> = messages
+    /// Wakes already shown anchor all preceding missed turns, whether those
+    /// turns started with a prompt or a wake. The remaining tail stays live.
+    fn restore_closed_turns(&mut self, messages: &[jcode_sdk::HistoryMessage]) -> usize {
+        let boundaries: Vec<_> = messages
             .iter()
             .enumerate()
             .filter_map(|(index, message)| {
-                let row = compaction::WakeRow::new(
-                    &message.role,
-                    &message.content,
-                    message.timestamp_ms,
-                )?;
-                Some((index, row))
+                let item = if message.role == "user" {
+                    agent_message::history_user_item_with_attachments(
+                        message.content.clone(),
+                        message.attachments.clone(),
+                        false,
+                        message.timestamp_ms,
+                    )
+                } else {
+                    Item::Wake(compaction::WakeRow::new(
+                        &message.role,
+                        &message.content,
+                        message.timestamp_ms,
+                    )?)
+                };
+                Some((index, item))
             })
             .collect();
-        let mut anchors: VecDeque<_> = wakes
+        let mut anchors: VecDeque<_> = boundaries
             .iter()
-            .filter_map(|(index, row)| {
+            .filter_map(|(index, item)| {
+                let Item::Wake(row) = item else { return None };
                 Item::wake_position(&self.items, row).map(|position| (*index, position))
             })
             .collect();
         let mut turn = 0;
         let mut added = 0;
-        for (index, row) in wakes {
+        let mut whole_turn_missing = false;
+        for (index, boundary) in boundaries {
             let before = anchors
                 .front()
                 .map_or(self.items.len(), |(_, position)| position + added);
             let old_len = self.items.len();
-            let insertion =
-                self.recover_settled_history_assistant(last_reply(&messages[turn..index]), before);
+            let span = &messages[turn..index];
+            let insertion = if whole_turn_missing {
+                let (items, times) = history_items::build(span.to_vec(), vec![]);
+                let end = before + items.len();
+                for (position, item) in (before..end).zip(items) {
+                    self.insert_transcript_item(position, item);
+                }
+                self.user_times
+                    .extend(times.into_iter().map(|(index, at)| (before + index, at)));
+                end
+            } else {
+                self.recover_settled_history_assistant(last_reply(span), before)
+            };
             if anchors.front().is_some_and(|(seen, _)| *seen == index) {
                 anchors.pop_front();
+                whole_turn_missing = false;
             } else {
-                self.insert_transcript_item(insertion, Item::Wake(row));
+                let timestamp = messages[index]
+                    .timestamp_ms
+                    .filter(|_| matches!(boundary, Item::User(_)));
+                self.insert_transcript_item(insertion, boundary);
+                if let Some(at) = timestamp {
+                    self.user_times.insert(insertion, at);
+                }
+                whole_turn_missing = true;
             }
             added += self.items.len() - old_len;
             turn = index + 1;
