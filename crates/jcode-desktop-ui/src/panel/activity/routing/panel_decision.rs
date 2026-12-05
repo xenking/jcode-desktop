@@ -3,12 +3,13 @@ use super::classify::answered;
 use super::*;
 use jcode_session_types::{AskAnswer, AskRecord};
 
-struct DecisionQuestion {
+#[derive(Hash)]
+pub(super) struct DecisionQuestion {
     title: String,
     answer: String,
 }
 
-fn questions(
+pub(super) fn questions(
     ask: Option<&AskRecord>,
     input: &str,
     output: &str,
@@ -149,8 +150,9 @@ pub(super) fn selection_segments(
     input: &str,
     output: &str,
     error: Option<&str>,
+    screenshot_mode: bool,
 ) -> Vec<(String, String)> {
-    questions(ask, input, output, error, false)
+    questions(ask, input, output, error, screenshot_mode)
         .into_iter()
         .enumerate()
         .flat_map(|(i, entry)| {
@@ -160,6 +162,12 @@ pub(super) fn selection_segments(
             ]
         })
         .collect()
+}
+
+pub(super) const BLOCKED_HEADING: &str = "Question blocked before display";
+
+pub(super) fn visible_blocked_reason(reason: &str, screenshot_mode: bool) -> Option<&str> {
+    (!screenshot_mode && !reason.is_empty()).then_some(reason)
 }
 
 /// The selectable text of a client decision row, keyed as it renders.
@@ -543,7 +551,7 @@ mod tests {
             ),
         ] {
             let input = serde_json::json!({"action":action,"request_id":"internal"}).to_string();
-            let segments = selection_segments(0, None, &input, result, None);
+            let segments = selection_segments(0, None, &input, result, None, false);
             assert_eq!(segments[1].1, expected, "{action}");
             assert!(segments.iter().all(|(_, text)| !text.contains("internal")));
         }

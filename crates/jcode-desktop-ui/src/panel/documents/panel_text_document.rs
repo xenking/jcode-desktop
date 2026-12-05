@@ -19,16 +19,26 @@ pub(super) struct TranscriptTextDocument {
 }
 
 impl TranscriptTextDocument {
-    /// Return a replacement only when text, disclosure state, or row order
-    /// changes. Settled markdown is not reparsed on pointer/animation frames.
+    #[cfg(test)]
     pub(super) fn sync(
         &mut self,
         items: &Transcript,
         rows: &[TranscriptRenderRow],
         expanded_regions: &HashSet<String>,
     ) -> Option<Segments> {
-        let display = crate::config::display();
-        let preferences_changed = self.display.as_ref() != Some(&display);
+        self.sync_with_display(items, rows, expanded_regions, &crate::config::display())
+    }
+
+    /// Return a replacement only when text, disclosure state, or row order
+    /// changes. Settled markdown is not reparsed on pointer/animation frames.
+    pub(super) fn sync_with_display(
+        &mut self,
+        items: &Transcript,
+        rows: &[TranscriptRenderRow],
+        expanded_regions: &HashSet<String>,
+        display: &crate::config::DisplayConfig,
+    ) -> Option<Segments> {
+        let preferences_changed = self.display.as_ref() != Some(display);
         if preferences_changed {
             self.rows.clear();
             self.settled_revision = None;
@@ -72,7 +82,9 @@ impl TranscriptTextDocument {
             }
             // The low bits carry the disclosure flags so a settled row
             // skipped above still notices when it is expanded or collapsed.
-            let fingerprint = ((fingerprint(item, open) ^ json_state) & !Open::MASK) | flags;
+            let fingerprint =
+                ((fingerprint(item, open, display.screenshot_mode) ^ json_state) & !Open::MASK)
+                    | flags;
             if self
                 .rows
                 .get(&row.index)
@@ -80,7 +92,7 @@ impl TranscriptTextDocument {
             {
                 continue;
             }
-            let segments = segments_with_regions(item, row.index, open, &display, expanded_regions);
+            let segments = segments_with_regions(item, row.index, open, display, expanded_regions);
             if let Some(entry) = self.rows.get_mut(&row.index) {
                 // Input deltas can change the fingerprint without changing any
                 // selectable text (for example, arguments after a completed
@@ -113,7 +125,7 @@ impl TranscriptTextDocument {
     }
 }
 
-fn fingerprint(item: &Item, open: Open) -> u64 {
+fn fingerprint(item: &Item, open: Open, screenshot_mode: bool) -> u64 {
     let mut state = std::collections::hash_map::DefaultHasher::new();
     std::mem::discriminant(item).hash(&mut state);
     open.bits().hash(&mut state);
@@ -137,13 +149,21 @@ fn fingerprint(item: &Item, open: Open) -> u64 {
             input,
             output,
             error,
-            ..
+            done,
+            ask,
         } => {
             call_id.hash(&mut state);
             name.hash(&mut state);
             input.hash(&mut state);
             output.hash(&mut state);
             error.hash(&mut state);
+            done.hash(&mut state);
+            if name == "ask" && *done {
+                // AskSettled can replace only the record. Hash the same text the
+                // card projects, not the unchanged acknowledgement from action open.
+                decision::questions(ask.as_deref(), input, output, error.as_deref(), screenshot_mode)
+                    .hash(&mut state);
+            }
         }
         Item::BackgroundTask {
             label,
@@ -161,7 +181,9 @@ fn fingerprint(item: &Item, open: Open) -> u64 {
             notice.retry.hash(&mut state);
         }
         Item::CacheMiss(notice) => notice.text().hash(&mut state),
-        Item::ClientDecision(record) => record.model_text().hash(&mut state),
+        Item::ClientDecision(record) => {
+            decision::questions(Some(record), "", "", None, screenshot_mode).hash(&mut state);
+        }
         Item::ProviderGuardrailRetry { text, .. } => text.hash(&mut state),
         Item::SwarmWorkerNotice(text) => text.hash(&mut state),
         // A divider's text is selectable, so its state participates in the
@@ -200,7 +222,7 @@ fn segments_with_regions(
 ) -> Segments {
     if display.screenshot_mode {
         match item {
-            Item::Tool { .. } | Item::BackgroundTask { .. } | Item::Image(_) | Item::Error(_) => {
+            Item::BackgroundTask { .. } | Item::Image(_) | Item::Error(_) => {
                 return Vec::new();
             }
             Item::Stopped(notice) => {
@@ -262,9 +284,9 @@ fn segments_with_regions(
             if let Some(reason) = classify::blocked_question(item) {
                 push(
                     format!("blocked-ask-heading-{index}"),
-                    "Question blocked before display".into(),
+                    decision::BLOCKED_HEADING.into(),
                 );
-                if !display.screenshot_mode {
+                if let Some(reason) = decision::visible_blocked_reason(reason, display.screenshot_mode) {
                     push(format!("blocked-ask-{index}"), reason.to_owned());
                 }
                 return result;
@@ -276,16 +298,20 @@ fn segments_with_regions(
                     input,
                     output,
                     error.as_deref(),
+                    display.screenshot_mode,
                 )
                 .into_iter()
                 .map(|(key, text)| (key.into(), text.into()))
                 .collect();
             }
-            if let Some(card) = memory_card::parse(name, input, output, *done, error.as_deref()) {
-                push(format!("tool-name-{index}"), name.clone());
+            if let Some(card) = memory_card::visible(item, display.screenshot_mode) {
+                push(format!("tool-name-{index}"), "memory".into());
                 for (key, text) in card.selection_segments(index, open.card) {
                     push(key, text);
                 }
+                return result;
+            }
+            if display.screenshot_mode {
                 return result;
             }
             push(format!("tool-name-{index}"), name.clone());
@@ -293,7 +319,7 @@ fn segments_with_regions(
                 format!("tool-summary-{index}"),
                 tool_row_summary(name, input),
             );
-            if open.card && !display.screenshot_mode {
+            if open.card {
                 if classify::is_swarm(name) {
                     push(
                         format!("tool-detail-{index}"),
@@ -434,7 +460,7 @@ fn segments_with_regions(
         Item::SwarmWorkerNotice(text) => push(format!("{index}-swarm-worker-notice"), text.clone()),
         Item::Compaction(row) => {
             push(format!("{index}-compaction-label"), row.label().to_string());
-            if row.state.is_expanded(display.screenshot_mode)
+            if row.state.is_expanded(false)
                 && let Some(detail) = row.detail()
             {
                 push(format!("{index}-compaction-detail"), detail.to_string());
@@ -628,7 +654,7 @@ mod tests {
                 role: None,
                 show_label: false,
             }];
-            let fingerprint = fingerprint(&item, Open::default()) & !Open::MASK;
+            let fingerprint = fingerprint(&item, Open::default(), false) & !Open::MASK;
             if last_fingerprint != Some(fingerprint) {
                 fingerprint_misses += 1;
             }
@@ -705,6 +731,61 @@ mod tests {
     }
 
     #[test]
+    fn screenshot_decisions_keep_visible_statuses_and_omit_hidden_reasons() {
+        let mut items: Transcript = vec![
+            Item::Tool {
+                call_id: "blocked".into(),
+                name: "ask".into(),
+                input: "{}".into(),
+                output: "Tool call blocked by pre_tool hook: private hook reason".into(),
+                done: true,
+                error: None,
+                ask: None,
+            },
+            Item::Tool {
+                call_id: "withdrawn".into(),
+                name: "ask".into(),
+                input: r#"{"action":"open"}"#.into(),
+                output: "{}".into(),
+                done: true,
+                error: None,
+                ask: Some(Box::new(jcode_session_types::AskRecord::withdrawn(
+                    vec![],
+                    "private withdrawal reason".into(),
+                ))),
+            },
+        ]
+        .into();
+        let rows = rows(&items);
+        let mut document = TranscriptTextDocument::default();
+        let screenshot = crate::config::DisplayConfig {
+            screenshot_mode: true,
+            ..Default::default()
+        };
+        let doc = document
+            .sync_with_display(&items, &rows, &HashSet::new(), &screenshot)
+            .unwrap();
+        assert_eq!(
+            doc.iter()
+                .map(|(_, text)| text.as_ref())
+                .collect::<Vec<_>>(),
+            ["Question blocked before display", "Decision", "Withdrawn"],
+        );
+        // A hidden-only record change must not replace the selectable document.
+        if let Item::Tool {
+            ask: Some(record), ..
+        } = &mut items[1]
+        {
+            record.withdrawal_reason = Some("another private reason".into());
+        }
+        assert!(
+            document
+                .sync_with_display(&items, &rows, &HashSet::new(), &screenshot)
+                .is_none()
+        );
+    }
+
+    #[test]
     fn edit_tool_document_contains_raw_and_rich_text_only_when_open() {
         let edit = Item::Tool {
             call_id: "edit".into(),
@@ -734,8 +815,8 @@ mod tests {
         let moved = segments(&edit, 99, open);
         assert!(moved.iter().any(|(key, _)| key == "tool-edit-edit-0-path"));
         assert_ne!(
-            fingerprint(&edit, Open::default()),
-            fingerprint(&edit, open)
+            fingerprint(&edit, Open::default(), false),
+            fingerprint(&edit, open, false)
         );
     }
 
@@ -763,11 +844,11 @@ mod tests {
                 "tool-edit-diff-fixture-1-path"
             ]
         );
-        let old = fingerprint(&tool, open);
+        let old = fingerprint(&tool, open, false);
         if let Item::Tool { call_id, .. } = &mut tool {
             *call_id = "replacement-call".into();
         }
-        assert_ne!(old, fingerprint(&tool, open));
+        assert_ne!(old, fingerprint(&tool, open, false));
         assert!(
             segments(&tool, 12, open)
                 .iter()

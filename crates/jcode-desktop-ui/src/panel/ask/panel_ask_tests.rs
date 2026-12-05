@@ -1195,7 +1195,9 @@ fn decline_sends_empty_response_and_renders_question_status(cx: &mut gpui::TestA
         }, cx);
         assert!(panel.ask_card.is_none());
         let Item::Tool { input, output, error, ask, .. } = panel.items.iter().find(|item| matches!(item, Item::Tool { call_id, .. } if call_id == "toolu_01J29QR2NCg12HueHJkMWtZU")).unwrap() else { unreachable!() };
-        let text = super::decision::selection_segments(0, ask.as_deref(), input, output, error.as_deref());
+        let text = super::decision::selection_segments(
+            0, ask.as_deref(), input, output, error.as_deref(), false,
+        );
         let text: Vec<_> = text.iter().map(|(_, text)| text.as_str()).collect();
         assert!(text.iter().any(|t| t.contains("Which database")) && text.contains(&"declined"), "{text:?}");
     });
@@ -1220,7 +1222,9 @@ fn cancelled_ask_closes_and_renders_questions_and_status(cx: &mut gpui::TestAppC
         panel.apply(&jcode_sdk::ApiEvent::ToolDone { session_id: "session-a".into(), call_id: "toolu_01J29QR2NCg12HueHJkMWtZU".into(), name: "ask".into(), output: "cancelled by the user".into(), error: Some("cancelled by the user".into()), codemode: None, ask: None }, cx);
         assert!(panel.ask_card.is_none(), "completed tool must close its card");
         let Item::Tool { input, output, error, ask, .. } = panel.items.iter().find(|item| matches!(item, Item::Tool { call_id, .. } if call_id == "toolu_01J29QR2NCg12HueHJkMWtZU")).unwrap() else { unreachable!() };
-        let text = super::decision::selection_segments(0, ask.as_deref(), input, output, error.as_deref());
+        let text = super::decision::selection_segments(
+            0, ask.as_deref(), input, output, error.as_deref(), false,
+        );
         let text: Vec<_> = text.iter().map(|(_, text)| text.as_str()).collect();
         assert!(text.iter().any(|t| t.contains("Which database")) && text.contains(&"cancelled"), "{text:?}");
     });

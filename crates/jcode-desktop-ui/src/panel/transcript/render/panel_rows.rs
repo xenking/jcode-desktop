@@ -163,8 +163,12 @@ impl Panel {
             }
             let rows = Arc::new(self.transcript_render_rows_with_display(&key.display));
             if let Some(document) =
-                self.transcript_text_document
-                    .sync(&self.items, &rows, &self.expanded_regions)
+                self.transcript_text_document.sync_with_display(
+                    &self.items,
+                    &rows,
+                    &self.expanded_regions,
+                    &key.display,
+                )
             {
                 self.transcript_selection
                     .update(cx, |selection, _| selection.set_document(document));
@@ -944,16 +948,25 @@ impl Panel {
                         .px_2()
                         .py_1()
                         .text_color(Theme::global().ERROR)
-                        .child("Question blocked before display")
-                        .when(!display.screenshot_mode && !reason.is_empty(), |row| {
-                            row.child(text_selection::plain(
-                                self.transcript_selection.clone(),
-                                format!("blocked-ask-{index}"),
-                                reason.to_owned(),
-                                window,
-                                cx,
-                            ))
-                        })
+                        .child(text_selection::plain(
+                            self.transcript_selection.clone(),
+                            format!("blocked-ask-heading-{index}"),
+                            decision::BLOCKED_HEADING,
+                            window,
+                            cx,
+                        ))
+                        .when_some(
+                            decision::visible_blocked_reason(reason, display.screenshot_mode),
+                            |row, reason| {
+                                row.child(text_selection::plain(
+                                    self.transcript_selection.clone(),
+                                    format!("blocked-ask-{index}"),
+                                    reason.to_owned(),
+                                    window,
+                                    cx,
+                                ))
+                            },
+                        )
                         .into_any_element();
                 }
                 if name == "ask" && *done {
@@ -969,10 +982,7 @@ impl Panel {
                         cx,
                     );
                 }
-                if !display.screenshot_mode
-                    && let Some(view) =
-                        memory_card::parse(name, input, output, *done, error.as_deref())
-                {
+                if let Some(view) = memory_card::visible(item, display.screenshot_mode) {
                     let toggle_id = call_id.clone();
                     let expanded = self.expanded_regions.contains(call_id);
                     return memory_card::render(

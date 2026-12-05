@@ -11,6 +11,7 @@
 //! The entries are parsed from the tool's own output (`- [category] content`
 //! lines), so a restored session renders the same row from stored history as
 //! the live one did from the stream.
+use super::Item;
 use crate::text_selection::{self, TextSelection};
 use crate::theme::{Palette, Theme};
 use gpui::{prelude::*, *};
@@ -94,14 +95,19 @@ fn entry_key(index: usize, entry: usize, part: &str) -> String {
 }
 
 /// A finished, successful `memory` call that has something to show.
-pub(super) fn parse<'a>(
-    name: &str,
-    input: &str,
-    output: &'a str,
-    done: bool,
-    error: Option<&str>,
-) -> Option<View<'a>> {
-    if name.trim_start_matches("functions.") != "memory" || !done || error.is_some() {
+pub(super) fn visible(item: &Item, screenshot_mode: bool) -> Option<View<'_>> {
+    let Item::Tool {
+        name,
+        input,
+        output,
+        done: true,
+        error: None,
+        ..
+    } = item
+    else {
+        return None;
+    };
+    if screenshot_mode || name.trim_start_matches("functions.") != "memory" {
         return None;
     }
     let input: serde_json::Value = serde_json::from_str(input).ok()?;

@@ -28,7 +28,7 @@ fn texts(panel: &Panel, call_id: &str) -> Vec<String> {
     else {
         panic!("no tool row for {call_id}");
     };
-    super::decision::selection_segments(0, ask.as_deref(), input, output, error.as_deref())
+    super::decision::selection_segments(0, ask.as_deref(), input, output, error.as_deref(), false)
         .into_iter()
         .map(|(_, text)| text)
         .collect()
