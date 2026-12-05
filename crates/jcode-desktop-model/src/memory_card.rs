@@ -30,20 +30,25 @@ impl Action {
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct MemoryCard {
-    pub action: Action,
+    action: Action,
     /// Entries read, when known. `None` only for an injection stored before
     /// entries were recorded whose label carried no count.
-    pub count: Option<usize>,
-    pub query: Option<String>,
-    pub body: Body,
+    count: Option<usize>,
+    query: Option<String>,
+    body: Body,
 }
 
 #[derive(Debug, Eq, PartialEq)]
-pub enum Body {
+enum Body {
     Empty,
     Categories(Vec<Category>),
     /// An injection stored before entries were recorded: its text, whole.
     Markdown(String),
+}
+
+pub enum Content<'a> {
+    Categories(&'a [Category]),
+    Markdown(&'a str),
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -61,6 +66,18 @@ pub struct MemoryItem {
 }
 
 impl MemoryCard {
+    pub fn action(&self) -> Action {
+        self.action
+    }
+
+    pub fn content(&self) -> Option<Content<'_>> {
+        match &self.body {
+            Body::Empty => None,
+            Body::Categories(categories) => Some(Content::Categories(categories)),
+            Body::Markdown(markdown) => Some(Content::Markdown(markdown)),
+        }
+    }
+
     pub fn from_display(display: &MemoryDisplay) -> Self {
         let action = match display.action {
             MemoryDisplayAction::AutoRecalled => Action::AutoRecalled,

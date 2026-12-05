@@ -59,11 +59,8 @@ impl TranscriptTextDocument {
         let settled_unchanged = self.settled_revision == Some(items.revision());
         for row in rows {
             if let TranscriptRowSource::Group(group) = &row.source {
-                let key = group.key(items);
-                let mut segments = vec![(
-                    tool_group::group_label_key(&key).into(),
-                    group.label(items).into(),
-                )];
+                let (key, header) = group.selection_header(items);
+                let mut segments = vec![header];
                 if expanded_regions.contains(&key) {
                     for index in group.children.clone() {
                         let item = &items[index];
@@ -404,14 +401,13 @@ fn segments_with_regions(
             if display.screenshot_mode {
                 return result;
             }
-            let batch = tool_group::is_batch(name);
             if let Some(summary) = codemode.filter(|summary| codemode_card::grouped(name, summary))
             {
+                let batch = !classify::is_codemode(name);
                 let wrapper = if batch { "batch" } else { "codemode" };
-                push(
-                    tool_group::group_label_key(call_id),
-                    tool_group::wrapper_label(wrapper, input, summary),
-                );
+                let (key, label) =
+                    tool_group::wrapper_selection_header(call_id, wrapper, input, summary);
+                push(key, label);
                 if open.card {
                     let segments = if batch {
                         codemode_card::batch_detail_segments(

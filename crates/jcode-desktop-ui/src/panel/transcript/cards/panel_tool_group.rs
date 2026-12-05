@@ -417,18 +417,18 @@ pub(super) fn collect(rows: &mut Vec<TranscriptRenderRow>, items: &Transcript) {
 }
 
 #[derive(Default)]
-pub(super) struct Aggregate {
+struct Aggregate {
     failed: usize,
     /// For a `codemode` or `batch` group, whether the call itself failed.
     /// Its badge reports the call, as a single row would; failed inner calls
     /// it caught are counted beside it. Repeated calls have no wrapper.
     wrapper_failed: Option<bool>,
     running: bool,
-    pub(super) arguments: Option<usize>,
-    pub(super) result: Option<usize>,
-    pub(super) elapsed: Option<Duration>,
+    arguments: Option<usize>,
+    result: Option<usize>,
+    elapsed: Option<Duration>,
     /// Unix milliseconds the first grouped call started, for the time of day.
-    pub(super) started_at: Option<i64>,
+    started_at: Option<i64>,
 }
 
 impl Aggregate {
@@ -444,7 +444,7 @@ impl Aggregate {
 }
 
 impl ToolGroup {
-    pub(super) fn label(&self, items: &Transcript) -> String {
+    fn label(&self, items: &Transcript) -> String {
         format!(
             "{} ×{}",
             repeat_name(&items[self.header()]).unwrap_or("tool"),
@@ -452,20 +452,25 @@ impl ToolGroup {
         )
     }
 
-    pub(super) fn key(&self, items: &Transcript) -> String {
+    fn key(&self, items: &Transcript) -> String {
         let Item::Tool { call_id, .. } = &items[self.header()] else {
             unreachable!("group header is a tool")
         };
         format!("tool-group:{call_id}")
     }
+
+    pub(super) fn selection_header(
+        &self,
+        items: &Transcript,
+    ) -> (String, (SharedString, SharedString)) {
+        let key = self.key(items);
+        let segment = (group_label_key(&key).into(), self.label(items).into());
+        (key, segment)
+    }
 }
 
-pub(super) fn group_label_key(key: &str) -> String {
+fn group_label_key(key: &str) -> String {
     format!("tool-group-label:{key}")
-}
-
-pub(super) fn is_batch(name: &str) -> bool {
-    name.trim_start_matches("functions.") == "batch"
 }
 
 /// A wrapper call's title, its own intent as the plain row showed it, and
@@ -479,11 +484,17 @@ fn wrapper_title(name: &str, input: &str, summary: &CodemodeSummary) -> (String,
     )
 }
 
-pub(super) fn wrapper_label(name: &str, input: &str, summary: &CodemodeSummary) -> String {
-    match wrapper_title(name, input, summary) {
+pub(super) fn wrapper_selection_header(
+    call_id: &str,
+    name: &str,
+    input: &str,
+    summary: &CodemodeSummary,
+) -> (String, String) {
+    let label = match wrapper_title(name, input, summary) {
         (title, count) if title.is_empty() => count,
         (title, count) => format!("{title} · {count}"),
-    }
+    };
+    (group_label_key(call_id), label)
 }
 
 impl Panel {
@@ -823,7 +834,7 @@ impl Panel {
                 div()
                     .id("tool-group-stats")
                     .debug_selector(|| "tool-group-stats".into())
-                    .tooltip(crate::components::Tooltip::text(if super::classify::is_codemode(name) || is_batch(name) {
+                    .tooltip(crate::components::Tooltip::text(if super::codemode_card::captures_receipts(name) {
                         "Wrapper arguments / result tokens. Duration sums the recorded child calls."
                     } else {
                         "Total arguments / result tokens and duration for the grouped calls."

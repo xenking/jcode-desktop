@@ -3,7 +3,7 @@ use crate::markdown;
 use crate::text_selection;
 use crate::theme::{Palette, Theme};
 use gpui::{prelude::*, *};
-use jcode_desktop_model::memory_card::{Action, Body, MemoryCard, relative_time};
+use jcode_desktop_model::memory_card::{Action, Content, MemoryCard, relative_time};
 use jcode_sdk::api::MemoryDisplay;
 
 /// Entries of `memory` tool rows in a history page, by call id.
@@ -69,8 +69,8 @@ pub(super) fn selection_segments(
     if !expanded || screenshot_mode {
         return segments;
     }
-    match &card.body {
-        Body::Categories(groups) => {
+    match card.content() {
+        Some(Content::Categories(groups)) => {
             for (category, group) in groups.iter().enumerate() {
                 for (item, memory) in group.items.iter().enumerate() {
                     segments.extend(markdown::selection_segments_with_prefix(
@@ -82,13 +82,10 @@ pub(super) fn selection_segments(
                 }
             }
         }
-        Body::Markdown(source) => segments.extend(markdown::selection_segments_with_prefix(
-            source,
-            &markdown_key(index),
-            false,
-            false,
-        )),
-        Body::Empty => {}
+        Some(Content::Markdown(source)) => segments.extend(
+            markdown::selection_segments_with_prefix(source, &markdown_key(index), false, false),
+        ),
+        None => {}
     }
     segments
 }
@@ -123,21 +120,21 @@ impl Panel {
             Item::Tool { call_id, .. } => self.expanded_regions.contains(call_id),
             _ => false,
         };
-        let selector = match (card.action, item) {
-            (Action::AutoRecalled, _) => "memory-divider",
-            (Action::Saved, _) => "memory-save-card",
-            (Action::Updated, _) => "memory-update-card",
-            (Action::Forgot, _) => "memory-forget-card",
-            (Action::Searched, _) => "memory-search-card",
-            (Action::Listed, _) => "memory-list-card",
-            (Action::Recalled | Action::Related, _) => "memory-recall-card",
+        let selector = match card.action() {
+            Action::AutoRecalled => "memory-divider",
+            Action::Saved => "memory-save-card",
+            Action::Updated => "memory-update-card",
+            Action::Forgot => "memory-forget-card",
+            Action::Searched => "memory-search-card",
+            Action::Listed => "memory-list-card",
+            Action::Recalled | Action::Related => "memory-recall-card",
         };
-        let accent = if card.action.reads() {
+        let accent = if card.action().reads() {
             theme.LINK
         } else {
             theme.WARN
         };
-        let expandable = !matches!(card.body, Body::Empty);
+        let expandable = card.content().is_some();
         let summary = if screenshot_mode {
             String::new()
         } else {
@@ -237,8 +234,8 @@ impl Panel {
                         .child("Memory content hidden"),
                 );
             } else {
-                match &card.body {
-                    Body::Categories(groups) => {
+                match card.content() {
+                    Some(Content::Categories(groups)) => {
                         let now = chrono::Utc::now();
                         for (category, group) in groups.iter().enumerate() {
                             let mut section =
@@ -307,7 +304,7 @@ impl Panel {
                             body = body.child(section);
                         }
                     }
-                    Body::Markdown(source) => {
+                    Some(Content::Markdown(source)) => {
                         body = body.child(markdown::render_inline_answer(
                             source,
                             index,
@@ -318,7 +315,7 @@ impl Panel {
                             self.media_preview_handler(cx),
                         ));
                     }
-                    Body::Empty => {}
+                    None => {}
                 }
             }
             card_view = card_view.rounded_xl().bg(theme.TOOL_BG).child(body);
