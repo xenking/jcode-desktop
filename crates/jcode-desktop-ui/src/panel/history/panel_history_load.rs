@@ -265,7 +265,8 @@ impl Panel {
             .iter()
             .enumerate()
             .rev()
-            .take_while(|(_, item)| !matches!(item, Item::User(_)))
+            // A prompt or an automatic wake starts a new reply.
+            .take_while(|(_, item)| !matches!(item, Item::User(_) | Item::Wake(_)))
             .find(|(_, item)| {
                 item.assistant_text()
                     .is_some_and(|text| !text.trim().is_empty())

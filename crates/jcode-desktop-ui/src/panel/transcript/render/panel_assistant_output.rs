@@ -179,7 +179,7 @@ impl Panel {
             .items
             .iter_mut()
             .rev()
-            .take_while(|item| !matches!(item, Item::User(_)))
+            .take_while(|item| !matches!(item, Item::User(_) | Item::Wake(_)))
             .find(|item| item.assistant_text() == Some(&response.content))
         {
             match item {

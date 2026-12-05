@@ -318,6 +318,32 @@ fn reconnect_restores_wakes_missed_while_away_once_and_in_order(cx: &mut gpui::T
 }
 
 #[gpui::test]
+fn a_wake_reply_that_repeats_the_previous_reply_stays_its_own_row(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = setup(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.history_loaded = true;
+        *panel.items = vec![
+            Item::User("question".into()),
+            Item::Assistant("Done".into()),
+        ];
+        let mut stored = history(&[("user", "question"), ("assistant", "Done")]);
+        stored.push(wake("Build · exit 0", 1_000));
+        stored.extend(history(&[("assistant", "Done again")]));
+        panel.load_history(stored, vec![], cx);
+        idle(panel, cx);
+        let order: Vec<_> = panel
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Wake(row) => row.divider.detail().map(str::to_string),
+                item => item.assistant_text().map(str::to_string),
+            })
+            .collect();
+        assert_eq!(order, ["Done", "Build · exit 0", "Done again"]);
+    });
+}
+
+#[gpui::test]
 fn reload_before_first_history_preserves_echo_and_stream_without_duplicates(
     cx: &mut gpui::TestAppContext,
 ) {
