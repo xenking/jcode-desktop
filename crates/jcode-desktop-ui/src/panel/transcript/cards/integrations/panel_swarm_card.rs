@@ -487,10 +487,11 @@ impl Panel {
         call: &Call,
         name: &str,
         input: &str,
-        done: bool,
+        finished: bool,
         output: &str,
-        error: Option<&str>,
-        codemode: Option<(&CodemodeSummary, &CodemodeCall)>,
+        status: crate::tool_icon::Status,
+        via_codemode: bool,
+        render_detail: impl FnOnce(&mut Window, &mut Context<Self>) -> gpui::AnyElement,
         offset: f32,
         opacity: f32,
         window: &mut Window,
@@ -508,21 +509,7 @@ impl Panel {
             .clone();
         let click_focus = focus.clone();
         let direction = call.direction;
-        let fallback_time = direction.and_then(|_| self.tool_wall_times.get(call_id)?.1);
-        let status = tool_row_status(
-            name,
-            done,
-            error,
-            output,
-            codemode.map(|(summary, _)| summary),
-        );
-        let clock = self.tool_clock_with_fallback(
-            call_id,
-            done || error.is_some(),
-            None,
-            fallback_time,
-            cx,
-        );
+        let clock = self.tool_clock_with_fallback(call_id, finished, None, cx);
         let row = Row {
             action: &call.action,
             direction,
@@ -531,7 +518,7 @@ impl Panel {
             message: &call.text,
             clock,
             tokens: compact_tool_tokens(index, self.model.as_deref(), name, input, output),
-            via_codemode: codemode.is_some(),
+            via_codemode,
             status,
         };
         let height = if self.expandable_viewport_height > px(0.) {
@@ -598,8 +585,7 @@ impl Panel {
                                         .flex()
                                         .flex_col()
                                         .children(
-                                            codemode
-                                                .is_none()
+                                            (!via_codemode)
                                                 .then(|| self.tool_timing_detail(call_id))
                                                 .flatten()
                                                 .map(|finished| {
@@ -611,27 +597,7 @@ impl Panel {
                                         )
                                         .text_size(px(12.0))
                                         .text_color(theme.TOOL_TEXT)
-                                        .child(if let Some((summary, _)) = codemode {
-                                            self.render_codemode_detail(
-                                                index,
-                                                call_id,
-                                                input,
-                                                output,
-                                                error,
-                                                Some(summary),
-                                                window,
-                                                cx,
-                                            )
-                                        } else {
-                                            text_selection::plain(
-                                                self.transcript_selection.clone(),
-                                                format!("tool-detail-{index}"),
-                                                detail(name, input, output, error),
-                                                window,
-                                                cx,
-                                            )
-                                            .into_any_element()
-                                        })
+                                        .child(render_detail(window, cx))
                                         .child(
                                             div()
                                                 .debug_selector(|| "swarm-body-end".into())

@@ -189,7 +189,7 @@ fn fingerprint(
             output.hash(&mut state);
             error.hash(&mut state);
             done.hash(&mut state);
-            tool_row_status(name, *done, error.as_deref(), output, codemode)
+            codemode_card::tool_status(name, *done, error.as_deref(), output, codemode)
                 .glyph()
                 .hash(&mut state);
             if let Some(summary) = codemode {
@@ -376,7 +376,8 @@ fn segments_with_regions(
                 .is_some_and(|call| call.external)
                 && !swarm_card::parse(name, input, output).is_some_and(|call| call.external)
             {
-                let status = tool_row_status(name, *done, error.as_deref(), output, codemode);
+                let status =
+                    codemode_card::tool_status(name, *done, error.as_deref(), output, codemode);
                 push(format!("tool-status-{index}"), status.glyph().to_owned());
             }
             let primary = codemode.and_then(codemode_card::primary_call);

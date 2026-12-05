@@ -1,4 +1,8 @@
 use super::*;
+use jcode_sdk::api::{
+    ContextBreakdown, ContextBreakdownKind, ContextMeter, ContextMeterState,
+    ContextOccupancySource, ConversationPart,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Branch {

@@ -69,6 +69,23 @@ pub(super) fn receipt_status(call: &CodemodeCall) -> crate::tool_icon::Status {
     }
 }
 
+pub(super) fn tool_status(
+    name: &str,
+    done: bool,
+    error: Option<&str>,
+    output: &str,
+    summary: Option<&CodemodeSummary>,
+) -> crate::tool_icon::Status {
+    tool_row_status(
+        name,
+        done,
+        error,
+        output,
+        summary,
+        summary.and_then(primary_call).map(receipt_status),
+    )
+}
+
 pub(super) fn receipt_summary(call: &CodemodeCall) -> String {
     receipt_renderer(tool_name(call)).unwrap_or(generic_receipt_summary)(call)
 }

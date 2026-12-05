@@ -1026,7 +1026,8 @@ impl Panel {
                 let codemode = (is_codemode && *done)
                     .then(|| self.codemode_summaries.get(call_id).map(Box::as_ref))
                     .flatten();
-                let status = tool_row_status(name, *done, error.as_deref(), output, codemode);
+                let status =
+                    codemode_card::tool_status(name, *done, error.as_deref(), output, codemode);
                 let failed = matches!(
                     status,
                     crate::tool_icon::Status::Failed | crate::tool_icon::Status::Cancelled
@@ -1045,10 +1046,33 @@ impl Panel {
                             &call,
                             name,
                             input,
-                            *done,
+                            *done || error.is_some(),
                             output,
-                            error.as_deref(),
-                            nested,
+                            status,
+                            nested.is_some(),
+                            |window, cx| {
+                                if let Some((summary, _)) = nested {
+                                    self.render_codemode_detail(
+                                        index,
+                                        call_id,
+                                        input,
+                                        output,
+                                        error.as_deref(),
+                                        Some(summary),
+                                        window,
+                                        cx,
+                                    )
+                                } else {
+                                    text_selection::plain(
+                                        self.transcript_selection.clone(),
+                                        format!("tool-detail-{index}"),
+                                        swarm_card::detail(name, input, output, error.as_deref()),
+                                        window,
+                                        cx,
+                                    )
+                                    .into_any_element()
+                                }
+                            },
                             offset,
                             opacity,
                             window,
@@ -1202,7 +1226,6 @@ impl Panel {
                                     tool_output::background_output(name, output).and_then(|result| {
                                         result.fields.iter().find_map(|line| line.strip_prefix("Duration: ").map(str::to_owned))
                                     }),
-                                    None,
                                     cx,
                                 ),
                             )),
@@ -1510,65 +1533,5 @@ impl Panel {
             completed,
             total,
         }
-    }
-
-    pub(super) fn tool_clock(
-        &self,
-        _index: usize,
-        call_id: &str,
-        finished: bool,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
-        self.tool_clock_with_fallback(call_id, finished, None, None, cx)
-    }
-
-    pub(super) fn tool_clock_with_fallback(
-        &self,
-        call_id: &str,
-        finished: bool,
-        fallback_duration: Option<String>,
-        fallback_time: Option<i64>,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
-        let time = self
-            .tool_wall_times
-            .get(call_id)
-            .and_then(|(start, finish)| start.or(*finish))
-            .or(fallback_time)
-            .and_then(tool_clock_label);
-        let elapsed = if finished {
-            self.tool_durations
-                .get(call_id)
-                .map(|duration| format_tool_elapsed(*duration))
-                .or(fallback_duration)
-                .map(IntoElement::into_any_element)
-        } else {
-            self.tool_started.get(call_id).map(|&since| {
-                self.running_tool_tickers
-                    .borrow_mut()
-                    .get(
-                        &format!("clock:{call_id}"),
-                        crate::pulse_text::Kind::Elapsed {
-                            since,
-                            format: format_tool_elapsed,
-                        },
-                        cx,
-                    )
-                    .into_any_element()
-            })
-        };
-        if elapsed.is_none() && time.is_none() {
-            return None;
-        }
-        Some(
-            compact_clock()
-                .gap_2()
-                .children(
-                    elapsed
-                        .map(|value| div().debug_selector(|| "tool-duration".into()).child(value)),
-                )
-                .children(time.map(tool_wall_clock))
-                .into_any_element(),
-        )
     }
 }

@@ -279,6 +279,13 @@ pub(crate) fn tool_card_token_pill(output: &str) -> Option<gpui::Div> {
     )
 }
 
+pub(super) fn format_context_tokens(tokens: u64) -> String {
+    format_tokens(tokens)
+        .replace(".0k", "k")
+        .replace(".0m", "m")
+        .to_ascii_uppercase()
+}
+
 /// `12500` -> `12.5k`, `1048576` -> `1.0m`; small counts stay exact.
 pub(super) fn format_tokens(count: u64) -> String {
     if count >= 1_000_000 {

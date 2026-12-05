@@ -1,14 +1,13 @@
 use super::*;
 
-#[path = "context_usage_breakdown.rs"]
-mod breakdown_view;
+use super::context_usage_breakdown as breakdown_view;
 use crate::fixture_control_targets::marker;
 use crate::harness::ContextBreakdownTarget;
 use breakdown_view::{Branch, Node, Segment};
 use jcode_sdk::api::{
     ContextActionForecast, ContextActionMeasurement, ContextActionSavings, ContextActionStatus,
-    ContextBreakdown, ContextBreakdownKind, ContextMeter, ContextMeterState,
-    ContextOccupancySource, ConversationPart, ShakeToolsAction, ShakeToolsResult, ShakeToolsStats,
+    ContextBreakdown, ContextMeter, ContextMeterState, ContextOccupancySource, ShakeToolsAction,
+    ShakeToolsResult, ShakeToolsStats,
 };
 
 #[derive(Default)]
@@ -30,13 +29,6 @@ pub(super) struct State {
 
 pub(super) struct ContextDisplay {
     meter: ContextMeter,
-}
-
-fn format_context_tokens(tokens: u64) -> String {
-    format_tokens(tokens)
-        .replace(".0k", "k")
-        .replace(".0m", "m")
-        .to_ascii_uppercase()
 }
 
 impl ContextDisplay {
@@ -605,9 +597,7 @@ impl Panel {
     }
 
     pub(crate) fn refresh_context_usage(&mut self, cx: &mut Context<Self>) {
-        if crate::fixture_control_targets::enabled()
-            && screenshot_fixture_for(&self.session_id).as_deref() == Some("context-usage")
-        {
+        if crate::fixture_control_targets::context_usage_fixture() {
             let snapshot = breakdown_view::fixture();
             self.context_usage.meter = snapshot.meter.clone();
             self.context_usage.breakdown = Some(snapshot);

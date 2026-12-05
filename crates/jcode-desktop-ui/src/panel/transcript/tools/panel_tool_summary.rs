@@ -144,6 +144,66 @@ pub(super) fn history_tool_times(messages: &[jcode_sdk::HistoryMessage]) -> Hist
         .collect()
 }
 
+impl Panel {
+    pub(super) fn tool_clock(
+        &self,
+        _index: usize,
+        call_id: &str,
+        finished: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        self.tool_clock_with_fallback(call_id, finished, None, cx)
+    }
+
+    pub(super) fn tool_clock_with_fallback(
+        &self,
+        call_id: &str,
+        finished: bool,
+        fallback_duration: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let time = self
+            .tool_wall_times
+            .get(call_id)
+            .and_then(|(start, finish)| start.or(*finish))
+            .and_then(tool_clock_label);
+        let elapsed = if finished {
+            self.tool_durations
+                .get(call_id)
+                .map(|duration| format_tool_elapsed(*duration))
+                .or(fallback_duration)
+                .map(IntoElement::into_any_element)
+        } else {
+            self.tool_started.get(call_id).map(|&since| {
+                self.running_tool_tickers
+                    .borrow_mut()
+                    .get(
+                        &format!("clock:{call_id}"),
+                        crate::pulse_text::Kind::Elapsed {
+                            since,
+                            format: format_tool_elapsed,
+                        },
+                        cx,
+                    )
+                    .into_any_element()
+            })
+        };
+        if elapsed.is_none() && time.is_none() {
+            return None;
+        }
+        Some(
+            compact_clock()
+                .gap_2()
+                .children(
+                    elapsed
+                        .map(|value| div().debug_selector(|| "tool-duration".into()).child(value)),
+                )
+                .children(time.map(tool_wall_clock))
+                .into_any_element(),
+        )
+    }
+}
+
 pub(super) fn compact_clock() -> gpui::Div {
     div()
         .debug_selector(|| "tool-elapsed".into())
@@ -217,6 +277,7 @@ pub(super) fn tool_row_status(
     error: Option<&str>,
     output: &str,
     codemode: Option<&CodemodeSummary>,
+    receipt_status: Option<crate::tool_icon::Status>,
 ) -> crate::tool_icon::Status {
     use crate::tool_icon::Status;
     if matches!(
@@ -256,14 +317,11 @@ pub(super) fn tool_row_status(
     if tool_output::bash_exit_code(name, output).is_some_and(|code| code != 0) {
         return Status::Failed;
     }
-    if let Some(primary) = codemode.and_then(codemode_card::primary_call) {
-        return codemode_card::receipt_status(primary);
-    }
-    if done {
+    receipt_status.unwrap_or(if done {
         Status::Succeeded
     } else {
         Status::Running
-    }
+    })
 }
 
 pub(super) fn compact_tool_metadata(
