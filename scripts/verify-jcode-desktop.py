@@ -423,6 +423,8 @@ class Instance:
         return {"path": str(path), "sha256": digest(path), "bytes": len(data)}
 
     def journey(self, name):
+        if name == "open-decision":
+            return self.open_decision_journey()
         if name == "background-jobs":
             return self.background_jobs_journey()
         if any((self.run / f"{name}-{suffix}").exists() for suffix in ("before.json", "before.png", "after.json", "after.png", "proof.json")):
@@ -1318,6 +1320,56 @@ class Instance:
         self.api_bridge = self.runtime_spawn("private-bridge", [self.manifest["bridge_bin"], str(self.api_socket), str(self.legacy_socket)])
         self.runtime_wait(self.api_socket.exists, "private bridge socket")
 
+    def open_decision_journey(self):
+        if self.manifest["fixture"] != "background-jobs":
+            raise RuntimeError("open-decision needs the private daemon from --fixture background-jobs")
+        self.drive("set_composer", {"text": "Open a decision card for acceptance."})
+        self.drive("press_key", {"key": "fixture:enter"})
+
+        def state():
+            return self.drive("state")["panel"]
+
+        def open_row(panel):
+            return next((row["Tool"] for row in panel["loaded_transcript_items"]
+                         if row.get("Tool", {}).get("call_id") == "call_open_decision"
+                         and row["Tool"]["done"]), None)
+
+        def pending():
+            panel = state()
+            row = open_row(panel)
+            return panel if row and row["ask"] is None and panel["ask"] and panel["status"] == "idle" else None
+
+        before = self.runtime_wait(pending, "idle open decision")
+        save(self.run / "open-decision-before.json", before)
+        pending_frame = self.screenshot("open-decision-pending.png")
+        self.drive("click", {"selector": before["ask"]["option_selectors"][1]})
+        self.drive("press_key", {"key": "fixture:enter"})
+
+        def answered():
+            panel = state()
+            row = open_row(panel)
+            if panel["ask"] or not row or not row.get("ask"):
+                return None
+            answers = row["ask"]["response"]["answers"]
+            if answers[0]["selected"] != ["SQLite"]:
+                raise RuntimeError(f"unexpected decision answer: {answers}")
+            return panel
+
+        after = self.runtime_wait(answered, "settled decision on originating row")
+        save(self.run / "open-decision-after.json", after)
+        answered_frame = self.screenshot("open-decision-answered.png")
+
+        def seen_by_provider():
+            path = self.run / "fake-requests.jsonl"
+            return path.exists() and any("Open decision card" in line and "Which storage engine? -> SQLite" in line
+                                         for line in path.read_text().splitlines())
+
+        self.runtime_wait(seen_by_provider, "provider receiving the answer without another prompt")
+        report = {"journey": "open-decision", "passed": True, "answer": "SQLite",
+                  "before": pending_frame, "after": answered_frame, "idle_wake": True}
+        save(self.run / "open-decision-proof.json", report)
+        return report
+
     def background_jobs_journey(self):
         if self.manifest["fixture"] != "background-jobs":
             raise RuntimeError("journey requires the background-jobs fixture")
@@ -1841,7 +1893,7 @@ def main():
             child.add_argument("--lifetime", type=int, choices=range(30, 3601), default=900, metavar="30..3600")
         elif command == "drive":
             group = child.add_mutually_exclusive_group(required=True)
-            group.add_argument("--journey", choices=("routing-quota", "tools", "background-tasks", "background-jobs", "composer", "composer-arrows", "composer-advanced", "composer-footer", "search", "compaction", "tab-statuses", "mode-picker", "transcript-scroll", "draft-session", "side-question", "side-question-history", "resume-preview", "swarm-dm", *SWARM_JOURNEYS))
+            group.add_argument("--journey", choices=("routing-quota", "tools", "background-tasks", "background-jobs", "open-decision", "composer", "composer-arrows", "composer-advanced", "composer-footer", "search", "compaction", "tab-statuses", "mode-picker", "transcript-scroll", "draft-session", "side-question", "side-question-history", "resume-preview", "swarm-dm", *SWARM_JOURNEYS))
             group.add_argument("--action", choices=ACTIONS)
             child.add_argument("--params", default="{}", help="JSON action parameters, routing is supplied by helper")
             child.add_argument("--session", help="another already-open private session ID")

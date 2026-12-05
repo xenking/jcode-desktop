@@ -91,6 +91,19 @@ impl Panel {
                 closure,
                 ..
             } => self.ask_closed(request_id, closure, cx),
+            ApiEvent::AskSettled {
+                tool_call_id,
+                record,
+                ..
+            } => {
+                if let Some(index) = self.find_tool_index(tool_call_id)
+                    && let Item::Tool { ask, .. } = &mut self.items[index]
+                {
+                    *ask = Some(record.clone());
+                    let dirty = &mut self.transcript_measurements.dirty_tool;
+                    *dirty = Some(dirty.map_or(index, |old| old.min(index)));
+                }
+            }
             ApiEvent::RoutingDecision {
                 account,
                 reason,
@@ -413,7 +426,9 @@ impl Panel {
                     *done = true;
                     *slot = error.clone();
                     *output_slot = output.clone();
-                    *record_slot = record;
+                    if record.is_some() {
+                        *record_slot = record;
+                    }
                     if input.is_empty()
                         && let Some(ask_input) = &ask_input
                     {
