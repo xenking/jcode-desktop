@@ -3,7 +3,7 @@
 //! Kept next to [`super::compaction`] rather than in `render_item` so the divider
 //! can be reused by the preview, the snapshot and the live transcript without
 //! three copies of the rule geometry. Compactions and automatic memory
-//! injections share it: both are a collapsed rule line that expands in place.
+//! injections share its geometry. Memory starts expanded, like in the TUI.
 
 use gpui::prelude::*;
 
@@ -43,7 +43,7 @@ impl super::Panel {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        self.render_transcript_divider(index, row, Divider::Compaction, window, cx)
+        self.render_transcript_divider(index, row, Divider::Compaction, false, window, cx)
     }
 
     /// One memory-injection row: the same rule, labelled with what was recalled.
@@ -51,10 +51,11 @@ impl super::Panel {
         &self,
         index: usize,
         row: &CompactionRow,
+        screenshot_mode: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        self.render_transcript_divider(index, row, Divider::Memory, window, cx)
+        self.render_transcript_divider(index, row, Divider::Memory, screenshot_mode, window, cx)
     }
 
     fn render_transcript_divider(
@@ -62,13 +63,18 @@ impl super::Panel {
         index: usize,
         row: &CompactionRow,
         kind: Divider,
+        screenshot_mode: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let theme = Theme::global();
         let running = row.state.is_running();
-        let expanded = row.state.is_expanded();
-        let tone = if running { theme.WARN } else { theme.TEXT_DIM };
+        let expanded = row.state.is_expanded(screenshot_mode);
+        let tone = match kind {
+            Divider::Memory => theme.LINK,
+            Divider::Compaction if running => theme.WARN,
+            Divider::Compaction => theme.TEXT_DIM,
+        };
         let rule = div().flex_1().h(px(1.)).bg(theme.PANEL_BORDER);
 
         let selector = kind.selector();
@@ -113,7 +119,7 @@ impl super::Panel {
                 .cursor_pointer()
                 .on_click(move |_, _, cx| {
                     let _ = entity.update(cx, |panel, cx| {
-                        panel.toggle_transcript_divider(index, kind);
+                        panel.toggle_transcript_divider(index, kind, screenshot_mode);
                         cx.notify();
                     });
                 })
@@ -139,10 +145,15 @@ impl super::Panel {
 
     /// Flip a divider between collapsed and expanded.
     pub(crate) fn toggle_compaction_divider(&mut self, index: usize) -> bool {
-        self.toggle_transcript_divider(index, Divider::Compaction)
+        self.toggle_transcript_divider(index, Divider::Compaction, false)
     }
 
-    pub(super) fn toggle_transcript_divider(&mut self, index: usize, kind: Divider) -> bool {
+    fn toggle_transcript_divider(
+        &mut self,
+        index: usize,
+        kind: Divider,
+        screenshot_mode: bool,
+    ) -> bool {
         // `items` derefs mutably, which bumps the transcript revision, so the
         // cached transcript documents are rebuilt after a toggle.
         let row = match kind {
@@ -159,7 +170,7 @@ impl super::Panel {
                 row
             }
         };
-        row.toggle()
+        row.toggle(screenshot_mode)
     }
 
     /// Insert or refresh the running divider.

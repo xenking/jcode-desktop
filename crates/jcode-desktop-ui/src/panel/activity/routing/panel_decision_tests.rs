@@ -1,6 +1,74 @@
 use super::*;
 
 #[gpui::test]
+fn open_decision_settlement_renders_identically_live_and_restored(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = cx.add_window_view(|_, cx| {
+        Panel::new(
+            "decision-open".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
+    });
+    let input = serde_json::json!({"action":"open", "questions":[{"question":"Which?","options":[{"label":"A"},{"label":"B"}]}]});
+    let ack = r#"{"request_id":"ask-open-123","revision":0}"#;
+    let restored = |record: Option<jcode_session_types::AskRecord>| {
+        let message = serde_json::from_value(serde_json::json!({
+            "role":"tool", "content":ack, "tool":{"id":"open","name":"ask","input":input,"ask":record,"duration_ms":1000}
+        })).unwrap();
+        history_items::build(vec![message], vec![]).0
+    };
+    panel.update(vcx, |panel, cx| {
+        *panel.items = restored(None);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("decision-answer-Waiting for you")
+            .is_some()
+    );
+    assert!(
+        vcx.debug_bounds(r#"decision-answer-{"request_id":"ask-open-123","revision":0}"#)
+            .is_none()
+    );
+
+    let questions = serde_json::from_value(input["questions"].clone()).unwrap();
+    let response = serde_json::from_value(
+        serde_json::json!({"answers":[{"selected":["B"],"comments":{"B":"A comment"}}]}),
+    )
+    .unwrap();
+    let record = jcode_session_types::AskRecord::new(questions, response);
+    let event = serde_json::from_value(serde_json::json!({
+        "ev":"ask_settled", "session_id":"decision-open", "tool_call_id":"open", "record":record
+    }))
+    .unwrap();
+    for is_restored in [false, true] {
+        panel.update(vcx, |panel, cx| {
+            if is_restored {
+                *panel.items = restored(Some(record.clone()));
+            } else {
+                panel.apply(&event, cx);
+            }
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(
+            vcx.debug_bounds("decision-answer-✓ B\nUser comment: A comment")
+                .is_some()
+        );
+        assert!(
+            vcx.debug_bounds("decision-answer-Waiting for you")
+                .is_none()
+        );
+        assert!(
+            vcx.debug_bounds(r#"decision-answer-{"request_id":"ask-open-123","revision":0}"#)
+                .is_none()
+        );
+    }
+}
+
+#[gpui::test]
 fn answered_ask_is_a_user_decision_not_a_tool_row(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = cx.add_window_view(|_, cx| {
         Panel::new(
@@ -102,7 +170,15 @@ fn long_answered_question_wraps_inside_card(cx: &mut gpui::TestAppContext) {
 #[gpui::test]
 fn blocked_ask_is_never_an_unanswered_decision_live_or_restored(cx: &mut gpui::TestAppContext) {
     let reason = "Tool call blocked by pre_tool hook: missing reference";
-    let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new("decision-block".into(), None, None, crate::harness::spawn_inert(), cx));
+    let (panel, vcx) = cx.add_window_view(|_, cx| {
+        Panel::new(
+            "decision-block".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
+    });
     for restored in [false, true] {
         panel.update(vcx, |panel, cx| {
             panel.set_clean_chat(Some(true), cx);

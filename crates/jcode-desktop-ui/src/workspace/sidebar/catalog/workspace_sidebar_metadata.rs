@@ -16,6 +16,7 @@ pub(super) struct SidebarPanelMetadata {
     voice: bool,
     activity: Option<gpui::AnyView>,
     todos: Option<(usize, usize)>,
+    pub(super) has_cache: bool,
     pub minimap_state: crate::panel::MinimapSessionState,
     pub tab_ring: Option<crate::panel::TabRing>,
     pub tab_outline: Option<gpui::AnyView>,
@@ -43,6 +44,7 @@ impl SidebarPanelMetadata {
             voice: panel.supports_voice(),
             activity: panel.sidebar_activity(),
             todos: panel.latest_todo_progress(),
+            has_cache: panel.cache_facts().is_some(),
             minimap_state: panel.minimap_state(),
             tab_ring: panel.tab_ring(),
             tab_outline: Some(panel.tab_outline()),
@@ -69,6 +71,7 @@ impl SidebarPanelMetadata {
             voice: false,
             activity: None,
             todos: None,
+            has_cache: false,
             minimap_state: crate::panel::MinimapSessionState::Idle,
             tab_ring: None,
             tab_outline: None,
@@ -103,6 +106,7 @@ impl SidebarPanelMetadata {
             voice: false,
             activity: None,
             todos: None,
+            has_cache: false,
             minimap_state: crate::panel::MinimapSessionState::Idle,
             tab_ring: None,
             tab_outline: None,
@@ -178,6 +182,7 @@ impl SidebarPanelMetadata {
             && self.listable == panel.listable_conversation(cx)
             && self.voice == panel.supports_voice()
             && self.activity == panel.sidebar_activity()
+            && self.has_cache == panel.cache_facts().is_some()
             && self.todos == panel.latest_todo_progress()
             && self.minimap_state == panel.minimap_state()
             && self.tab_ring == panel.tab_ring()

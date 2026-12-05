@@ -1,6 +1,10 @@
 //! Session modes are skills pinned to a session by the runtime.
 use super::*;
 
+#[cfg(test)]
+#[path = "panel_draft_mode_tests.rs"]
+mod draft_tests;
+
 impl Panel {
     pub(super) fn seed_mode_picker_fixture(&mut self, cx: &mut Context<Self>) {
         self.apply(&ApiEvent::RuntimeCommandResult {
@@ -31,6 +35,17 @@ impl Panel {
     }
 
     pub(super) fn load_draft_skills(&mut self, cx: &mut Context<Self>) {
+        if self.is_remote_draft() {
+            self.skills.clear();
+            self.mode_catalog.clear();
+            self.active_skill = None;
+            self.pinned_modes.clear();
+            self.draft_config.modes.clear();
+            self.sync_mode_menu(cx);
+            return;
+        }
+
+        let draft = self.session_id.clone();
         let cwd = self.working_dir.clone();
         let directory = cwd.clone();
         let skills = cx.background_executor().spawn(async move {
@@ -59,7 +74,10 @@ impl Panel {
         cx.spawn(async move |panel, cx| {
             let (skills, catalog) = skills.await;
             let _ = panel.update(cx, |panel, cx| {
-                if !panel.session_deferred() || panel.working_dir != cwd {
+                if !panel.session_deferred()
+                    || panel.session_id != draft
+                    || panel.working_dir != cwd
+                {
                     return;
                 }
                 panel.skills = skills;
@@ -461,6 +479,12 @@ mod tests {
         vcx.simulate_keystrokes("escape");
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("picker-search").is_none());
+        vcx.update(|window, cx| {
+            assert!(
+                panel.read(cx).picker_triggers[PickerKind::Context as usize].is_focused(window),
+                "Escape should return to the context trigger after a toggle"
+            );
+        });
         pick(vcx, "quiet", "alt-enter");
         assert!(
             commands.try_recv().is_err(),

@@ -115,6 +115,16 @@ pub enum LayoutMode {
     FolderTabs,
 }
 
+/// How the session list is arranged. Connection (Local, Work, ...) sections
+/// stay either way; this only chooses project folders versus one flat list.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarGrouping {
+    #[default]
+    ByProject,
+    OneList,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct WorkspaceConfig {
@@ -135,6 +145,8 @@ pub struct WorkspaceConfig {
     pub show_account_email: bool,
     /// Settle horizontal strip scrolling onto the nearest panel edge.
     pub snap_scroll: bool,
+    /// Session list arrangement: project folders or one flat list.
+    pub sidebar_grouping: SidebarGrouping,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -175,6 +187,7 @@ impl Default for WorkspaceConfig {
             session_refresh_seconds: 60,
             show_account_email: false,
             snap_scroll: true,
+            sidebar_grouping: SidebarGrouping::default(),
         }
     }
 }
@@ -984,6 +997,29 @@ fn persist_sounds_enabled_at(
     )
 }
 
+#[cfg(not(any(test, feature = "test-support")))]
+pub fn persist_sidebar_grouping(grouping: SidebarGrouping) -> std::io::Result<()> {
+    let path = path();
+    let standalone = std::env::var_os("JCODE_DESKTOP_CONFIG").is_some();
+    persist_sidebar_grouping_at(&path, standalone, grouping)
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn persist_sidebar_grouping(_grouping: SidebarGrouping) -> std::io::Result<()> {
+    Ok(())
+}
+
+fn persist_sidebar_grouping_at(
+    path: &std::path::Path,
+    standalone: bool,
+    grouping: SidebarGrouping,
+) -> std::io::Result<()> {
+    let value = toml::Value::try_from(grouping)
+        .expect("sidebar grouping serializes")
+        .to_string();
+    persist_value_at(path, standalone, "workspace", "sidebar_grouping", &value)
+}
+
 fn load() -> DesktopConfig {
     // Unit tests must not depend on whoever runs them. Reading the developer's
     // ~/.jcode/config.toml made theme-colour assertions pass or fail with
@@ -1668,6 +1704,32 @@ mod tests {
         assert_eq!(
             parse(&text, false).unwrap().appearance.layout_mode,
             LayoutMode::FolderTabs
+        );
+    }
+
+    #[test]
+    fn sidebar_grouping_defaults_to_projects_and_persists_one_list() {
+        assert_eq!(
+            DesktopConfig::default().workspace.sidebar_grouping,
+            SidebarGrouping::ByProject
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "# keep me\nmodel = \"openai:gpt-5\"\n").unwrap();
+
+        persist_sidebar_grouping_at(&path, false, SidebarGrouping::OneList).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("# keep me"));
+        assert_eq!(
+            parse(&text, false).unwrap().workspace.sidebar_grouping,
+            SidebarGrouping::OneList
+        );
+        persist_sidebar_grouping_at(&path, false, SidebarGrouping::ByProject).unwrap();
+        let text = fs::read_to_string(path).unwrap();
+        assert_eq!(text.matches("sidebar_grouping =").count(), 1);
+        assert_eq!(
+            parse(&text, false).unwrap().workspace.sidebar_grouping,
+            SidebarGrouping::ByProject
         );
     }
 }

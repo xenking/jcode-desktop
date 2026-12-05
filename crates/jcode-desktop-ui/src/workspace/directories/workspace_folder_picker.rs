@@ -33,7 +33,8 @@ struct FolderHost {
 
 pub(super) struct FolderPicker {
     host: FolderHost,
-    pub(super) remote_host: Option<String>,
+    remote_host: Option<String>,
+    draft_machines: Vec<String>,
     /// Directory being browsed.
     pub(super) dir: PathBuf,
     pub(super) error: Option<String>,
@@ -81,6 +82,7 @@ impl FolderPicker {
         Self {
             host,
             remote_host: None,
+            draft_machines: Vec::new(),
             dir,
             error: None,
             search,
@@ -110,6 +112,51 @@ impl FolderPicker {
             self.search
                 .update(cx, |search, cx| search.restore(snapshot, cx));
         }
+    }
+
+    pub(super) fn with_destination(
+        mut self,
+        host: Option<String>,
+        draft_machines: Vec<String>,
+    ) -> Self {
+        self.remote_host = host;
+        self.draft_machines = draft_machines;
+        self
+    }
+
+    pub(super) fn remote_host(&self) -> Option<&str> {
+        self.remote_host.as_deref()
+    }
+
+    fn machine_choices(&self, cx: &Context<Self>) -> Option<gpui::Div> {
+        (!self.draft_machines.is_empty()).then(|| {
+            div().flex().flex_wrap().gap_1().px_4().pb_3().children(
+                std::iter::once(None)
+                    .chain(self.draft_machines.iter().cloned().map(Some))
+                    .enumerate()
+                    .map(|(index, host)| {
+                        let label = host.as_deref().map_or_else(
+                            || "This computer".into(),
+                            |host| machines::machine_label(host).to_owned(),
+                        );
+                        crate::components::Pill::ghost(("draft-machine", index), label)
+                            .debug_selector(format!("draft-machine-{index}"))
+                            .selected(self.remote_host == host)
+                            .on_click(cx.listener(move |picker, _, _, cx| {
+                                if picker.remote_host != host {
+                                    picker.remote_host.clone_from(&host);
+                                    picker.remote_request = None;
+                                    picker.remote_entries = None;
+                                    picker.candidates.result = None;
+                                    picker.error = None;
+                                    let start =
+                                        picker.home(cx).unwrap_or_else(|| PathBuf::from("/"));
+                                    picker.browse_to(start, cx);
+                                }
+                            }))
+                    }),
+            )
+        })
     }
 
     fn home(&self, cx: &App) -> Option<PathBuf> {
@@ -659,6 +706,7 @@ impl Render for FolderPicker {
                                     .child("cancel"),
                             ),
                     )
+                    .children(self.machine_choices(cx))
                     .child(
                         div()
                             .px_4()

@@ -64,8 +64,9 @@ impl Workspace {
             let occupied = self
                 .row_indices(row)
                 .any(|index| !self.slots[index].closing);
-            div()
-                .id(("space-workspace", row))
+            crate::keyboard::button(div().id(("space-workspace", row)))
+                .role(gpui::Role::Button)
+                .aria_label(format!("Workspace {} on {name}", offset + 1))
                 .debug_selector(move || format!("space-workspace-{row}"))
                 .flex_none()
                 .w(px(22.0))
@@ -89,15 +90,12 @@ impl Workspace {
                     move || format!("space-workspace-{row}"),
                     || None,
                 ))
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.select_row(row, 0);
-                        this.focus_active(window, cx);
-                        cx.notify();
-                    }),
-                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.select_row(row, 0);
+                    this.focus_active(window, cx);
+                    cx.notify();
+                }))
         });
         div()
             .id(("space-section", space))
@@ -109,43 +107,111 @@ impl Workspace {
             .pt_2()
             .pb_1()
             .flex()
-            .flex_col()
-            .gap_0p5()
+            .items_center()
+            .gap_1()
             .when(offline, |el| el.opacity(0.55))
             .child(
                 div()
-                    .w_full()
+                    .debug_selector(move || format!("space-name-{space}"))
+                    .min_w_0()
+                    .max_w(px(90.0))
+                    .truncate()
+                    .text_size(px(11.0))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme.TEXT)
+                    .child(name.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .debug_selector(move || format!("space-name-{space}"))
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(px(11.0))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme.TEXT)
-                            .child(name),
-                    )
-                    .children(status.map(|status| {
-                        div()
-                            .debug_selector(move || format!("space-status-{space}"))
-                            .flex_none()
-                            .max_w(px(120.0))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(px(10.0))
-                            .text_color(theme.TEXT_DIM)
-                            .child(status)
-                    })),
+                    .gap_0p5()
+                    .children(pills),
             )
-            .child(div().flex().items_center().gap_0p5().children(pills))
+            .children(status.map(|status| {
+                div()
+                    .debug_selector(move || format!("space-status-{space}"))
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(10.0))
+                    .text_color(theme.TEXT_DIM)
+                    .child(status)
+            }))
             .into_any_element()
+    }
+
+    pub(super) fn show_sidebar_catalog_fixture(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.show_spaces_fixture("one", window, cx);
+        let before = swarm_now_ms() as i64;
+        let mut template = self.sessions[0].clone();
+        template.user_connected = false;
+        template.parent_session_id = None;
+        for (index, slot) in self.slots.iter().enumerate() {
+            let panel_id = slot.panel.session_id(cx).to_owned();
+            let (title, folder, age, cache) = match panel_id.as_str() {
+                "screenshot-fixture" => (
+                    "Confirm the release",
+                    "/projects/desktop",
+                    14 * 60 + 3,
+                    None,
+                ),
+                "session_refactor_the_parser" => {
+                    ("Refactor the parser", "/projects/desktop", 3, Some(60_000))
+                }
+                "session_review_the_migration" => (
+                    "Review the migration",
+                    "/projects/infra",
+                    6 * 24 * 60 + 3,
+                    Some(86_400_000),
+                ),
+                _ => ("", "/work", 32 + index as i64, None),
+            };
+            let mut info = template.clone();
+            info.session_id = panel_id.clone();
+            info.working_dir = Some(folder.into());
+            info.last_active_at_ms = Some(before - age * 60_000);
+            info.transcript_bytes = Some(if cache == Some(60_000) {
+                44_400_000
+            } else {
+                17_600
+            });
+            let title = if title.is_empty() {
+                slot.panel.profile().title(cx).to_string()
+            } else {
+                title.to_owned()
+            };
+            info.title = Some(title.clone());
+            slot.panel.update_chat(cx, |panel, cx| {
+                panel.set_working_dir(Some(folder.into()), cx);
+                panel.set_title(title, cx);
+                if let Some(age) = cache {
+                    panel.seed_sidebar_cache_fixture(age, cx);
+                }
+                if panel_id == "screenshot-fixture" {
+                    let event = serde_json::from_value(serde_json::json!({
+                        "ev":"ask_request", "session_id":panel_id,
+                        "request_id":"sidebar-fixture-ask", "tool_call_id":"sidebar-fixture-tool",
+                        "questions":[{"header":"Release", "question":"Publish the release notes?",
+                            "options":[{"label":"Publish"},{"label":"Keep as draft"}]}]
+                    }))
+                    .expect("valid sidebar fixture question");
+                    panel.apply(&event, cx);
+                }
+            });
+            if let Some(old) = self
+                .sessions
+                .iter_mut()
+                .find(|old| old.session_id == panel_id)
+            {
+                *old = info;
+            } else {
+                self.sessions.push(info);
+            }
+            if cache == Some(60_000) {
+                self.sidebar_todo_progress.insert(panel_id, (2, 4));
+            }
+        }
     }
 
     /// Screenshot fixture: this machine and paired machines side by side, with

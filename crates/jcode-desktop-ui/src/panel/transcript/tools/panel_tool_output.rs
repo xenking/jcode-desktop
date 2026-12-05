@@ -3,6 +3,14 @@ use super::*;
 use gpui::{HighlightStyle, StyledText};
 use std::ops::Range;
 
+pub(super) fn distinct_output<'a>(output: &'a str, error: Option<&str>) -> &'a str {
+    if error.is_some_and(|error| output.trim() == error.trim()) {
+        ""
+    } else {
+        output
+    }
+}
+
 pub(super) struct ToolDetail {
     text: String,
     argument_keys: Vec<Range<usize>>,

@@ -35,30 +35,24 @@ pub(super) struct Preferences {
     pub(super) origin: OriginFilter,
 }
 
-fn pill(
-    surface: &'static str,
-    id: &'static str,
-    label: &'static str,
-    tooltip: &'static str,
-    selected: bool,
-) -> Pill {
+fn pill(id: &'static str, label: &'static str, tooltip: &'static str, selected: bool) -> Pill {
     Pill::unlabeled(
         PillVariant::Ghost,
-        gpui::SharedString::from(format!("{surface}-{id}")),
+        gpui::SharedString::from(format!("resume-{id}")),
         label,
     )
     .selected(selected)
     .tab_index(3)
     .relative()
-    .debug_selector(format!("{surface}-{id}"))
+    .debug_selector(format!("resume-{id}"))
     .children(crate::fixture_control_targets::marker(
-        || format!("{surface}-{id}"),
+        || format!("resume-{id}"),
         || None,
     ))
     .min_w_0()
     .flex_shrink(1.0)
     .gap_0()
-    .px(px(if surface == "sidebar" { 2.0 } else { 4.0 }))
+    .px_1()
     .h(px(22.0))
     .tooltip(Tooltip::text(tooltip))
     .child(
@@ -67,9 +61,9 @@ fn pill(
             .truncate()
             .debug_selector(move || {
                 if selected {
-                    format!("{surface}-{id}-selected")
+                    format!("resume-{id}-selected")
                 } else {
-                    format!("{surface}-{id}-label")
+                    format!("resume-{id}-label")
                 }
             })
             .child(label),
@@ -86,20 +80,16 @@ pub(super) fn agent_badge() -> gpui::Div {
 }
 
 impl Workspace {
-    pub(super) fn session_catalog_controls(
-        &self,
-        surface: &'static str,
-        cx: &Context<Self>,
-    ) -> gpui::Div {
+    pub(super) fn session_catalog_controls(&self, cx: &Context<Self>) -> gpui::Div {
         let theme = Theme::global();
         let selected = self.session_catalog;
         div()
-            .debug_selector(move || format!("{surface}-session-catalog-controls"))
+            .debug_selector(|| "resume-session-catalog-controls".into())
             .flex_none()
             .min_w_0()
             .flex()
             .items_center()
-            .gap(px(if surface == "sidebar" { 4.0 } else { 8.0 }))
+            .gap_2()
             .overflow_hidden()
             .child(
                 div()
@@ -113,21 +103,17 @@ impl Workspace {
                             (
                                 Sort::AgentActivity,
                                 "sort-agent-activity",
-                                if surface == "sidebar" {
-                                    "Replies"
-                                } else {
-                                    "Agent activity"
-                                },
+                                "Agent activity",
                                 "Latest assistant reply first",
                             ),
                         ]
                         .map(|(value, id, label, tooltip)| {
-                            pill(surface, id, label, tooltip, selected.sort == value).on_click(
-                                cx.listener(move |this, _, _, cx| {
+                            pill(id, label, tooltip, selected.sort == value).on_click(cx.listener(
+                                move |this, _, _, cx| {
                                     this.session_catalog.sort = value;
                                     cx.notify();
-                                }),
-                            )
+                                },
+                            ))
                         }),
                     ),
             )
@@ -159,7 +145,7 @@ impl Workspace {
                             ),
                         ]
                         .map(|(value, id, label, tooltip)| {
-                            pill(surface, id, label, tooltip, selected.origin == value).on_click(
+                            pill(id, label, tooltip, selected.origin == value).on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     this.session_catalog.origin = value;
                                     cx.notify();

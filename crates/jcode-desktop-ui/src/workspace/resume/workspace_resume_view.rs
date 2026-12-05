@@ -602,7 +602,7 @@ impl Workspace {
                             .child(status),
                     ),
             )
-            .child(self.session_catalog_controls("resume", cx))
+            .child(self.session_catalog_controls(cx))
             .child(
                 div()
                     .flex()

@@ -32,6 +32,9 @@ impl Panel {
         self.working_dir = snapshot.working_dir;
         if self.is_pending_session() {
             self.draft_config = snapshot.draft_config;
+            if self.is_remote_draft() {
+                self.draft_config.modes.clear();
+            }
             if let Some(model) = self.draft_config.model.clone() {
                 self.pick_draft_model(&model, cx);
             }

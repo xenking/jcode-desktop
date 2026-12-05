@@ -34,7 +34,9 @@ mod tests {
     use super::*;
 
     #[gpui::test]
-    fn pin_button_saves_history_sessions_and_moves_them_to_the_top(cx: &mut gpui::TestAppContext) {
+    fn pin_button_saves_history_sessions_without_changing_sidebar_recency(
+        cx: &mut gpui::TestAppContext,
+    ) {
         cx.update(crate::bind_workspace_keys);
         let (bridge, commands) = harness::spawn_recording();
         let (workspace, vcx) = cx.add_window_view(|_, cx| {
@@ -94,7 +96,9 @@ mod tests {
 
         // Clicking again unpins.
         vcx.run_until_parked();
-        let pin = vcx.debug_bounds("sidebar-pin-0").expect("pinned row leads");
+        let pin = vcx
+            .debug_bounds("sidebar-pin-1")
+            .expect("pin stays on the same row");
         vcx.simulate_click(pin.center(), gpui::Modifiers::none());
         vcx.run_until_parked();
         let mut unpinned = None;

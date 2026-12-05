@@ -3,18 +3,20 @@ use super::classify::answered;
 use super::*;
 use jcode_session_types::{AskAnswer, AskRecord};
 
-struct DecisionQuestion {
+#[derive(Hash)]
+pub(super) struct DecisionQuestion {
     title: String,
     answer: String,
 }
 
-fn questions(
+pub(super) fn questions(
     ask: Option<&AskRecord>,
     input: &str,
     output: &str,
     error: Option<&str>,
+    screenshot_mode: bool,
 ) -> Vec<DecisionQuestion> {
-    if let Some(record) = ask.filter(|record| !record.declined()) {
+    if let Some(record) = ask.filter(|record| record.answered()) {
         if record.questions.is_empty()
             && let Some(fields) = &record.response.fields
         {
@@ -53,7 +55,7 @@ fn questions(
             .collect();
     }
     // Nothing was answered: every question shows how the ask ended.
-    let status = terminal_status(ask, output, error);
+    let status = terminal_status(ask, input, output, error, screenshot_mode);
     let asked: Vec<String> = match ask.filter(|record| !record.questions.is_empty()) {
         Some(record) => record
             .questions
@@ -83,20 +85,63 @@ fn questions(
         .collect()
 }
 
-fn terminal_status(ask: Option<&AskRecord>, output: &str, error: Option<&str>) -> String {
-    let result = error
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or(output)
-        .trim();
-    if ask.is_some_and(AskRecord::declined) || result.to_lowercase().contains("declin") {
-        "declined".into()
-    } else if result.to_lowercase().contains("cancel") {
-        "cancelled".into()
-    } else if result.is_empty() {
-        "no answer".into()
-    } else {
-        result.to_owned()
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Action {
+    Ask,
+    Open,
+    Wait,
+    Update,
+    Withdraw,
+    List,
+}
+
+fn action(input: &str) -> Option<Action> {
+    #[derive(Deserialize)]
+    struct Args {
+        action: Action,
     }
+    serde_json::from_str::<Args>(input)
+        .ok()
+        .map(|args| args.action)
+}
+
+fn terminal_status(
+    ask: Option<&AskRecord>,
+    input: &str,
+    output: &str,
+    error: Option<&str>,
+    screenshot_mode: bool,
+) -> String {
+    if let Some(reason) = ask.and_then(|record| record.withdrawal_reason.as_deref()) {
+        return if screenshot_mode {
+            "Withdrawn".into()
+        } else {
+            format!("Withdrawn: {reason}")
+        };
+    }
+    if ask.is_some_and(AskRecord::declined) {
+        return "declined".into();
+    }
+    let result = error.unwrap_or(output).to_ascii_lowercase();
+    if result.starts_with("error:") || error.is_some() {
+        return if result.contains("cancel") {
+            "cancelled".into()
+        } else if result.contains("timeout") {
+            "Timed out".into()
+        } else {
+            "Question could not be completed".into()
+        };
+    }
+    match action(input) {
+        Some(Action::Open) => "Waiting for you",
+        Some(Action::Wait) => "Answer unavailable",
+        Some(Action::Update) => "Question updated",
+        Some(Action::Withdraw) => "Question withdrawn",
+        Some(Action::List) => "Pending questions checked",
+        Some(Action::Ask) | None => "Status unavailable",
+    }
+    .into()
 }
 
 pub(super) fn selection_segments(
@@ -105,8 +150,9 @@ pub(super) fn selection_segments(
     input: &str,
     output: &str,
     error: Option<&str>,
+    screenshot_mode: bool,
 ) -> Vec<(String, String)> {
-    questions(ask, input, output, error)
+    questions(ask, input, output, error, screenshot_mode)
         .into_iter()
         .enumerate()
         .flat_map(|(i, entry)| {
@@ -118,9 +164,19 @@ pub(super) fn selection_segments(
         .collect()
 }
 
+pub(super) const BLOCKED_HEADING: &str = "Question blocked before display";
+
+pub(super) fn visible_blocked_reason(reason: &str, screenshot_mode: bool) -> Option<&str> {
+    (!screenshot_mode && !reason.is_empty()).then_some(reason)
+}
+
 /// The selectable text of a client decision row, keyed as it renders.
-pub(super) fn client_selection_segments(index: usize, record: &AskRecord) -> Vec<(String, String)> {
-    questions(Some(record), "", "", None)
+pub(super) fn client_selection_segments(
+    index: usize,
+    record: &AskRecord,
+    screenshot_mode: bool,
+) -> Vec<(String, String)> {
+    questions(Some(record), "", "", None, screenshot_mode)
         .into_iter()
         .enumerate()
         .flat_map(|(i, entry)| {
@@ -173,6 +229,7 @@ impl Panel {
         &self,
         index: usize,
         record: &AskRecord,
+        screenshot_mode: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -216,7 +273,7 @@ impl Panel {
                         row.child(div().text_color(theme.TEXT_DIM).child(summary))
                     }),
             );
-        for (i, entry) in questions(Some(record), "", "", None)
+        for (i, entry) in questions(Some(record), "", "", None, screenshot_mode)
             .into_iter()
             .enumerate()
         {
@@ -281,22 +338,21 @@ impl Panel {
         input: &str,
         output: &str,
         error: Option<&str>,
+        screenshot_mode: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let entries = questions(ask, input, output, error);
-        let answered = answered(ask, error);
-        let summary = if answered {
+        let entries = questions(ask, input, output, error, screenshot_mode);
+        let summary = if answered(ask, error) {
             ""
-        } else if error.unwrap_or(output).to_lowercase().contains("declin") {
+        } else if ask.is_some_and(AskRecord::declined) {
             "Declined"
-        } else if error.unwrap_or(output).to_lowercase().contains("timeout") {
-            "Timed out"
-        } else if error.unwrap_or(output).to_lowercase().contains("cancel") {
-            "Cancelled"
+        } else if ask.is_some_and(|record| record.withdrawal_reason.is_some()) {
+            "Withdrawn"
         } else {
-            "No response"
+            ""
         };
+        let blocking = matches!(action(input), Some(Action::Ask) | None);
         let mut card = div()
             .id(("decision-card", index))
             .debug_selector(|| "decision-card".into())
@@ -319,14 +375,18 @@ impl Panel {
                     .items_center()
                     .child(div().font_weight(FontWeight::SEMIBOLD).child("Decision"))
                     .child(div().text_color(Theme::global().TEXT_DIM).child(summary))
-                    .children(self.render_tool_clock(index, call_id, true, cx)),
+                    .when(blocking, |header| {
+                        header.children(self.render_tool_clock(index, call_id, true, cx))
+                    }),
             );
-        card = card.children(self.tool_timing_detail(call_id).map(|finished| {
-            div()
-                .text_size(px(11.0))
-                .text_color(Theme::global().TEXT_FAINT)
-                .child(finished)
-        }));
+        card = card.when(blocking, |card| {
+            card.children(self.tool_timing_detail(call_id).map(|finished| {
+                div()
+                    .text_size(px(11.0))
+                    .text_color(Theme::global().TEXT_FAINT)
+                    .child(finished)
+            }))
+        });
         {
             let count = entries.len();
             let mut image_offset = 0;
@@ -466,9 +526,59 @@ mod tests {
     }
 
     #[test]
+    fn administrative_results_never_become_selectable_card_text() {
+        for (action, result, expected) in [
+            (
+                "open",
+                r#"{"request_id":"internal","revision":0}"#,
+                "Waiting for you",
+            ),
+            (
+                "update",
+                r#"{"request_id":"internal","revision":1}"#,
+                "Question updated",
+            ),
+            (
+                "list",
+                r#"{"pending":[{"request_id":"internal","revision":1}]}"#,
+                "Pending questions checked",
+            ),
+            ("withdraw", "Ask withdrawn.", "Question withdrawn"),
+            (
+                "wait",
+                r#"{"request_id":"internal","revision":1}"#,
+                "Answer unavailable",
+            ),
+        ] {
+            let input = serde_json::json!({"action":action,"request_id":"internal"}).to_string();
+            let segments = selection_segments(0, None, &input, result, None, false);
+            assert_eq!(segments[1].1, expected, "{action}");
+            assert!(segments.iter().all(|(_, text)| !text.contains("internal")));
+        }
+        let record = AskRecord::withdrawn(vec![question("Which?", &["A", "B"])], "Obsolete".into());
+        let entries = questions(Some(&record), r#"{"action":"open"}"#, "", None, false);
+        assert_eq!(entries[0].answer, "Withdrawn: Obsolete");
+    }
+
+    #[test]
+    fn screenshot_mode_keeps_the_decision_status_without_the_withdrawal_reason() {
+        let record = AskRecord::withdrawn(
+            vec![question("Which?", &["A", "B"])],
+            "Private withdrawal reason".into(),
+        );
+        let entries = questions(Some(&record), "", &record.model_text(), None, true);
+        assert_eq!(entries[0].title, "Which?");
+        assert_eq!(entries[0].answer, "Withdrawn");
+        assert_eq!(
+            client_selection_segments(0, &record, true)[1].1,
+            "Withdrawn"
+        );
+    }
+
+    #[test]
     fn typed_answer_marks_choices_and_keeps_multiline_comments() {
         let record = typed_record();
-        let entries = questions(Some(&record), "", "", None);
+        let entries = questions(Some(&record), "", "", None, false);
         assert_eq!(entries[0].title, "Which?");
         assert_eq!(
             entries[0].answer,
@@ -484,11 +594,11 @@ mod tests {
         let legacy = ask::resolve_record("ask", None, prose).expect("legacy prose resolves");
         let typed = typed_record();
         assert_eq!(
-            questions(Some(&legacy), "", prose, None)
+            questions(Some(&legacy), "", prose, None, false)
                 .into_iter()
                 .map(|e| (e.title, e.answer))
                 .collect::<Vec<_>>(),
-            questions(Some(&typed), "", "", None)
+            questions(Some(&typed), "", "", None, false)
                 .into_iter()
                 .map(|e| (e.title, e.answer))
                 .collect::<Vec<_>>(),
@@ -504,13 +614,14 @@ mod tests {
             input,
             jcode_session_types::ASK_DECLINED_MESSAGE,
             None,
+            false,
         );
         assert_eq!(
             (entries[0].title.as_str(), entries[0].answer.as_str()),
             ("Which?", "declined")
         );
         assert!(!answered(declined.as_deref(), None));
-        let cancelled = questions(None, input, "", Some("cancelled by the user"));
+        let cancelled = questions(None, input, "", Some("cancelled by the user"), false);
         assert_eq!(cancelled[0].answer, "cancelled");
         let skipped = AskRecord::new(
             vec![question("Which?", &["A", "B"])],
@@ -521,7 +632,7 @@ mod tests {
             },
         );
         assert_eq!(
-            questions(Some(&skipped), "", "", None)[0].answer,
+            questions(Some(&skipped), "", "", None, false)[0].answer,
             "Unanswered (user skipped)"
         );
     }

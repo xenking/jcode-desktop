@@ -198,6 +198,170 @@ fn answered_decision_question_and_answer_are_selectable(cx: &mut gpui::TestAppCo
     );
 }
 
+#[gpui::test]
+fn transcript_copy_uses_answer_after_an_open_ask_settles(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::input::bind_keys);
+    let (panel, vcx) = cx.add_window_view(|_, cx| {
+        let mut panel = Panel::new(
+            "settled-ask-selection".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        );
+        *panel.items = vec![
+            Item::Assistant("Before the decision".into()),
+            Item::Tool {
+                call_id: "open".into(),
+                name: "ask".into(),
+                input: r#"{"action":"open","questions":[{"question":"Which database?","options":[{"label":"Postgres"}]}]}"#.into(),
+                output: r#"{"request_id":"open","revision":0}"#.into(),
+                done: true,
+                error: None,
+                ask: None,
+            },
+            Item::Assistant("After the decision".into()),
+        ];
+        panel
+    });
+    let copy = |vcx: &mut gpui::VisualTestContext| {
+        drag_copy_between(vcx, "selectable-text-0-0", "selectable-text-2-0")
+    };
+    assert!(copy(vcx).contains("Waiting for you"));
+    let event = serde_json::from_value(serde_json::json!({
+        "ev": "ask_settled",
+        "session_id": "settled-ask-selection",
+        "tool_call_id": "open",
+        "record": jcode_session_types::AskRecord::new(
+            serde_json::from_value(serde_json::json!([
+                {"question":"Which database?","options":[{"label":"Postgres"}]}
+            ])).unwrap(),
+            serde_json::from_value(serde_json::json!({
+                "answers": [{"selected": ["Postgres"]}]
+            })).unwrap(),
+        ),
+    }))
+    .unwrap();
+    panel.update(vcx, |panel, cx| {
+        panel.apply(&event, cx);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("decision-answer-✓ Postgres").is_some());
+    let copied = copy(vcx);
+    assert!(copied.contains("✓ Postgres"), "copied: {copied:?}");
+    assert!(!copied.contains("Waiting for you"), "copied: {copied:?}");
+}
+
+struct MemorySelectionFixture {
+    panel: gpui::Entity<Panel>,
+    display: crate::config::DisplayConfig,
+}
+
+impl gpui::Render for MemorySelectionFixture {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        self.panel.update(cx, |panel, cx| {
+            let selection = panel.transcript_selection.clone();
+            let transcript = panel.transcript_render_rows_with_display(&self.display);
+            if let Some(document) = panel.transcript_text_document.sync_with_display(
+                &panel.items,
+                &transcript,
+                &panel.expanded_regions,
+                &self.display,
+            ) {
+                selection.update(cx, |selection, _| selection.set_document(document));
+            }
+            let rows = panel.items.iter().enumerate().map(|(index, item)| {
+                panel.draw_item(index, item, &self.display, false, px(0.), window, cx)
+            });
+            div()
+                .relative()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(text_selection::surface(selection, None))
+                .children(rows)
+        })
+    }
+}
+
+#[gpui::test]
+fn transcript_copy_across_memory_calls_obeys_screenshot_mode(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::input::bind_keys);
+    let (fixture, vcx) = cx.add_window_view(|_, cx| MemorySelectionFixture {
+        panel: cx.new(|cx| {
+            let mut panel = Panel::new(
+                "memory-selection".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            );
+            let memory = |id: &str, input: &str, output: &str| Item::Tool {
+                call_id: id.into(),
+                name: "memory".into(),
+                input: input.into(),
+                output: output.into(),
+                done: true,
+                error: None,
+                ask: None,
+            };
+            *panel.items = vec![
+                Item::Assistant("Before memory".into()),
+                memory(
+                    "save",
+                    r#"{"action":"remember","content":"private saved note"}"#,
+                    "Remembered.",
+                ),
+                memory(
+                    "recall",
+                    r#"{"action":"recall","query":"private recalled note"}"#,
+                    "- [fact] private recalled note",
+                ),
+                Item::Assistant("After memory".into()),
+            ];
+            panel
+        }),
+        display: crate::config::DisplayConfig::default(),
+    });
+    for screenshot_mode in [false, true, false] {
+        fixture.update(vcx, |fixture, cx| {
+            fixture.display.screenshot_mode = screenshot_mode;
+            cx.notify();
+        });
+        let copied = drag_copy_between(vcx, "selectable-text-0-0", "selectable-text-3-0");
+        assert_eq!(
+            vcx.debug_bounds("memory-save-card").is_some(),
+            !screenshot_mode
+        );
+        assert_eq!(
+            vcx.debug_bounds("memory-recall-card").is_some(),
+            !screenshot_mode
+        );
+        assert!(copied.starts_with("Before memory\n"), "{copied:?}");
+        assert!(copied.ends_with("\nAfter memory"), "{copied:?}");
+        for private in ["private saved note", "private recalled note"] {
+            assert_eq!(copied.contains(private), !screenshot_mode, "{copied:?}");
+        }
+    }
+    // The output can arrive before the tool is marked done. Completion alone
+    // must switch both the row and document to the specialised card.
+    for is_done in [false, true] {
+        fixture.update(vcx, |fixture, cx| {
+            fixture.panel.update(cx, |panel, _| {
+                let Item::Tool { done, .. } = &mut panel.items[1] else {
+                    panic!("expected a memory call");
+                };
+                *done = is_done;
+            });
+            cx.notify();
+        });
+        let copied = drag_copy_between(vcx, "selectable-text-0-0", "selectable-text-3-0");
+        assert_eq!(vcx.debug_bounds("memory-save-card").is_some(), is_done);
+        assert_eq!(copied.contains("saved (fact)"), is_done, "{copied:?}");
+    }
+}
+
 fn drag_copy_between(
     vcx: &mut gpui::VisualTestContext,
     first: &'static str,

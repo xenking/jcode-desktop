@@ -290,7 +290,14 @@ impl Panel {
                                 cx.new(|_| LocationTooltip(full_path.clone())).into()
                             })
                             .when(can_switch_location, |el| {
-                                el.cursor_pointer()
+                                crate::keyboard::button(el)
+                                    .role(gpui::Role::Button)
+                                    .aria_label(if self.session_deferred() {
+                                        "Choose session destination"
+                                    } else {
+                                        "Switch folder"
+                                    })
+                                    .cursor_pointer()
                                     .hover(|el| el.bg(theme.chip_active_background()))
                                     .on_click(cx.listener(|_, _, window, cx| {
                                         cx.stop_propagation();

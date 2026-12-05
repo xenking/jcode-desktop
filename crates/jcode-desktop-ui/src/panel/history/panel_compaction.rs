@@ -16,6 +16,7 @@ pub enum CompactionState {
     Running,
     Collapsed,
     Expanded,
+    AutoExpanded,
 }
 
 impl Default for CompactionState {
@@ -29,16 +30,16 @@ impl CompactionState {
         matches!(self, Self::Running)
     }
 
-    pub fn is_expanded(self) -> bool {
-        matches!(self, Self::Expanded)
+    pub fn is_expanded(self, screenshot_mode: bool) -> bool {
+        self == Self::Expanded || (self == Self::AutoExpanded && !screenshot_mode)
     }
 
     /// Flip between collapsed and expanded. A running divider cannot expand.
-    pub fn toggled(self) -> Self {
+    pub fn toggled(self, screenshot_mode: bool) -> Self {
         match self {
             Self::Running => Self::Running,
-            Self::Collapsed => Self::Expanded,
-            Self::Expanded => Self::Collapsed,
+            state if state.is_expanded(screenshot_mode) => Self::Collapsed,
+            _ => Self::Expanded,
         }
     }
 }
@@ -57,6 +58,13 @@ impl CompactionRow {
         Self {
             content: content.into(),
             state: CompactionState::Collapsed,
+        }
+    }
+
+    pub(super) fn auto_recalled(content: impl Into<String>) -> Self {
+        Self {
+            content: content.into(),
+            state: CompactionState::AutoExpanded,
         }
     }
 
@@ -89,8 +97,8 @@ impl CompactionRow {
         self.detail().is_some()
     }
 
-    pub fn toggle(&mut self) -> bool {
-        let next = self.state.toggled();
+    pub fn toggle(&mut self, screenshot_mode: bool) -> bool {
+        let next = self.state.toggled(screenshot_mode);
         if next == self.state {
             return false;
         }

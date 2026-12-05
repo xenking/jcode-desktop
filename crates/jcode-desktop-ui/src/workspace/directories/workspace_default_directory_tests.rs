@@ -224,9 +224,7 @@ fn default_directory_panel_snapshot_restores_search_and_focus_without_watching_s
 }
 
 #[gpui::test]
-fn destination_pill_opens_picker_with_focused_change_directory_action(
-    cx: &mut gpui::TestAppContext,
-) {
+fn machines_picker_opens_focused_change_directory_action(cx: &mut gpui::TestAppContext) {
     let prior = tempfile::tempdir().unwrap();
     let (workspace, vcx, commands) = setup(cx, prior.path());
     // The control must remain usable in both supported workspace layouts.
@@ -239,17 +237,8 @@ fn destination_pill_opens_picker_with_focused_change_directory_action(
             cx.notify();
         });
         vcx.run_until_parked();
-        let header = vcx.debug_bounds("default-directory-button").unwrap();
-        let destination = vcx.debug_bounds("machines-picker-button").unwrap();
-        assert!(header.left() >= destination.left());
-        assert!(header.right() <= destination.right());
-        assert_eq!(header.size.height, destination.size.height);
-        let path = vcx.debug_bounds("default-directory-path").unwrap();
-        assert_eq!(header.size.height, px(28.0));
-        assert!(path.top() >= header.top());
-        assert!(path.bottom() <= header.bottom());
-        assert!(path.right() <= header.right());
-        click(vcx, "default-directory-button");
+        assert!(vcx.debug_bounds("machines-picker-button").is_none());
+        tests::open_test_machines(&workspace, vcx);
         assert!(vcx.debug_bounds("machines-picker").is_some());
         assert!(vcx.debug_bounds("default-directory-panel").is_none());
         assert_no_command(&commands);
@@ -285,7 +274,7 @@ fn destination_directory_change_stays_local_with_cloud_default_without_spawning(
     let prior = tempfile::tempdir().unwrap();
     let selected = tempfile::tempdir().unwrap();
     let (workspace, vcx, commands) = setup(cx, prior.path());
-    click(vcx, "machines-picker-button");
+    tests::open_test_machines(&workspace, vcx);
     click(vcx, "machine-destination-cloud");
     assert_no_command(&commands);
     workspace.read_with(vcx, |w, cx| {
@@ -314,7 +303,7 @@ fn destination_directory_change_stays_local_with_cloud_default_without_spawning(
         );
     });
     assert_no_command(&commands);
-    click(vcx, "machines-picker-button");
+    tests::open_test_machines(&workspace, vcx);
     click(vcx, "machine-destination-local");
     workspace.read_with(vcx, |w, _| {
         assert!(w.remotes.default_host.is_none());

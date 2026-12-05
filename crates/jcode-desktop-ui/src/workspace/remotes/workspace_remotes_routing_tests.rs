@@ -23,6 +23,7 @@ fn plus_and_shortcut_create_on_work_after_leaving_a_local_panel(cx: &mut gpui::T
         .expect("new session button");
     vcx.simulate_click(plus.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
+    workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, .. }) if host == WORK_HOST)
     );
@@ -32,6 +33,7 @@ fn plus_and_shortcut_create_on_work_after_leaving_a_local_panel(cx: &mut gpui::T
     });
     vcx.simulate_keystrokes("super-enter");
     vcx.run_until_parked();
+    workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, .. }) if host == WORK_HOST)
     );
@@ -52,6 +54,7 @@ fn work_row_startup_and_reply_stay_on_work(cx: &mut gpui::TestAppContext) {
         let expected = w.space_first_row(WORK_HOST).unwrap() + 1;
         assert_eq!(w.slots[w.active].row, expected, "draft appeared in Local");
         assert_eq!(w.active_row, expected);
+        w.request_deferred_sessions(cx);
         let requests: Vec<_> = commands
             .try_iter()
             .filter_map(|cmd| match cmd {
@@ -74,6 +77,43 @@ fn work_row_startup_and_reply_stay_on_work(cx: &mut gpui::TestAppContext) {
         assert_eq!(w.slots[w.active].panel.session_id(cx), id);
         assert_eq!(w.slots[w.active].row, expected);
     });
+}
+
+#[gpui::test]
+fn folder_picker_keeps_a_deferred_draft_in_its_machines_workspace(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let (workspace, vcx, _) = paired_workspace(cx);
+    let directory = tempfile::tempdir().unwrap();
+    let local_row = 1;
+    let (source, work_row) = workspace.update(vcx, |w, cx| {
+        w.sync_spaces();
+        w.select_row(local_row, 0);
+        w.open_local_draft(Some(directory.path().display().to_string()), cx);
+        (
+            w.slots[w.active].panel.entity_id(),
+            w.space_first_row(WORK_HOST).unwrap() + local_row,
+        )
+    });
+
+    for (choice, host, row) in [
+        ("draft-machine-1", Some(WORK_HOST), work_row),
+        ("draft-machine-1", Some(WORK_HOST), work_row),
+        ("draft-machine-0", None, local_row),
+    ] {
+        workspace.update_in(vcx, |w, window, cx| {
+            w.show_folder_picker(Some(source), None, window, cx);
+        });
+        click(vcx, choice);
+        click(vcx, "folder-picker-open");
+
+        workspace.read_with(vcx, |w, cx| {
+            let slot = &w.slots[w.active];
+            assert_eq!(slot.panel.entity_id(), source, "reuse and focus the draft");
+            assert_eq!(pending::remote_draft_host(&slot.panel.session_id(cx)), host);
+            assert_eq!((slot.row, w.active_row), (row, row), "destination {host:?}");
+            assert_eq!(w.new_session_destination().as_deref(), host);
+        });
+    }
 }
 
 #[gpui::test]
@@ -128,6 +168,7 @@ fn remote_picker_accepts_a_fresh_absolute_path(cx: &mut gpui::TestAppContext) {
     ) {}
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
+    workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, working_dir: Some(dir), .. }) if host == WORK_HOST && dir == "/work/never-before-used")
     );
@@ -184,6 +225,8 @@ fn explicit_remote_project_paths_reach_non_paired_targets(cx: &mut gpui::TestApp
         workspace.update(vcx, |w, cx| {
             w.open_remote_draft_in(host.into(), Some("/remote/project".into()), cx);
         });
+        assert!(commands.try_recv().is_err());
+        workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
         assert!(
             matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host: actual, working_dir: Some(dir), .. }) if actual == host && dir == "/remote/project")
         );
@@ -199,6 +242,8 @@ fn new_session_action_and_button_use_the_active_machine(cx: &mut gpui::TestAppCo
         w.new_panel(&NewPanel, window, cx);
         w.open_new_session(cx);
     });
+    assert!(commands.try_recv().is_err());
+    workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     for _ in 0..2 {
         assert!(
             matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, .. })
@@ -216,13 +261,14 @@ fn project_picker_creates_on_the_selected_remote_machine(cx: &mut gpui::TestAppC
         w.show_folder_picker(None, None, window, cx);
         let picker = w.folder_picker(cx).unwrap();
         picker.update(cx, |picker, cx| {
-            assert_eq!(picker.remote_host.as_deref(), Some(WORK_HOST));
+            assert_eq!(picker.remote_host(), Some(WORK_HOST));
             assert_eq!(picker.dir, PathBuf::from("/work/default"));
             picker.browse_to(PathBuf::from("/remote/project"), cx);
             picker.choose(cx);
         });
     });
     vcx.run_until_parked();
+    workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession {
         host, working_dir: Some(dir), ..
@@ -252,6 +298,7 @@ fn remote_project_picker_keeps_its_machine_after_reload(cx: &mut gpui::TestAppCo
         .expect("restored picker");
     vcx.simulate_click(open.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
+    workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(commands.try_iter().any(|command| matches!(command,
         Command::CreateRemoteSession { host, working_dir: Some(dir), .. }
             if host == WORK_HOST && dir == "/work/default"
@@ -566,12 +613,14 @@ fn machines_picker_routes_named_cloud_connect_default_and_session_open(
         matches!(commands.try_recv(), Ok(Command::Watch { session_id }) if session_id == "cloud://studio/session-existing")
     );
 
-    click(vcx, "machines-picker-button");
+    tests::open_test_machines(&workspace, vcx);
     click(vcx, "machine-connect-3");
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, working_dir: None, .. }) if host == "cloud:studio")
     );
     workspace.update(vcx, |w, cx| w.open_default_draft(None, cx));
+    assert!(commands.try_recv().is_err());
+    workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, working_dir: None, .. }) if host == "cloud:ai-core")
     );

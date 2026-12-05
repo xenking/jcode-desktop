@@ -186,7 +186,7 @@ class Instance:
         theme = self.manifest.get("theme")
         theme_line = f'theme = "{theme}"\n' if theme else ""
         layout_line = 'layout_mode = "normal"\n' if self.manifest["fixture"] in ("openrig-live-split", "gallery-navigation") else ""
-        sidebar_line = "sidebar = true\n" if self.manifest["fixture"] in ("swarm-worktree", "swarm-nested") else ""
+        sidebar_line = "sidebar = true\n" if self.manifest["fixture"] in ("swarm-worktree", "swarm-nested", "sidebar-catalog") else ""
         (self.profile / "desktop.toml").write_text(f'[appearance]\n{theme_line}{layout_line}reduce_motion = {reduce_motion}\n[workspace]\n{sidebar_line}coaching_hints = false\n')
         env = environment(self.profile, self.control)
         if self.manifest.get("persist_restart_manifest"):
@@ -245,6 +245,10 @@ class Instance:
             modes = []
         if self.manifest["fixture"] == "orb-todos":
             modes = []
+        if self.manifest["fixture"] == "sidebar-catalog":
+            env.update(JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT="expandable",
+                       JCODE_DESKTOP_SCREENSHOT_SIDEBAR_CATALOG="1")
+            modes = []
         if self.manifest["fixture"] == "sidebar-todos":
             session = "session_owl_1795071600000_sidebar"
             todos = self.profile / "jcode" / "todos"
@@ -287,15 +291,17 @@ class Instance:
                        JCODE_DESKTOP_SCREENSHOT_HIDE_BETA="1",
                        JCODE_DESKTOP_SCREENSHOT_SWARM="nested")
             modes = []
-        if self.manifest["fixture"] in ("background-jobs", "swarm-dm", "side-question-history", "descendant-ask"):
+        if self.manifest["fixture"] in ("background-jobs", "swarm-dm", "side-question-history", "descendant-ask", "open-decision"):
             self.start_background_runtime(env)
             modes = []
-        if self.manifest["fixture"] in ("swarm-dm", "side-question-history", "descendant-ask"):
+        if self.manifest["fixture"] in ("swarm-dm", "side-question-history", "descendant-ask", "open-decision"):
             env.update(JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT="empty",
                        JCODE_DESKTOP_SCREENSHOT_HIDE_BETA="1")
         if self.manifest["fixture"] == "side-question-history":
             env["JCODE_DESKTOP_CONTROL_SIDE_QUESTIONS"] = "1"
             self.side_question_desktop_env = env
+        if self.manifest["fixture"] == "open-decision":
+            self.open_decision_desktop_env = env
         if self.manifest.get("queued"):
             env["JCODE_DESKTOP_SCREENSHOT_QUEUED"] = str(self.manifest["queued"])
         if self.manifest.get("queue_edit"):
@@ -336,7 +342,7 @@ class Instance:
                         state = self.native({"action": "state", "target": self.target})
                     fixture = self.manifest["fixture"]
                     if (state["panel"].get("visible_transcript_items")
-                            or fixture in ("empty", "mode-picker", "draft-session", "background-jobs", "swarm-dm", "side-question-history", "descendant-ask", "voice-rt")
+                            or fixture in ("empty", "mode-picker", "draft-session", "background-jobs", "swarm-dm", "side-question-history", "descendant-ask", "open-decision", "voice-rt")
                             or (fixture in ("openrig", "openrig-live", "openrig-live-split")
                                 and len(panels) == (2 if fixture == "openrig-live-split" else 1))
                             or (fixture == "tabbar" and state["navigation"]["visible_panels"] == 12)):
@@ -423,6 +429,8 @@ class Instance:
         return {"path": str(path), "sha256": digest(path), "bytes": len(data)}
 
     def journey(self, name):
+        if name == "open-decision":
+            return self.open_decision_journey()
         if name == "background-jobs":
             return self.background_jobs_journey()
         if any((self.run / f"{name}-{suffix}").exists() for suffix in ("before.json", "before.png", "after.json", "after.png", "proof.json")):
@@ -1318,6 +1326,64 @@ class Instance:
         self.api_bridge = self.runtime_spawn("private-bridge", [self.manifest["bridge_bin"], str(self.api_socket), str(self.legacy_socket)])
         self.runtime_wait(self.api_socket.exists, "private bridge socket")
 
+    def open_decision_journey(self):
+        if self.manifest["fixture"] != "open-decision":
+            raise RuntimeError("open-decision requires --fixture open-decision")
+        self.drive("set_composer", {"text": "Open a decision card for acceptance."})
+        self.drive("press_key", {"key": "fixture:enter"})
+
+        def state():
+            return self.drive("state")["panel"]
+
+        def open_row(panel):
+            return next((row["Tool"] for row in panel["loaded_transcript_items"]
+                         if row.get("Tool", {}).get("call_id") == "call_open_decision"
+                         and row["Tool"]["done"]), None)
+
+        def pending():
+            panel = state()
+            row = open_row(panel)
+            return panel if row and not row.get("ask") and panel["ask"] and panel["status"] == "idle" else None
+
+        before = self.runtime_wait(pending, "idle open decision")
+        save(self.run / "open-decision-before.json", before)
+        pending_frame = self.screenshot("open-decision-pending.png")
+        self.drive("click", {"selector": before["ask"]["option_selectors"][1]})
+        self.drive("press_key", {"key": "fixture:enter"})
+
+        def answered():
+            panel = state()
+            row = open_row(panel)
+            if panel["ask"] or not row or not row.get("ask"):
+                return None
+            answers = row["ask"]["response"]["answers"]
+            if answers[0]["selected"] != ["SQLite"]:
+                raise RuntimeError(f"unexpected decision answer: {answers}")
+            return panel
+
+        after = self.runtime_wait(answered, "settled decision on originating row")
+        save(self.run / "open-decision-after.json", after)
+        answered_frame = self.screenshot("open-decision-answered.png")
+
+        def seen_by_provider():
+            path = self.run / "fake-requests.jsonl"
+            return path.exists() and any("Open decision card" in line and "Which storage engine? -> SQLite" in line
+                                         for line in path.read_text().splitlines())
+
+        self.runtime_wait(seen_by_provider, "provider receiving the answer without another prompt")
+        self.runtime_wait(lambda: state()["status"] == "idle", "decision continuation finished")
+        self.runtime_stop(self.process)
+        self.start_desktop(self.open_decision_desktop_env, [], suffix="-reattached")
+        restored = self.runtime_wait(answered, "answered decision restored after Desktop restart")
+        if open_row(restored)["ask"] != open_row(after)["ask"]:
+            raise RuntimeError("restored decision differs from the live decision")
+        save(self.run / "open-decision-restored.json", open_row(restored)["ask"])
+        report = {"journey": "open-decision", "passed": True, "answer": "SQLite",
+                  "before": pending_frame, "after": answered_frame,
+                  "idle_wake": True, "stored_record_matches": True}
+        save(self.run / "open-decision-proof.json", report)
+        return report
+
     def background_jobs_journey(self):
         if self.manifest["fixture"] != "background-jobs":
             raise RuntimeError("journey requires the background-jobs fixture")
@@ -1737,7 +1803,7 @@ def launch(args):
         raise RuntimeError("--fullscreen-layout requires --fixture tabbar")
     if args.no_sidebar and args.fixture != "tabbar":
         raise RuntimeError("--no-sidebar requires --fixture tabbar")
-    if args.fixture in ("background-jobs", "swarm-dm", "side-question-history") and not all(
+    if args.fixture in ("background-jobs", "swarm-dm", "side-question-history", "open-decision") and not all(
         path and path.is_file() and os.access(path, os.X_OK) for path in (args.jcode_bin, args.bridge_bin)
     ):
         raise RuntimeError(f"{args.fixture} requires --jcode-bin and --bridge-bin from the sibling checkout")
@@ -1823,7 +1889,7 @@ def main():
         if command == "launch":
             child.add_argument("--theme", choices=("neutral-dark", "neutral-light"),
                                help="override the theme in this private profile")
-            child.add_argument("--fixture", choices=("all", "empty", "expandable", "rollout-admission", "reasoning", *ASK_FIXTURES, "routing-panel", "routing-panel-alert", "errors", "decision", "decision-legacy", "swarm-worktree", "swarm-nested", "image-prompt", "gallery-preload", "gallery-navigation", "compaction", "orb-todos", "tabbar", "tab-statuses", "sidebar-todos", "mode-picker", "transcript-scroll", "draft-session", "background-tasks", "background-jobs", "swarm-dm", "side-question-history", "cache-card", "resume-preview", "voice-rt", "openrig", "openrig-live", "openrig-live-split", "files-panel"), default="expandable")
+            child.add_argument("--fixture", choices=("all", "empty", "expandable", "memory", "rollout-admission", "reasoning", *ASK_FIXTURES, "routing-panel", "routing-panel-alert", "errors", "decision", "decision-legacy", "swarm-worktree", "swarm-nested", "image-prompt", "gallery-preload", "gallery-navigation", "compaction", "orb-todos", "tabbar", "tab-statuses", "sidebar-todos", "sidebar-catalog", "mode-picker", "transcript-scroll", "draft-session", "background-tasks", "background-jobs", "open-decision", "swarm-dm", "side-question-history", "cache-card", "resume-preview", "voice-rt", "openrig", "openrig-live", "openrig-live-split", "files-panel"), default="expandable")
             child.add_argument("--fullscreen-layout", action="store_true",
                                help="render the tabbar fixture without traffic-light insets, without entering a macOS Space")
             child.add_argument("--no-sidebar", action="store_true",
@@ -1841,7 +1907,7 @@ def main():
             child.add_argument("--lifetime", type=int, choices=range(30, 3601), default=900, metavar="30..3600")
         elif command == "drive":
             group = child.add_mutually_exclusive_group(required=True)
-            group.add_argument("--journey", choices=("routing-quota", "tools", "background-tasks", "background-jobs", "composer", "composer-arrows", "composer-advanced", "composer-footer", "search", "compaction", "tab-statuses", "mode-picker", "transcript-scroll", "draft-session", "side-question", "side-question-history", "resume-preview", "swarm-dm", *SWARM_JOURNEYS))
+            group.add_argument("--journey", choices=("routing-quota", "tools", "background-tasks", "background-jobs", "open-decision", "composer", "composer-arrows", "composer-advanced", "composer-footer", "search", "compaction", "tab-statuses", "mode-picker", "transcript-scroll", "draft-session", "side-question", "side-question-history", "resume-preview", "swarm-dm", *SWARM_JOURNEYS))
             group.add_argument("--action", choices=ACTIONS)
             child.add_argument("--params", default="{}", help="JSON action parameters, routing is supplied by helper")
             child.add_argument("--session", help="another already-open private session ID")

@@ -1124,8 +1124,10 @@ impl Panel {
         queued: bool,
         cx: &mut Context<Self>,
     ) {
-        self.request_deferred_session(cx);
         let has_content = !content.trim().is_empty() || !images.is_empty() || !files.is_empty();
+        if has_content {
+            self.request_deferred_session(cx);
+        }
         if !queued
             && has_content
             && (!self.has_visible_queued_prompts() || (images.is_empty() && files.is_empty()))

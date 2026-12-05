@@ -376,6 +376,7 @@ fn failure_kind(row: &ErrorRow) -> FailureKind {
 /// owner met them. Only the last, paused recovery, is current and retryable.
 pub(super) fn screenshot_fixture() -> Vec<Item> {
     let refused = "The projected request to claude-opus-5-5 still needs ~154K tokens (target <150K); refusing to send it";
+    let search_error = "Error: invalid type: null, expected a string";
     vec![
         Item::User("Answer the open question from the review.".into()),
         Item::error("This question is no longer pending. Your answer was not accepted.".into()),
@@ -394,6 +395,15 @@ pub(super) fn screenshot_fixture() -> Vec<Item> {
             3,
             "stream error: connection reset by peer".into(),
         )),
+        Item::Tool {
+            call_id: "failed-search".into(),
+            name: "session_search".into(),
+            input: r#"{"query":"desktop polish"}"#.into(),
+            output: search_error.into(),
+            done: true,
+            error: Some(search_error.into()),
+            ask: None,
+        },
     ]
 }
 

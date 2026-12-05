@@ -150,10 +150,7 @@ fn sidebar_search_remains_clickable_during_ask(cx: &mut gpui::TestAppContext) {
     panel.update(vcx, |panel, cx| panel.apply(&event, cx));
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("ask-card").is_some());
-    let button = vcx
-        .debug_bounds("sidebar-search-icon")
-        .or_else(|| vcx.debug_bounds("sidebar-search"))
-        .unwrap();
+    let button = vcx.debug_bounds("sidebar-search-icon").unwrap();
     vcx.simulate_click(button.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     assert!(workspace.read_with(vcx, |w, _| w.resume_open()));
@@ -172,7 +169,6 @@ fn sidebar_magnifier_opens_the_search_screen(cx: &mut gpui::TestAppContext) {
     // accept either shape and click it.
     let button = vcx
         .debug_bounds("sidebar-search-icon")
-        .or_else(|| vcx.debug_bounds("sidebar-search"))
         .expect("the sidebar renders a magnifier");
     assert!(!workspace.read_with(vcx, |w, _| w.resume_open()));
     vcx.simulate_click(button.center(), gpui::Modifiers::default());

@@ -155,74 +155,6 @@ fn sidebar_virtual_history_keeps_scroll_across_updates(cx: &mut gpui::TestAppCon
 }
 
 #[gpui::test]
-fn sidebar_divides_saved_sessions_from_other_sessions(cx: &mut gpui::TestAppContext) {
-    cx.update(crate::bind_workspace_keys);
-    let (workspace, vcx) =
-        cx.add_window_view(|_window, cx| Workspace::for_test(learning::Coach::new(), cx));
-    workspace.update(vcx, |workspace, cx| {
-        workspace
-            .sidebar_closed_sessions
-            .extend(["session_fox_saved".into(), "session_owl_previous".into()]);
-        let mut saved = session_info("session_fox_saved", Some("saved work"));
-        saved.saved = true;
-        workspace.apply(
-            Update::Sessions {
-                sessions: vec![
-                    saved,
-                    session_info("session_owl_previous", Some("previous work")),
-                ],
-            },
-            cx,
-        );
-        cx.notify();
-    });
-    vcx.run_until_parked();
-
-    assert!(
-        vcx.debug_bounds("sidebar-session-divider").is_some(),
-        "a horizontal rule should separate saved sessions from other sessions"
-    );
-}
-
-#[gpui::test]
-fn sidebar_separates_open_panels_from_other_sessions(cx: &mut gpui::TestAppContext) {
-    cx.update(crate::bind_workspace_keys);
-    let (workspace, vcx) =
-        cx.add_window_view(|_window, cx| Workspace::for_test(learning::Coach::new(), cx));
-    workspace.update(vcx, |workspace, cx| {
-        workspace
-            .sidebar_closed_sessions
-            .insert("session_owl_closed".into());
-        workspace.push_test_panel("session_fox_open", cx);
-        workspace.apply(
-            Update::Sessions {
-                sessions: vec![
-                    session_info("session_owl_closed", Some("previous work")),
-                    session_info("session_fox_open", Some("visible work")),
-                ],
-            },
-            cx,
-        );
-        cx.notify();
-    });
-    vcx.run_until_parked();
-
-    workspace.read_with(vcx, |workspace, _| {
-        assert_eq!(
-            workspace.sidebar_session_layout[0].session_id,
-            "session_fox_open"
-        );
-        assert_eq!(workspace.sidebar_session_layout[0].section, None);
-        assert_eq!(workspace.sidebar_session_layout[1].section, Some("Past"));
-        assert!(!workspace.sidebar_session_layout[1].divider);
-    });
-    assert!(
-        vcx.debug_bounds("sidebar-section-1").is_some(),
-        "sessions without a panel are labelled apart from open panels"
-    );
-}
-
-#[gpui::test]
 fn sidebar_closing_panels_do_not_reappear_from_cached_history(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
@@ -314,7 +246,7 @@ fn sidebar_external_user_connections_are_live_without_becoming_local_panels(
                 .iter()
                 .find(|row| row.session_id == "loaded-history")
                 .unwrap();
-            assert_eq!(history.section, Some("Past"));
+            assert_eq!(history.section, None);
             assert!(!history.open);
             assert_eq!(
                 workspace.slots.len(),
@@ -323,6 +255,13 @@ fn sidebar_external_user_connections_are_live_without_becoming_local_panels(
             );
         });
     }
+    let project = workspace.read_with(vcx, |w, _| {
+        w.sidebar_session_layout
+            .iter()
+            .find(|row| row.session_id == "external-user")
+            .unwrap()
+            .project
+    });
     workspace.update(vcx, |workspace, cx| {
         workspace
             .sidebar_projects
@@ -336,7 +275,7 @@ fn sidebar_external_user_connections_are_live_without_becoming_local_panels(
             workspace
                 .sidebar_session_layout
                 .iter()
-                .find(|row| row.session_id == "external-user")
+                .find(|row| row.project == project)
                 .unwrap()
                 .collapsed,
             "explicit manual collapse must survive connected presence"
@@ -451,26 +390,10 @@ fn sidebar_gutter_scrolls_sessions_and_files_without_moving_tabs(cx: &mut gpui::
                 cx.notify();
             });
             vcx.run_until_parked();
-            let directory = vcx.debug_bounds("default-directory-button").unwrap();
-            let machines = vcx.debug_bounds("machine-destination-switcher").unwrap();
+            let header = vcx.debug_bounds("sidebar-navigation-tabs").unwrap();
             let gutter = vcx.debug_bounds("sidebar-scroll-gutter").unwrap();
             let body = vcx.debug_bounds("sidebar-tab-body").unwrap();
-            assert!(gutter.top() >= directory.bottom());
-            assert!(gutter.top() >= machines.bottom());
-            assert!(vcx.debug_bounds("sidebar-workflow-switch").is_none());
-            if view == SidebarView::Sessions {
-                let catalog = vcx
-                    .debug_bounds("sidebar-session-catalog-controls")
-                    .unwrap();
-                assert_eq!(catalog.top(), machines.bottom());
-                assert_eq!(gutter.top(), catalog.bottom());
-            } else {
-                assert!(
-                    vcx.debug_bounds("sidebar-session-catalog-controls")
-                        .is_none()
-                );
-                assert_eq!(gutter.top(), machines.bottom());
-            }
+            assert!(gutter.top() >= header.bottom());
             assert_eq!(gutter.top(), body.top());
             assert_eq!(gutter.bottom(), body.bottom());
             let outset = if mode == crate::config::LayoutMode::FolderTabs {
@@ -481,14 +404,15 @@ fn sidebar_gutter_scrolls_sessions_and_files_without_moving_tabs(cx: &mut gpui::
             assert_eq!(gutter.right(), body.right() + px(outset));
             if view == SidebarView::Sessions && mode == crate::config::LayoutMode::FolderTabs {
                 let scrollbar = vcx.debug_bounds("sidebar-scrollbar").unwrap();
-                let tab = vcx.debug_bounds("sidebar-session-0").unwrap();
+                let tab = (0..200)
+                    .find_map(|i| vcx.debug_bounds(format!("sidebar-session-{i}").leak()))
+                    .unwrap();
                 let canvas = vcx.debug_bounds("workspace-canvas").unwrap();
                 // The sheet is flush with the sidebar, so the thumb stays
                 // inside the sidebar between the tabs and the canvas.
                 assert!(scrollbar.left() >= tab.right());
                 assert!(scrollbar.right() <= canvas.left());
             }
-            let tabs_before = workspace.read_with(vcx, |w, _| w.sidebar_navigation_scroll.offset());
             let offset = |w: &Workspace| match view {
                 SidebarView::Sessions => w.sidebar_sessions_list.scroll_px_offset_for_scrollbar().y,
                 _ => w.sidebar_scroll.offset().y,
@@ -508,7 +432,6 @@ fn sidebar_gutter_scrolls_sessions_and_files_without_moving_tabs(cx: &mut gpui::
                         px(expected),
                         "gutter wheel must scroll exactly once"
                     );
-                    assert_eq!(w.sidebar_navigation_scroll.offset(), tabs_before);
                 });
             }
             let position = vcx.debug_bounds("sidebar-scroll-gutter").unwrap().center();
@@ -528,14 +451,7 @@ fn sidebar_gutter_scrolls_sessions_and_files_without_moving_tabs(cx: &mut gpui::
                     }
                 });
             }
-            assert_eq!(
-                vcx.debug_bounds("default-directory-button").unwrap(),
-                directory
-            );
-            assert_eq!(
-                vcx.debug_bounds("machine-destination-switcher").unwrap(),
-                machines
-            );
+            assert_eq!(vcx.debug_bounds("sidebar-navigation-tabs").unwrap(), header);
         }
     }
 }
@@ -637,64 +553,6 @@ fn sidebar_files_reserve_a_stable_scrollbar_gutter(cx: &mut gpui::TestAppContext
     );
     assert!(list.right() + px(4.0) <= scrollbar.left());
     assert!(row.right() + px(4.0) <= scrollbar.left());
-}
-
-#[gpui::test]
-fn open_sidebar_sessions_follow_strips_top_to_bottom(cx: &mut gpui::TestAppContext) {
-    cx.update(crate::bind_workspace_keys);
-    let (workspace, vcx) =
-        cx.add_window_view(|_window, cx| Workspace::for_test(learning::Coach::new(), cx));
-    workspace.update(vcx, |workspace, cx| {
-        workspace.active_row = 1;
-        workspace.push_test_panel("session_fox_lower", cx);
-        workspace.active_row = 0;
-        workspace.push_test_panel("session_owl_upper_left", cx);
-        workspace.push_test_panel("session_hare_upper_right", cx);
-        workspace.apply(
-            Update::Sessions {
-                sessions: vec![
-                    session_info("session_fox_lower", Some("lower")),
-                    session_info("session_hare_upper_right", Some("upper right")),
-                    session_info("session_owl_upper_left", Some("upper left")),
-                ],
-            },
-            cx,
-        );
-        cx.notify();
-    });
-    vcx.run_until_parked();
-
-    workspace.read_with(vcx, |workspace, _| {
-        assert_eq!(
-            workspace
-                .sidebar_session_layout
-                .iter()
-                .map(|item| item.session_id.as_str())
-                .collect::<Vec<_>>(),
-            vec![
-                "session_owl_upper_left",
-                "session_hare_upper_right",
-                "session_fox_lower"
-            ]
-        );
-    });
-    for (selector, expected_session) in [
-        ("sidebar-session-0", "session_owl_upper_left"),
-        ("sidebar-session-1", "session_hare_upper_right"),
-        ("sidebar-session-2", "session_fox_lower"),
-    ] {
-        let row = vcx
-            .debug_bounds(selector)
-            .expect("open session row should paint");
-        vcx.simulate_click(row.center(), gpui::Modifiers::default());
-        workspace.update(vcx, |workspace, cx| {
-            assert_eq!(
-                workspace.slots[workspace.active].panel.session_id(cx),
-                expected_session
-            );
-            assert_eq!(workspace.active_row, workspace.slots[workspace.active].row);
-        });
-    }
 }
 
 #[gpui::test]
@@ -1080,16 +938,7 @@ fn sidebar_top_folder_tabs_join_their_content_when_clicked(cx: &mut gpui::TestAp
         assert_eq!(workspace.read_with(vcx, |w, _| w.sidebar_view), view);
         let header = vcx.debug_bounds("sidebar-navigation-tabs").unwrap();
         let trigger = vcx.debug_bounds("sidebar-section-trigger").unwrap();
-        let destinations = vcx.debug_bounds("machine-destination-switcher").unwrap();
-        let sidebar = vcx.debug_bounds("sidebar").unwrap();
-        assert_eq!(
-            destinations.top(),
-            sidebar.top(),
-            "the destination and directory row is the only header line"
-        );
-        assert!(header.top() >= destinations.top());
-        assert!(header.bottom() <= destinations.bottom());
-        assert!(trigger.left() >= header.left() && trigger.right() <= header.right());
+        assert!(header.top() >= vcx.debug_bounds("sidebar").unwrap().top());
         assert!(vcx.debug_bounds("sidebar-roller-next").is_none());
     }
 }
@@ -1366,7 +1215,7 @@ fn accounts_fill_tab_with_mixed_quota_details(cx: &mut gpui::TestAppContext) {
             let list = vcx.debug_bounds("accounts-list").unwrap();
             let body = vcx.debug_bounds("sidebar-tab-body").unwrap();
             let section = vcx.debug_bounds("accounts-section").unwrap();
-            let machine_switcher = vcx.debug_bounds("machine-destination-switcher").unwrap();
+            let machine_switcher = vcx.debug_bounds("sidebar-navigation-tabs").unwrap();
             assert_eq!(section.origin.y, machine_switcher.bottom());
             assert_eq!(section.bottom(), body.bottom());
             assert!(list.size.height > px(ACCOUNT_ROW_HEIGHT * 3.0));
@@ -1435,7 +1284,7 @@ fn accounts_scroll_independently_and_prioritize_active(cx: &mut gpui::TestAppCon
     assert!(list.size.height > px(ACCOUNT_ROW_HEIGHT * 3.0));
     let section = vcx.debug_bounds("accounts-section").unwrap();
     let body = vcx.debug_bounds("sidebar-tab-body").unwrap();
-    let machine_switcher = vcx.debug_bounds("machine-destination-switcher").unwrap();
+    let machine_switcher = vcx.debug_bounds("sidebar-navigation-tabs").unwrap();
     assert_eq!(section.origin.y, machine_switcher.bottom());
     assert_eq!(section.bottom(), body.bottom());
     assert!(

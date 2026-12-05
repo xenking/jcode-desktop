@@ -1055,9 +1055,23 @@ fn draft_pickers_show_the_selected_fable_low_and_mode_before_the_first_prompt(
     vcx.simulate_keystrokes("escape");
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("picker-search").is_none());
-    assert!(vcx.update(|window, cx| panel.read(cx).input_focus_handle(cx).is_focused(window)));
+    let space = gpui::Keystroke::parse("space").unwrap();
+    vcx.simulate_event(gpui::KeyDownEvent {
+        keystroke: space.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    vcx.simulate_event(gpui::KeyUpEvent { keystroke: space });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("picker-search").is_some(),
+        "Escape returns focus to the mode button"
+    );
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
     assert!(commands.try_recv().is_err());
 
+    click_draft_control(vcx, "prompt-input");
     vcx.simulate_input("first prompt");
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();

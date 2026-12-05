@@ -193,7 +193,8 @@ impl Panel {
     /// The machine a remote session runs on, by the name its owner gave it.
     /// Never the internal destination id.
     pub(crate) fn remote_machine_label(&self) -> Option<String> {
-        let host = crate::harness::remote_host(&self.session_id)?;
+        let host = crate::harness::remote_host(&self.session_id)
+            .or_else(|| crate::panel::remote_draft_host(&self.session_id).map(str::to_owned))?;
         Some(
             jcode_desktop_harness::paired::label(&host).unwrap_or_else(|| {
                 crate::managed_cloud::Destination::parse(&host)
@@ -470,7 +471,11 @@ impl Panel {
             state.accounts = if crate::harness::screenshot_mode()
                 && std::env::var_os("JCODE_DESKTOP_SCREENSHOT_ACCOUNT_BUDGETS").is_some()
             {
-                state.statuses.as_mut().unwrap().insert("cursor".into(), ConnectionStatus::Connected);
+                state
+                    .statuses
+                    .as_mut()
+                    .unwrap()
+                    .insert("cursor".into(), ConnectionStatus::Connected);
                 accounts::offline_budgets()
             } else {
                 accounts::offline_data()
@@ -958,12 +963,8 @@ impl Panel {
                     })?;
                     let save_error = "Could not save this API key. Check the key and try again.";
                     if let Some(label) = label {
-                        jcode_base::auth::save_labelled_api_key(
-                            provider.id,
-                            &label,
-                            secret.trim(),
-                        )
-                        .map_err(|_| save_error)?;
+                        jcode_base::auth::save_labelled_api_key(provider.id, &label, secret.trim())
+                            .map_err(|_| save_error)?;
                         client.notify_auth_changed(provider.id).map_err(|_| {
                             "The API key was saved, but Jcode could not reload it.".to_string()
                         })?;
@@ -1212,34 +1213,33 @@ impl Panel {
                                     .child(state.search.clone()),
                             )
                         })
-                        .when(
-                            show_catalog,
-                            |el| {
-                                let running = state.live_test_all;
-                                el.child(
-                                    login_button(
-                                        "login-test-all",
-                                        if running {
-                                            "Testing all…"
-                                        } else {
-                                            "Test all"
-                                        },
-                                    )
-                                    .when(running, |el| el.opacity(0.6))
-                                    .tooltip(|_, cx| {
-                                        cx.new(|_| {
-                                            super::meter::MeterTooltip(
-                                                "Test all accounts · Uses quota or credit".into(),
-                                            )
-                                        })
-                                        .into()
-                                    })
-                                    .on_click(cx.listener(
-                                        |this, _, _, cx| this.live_test_providers(None, cx),
-                                    )),
+                        .when(show_catalog, |el| {
+                            let running = state.live_test_all;
+                            el.child(
+                                login_button(
+                                    "login-test-all",
+                                    if running {
+                                        "Testing all…"
+                                    } else {
+                                        "Test all"
+                                    },
                                 )
-                            },
-                        )
+                                .when(running, |el| el.opacity(0.6))
+                                .tooltip(|_, cx| {
+                                    cx.new(|_| {
+                                        super::meter::MeterTooltip(
+                                            "Test all accounts · Uses quota or credit".into(),
+                                        )
+                                    })
+                                    .into()
+                                })
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.live_test_providers(None, cx)
+                                    }),
+                                ),
+                            )
+                        })
                         .child(
                             login_button(
                                 "login-close",

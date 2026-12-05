@@ -74,8 +74,7 @@ fn expanded_arguments_render_after_an_omitted_null(cx: &mut gpui::TestAppContext
         vec![Item::Tool {
             call_id: "nullable-arguments".into(),
             name: "bash".into(),
-            input: r#"{"command":"echo γειά\n世界","notify":null,"timeout":0,"wake":false}"#
-                .into(),
+            input: r#"{"command":"echo γειά\n世界","notify":null,"timeout":0,"wake":false}"#.into(),
             output: "γειά".into(),
             done: true,
             error: None,
@@ -667,6 +666,33 @@ fn tool_error_is_available_in_expanded_detail(cx: &mut gpui::TestAppContext) {
     assert!(vcx.debug_bounds("tool-error-copy").is_none());
     click(vcx, "tool-header");
     assert!(!panel.read_with(&*vcx, |panel, _| panel.expanded_regions.contains("call")));
+}
+
+#[gpui::test]
+fn failed_session_search_shows_one_error_in_each_state(cx: &mut gpui::TestAppContext) {
+    let message = "Error: invalid type: null, expected a string";
+    let (panel, vcx) = panel_with(
+        cx,
+        vec![Item::Tool {
+            call_id: "failed-search".into(),
+            name: "session_search".into(),
+            input: r#"{"query":"desktop polish"}"#.into(),
+            output: message.into(),
+            done: true,
+            error: Some(message.into()),
+            ask: None,
+        }],
+    );
+
+    let collapsed = document_text(&panel, vcx);
+    assert_eq!(collapsed.matches(message).count(), 1, "{collapsed}");
+    assert!(vcx.debug_bounds("tool-error").is_some());
+
+    click(vcx, "tool-header");
+    let expanded = document_text(&panel, vcx);
+    assert!(expanded.contains("query: desktop polish"), "{expanded}");
+    assert_eq!(expanded.matches(message).count(), 1, "{expanded}");
+    assert!(vcx.debug_bounds("tool-error").is_none());
 }
 
 #[gpui::test]

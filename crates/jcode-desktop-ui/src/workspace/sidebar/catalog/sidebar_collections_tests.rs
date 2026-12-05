@@ -70,7 +70,7 @@ fn changes_replay_same_logical_state_on_disk() {
 }
 
 #[gpui::test]
-fn collections_lead_the_sidebar_and_take_members_out_of_projects(cx: &mut gpui::TestAppContext) {
+fn collections_group_their_members_in_sidebar_activity_order(cx: &mut gpui::TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
@@ -110,14 +110,14 @@ fn collections_lead_the_sidebar_and_take_members_out_of_projects(cx: &mut gpui::
     assert_eq!(
         rows(&workspace, vcx),
         vec![
-            ("session_owl_beta".into(), 0),
-            ("session_hare_alpha".into(), 0),
-            ("session_fox_alpha".into(), 1),
+            ("session_fox_alpha".into(), 0),
+            ("session_owl_beta".into(), 1),
+            ("session_hare_alpha".into(), 1),
         ]
     );
     let label = vcx.debug_bounds("sidebar-project-label-0");
     assert!(label.is_some(), "collection header renders");
-    assert!(vcx.debug_bounds("sidebar-collection-edit-0").is_some());
+    assert!(vcx.debug_bounds("sidebar-collection-edit-1").is_some());
 
     // Writes reach the shared store in order.
     let writes = workspace.update(vcx, |w, _| w.collection_writes());
@@ -141,9 +141,9 @@ fn collections_lead_the_sidebar_and_take_members_out_of_projects(cx: &mut gpui::
     assert_eq!(
         rows(&workspace, vcx),
         vec![
-            ("session_owl_beta".into(), 0),
-            ("session_fox_alpha".into(), 1),
-            ("session_hare_alpha".into(), 1),
+            ("session_fox_alpha".into(), 0),
+            ("session_hare_alpha".into(), 0),
+            ("session_owl_beta".into(), 1),
         ]
     );
 
@@ -181,9 +181,12 @@ fn row_menu_moves_a_chat_and_the_form_creates_and_validates(cx: &mut gpui::TestA
     });
     vcx.run_until_parked();
 
-    // The quick action opens an empty form. Blank names are refused.
-    let create = vcx.debug_bounds("sidebar-new-collection").unwrap();
-    vcx.simulate_click(create.center(), gpui::Modifiers::default());
+    // Blank names are refused for an empty collection.
+    vcx.update(|window, cx| {
+        workspace.update(cx, |w, cx| {
+            w.begin_new_collection(None, window, cx);
+        })
+    });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("collection-form").is_some());
     let save = vcx.debug_bounds("collection-form-save").unwrap();
@@ -257,7 +260,7 @@ fn row_menu_moves_a_chat_and_the_form_creates_and_validates(cx: &mut gpui::TestA
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("sidebar-collection-menu").is_none());
     assert!(vcx.debug_bounds("sidebar-empty-collection-0").is_none());
-    assert_eq!(rows(&workspace, vcx)[0].0, "session_owl_two");
+    assert_eq!(rows(&workspace, vcx)[1].0, "session_owl_two");
     workspace.read_with(vcx, |w, _| {
         assert_eq!(
             w.collections
