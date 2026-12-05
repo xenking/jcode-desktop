@@ -1301,7 +1301,7 @@ impl Panel {
                                             div()
                                                 .flex()
                                                 .flex_col()
-                                                .child(div().debug_selector(|| "tool-timing-detail".into()).mb_2().text_color(Theme::global().TEXT_FAINT).child(self.tool_timing_detail(&call_id)))
+                                                .children(self.tool_timing_detail(&call_id).map(|finished| div().debug_selector(|| "tool-timing-detail".into()).mb_2().text_color(Theme::global().TEXT_FAINT).child(finished)))
                                                 .when_some(tool_output::bash_exit_code(name, output).filter(|code| *code != 0), |el, code| {
                                                     el.child(div().debug_selector(|| "tool-detail-exit-code".into()).self_start().mb_2().px_2().py_1().rounded_full().bg(Theme::global().INLINE_CODE_BG).text_color(if code == 0 { Theme::global().OK } else { Theme::global().ERROR }).child(format!("exit {code}")))
                                                 })

@@ -205,12 +205,12 @@ impl Panel {
                     .child(div().text_color(Theme::global().TEXT_DIM).child(summary))
                     .children(self.render_tool_clock(index, call_id, true, cx)),
             );
-        card = card.child(
+        card = card.children(self.tool_timing_detail(call_id).map(|finished| {
             div()
                 .text_size(px(11.0))
                 .text_color(Theme::global().TEXT_FAINT)
-                .child(self.tool_timing_detail(call_id)),
-        );
+                .child(finished)
+        }));
         {
             let count = entries.len();
             let mut image_offset = 0;

@@ -1498,26 +1498,11 @@ impl Panel {
         self.tool_clock(index, call_id, finished, cx)
     }
 
-    pub(super) fn tool_timing_detail(&self, call_id: &str) -> String {
-        let (start, finish) = self
-            .tool_wall_times
-            .get(call_id)
-            .copied()
-            .unwrap_or_default();
-        let start = start
-            .and_then(tool_clock_label)
-            .unwrap_or_else(|| "unknown".into());
-        let finish = finish
-            .and_then(tool_clock_label)
-            .unwrap_or_else(|| "unknown".into());
-        let duration = self
-            .tool_durations
-            .get(call_id)
-            .copied()
-            .or_else(|| self.tool_started.get(call_id).map(Instant::elapsed))
-            .map(format_tool_elapsed)
-            .unwrap_or_else(|| "unknown".into());
-        format!("Started at: {start}   Finished at: {finish}   Duration: {duration}")
+    /// The one timing fact the row header lacks: it already shows the start
+    /// and the duration, so the detail adds only when the call finished.
+    pub(super) fn tool_timing_detail(&self, call_id: &str) -> Option<String> {
+        let (_, finish) = self.tool_wall_times.get(call_id).copied()?;
+        Some(format!("Finished at {}", tool_clock_label(finish?)?))
     }
 
     pub(super) fn render_item(
