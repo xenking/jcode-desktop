@@ -977,3 +977,50 @@ fn a_question_answered_on_another_client_closes_here_and_says_where(cx: &mut gpu
 
 #[path = "panel_ask_descendant_tests.rs"]
 mod descendant;
+
+#[gpui::test]
+fn a_client_opened_card_shows_its_opener_and_its_answer_lands_as_a_decision_row(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let (bridge, _commands) = crate::harness::spawn_recording();
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        workspace.set_test_bridge(bridge);
+        workspace.push_test_panel("session-a", cx);
+        workspace
+    });
+    let panel = workspace.read_with(vcx, |w, _| w.test_panel(0)).unwrap();
+    let opener = serde_json::json!({"client": "Review hub", "key": "merge:1"});
+    panel.update(vcx, |panel, cx| {
+        panel.apply(&serde_json::from_value(serde_json::json!({
+            "ev":"ask_request", "session_id":"session-a", "request_id":"client-ask:session-a:merge:1",
+            "tool_call_id":"client:merge:1", "questions":[question(false)], "revision":0,
+            "requester_label":"Review hub", "opened_by":opener,
+            "body":{"type":"markdown", "text":"[Batch](https://example.test/b/1)"}
+        })).unwrap(), cx);
+        let card = panel.ask_card.as_ref().expect("a client-opened ask shows the same card");
+        assert_eq!(card.requester_label.as_deref(), Some("Review hub"));
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("ask-requester").is_some(), "the card names its opener");
+    panel.update(vcx, |panel, cx| {
+        panel.ask_closed(
+            "client-ask:session-a:merge:1",
+            &AskClosure::Answered { by: "Jcode Desktop on a remote machine".into() },
+            cx,
+        );
+        panel.apply(&serde_json::from_value(serde_json::json!({
+            "ev":"client_ask_resolved", "session_id":"session-a", "request_id":"client-ask:session-a:merge:1",
+            "opened_by":opener, "resolution":{"outcome":"answered", "record":{
+                "questions":[question(false)], "opened_by":opener,
+                "response":{"answers":[{"selected":["A"]}], "revision":0},
+                "answered_by":"Jcode Desktop on a remote machine"}}
+        })).unwrap(), cx);
+        assert!(panel.ask_card.is_none());
+        assert!(matches!(panel.items.last(), Some(Item::ClientDecision(record))
+            if record.opened_by.as_ref().is_some_and(|o| o.client == "Review hub")));
+        assert!(!panel.items.iter().any(|item| matches!(item, Item::User(_))), "no You row");
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("client-decision").is_some());
+}
