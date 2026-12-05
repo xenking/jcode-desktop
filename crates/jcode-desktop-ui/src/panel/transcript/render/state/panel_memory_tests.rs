@@ -14,8 +14,7 @@ const MEMORY_BODY: &str =
 
 const RECALL_OUTPUT: &str = "Found 2 relevant memories for 'mold':\n\n- [fact] the build uses mold\n  id: mem_1 (relevance: 92%)\n\n- [preference] terse replies\n  id: mem_2 (relevance: 78%)\n";
 const SAVED_NOTE: &str = "prefers terse replies";
-const SAVE_OUTPUT: &str =
-    "Remembered fact (project): \"prefers terse replies\" [id: mem_9]";
+const SAVE_OUTPUT: &str = "Remembered fact (project): \"prefers terse replies\" [id: mem_9]";
 
 fn memory_rows(items: &[Item]) -> Vec<CompactionRow> {
     items
@@ -293,10 +292,7 @@ fn a_memory_read_renders_its_own_labelled_row(cx: &mut gpui::TestAppContext) {
 
 #[gpui::test]
 fn a_memory_write_renders_its_own_labelled_row(cx: &mut gpui::TestAppContext) {
-    let (panel, vcx) = panel_with(
-        cx,
-        vec![memory_call("call-save", "remember", SAVE_OUTPUT)],
-    );
+    let (panel, vcx) = panel_with(cx, vec![memory_call("call-save", "remember", SAVE_OUTPUT)]);
     vcx.debug_bounds("memory-save-card")
         .expect("a memory write paints its own row");
     let text = document_text(&panel, vcx);

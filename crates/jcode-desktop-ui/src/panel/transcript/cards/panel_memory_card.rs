@@ -244,16 +244,10 @@ pub(super) fn render(
                         .rounded_full()
                         .bg(theme.INLINE_CODE_BG)
                         .child(category_chip(theme, &entry.category, accent))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_color(theme.TEXT)
-                                .child(plain(
-                                    format!("memory-entry-{index}-{n}"),
-                                    entry.content.clone(),
-                                )),
-                        )
+                        .child(div().flex_1().min_w_0().text_color(theme.TEXT).child(plain(
+                            format!("memory-entry-{index}-{n}"),
+                            entry.content.clone(),
+                        )))
                 }),
         ),
         Kind::Saved { .. } if !view.note.is_empty() => div()
