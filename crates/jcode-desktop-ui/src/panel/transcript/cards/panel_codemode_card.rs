@@ -536,6 +536,7 @@ impl Panel {
                 .flex()
                 .items_center()
                 .min_w_0()
+                .px_1()
                 .gap_2()
                 .child(crate::tool_icon::row_badge(tool_name(call), status))
                 .child(div().flex_1().min_w_0().truncate().child(label))
