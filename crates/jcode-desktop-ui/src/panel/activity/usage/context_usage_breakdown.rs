@@ -29,7 +29,19 @@ impl<'a> Node<'a> {
         }
     }
 
-    fn with_children(mut self, branch: Branch, children: Vec<Self>) -> Self {
+    fn with_children(mut self, branch: Branch, mut children: Vec<Self>) -> Self {
+        if !children.is_empty() {
+            let remainder = self
+                .bar_weight()
+                .saturating_sub(Self::children_weight(&children));
+            if remainder > 0 {
+                children.push(Self::leaf(
+                    "Other",
+                    Some(remainder),
+                    shade(self.color, children.len(), children.len() + 1),
+                ));
+            }
+        }
         self.branch = Some(branch);
         self.children = children;
         self
@@ -37,6 +49,13 @@ impl<'a> Node<'a> {
 
     pub fn bar_weight(&self) -> u64 {
         self.tokens.unwrap_or(0)
+    }
+
+    fn children_weight(children: &[Self]) -> u64 {
+        children
+            .iter()
+            .map(Self::bar_weight)
+            .fold(0, u64::saturating_add)
     }
 
     fn expandable(&self) -> Option<Branch> {
@@ -50,13 +69,7 @@ impl<'a> Node<'a> {
 
     pub fn push_segments(&self, extent: f64, expanded: &[Branch], out: &mut Vec<Segment<'a>>) {
         if self.is_expanded(expanded) {
-            let parts = self
-                .children
-                .iter()
-                .filter_map(|child| child.tokens)
-                .fold(0u64, u64::saturating_add);
-            let total = self.tokens.unwrap_or(0);
-            let scale = total.max(parts);
+            let scale = self.bar_weight().max(Self::children_weight(&self.children));
             if scale == 0 {
                 return;
             }
@@ -64,12 +77,6 @@ impl<'a> Node<'a> {
                 let fraction = child.tokens.unwrap_or(0) as f64 / scale as f64;
                 child.push_segments(extent * fraction, expanded, out);
             }
-            // Top tools may cover only part of Tool results. Leave the rest in
-            // the parent's color instead of exaggerating the visible children.
-            self.push_segment(
-                extent * total.saturating_sub(parts) as f64 / scale as f64,
-                out,
-            );
         } else {
             self.push_segment(extent, out);
         }
@@ -135,6 +142,38 @@ impl<'a> Node<'a> {
             }
         }
     }
+}
+
+#[test]
+fn expanded_tool_results_give_the_remainder_its_own_legend_shade() {
+    let fixture = fixture();
+    let categories = categories(Some(&fixture));
+    let conversation = categories
+        .iter()
+        .find(|node| node.label == "Conversation")
+        .unwrap();
+    let results = conversation
+        .children
+        .iter()
+        .find(|node| node.label == "Tool results")
+        .unwrap();
+    let other = results.children.last().unwrap();
+    assert_eq!((other.label, other.tokens), ("Other", Some(12_000)));
+    assert_ne!(other.color, results.color);
+    assert!(
+        results.children[..3]
+            .iter()
+            .all(|child| child.color != other.color)
+    );
+    let mut segments = Vec::new();
+    results.push_segments(
+        1.0,
+        &[Branch::ConversationPart(ConversationPart::ToolResults)],
+        &mut segments,
+    );
+    let segment = segments.last().unwrap();
+    assert_eq!((segment.label, segment.color), (other.label, other.color));
+    assert!((segments.iter().map(|segment| segment.fraction).sum::<f32>() - 1.0).abs() < 1e-6);
 }
 
 pub(super) struct Segment<'a> {
