@@ -1,5 +1,6 @@
 //! The sidebar, painted.
 use super::*;
+use sidebar_atoms::density;
 use sidebar_row_metadata::{Field, Fields};
 
 impl Workspace {
@@ -768,8 +769,8 @@ impl Workspace {
                                 .flex()
                                 .flex_col()
                                 .relative()
-                                .when(sidebar_index == 0, |el| el.pt_2())
-                                .when(sidebar_index + 1 == ordered_sessions.len(), |el| el.pb_2())
+                                .when(sidebar_index == 0, |el| el.pt(px(density::LIST_EDGE)))
+                                .when(sidebar_index + 1 == ordered_sessions.len(), |el| el.pb(px(density::LIST_EDGE)))
                                 .when(!needs_owner && this.machine_offline(this.session_machine(session)), |el| el.opacity(0.55));
                             if let Some(machine) = row.machine_header {
                                 list = list.child(this.render_machine_header(machine, false, cx));
@@ -782,7 +783,7 @@ impl Workspace {
                                     this.render_project_header(row.project, project, *count, collapsed_projects[row.project], project_branches[row.project].clone(), cx)
                                 };
                                 list = list
-                                    .when(sidebar_index > 0, |el| el.pt_3())
+                                    .when(sidebar_index > 0, |el| el.pt(px(density::GROUP_GAP)))
                                     .child(header);
                             }
                             if row.checkout_header {
@@ -917,13 +918,13 @@ impl Workspace {
                                     .ml_2()
                                     .when(under_checkout, |el| el.ml(px(18.0)))
                                     .mr_2()
-                                    .mb(px(2.0))
+                                    .mb(px(density::ROW_INSET))
                                     .relative()
                                     .px_2()
-                                    .py(px(2.0))
+                                    .py(px(density::ROW_INSET))
                                     .flex()
                                     .flex_col()
-                                    .gap(px(1.0))
+                                    .gap(px(density::ROW_INSET))
                                     .rounded_lg()
                                     .cursor_pointer()
                                     .when(selected && folders, |el| el.child(folder_surface::measure(
@@ -973,7 +974,7 @@ impl Workspace {
                                             .flex()
                                             .items_center()
                                             .gap_1()
-                                            .h(px(18.0))
+                                            .h(px(density::TITLE_HEIGHT))
                                             .child(
                                                 div()
                                                     .w(px(16.0))
@@ -985,7 +986,7 @@ impl Workspace {
                                                 let container = div()
                                                     .flex_1()
                                                     .min_w_0()
-                                                    .max_h(px(18.0))
+                                                    .max_h(px(density::TITLE_HEIGHT))
                                                     .truncate()
                                                     .debug_selector(move || {
                                                         format!(
@@ -993,7 +994,7 @@ impl Workspace {
                                                         )
                                                     })
                                                     .text_size(px(12.0))
-                                                    .line_height(relative(1.5))
+                                                    .line_height(px(density::TITLE_HEIGHT))
                                                     // Past sessions stay listed but read dimmer than live ones.
                                                     .when(!live, |el| el.text_color(Theme::global().TEXT_DIM));
                                                 // A working session's title breathes in step
@@ -1035,7 +1036,7 @@ impl Workspace {
                                                         .id(("sidebar-pin", sidebar_index))
                                                         .debug_selector(move || format!("sidebar-pin-{sidebar_index}"))
                                                         .flex_none()
-                                                        .size(px(18.0))
+                                                        .size(px(density::TITLE_HEIGHT))
                                                         .flex()
                                                         .items_center()
                                                         .justify_center()
@@ -1064,7 +1065,7 @@ impl Workspace {
                                                 .when(is_open && hovered, |row| row.child(
                                                     div().id(("sidebar-close", sidebar_index))
                                                         .debug_selector(move || format!("sidebar-close-{sidebar_index}"))
-                                                        .flex_none().size(px(18.0)).flex().items_center().justify_center().cursor_pointer().child("×")
+                                                        .flex_none().size(px(density::TITLE_HEIGHT)).flex().items_center().justify_center().cursor_pointer().child("×")
                                                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
                                                             window.prevent_default();
                                                             cx.stop_propagation();
@@ -1093,6 +1094,8 @@ impl Workspace {
                                                 .justify_end()
                                                 .items_center()
                                                 .gap(px(sidebar_row_metadata::GAP))
+                                                .h(px(density::DETAILS_HEIGHT))
+                                                .line_height(px(density::DETAILS_HEIGHT))
                                                 .min_w_0()
                                                 .overflow_hidden()
                                                 .whitespace_nowrap()
