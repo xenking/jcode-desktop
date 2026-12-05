@@ -101,7 +101,7 @@ pub(super) fn receipt_title(call: &CodemodeCall) -> String {
     tool_row_summary(tool_name(call), &receipt_input(call))
 }
 
-pub(super) fn render_rollup(summary: &CodemodeSummary) -> Option<Div> {
+pub(super) fn render_rollup(summary: &CodemodeSummary) -> Option<gpui::Div> {
     let mut calls = summary.calls.iter().filter(|call| match tool_name(call) {
         "swarm" => call.action.is_some(),
         "todo" | "bash" | "read" | "edit" | "agentgrep" | "bg" => true,
