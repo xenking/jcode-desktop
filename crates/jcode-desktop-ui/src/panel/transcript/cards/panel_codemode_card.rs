@@ -100,16 +100,15 @@ fn generic_receipt_summary(call: &CodemodeCall) -> String {
     call.action.clone().unwrap_or_default()
 }
 
-fn rollup_labels(summary: &CodemodeSummary) -> Option<(Vec<String>, usize)> {
+fn rollup_labels(summary: &CodemodeSummary, compact: bool) -> Option<(Vec<String>, usize)> {
     if primary_call(summary).is_some() || !summary.calls.iter().any(recognised) {
         return None;
     }
-    const MAX_CHIPS: usize = 3;
     let visible = summary
         .calls
         .iter()
         .filter(|call| recognised(call))
-        .take(MAX_CHIPS);
+        .take(if compact { 1 } else { 3 });
     let labels: Vec<_> = visible
         .map(|call| {
             let detail = if classify::is_swarm(&call.tool) {
@@ -134,8 +133,8 @@ fn rollup_labels(summary: &CodemodeSummary) -> Option<(Vec<String>, usize)> {
     Some((labels, hidden))
 }
 
-pub(super) fn render_rollup(summary: &CodemodeSummary) -> Option<gpui::Div> {
-    let (labels, hidden) = rollup_labels(summary)?;
+pub(super) fn render_rollup(summary: &CodemodeSummary, compact: bool) -> Option<gpui::Div> {
+    let (labels, hidden) = rollup_labels(summary, compact)?;
     let theme = Theme::global();
     Some(
         div()
@@ -257,6 +256,16 @@ pub(super) fn detail_segments(
 }
 
 impl Panel {
+    pub(super) fn compact_codemode_row(&self, window: &Window) -> bool {
+        let width = self.transcript_list.viewport_bounds().size.width;
+        let available = if width > px(0.) {
+            width
+        } else {
+            window.viewport_size().width
+        };
+        available < px(460.)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_codemode_detail(
         &self,
@@ -700,10 +709,13 @@ mod tests {
         );
         let unknown = &entries[3].tool.as_ref().unwrap().codemode.as_ref().unwrap();
         assert!(primary_call(unknown).is_none());
-        assert!(rollup_labels(unknown).is_none());
+        assert!(rollup_labels(unknown, false).is_none());
         let multi = entries[4].tool.as_ref().unwrap().codemode.as_ref().unwrap();
         assert_eq!(multi.calls[3].tool, "todo");
-        let (labels, hidden) = rollup_labels(multi).unwrap();
+        let (labels, hidden) = rollup_labels(multi, false).unwrap();
+        let (narrow_labels, narrow_hidden) = rollup_labels(multi, true).unwrap();
+        assert_eq!(narrow_labels, labels[..1]);
+        assert_eq!(narrow_hidden, hidden + 2);
         assert!(labels[0].contains("horse"));
         assert!(labels[1].contains("koala"));
         assert_eq!(labels[2], "swarm await");

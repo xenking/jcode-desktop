@@ -510,15 +510,20 @@ impl Panel {
         let click_focus = focus.clone();
         let direction = call.direction;
         let clock = self.tool_clock_with_fallback(call_id, finished, None, cx);
+        let compact_codemode = via_codemode && self.compact_codemode_row(window);
         let row = Row {
             action: &call.action,
             direction,
             external: call.external,
-            peer: row_peer(call.target.clone()).into_any_element(),
+            peer: row_peer(call.target.clone())
+                .when(compact_codemode, |el| el.flex_none().max_w(relative(0.38)))
+                .into_any_element(),
             message: &call.text,
             clock,
-            tokens: compact_tool_tokens(index, self.model.as_deref(), name, input, output),
-            via_codemode,
+            tokens: (!compact_codemode)
+                .then(|| compact_tool_tokens(index, self.model.as_deref(), name, input, output))
+                .flatten(),
+            via_codemode: via_codemode && !compact_codemode,
             status,
         };
         let height = if self.expandable_viewport_height > px(0.) {

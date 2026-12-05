@@ -1099,6 +1099,7 @@ impl Panel {
                     .unwrap_or(if expanded { 1.0 } else { 0.0 });
                 let detail_visible = expanded || self.tool_detail_motion.contains_key(call_id);
                 let native_call = codemode.and_then(codemode_card::primary_call);
+                let compact_codemode = codemode.is_some() && self.compact_codemode_row(window);
                 let summary = if display.screenshot_mode {
                     if *done {
                         "finished".into()
@@ -1199,8 +1200,8 @@ impl Panel {
                                 native_call.map_or(name.as_str(), |call| call.tool.trim_start_matches("functions.")),
                                 status,
                             ))
-                            .children(native_call.map(|_| div().flex_none().text_size(px(10.)).text_color(Theme::global().TEXT_FAINT).child("via codemode")))
-                            .child(codemode.and_then(codemode_card::render_rollup).unwrap_or_else(|| {
+                            .children(native_call.filter(|_| !compact_codemode).map(|_| div().flex_none().text_size(px(10.)).text_color(Theme::global().TEXT_FAINT).child("via codemode")))
+                            .child(codemode.and_then(|summary| codemode_card::render_rollup(summary, compact_codemode)).unwrap_or_else(|| {
                                 let has_summary = !summary.is_empty();
                                 div()
                                     .when(has_summary, |el| el.debug_selector(|| "tool-summary".into()))
@@ -1215,7 +1216,7 @@ impl Panel {
                                 el.when_some(result.exit_code.filter(|code| *code != 0), |el, code| el.child(div().debug_selector(|| "tool-bg-exit-code".into()).flex_none().text_size(px(11.0)).text_color(Theme::global().ERROR).child(format!("exit {code}"))))
                             })
                             .children(compact_tool_metadata(
-                                if has_detail && !display.screenshot_mode {
+                                if has_detail && !display.screenshot_mode && !compact_codemode {
                                     compact_tool_tokens(index, self.model.as_deref(), name, input, output)
                                 } else {
                                     None
