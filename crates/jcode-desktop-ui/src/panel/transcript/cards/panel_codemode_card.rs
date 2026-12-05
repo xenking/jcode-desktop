@@ -160,7 +160,14 @@ pub(super) fn render_rollup(summary: &CodemodeSummary, compact: bool) -> Option<
             .children(chips.into_iter().map(|chip| {
                 let failed = chip.status != crate::tool_icon::Status::Succeeded;
                 div()
-                    .debug_selector(move || format!("codemode-chip-{}", chip.status.label()))
+                    .debug_selector(move || {
+                        if failed {
+                            "codemode-chip-with-issue"
+                        } else {
+                            "codemode-chip"
+                        }
+                        .into()
+                    })
                     .min_w_0()
                     .flex()
                     .items_center()
