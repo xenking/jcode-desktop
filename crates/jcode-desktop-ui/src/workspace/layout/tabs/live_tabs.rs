@@ -32,8 +32,9 @@ const TAB_ACTIONS_WIDTH: f32 = TAB_ACTION_SLOT
     } else {
         TAB_ACTION_SLOT
     };
-const TAB_GROUP_LABEL_WIDTH: f32 = 24.0;
-const TAB_GROUP_GAP: f32 = 28.0;
+const TAB_GROUP_LABEL_WIDTH: f32 = 16.0;
+const TAB_GROUP_GAP: f32 = 6.0;
+const TAB_CONNECTION_GAP: f32 = 14.0;
 /// Room for a machine's name before the first of its workspaces.
 const TAB_MACHINE_LABEL_WIDTH: f32 = 56.0;
 
@@ -48,28 +49,28 @@ fn fit_tabs(
     entries: &mut Vec<TabEntry>,
     selected: usize,
     available: f32,
-    named: bool,
+    machine_widths: &[f32],
 ) -> Vec<usize> {
     let groups = entries
         .iter()
         .filter(|(_, _, position)| *position == 0)
         .count();
-    let machines = if named {
-        let mut spaces: Vec<_> = entries
-            .iter()
-            .map(|(_, row, _)| row / ROWS_PER_SPACE)
-            .collect();
-        spaces.dedup();
-        spaces.len()
-    } else {
-        0
-    };
+    let mut spaces: Vec<_> = entries
+        .iter()
+        .map(|(_, row, _)| row / ROWS_PER_SPACE)
+        .collect();
+    spaces.dedup();
     let capacity = |width: f32| {
         let width = width.max(0.0);
         let group_space = groups as f32 * group_label_width(width, groups)
-            + machines as f32 * machine_label_width(width, groups)
-            + groups.saturating_sub(1) as f32
-                * TAB_GROUP_GAP.min(width / (groups.max(1) as f32 * 4.0));
+            + spaces
+                .iter()
+                .flat_map(|space| machine_widths.get(*space))
+                .map(|label| machine_label_width(width, groups).min(*label))
+                .sum::<f32>()
+            + groups.saturating_sub(spaces.len()) as f32 * group_gap(width, groups, false)
+            + spaces.len().saturating_sub(1) as f32
+                * group_gap(width, groups, !machine_widths.is_empty());
         ((width - group_space) / MIN_TAB_EXPOSURE).floor() as usize
     };
     if entries.len() <= capacity(available).max(1) {
@@ -151,6 +152,15 @@ fn group_label_width(available: f32, group_count: usize) -> f32 {
 
 fn machine_label_width(available: f32, group_count: usize) -> f32 {
     TAB_MACHINE_LABEL_WIDTH.min(available.max(0.0) / (group_count.max(1) as f32 * 3.0))
+}
+
+fn group_gap(available: f32, group_count: usize, new_connection: bool) -> f32 {
+    let gap = if new_connection {
+        TAB_CONNECTION_GAP
+    } else {
+        TAB_GROUP_GAP
+    };
+    gap.min(available.max(0.0) / (group_count.max(1) as f32 * 4.0))
 }
 
 /// Whether the group starting at `rows[start]` is the first of its machine's
@@ -235,7 +245,15 @@ impl TabLayout {
         selected: usize,
         named: bool,
     ) -> Vec<TabGeometry> {
-        Self::grouped_named_visible(available, rows, selected, named, &vec![false; rows.len()])
+        let widths = if named {
+            vec![
+                TAB_MACHINE_LABEL_WIDTH;
+                rows.iter().copied().max().unwrap_or(0) / ROWS_PER_SPACE + 1
+            ]
+        } else {
+            Vec::new()
+        };
+        Self::grouped_named_visible(available, rows, selected, &widths, &vec![false; rows.len()])
     }
 
     /// `named` reserves a machine's name before its first workspace.
@@ -243,7 +261,7 @@ impl TabLayout {
         available: f32,
         rows: &[usize],
         selected: usize,
-        named: bool,
+        machine_widths: &[f32],
         visible: &[bool],
     ) -> Vec<TabGeometry> {
         if rows.is_empty() {
@@ -263,15 +281,27 @@ impl TabLayout {
             .unwrap();
         // At normal sizes there is real air between workspaces, not merely an
         // outline. On tiny tracks reserve most of the width for actual tabs.
-        let gap = TAB_GROUP_GAP.min(available / (groups.len() as f32 * 4.0));
         let label_width = group_label_width(available, groups.len());
-        let machine_width = machine_label_width(available, groups.len());
-        let heads: Vec<bool> = (0..groups.len())
-            .map(|group| names_machine(named, rows, &groups, group))
+        let max_machine_width = machine_label_width(available, groups.len());
+        let spacing: Vec<_> = groups
+            .iter()
+            .enumerate()
+            .map(|(index, group)| {
+                let head = names_machine(!machine_widths.is_empty(), rows, &groups, index);
+                let machine = if head {
+                    max_machine_width.min(machine_widths[rows[group.start] / ROWS_PER_SPACE])
+                } else {
+                    0.0
+                };
+                let gap = if index == 0 {
+                    0.0
+                } else {
+                    group_gap(available, groups.len(), head)
+                };
+                label_width + machine + gap
+            })
             .collect();
-        let labels_width = label_width * groups.len() as f32
-            + machine_width * heads.iter().filter(|head| **head).count() as f32;
-        let content = (available - gap * (groups.len() - 1) as f32 - labels_width).max(0.0);
+        let content = (available - spacing.iter().sum::<f32>()).max(0.0);
         let compact_ideal =
             |count: usize| (56.0 + (56.0 + TAB_GAP) * (count - 1) as f32).min(144.0);
         let compact_total: f32 = groups
@@ -308,12 +338,7 @@ impl TabLayout {
         let mut left = 0.0;
         let mut tabs = Vec::with_capacity(rows.len());
         for (group_index, group) in groups.iter().enumerate() {
-            left += label_width
-                + if heads[group_index] {
-                    machine_width
-                } else {
-                    0.0
-                };
+            left += spacing[group_index];
             let width = if group_index == active_group {
                 active_used
             } else {
@@ -328,9 +353,8 @@ impl TabLayout {
                 let tab_width = if group.len() == 1 {
                     width
                 } else {
-                    width * 0.65
-                }
-                .min(56.0);
+                    (width * 0.65).min(56.0)
+                };
                 let step = if group.len() == 1 {
                     0.0
                 } else {
@@ -344,7 +368,7 @@ impl TabLayout {
                     });
                 }
             }
-            left += width + gap;
+            left += width;
         }
         tabs
     }
@@ -1065,7 +1089,34 @@ impl Workspace {
         };
         let selected = selected_entry(&entries);
         let named = !self.space_hosts.is_empty();
-        let hidden = fit_tabs(&mut entries, selected, available, named);
+        let font = gpui::font(Theme::global().FONT_MONO);
+        let label_style = gpui::TextStyle {
+            font_family: font.family.clone(),
+            ..Default::default()
+        };
+        let machine_labels: Vec<_> = if named {
+            (0..self.row_count().div_ceil(ROWS_PER_SPACE))
+                .map(|space| {
+                    let label = self
+                        .row_host(space * ROWS_PER_SPACE)
+                        .map_or_else(|| "Local".to_owned(), machines::machine_label);
+                    let width = window
+                        .text_system()
+                        .shape_line(
+                            label.clone().into(),
+                            px(11.0),
+                            &[label_style.to_run(label.len())],
+                            None,
+                        )
+                        .width;
+                    (label, f32::from(width) + 5.0)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let machine_widths: Vec<_> = machine_labels.iter().map(|(_, width)| *width).collect();
+        let hidden = fit_tabs(&mut entries, selected, available, &machine_widths);
         let selected = selected_entry(&entries);
         let overflow_width = if hidden.is_empty() {
             0.0
@@ -1108,7 +1159,8 @@ impl Workspace {
             .iter()
             .map(|(index, _, _)| index.is_some_and(|index| on_screen.contains(&index)))
             .collect();
-        let layout = TabLayout::grouped_named_visible(available, &rows, selected, named, &visible);
+        let layout =
+            TabLayout::grouped_named_visible(available, &rows, selected, &machine_widths, &visible);
         let keys: Vec<u64> = entries
             .iter()
             .map(|(index, row, _)| {
@@ -1467,7 +1519,7 @@ impl Workspace {
             .filter(|(_, _, position)| *position == 0)
             .count();
         let label_width = group_label_width(available, group_count);
-        let machine_width = machine_label_width(available, group_count);
+        let max_machine_width = machine_label_width(available, group_count);
         let mut previous_space = None;
         for (position, &(_, row, row_position)) in entries.iter().enumerate() {
             if row_position != 0 {
@@ -1487,16 +1539,14 @@ impl Workspace {
                         .h(px(TAB_HEIGHT))
                         .flex()
                         .items_center()
-                        .pl_1()
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
                         .text_size(px(11.0))
                         .text_color(Theme::global().TEXT_DIM)
-                        .child(
-                            self.row_host(row)
-                                .map_or_else(|| "Local".to_owned(), machines::machine_label),
-                        ),
+                        .child(label.clone()),
+                let (label, width) = &machine_labels[space];
+                let machine_width = max_machine_width.min(*width);
                 );
             }
             previous_space = Some(space);
@@ -1513,6 +1563,7 @@ impl Workspace {
                     .h(px(TAB_HEIGHT))
                     .overflow_hidden()
                     .flex()
+                        .font_family(Theme::global().FONT_MONO)
                     .items_center()
                     .justify_center()
                     .text_size(px(11.0))
