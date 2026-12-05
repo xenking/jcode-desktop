@@ -45,6 +45,7 @@ fn history_reaches_live_panel_when_older_duplicate_is_closing(cx: &mut gpui::Tes
         tool: None,
         role: "user".into(),
         content: "previous conversation".into(),
+        ask: None,
     };
     workspace.update(vcx, |workspace, cx| {
         workspace.apply(

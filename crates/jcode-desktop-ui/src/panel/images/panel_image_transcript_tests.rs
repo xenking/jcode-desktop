@@ -111,6 +111,7 @@ fn image_marker_history_message() -> jcode_sdk::HistoryMessage {
         tool: None,
         timestamp_ms: None,
         response_stats: None,
+        ask: None,
     }
 }
 
@@ -1181,6 +1182,7 @@ fn message(role: &str, content: &str) -> jcode_sdk::HistoryMessage {
         tool: None,
         role: role.into(),
         content: content.into(),
+        ask: None,
     }
 }
 

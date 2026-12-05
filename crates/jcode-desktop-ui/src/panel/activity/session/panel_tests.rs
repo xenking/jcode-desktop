@@ -448,6 +448,7 @@ fn a_few_tall_restored_messages_keep_their_measured_scroll(cx: &mut gpui::TestAp
                         .map(|line| format!("Detailed request line {line}"))
                         .collect::<Vec<_>>()
                         .join("\n\n"),
+                    ask: None,
                 },
                 jcode_sdk::HistoryMessage {
                     attachments: Vec::new(),
@@ -459,6 +460,7 @@ fn a_few_tall_restored_messages_keep_their_measured_scroll(cx: &mut gpui::TestAp
                         .map(|line| format!("Detailed response line {line}"))
                         .collect::<Vec<_>>()
                         .join("\n\n"),
+                    ask: None,
                 },
             ],
             Vec::new(),
@@ -504,6 +506,7 @@ fn short_restored_history_discards_stale_offscreen_scroll(cx: &mut gpui::TestApp
                     tool: None,
                     role: "user".into(),
                     content: "Fix the rendering".into(),
+                    ask: None,
                 },
                 jcode_sdk::HistoryMessage {
                     attachments: Vec::new(),
@@ -512,6 +515,7 @@ fn short_restored_history_discards_stale_offscreen_scroll(cx: &mut gpui::TestApp
                     tool: None,
                     role: "assistant".into(),
                     content: "Fixed.".into(),
+                    ask: None,
                 },
             ],
             Vec::new(),
@@ -632,6 +636,7 @@ fn restored_alternating_history_still_overflows_and_scrolls(cx: &mut gpui::TestA
                 tool: None,
                 role: if index % 2 == 0 { "user" } else { "assistant" }.into(),
                 content: format!("restored message {index}"),
+                ask: None,
             })
             .collect();
         panel.load_history(history, Vec::new(), cx);

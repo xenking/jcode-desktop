@@ -615,6 +615,7 @@ impl Panel {
             Item::Compaction(row) => self.render_compaction_divider(index, row, window, cx),
             Item::Memory(row) => self.render_memory_divider(index, row, window, cx),
             Item::CacheMiss(notice) => self.render_cache_miss_notice(index, notice, window, cx),
+            Item::ClientDecision(record) => self.render_client_decision(index, record, window, cx),
             Item::ResponseStats(stats) => stats.render(index).into_any_element(),
             Item::User(text) if jcode_sdk::todo::is_auto_poke_message(text) => {
                 self.render_auto_poke_notice(index, text, window, cx)

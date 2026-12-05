@@ -391,6 +391,7 @@ mod tests {
                         input_tokens: Some(1_000),
                         ..Default::default()
                     }),
+                    ask: None,
                 };
             panel.load_history(
                 vec![
@@ -543,6 +544,7 @@ mod tests {
                     response_stats: None,
                     timestamp_ms: None,
                     tool: None,
+                    ask: None,
                 },
                 jcode_sdk::HistoryMessage {
                     attachments: Vec::new(),
@@ -556,6 +558,7 @@ mod tests {
                         tool_calls: Some(1),
                         ..Default::default()
                     }),
+                    ask: None,
                 },
             ]
         };

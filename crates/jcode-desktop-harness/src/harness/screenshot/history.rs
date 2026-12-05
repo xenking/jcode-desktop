@@ -90,6 +90,7 @@ pub(super) fn reply(session: &Session, command: &Command) -> Option<Update> {
             attachments: Vec::new(),
             tool: None,
             response_stats: None,
+            ask: None,
         })
         .collect();
     let session_id = ID.to_owned();

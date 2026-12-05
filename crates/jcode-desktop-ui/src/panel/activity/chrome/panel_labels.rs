@@ -35,6 +35,7 @@ pub(super) fn role_of(item: &Item) -> Option<&'static str> {
         | Item::Compaction(_)
         | Item::Memory(_)
         | Item::CacheMiss(_)
+        | Item::ClientDecision(_)
         | Item::Applet(_)
         | Item::Error(_) => None,
     }

@@ -91,6 +91,18 @@ impl Panel {
                 closure,
                 ..
             } => self.ask_closed(request_id, closure, cx),
+            // The record is already stored; show it where the answer landed.
+            ApiEvent::ClientAskResolved {
+                resolution: jcode_sdk::api::ClientAskResolution::Answered { record },
+                ..
+            } => {
+                self.items.push(Item::ClientDecision(record.clone()));
+                self.transcript_measurements.invalidate();
+                if self.stick_to_bottom {
+                    self.transcript_list.scroll_to_end();
+                }
+                cx.notify();
+            }
             ApiEvent::RoutingDecision {
                 account,
                 reason,

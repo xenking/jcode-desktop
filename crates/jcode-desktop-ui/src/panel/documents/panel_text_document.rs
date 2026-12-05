@@ -161,6 +161,7 @@ fn fingerprint(item: &Item, open: Open) -> u64 {
             notice.retry.hash(&mut state);
         }
         Item::CacheMiss(notice) => notice.text().hash(&mut state),
+        Item::ClientDecision(record) => record.model_text().hash(&mut state),
         Item::ProviderGuardrailRetry { text, .. } => text.hash(&mut state),
         Item::SwarmWorkerNotice(text) => text.hash(&mut state),
         // A divider's text is selectable, so its state participates in the
@@ -412,6 +413,11 @@ fn segments_with_regions(
             }
         }
         Item::CacheMiss(notice) => push(format!("{index}-kv-cache-miss"), notice.text()),
+        Item::ClientDecision(record) => {
+            for (key, text) in super::decision::client_selection_segments(index, record) {
+                push(key, text);
+            }
+        }
         Item::ProviderGuardrailRetry { text, .. } => {
             push(format!("{index}-provider-guardrail-retry"), text.clone())
         }

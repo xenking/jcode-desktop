@@ -118,6 +118,20 @@ pub(super) fn selection_segments(
         .collect()
 }
 
+/// The selectable text of a client decision row, keyed as it renders.
+pub(super) fn client_selection_segments(index: usize, record: &AskRecord) -> Vec<(String, String)> {
+    questions(Some(record), "", "", None)
+        .into_iter()
+        .enumerate()
+        .flat_map(|(i, entry)| {
+            [
+                (format!("client-decision-question-{index}-{i}"), entry.title),
+                (format!("client-decision-answer-{index}-{i}"), entry.answer),
+            ]
+        })
+        .collect()
+}
+
 /// One question's answer as shown on the card: chosen options marked, their
 /// comments and the free text labelled, or a skip.
 fn answer_text(answer: &AskAnswer) -> String {
@@ -153,6 +167,108 @@ fn answer_text(answer: &AskAnswer) -> String {
 }
 
 impl Panel {
+    /// A decision an attached client asked in this session: who asked, the
+    /// question, the answer and where it was given. Not numbered as a prompt.
+    pub(super) fn render_client_decision(
+        &self,
+        index: usize,
+        record: &AskRecord,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let theme = Theme::global();
+        let client = record
+            .opened_by
+            .as_ref()
+            .map_or("a client", |opener| opener.client.as_str());
+        let summary = if record.declined() { "Dismissed" } else { "" };
+        let mut card = div()
+            .id(("client-decision", index))
+            .debug_selector(|| "client-decision".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap_1()
+            .px_3()
+            .py_2()
+            .rounded_xl()
+            .bg(theme.USER_BG)
+            .text_color(theme.TEXT_USER)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .items_center()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Decision"))
+                    .child(
+                        div()
+                            .debug_selector(|| "client-decision-origin".into())
+                            .px_2()
+                            .rounded_full()
+                            .bg(theme.PANEL_BG)
+                            .text_size(px(11.))
+                            .text_color(theme.TEXT_DIM)
+                            .child(format!("Asked by {client}")),
+                    )
+                    .when(!summary.is_empty(), |row| {
+                        row.child(div().text_color(theme.TEXT_DIM).child(summary))
+                    }),
+            );
+        for (i, entry) in questions(Some(record), "", "", None)
+            .into_iter()
+            .enumerate()
+        {
+            card = card.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(text_selection::plain(
+                                self.transcript_selection.clone(),
+                                format!("client-decision-question-{index}-{i}"),
+                                entry.title,
+                                window,
+                                cx,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "client-decision-choice".into())
+                            .min_w_0()
+                            .text_color(theme.USER_ACCENT)
+                            .child(text_selection::plain(
+                                self.transcript_selection.clone(),
+                                format!("client-decision-answer-{index}-{i}"),
+                                entry.answer,
+                                window,
+                                cx,
+                            )),
+                    ),
+            );
+        }
+        if let Some(by) = &record.answered_by {
+            card = card.child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme.TEXT_FAINT)
+                    .child(format!("Answered from {by}")),
+            );
+        }
+        div()
+            .flex()
+            .flex_none()
+            .w_full()
+            .min_w_0()
+            .child(card)
+            .into_any_element()
+    }
+
     #[expect(
         clippy::too_many_arguments,
         reason = "rendering needs decision data and GPUI context"

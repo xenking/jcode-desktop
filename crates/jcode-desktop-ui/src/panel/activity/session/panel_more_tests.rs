@@ -712,12 +712,14 @@ fn reconnect_history_recovers_a_response_missed_by_the_event_stream(cx: &mut gpu
                     response_stats: None, timestamp_ms: None, tool: None,
                     role: "user".into(),
                     content: "hello".into(),
+    ask: None,
                 },
                 jcode_sdk::HistoryMessage {
                     attachments: Vec::new(),
                     response_stats: None, timestamp_ms: None, tool: None,
                     role: "assistant".into(),
                     content: "recovered response".into(),
+    ask: None,
                 },
             ],
             Vec::new(),
@@ -732,10 +734,12 @@ fn reconnect_history_recovers_a_response_missed_by_the_event_stream(cx: &mut gpu
         *panel.items = vec![Item::User("next".into())];
         panel.streaming_text = "partial".into();
         panel.load_history(
-            vec![jcode_sdk::HistoryMessage { attachments: Vec::new(), role: "user".into(), content: "next".into(), response_stats: None, timestamp_ms: None, tool: None }, jcode_sdk::HistoryMessage { attachments: Vec::new(),
+            vec![jcode_sdk::HistoryMessage { attachments: Vec::new(), role: "user".into(), content: "next".into(), response_stats: None, timestamp_ms: None, tool: None,
+    ask: None, }, jcode_sdk::HistoryMessage { attachments: Vec::new(),
                 response_stats: None, timestamp_ms: None, tool: None,
                 role: "assistant".into(),
                 content: "partial response completed".into(),
+    ask: None,
             }],
             Vec::new(),
             cx,
@@ -816,6 +820,7 @@ fn history_restores_pasted_images_after_their_user_prompt(cx: &mut gpui::TestApp
                 tool: None,
                 role: "user".into(),
                 content: "what is in this?".into(),
+                ask: None,
             }],
             vec![jcode_sdk::RenderedImage {
                 session_image: None,
