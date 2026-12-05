@@ -58,6 +58,7 @@ fn stored_memory_tool_calls_survive_a_reload() {
         content: "Remembered.".into(),
         tool: Some(jcode_sdk::HistoryTool {
             duration_ms: None,
+            is_error: false,
             codemode: None,
             id: "call-memory".into(),
             name: "memory".into(),
@@ -361,6 +362,7 @@ fn restored_memory_calls_paint_the_same_rows_as_live_events(cx: &mut gpui::TestA
         content: output.into(),
         tool: Some(jcode_sdk::HistoryTool {
             duration_ms: None,
+            is_error: false,
             codemode: None,
             id: id.into(),
             name: "memory".into(),
