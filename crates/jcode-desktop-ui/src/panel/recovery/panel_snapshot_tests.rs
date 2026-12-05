@@ -329,6 +329,7 @@ fn reconnect_restores_a_missed_wake_before_buffered_reply(cx: &mut gpui::TestApp
                 Item::User("question".into()),
                 Item::Assistant("Done".into()),
             ];
+            panel.connection_lost("stream closed", cx);
             let delta = |text: &str| ApiEvent::TextDelta {
                 session_id: "reload-test".into(),
                 message_id: Some("wake-reply".into()),
@@ -355,6 +356,75 @@ fn reconnect_restores_a_missed_wake_before_buffered_reply(cx: &mut gpui::TestApp
             assert_eq!(order, ["Done", "Build · exit 0", "Done again"]);
         });
     }
+}
+
+#[gpui::test]
+fn reconnect_settles_a_buffered_reply_before_the_next_turn(cx: &mut gpui::TestAppContext) {
+    for (live, boundary) in [
+        (false, history(&[("user", "next")]).remove(0)),
+        (false, wake("next", 1_000)),
+        (true, wake("next", 1_000)),
+    ] {
+        let (panel, vcx) = setup(cx);
+        panel.update(vcx, |panel, cx| {
+            panel.history_loaded = true;
+            *panel.items = vec![Item::User("question".into())];
+            let delta = |id: &str, text: &str| ApiEvent::TextDelta {
+                session_id: "reload-test".into(),
+                message_id: Some(id.into()),
+                text: text.into(),
+            };
+            panel.apply(&delta("earlier", "First"), cx);
+            panel.connection_lost("stream closed", cx);
+            if live {
+                panel.apply(&delta("later", "Second"), cx);
+            }
+            let mut stored = history(&[("user", "question"), ("assistant", "First answer")]);
+            stored.push(boundary);
+            stored.extend(history(&[("assistant", "Second answer")]));
+            panel.load_history(stored, vec![], cx);
+            idle(panel, cx);
+            assert_eq!(
+                transcript_order(&panel.items),
+                ["question", "First answer", "next", "Second answer"]
+            );
+        });
+    }
+}
+
+#[gpui::test]
+fn reload_before_history_restores_wakes_before_a_local_prompt(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = setup(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.history_loaded = false;
+        *panel.items = vec![Item::User("next".into())];
+        panel.restore_transcript(panel.transcript_snapshot());
+        let mut stored = history(&[("user", "question"), ("assistant", "First answer")]);
+        stored.push(wake("Build · exit 0", 1_000));
+        stored.extend(history(&[("assistant", "Wake answer"), ("user", "next")]));
+        panel.load_history(stored, vec![], cx);
+        assert_eq!(
+            transcript_order(&panel.items),
+            [
+                "question",
+                "First answer",
+                "Build · exit 0",
+                "Wake answer",
+                "next"
+            ]
+        );
+    });
+}
+
+fn transcript_order(items: &[Item]) -> Vec<&str> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            Item::User(text) => Some(text.as_str()),
+            Item::Wake(row) => row.divider.detail(),
+            item => item.assistant_text(),
+        })
+        .collect()
 }
 
 #[gpui::test]

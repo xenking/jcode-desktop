@@ -96,6 +96,8 @@ impl Panel {
         self.streaming_text = snapshot.streaming_text;
         self.live_assistant_output = snapshot.live_assistant_output;
         self.streaming_reasoning = snapshot.streaming_reasoning;
+        self.disconnected_output = None;
+        self.remember_disconnected_output();
         // Restored text was already read. Do not replay its reveal.
         self.text_reveal.snap(self.streaming_text.len());
         self.reasoning_reveal.snap(self.streaming_reasoning.len());
@@ -149,33 +151,7 @@ impl Panel {
                     .rposition(|m| m.role == "user")
                     .map_or(0, |index| index + 1)
             });
-        let mut prefix = Vec::new();
-        let mut prefix_times = HashMap::new();
-        for message in &messages[..end] {
-            match message.role.as_str() {
-                "user" => {
-                    let item = agent_message::history_user_item_with_attachments(
-                        message.content.clone(),
-                        message.attachments.clone(),
-                        false,
-                        message.timestamp_ms,
-                    );
-                    if let Some(at) = message.timestamp_ms
-                        && matches!(item, Item::User(_))
-                    {
-                        prefix_times.insert(prefix.len(), at);
-                    }
-                    prefix.push(item);
-                }
-                "assistant" if !message.content.trim().is_empty() => {
-                    prefix.push(Item::history_assistant(
-                        message.content.clone(),
-                        message.response_stats.is_some(),
-                    ))
-                }
-                _ => {}
-            }
-        }
+        let (mut prefix, prefix_times) = history_items::build(messages[..end].to_vec(), vec![]);
         let offset = prefix.len();
         self.offscreen_prompt = self.offscreen_prompt.map(|index| index + offset);
         self.expanded_pinned_prompt = self.expanded_pinned_prompt.map(|index| index + offset);
@@ -220,8 +196,8 @@ impl Panel {
         if local_users.is_empty() || !history_users.starts_with(&local_users) {
             return;
         }
-        // Restore closed turns in history order, without consuming the live
-        // buffers. Only the turn after the last prompt or wake may use them.
+        // Restore closed turns in history order. Output started after the
+        // disconnect belongs to the live tail, not the turns before it.
         let after_local = messages
             .iter()
             .enumerate()
@@ -243,9 +219,7 @@ impl Panel {
             // turns without copying the newest assistant over queued deltas.
             let settled =
                 after_local + self.restore_missed_wakes(&messages[after_local..next_user]);
-            if let Some(response) = last_reply(&messages[settled..next_user]) {
-                self.recover_settled_history_assistant(response);
-            }
+            self.recover_settled_history_assistant(last_reply(&messages[settled..next_user]));
             for message in &messages[next_user..=latest_user] {
                 if let Some(row) =
                     compaction::WakeRow::new(&message.role, &message.content, message.timestamp_ms)
@@ -283,6 +257,7 @@ impl Panel {
         }
         let settled = tail + self.restore_missed_wakes(&messages[tail..]);
         self.reconnect_response = last_reply(&messages[settled..]).cloned();
+        self.disconnected_output = None;
     }
 
     /// Restore the wakes in `messages` (no prompts) that this panel missed,
@@ -298,9 +273,7 @@ impl Panel {
             };
             // A wake this panel saw live means it also saw the turn before it.
             if !row.is_in(&self.items) {
-                if let Some(response) = last_reply(&messages[turn..index]) {
-                    self.recover_settled_history_assistant(response);
-                }
+                self.recover_settled_history_assistant(last_reply(&messages[turn..index]));
                 self.items.push(Item::Wake(row));
             }
             turn = index + 1;

@@ -6,7 +6,32 @@ pub(super) struct LiveAssistantOutput {
     closed: bool,
 }
 
+pub(super) struct DisconnectedOutput {
+    text: Option<DisconnectedText>,
+    reasoning: bool,
+}
+
+enum DisconnectedText {
+    Buffered,
+    Stream(String),
+}
+
 impl Panel {
+    pub(super) fn remember_disconnected_output(&mut self) {
+        self.disconnected_output
+            .get_or_insert_with(|| DisconnectedOutput {
+                text: self
+                    .live_assistant_output
+                    .as_ref()
+                    .filter(|output| !output.closed)
+                    .map(|output| DisconnectedText::Stream(output.id.clone()))
+                    .or_else(|| {
+                        (!self.streaming_text.is_empty()).then_some(DisconnectedText::Buffered)
+                    }),
+                reasoning: !self.streaming_reasoning.is_empty(),
+            });
+    }
+
     pub(super) fn append_assistant_delta(&mut self, text: &str, id: Option<&str>) {
         if text.is_empty() {
             return;
@@ -152,6 +177,11 @@ impl Panel {
     }
 
     pub(super) fn flush_streaming(&mut self) {
+        if let Some(output) = &mut self.disconnected_output
+            && matches!(output.text, Some(DisconnectedText::Buffered))
+        {
+            output.text = None;
+        }
         let text = std::mem::take(&mut self.streaming_text);
         self.text_reveal.snap(0);
         if text.is_empty() || (self.live_assistant_output.is_none() && text.trim().is_empty()) {
@@ -169,6 +199,17 @@ impl Panel {
         self.transcript_measurements.invalidate();
     }
 
+    pub(super) fn flush_reasoning(&mut self) {
+        if let Some(output) = &mut self.disconnected_output {
+            output.reasoning = false;
+        }
+        let reasoning = std::mem::take(&mut self.streaming_reasoning);
+        if !reasoning.trim().is_empty() {
+            self.transcript_measurements.invalidate();
+            self.items.push(Item::Reasoning(reasoning));
+        }
+    }
+
     pub(super) fn recover(&mut self, response: &str) {
         self.transcript_measurements.invalidate();
         if self.streaming_text == response {
@@ -178,7 +219,7 @@ impl Panel {
             self.streaming_text = response.to_string();
             return;
         }
-        if self.reconcile_settled_assistant(response) {
+        if self.reconcile_settled_assistant(response, None) {
             return;
         }
 
@@ -187,7 +228,7 @@ impl Panel {
         self.items.push(Item::Assistant(response.to_string()));
     }
 
-    fn reconcile_settled_assistant(&mut self, response: &str) -> bool {
+    fn reconcile_settled_assistant(&mut self, response: &str, old_stream: Option<&str>) -> bool {
         let latest = self
             .items
             .iter()
@@ -203,15 +244,17 @@ impl Panel {
             if item.assistant_text() == Some(response) {
                 return true;
             }
-            if let Item::Assistant(existing)
-            | Item::AssistantOutput {
-                text: existing,
-                stream_id: None,
-                ..
-            } = &mut self.items[index]
-                && response.starts_with(existing.as_str())
+            let text = match &mut self.items[index] {
+                Item::Assistant(text) => Some(text),
+                Item::AssistantOutput {
+                    text, stream_id, ..
+                } if stream_id.is_none() || stream_id.as_deref() == old_stream => Some(text),
+                _ => None,
+            };
+            if let Some(text) = text
+                && response.starts_with(text.as_str())
             {
-                *existing = response.to_string();
+                *text = response.to_string();
                 return true;
             }
         }
@@ -230,11 +273,34 @@ impl Panel {
 
     pub(super) fn recover_settled_history_assistant(
         &mut self,
-        response: &jcode_sdk::HistoryMessage,
+        response: Option<&jcode_sdk::HistoryMessage>,
     ) {
+        // A newly discovered boundary closes output we already had when the
+        // stream disconnected, not a new output started during the retry.
+        let mut old_stream = None;
+        if let Some(output) = self.disconnected_output.take() {
+            if output.reasoning {
+                self.flush_reasoning();
+            }
+            let current_id = self
+                .live_assistant_output
+                .as_ref()
+                .map(|output| output.id.as_str());
+            match output.text {
+                Some(DisconnectedText::Buffered) if current_id.is_none() => self.flush_streaming(),
+                Some(DisconnectedText::Stream(id)) => {
+                    if current_id == Some(id.as_str()) {
+                        self.settle_assistant_output(AssistantOutputPhase::Update);
+                    }
+                    old_stream = Some(id);
+                }
+                _ => {}
+            }
+        }
+        let Some(response) = response else { return };
         self.transcript_measurements.invalidate();
         let final_reply = response.response_stats.is_some();
-        if !self.reconcile_settled_assistant(&response.content) {
+        if !self.reconcile_settled_assistant(&response.content, old_stream.as_deref()) {
             self.items.push(Item::history_assistant(
                 response.content.clone(),
                 final_reply,

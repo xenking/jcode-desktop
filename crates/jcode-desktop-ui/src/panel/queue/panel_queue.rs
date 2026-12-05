@@ -914,6 +914,7 @@ impl Panel {
         self.status = "Starting fresh session…".into();
         self.history_loaded = false;
         self.reconnect_response = None;
+        self.disconnected_output = None;
         self.restored_transcript = false;
         self.provisional_items = 0;
         self.provisional_task = None;

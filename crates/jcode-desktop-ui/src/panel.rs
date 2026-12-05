@@ -591,6 +591,7 @@ pub struct Panel {
     history_loaded: bool,
     history_paging: Option<history_paging::HistoryPaging>,
     reconnect_response: Option<jcode_sdk::HistoryMessage>,
+    disconnected_output: Option<assistant_output::DisconnectedOutput>,
     restored_transcript: bool,
     /// Leading items painted from the persisted session record while the
     /// runtime attaches. The authoritative history reply replaces them.
@@ -1483,17 +1484,6 @@ impl Panel {
 
     pub(super) fn insert_transcript_image(&mut self, insertion: usize, image: TranscriptImage) {
         self.insert_transcript(insertion, image)
-    }
-
-    pub(super) fn flush_reasoning(&mut self) {
-        if !self.streaming_reasoning.trim().is_empty() {
-            self.transcript_measurements.invalidate();
-            self.items.push(Item::Reasoning(std::mem::take(
-                &mut self.streaming_reasoning,
-            )));
-        } else {
-            self.streaming_reasoning.clear();
-        }
     }
 }
 
