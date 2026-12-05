@@ -382,6 +382,7 @@ mod tests {
             panel.history_loaded = false;
             let message =
                 |role: &str, content: &str, at: i64, stats: bool| jcode_sdk::HistoryMessage {
+                    memory: None,
                     attachments: Vec::new(),
                     role: role.into(),
                     content: content.into(),
@@ -538,6 +539,7 @@ mod tests {
         let history = || {
             vec![
                 jcode_sdk::HistoryMessage {
+                    memory: None,
                     attachments: Vec::new(),
                     role: "user".into(),
                     content: "Question".into(),
@@ -547,6 +549,7 @@ mod tests {
                     ask: None,
                 },
                 jcode_sdk::HistoryMessage {
+                    memory: None,
                     attachments: Vec::new(),
                     timestamp_ms: None,
                     role: "assistant".into(),

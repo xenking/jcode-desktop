@@ -251,6 +251,7 @@ pub(crate) fn run_showcase(
                                 .update(cx, |panel, cx| {
                                     panel.demo_event(
                                         ApiEvent::ToolDone {
+                                            memory: None,
                                             session_id: session_id.clone(),
                                             call_id,
                                             name: name.clone(),

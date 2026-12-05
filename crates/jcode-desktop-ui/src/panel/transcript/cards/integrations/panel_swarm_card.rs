@@ -265,7 +265,7 @@ pub(super) fn row_peer(peer: String) -> gpui::Div {
 pub(super) fn render_receipt_row(
     receipt: &CodemodeCall,
     status: crate::tool_icon::Status,
-    duration: String,
+    clock: gpui::AnyElement,
     header: gpui::Stateful<gpui::Div>,
     expanded: bool,
 ) -> gpui::Stateful<gpui::Div> {
@@ -276,7 +276,7 @@ pub(super) fn render_receipt_row(
         external: call.external,
         peer: row_peer(call.target.clone()).into_any_element(),
         message: &call.text,
-        clock: Some(compact_clock().child(duration).into_any_element()),
+        clock: Some(clock),
         tokens: None,
         via_codemode: false,
         status,

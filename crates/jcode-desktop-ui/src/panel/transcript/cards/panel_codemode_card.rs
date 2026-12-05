@@ -18,54 +18,31 @@ pub(super) fn captures_receipts(name: &str) -> bool {
     classify::is_codemode(name) || name.trim_start_matches("functions.") == "batch"
 }
 
-pub(super) fn codemode_grouped(summary: &CodemodeSummary) -> bool {
-    summary.calls.len().saturating_add(summary.calls_omitted) > 1
+/// Whether a `codemode` or `batch` call draws as a group of its inner calls.
+/// Any recorded inner call makes a group, also while the call runs, so the row
+/// never changes shape when it finishes. A script whose only call was one
+/// swarm action keeps the swarm card it always had.
+pub(super) fn grouped(name: &str, summary: &CodemodeSummary) -> bool {
+    let calls = summary.calls.len().saturating_add(summary.calls_omitted);
+    calls > 0 && (!classify::is_codemode(name) || single_swarm(summary).is_none())
 }
-
-type ReceiptSummary = fn(&CodemodeCall) -> String;
-
-const NATIVE_RECEIPTS: &[(&str, ReceiptSummary)] = &[
-    ("swarm", |call| {
-        swarm_card::from_codemode(call, "").receipt_label()
-    }),
-    ("todo", generic_receipt_summary),
-    ("bash", generic_receipt_summary),
-    ("read", generic_receipt_summary),
-    ("edit", generic_receipt_summary),
-    ("agentgrep", generic_receipt_summary),
-    ("bg", generic_receipt_summary),
-];
 
 pub(super) fn tool_name(call: &CodemodeCall) -> &str {
     call.tool.trim_start_matches("functions.")
 }
 
-fn recognised(call: &CodemodeCall) -> bool {
-    let name = tool_name(call);
-    receipt_renderer(name).is_some() && (name != "swarm" || call.action.is_some())
-}
-
-fn receipt_renderer(name: &str) -> Option<ReceiptSummary> {
-    NATIVE_RECEIPTS
-        .iter()
-        .find_map(|&(tool, render)| (tool == name).then_some(render))
-}
-
-pub(super) fn primary_call(summary: &CodemodeSummary) -> Option<&CodemodeCall> {
-    if summary.calls_omitted != 0 {
-        return None;
-    }
-    let mut meaningful = summary
-        .calls
-        .iter()
-        .filter(|call| recognised(call) && tool_name(call) != "todo");
-    let primary = meaningful.next()?;
-    (meaningful.next().is_none() && primary.status != CodemodeCallStatus::Interrupted)
-        .then_some(primary)
-}
-
 pub(super) fn single_swarm(summary: &CodemodeSummary) -> Option<&CodemodeCall> {
-    primary_call(summary).filter(|call| classify::is_swarm(&call.tool))
+    let [call] = summary.calls.as_slice() else {
+        return None;
+    };
+    (summary.calls_omitted == 0
+        && classify::is_swarm(&call.tool)
+        && call.action.is_some()
+        && !matches!(
+            call.status,
+            CodemodeCallStatus::Interrupted | CodemodeCallStatus::Running
+        ))
+    .then_some(call)
 }
 
 pub(super) fn receipt_status(call: &CodemodeCall) -> crate::tool_icon::Status {
@@ -74,6 +51,7 @@ pub(super) fn receipt_status(call: &CodemodeCall) -> crate::tool_icon::Status {
         CodemodeCallStatus::Success => Status::Succeeded,
         CodemodeCallStatus::Error => Status::Failed,
         CodemodeCallStatus::Interrupted => Status::Cancelled,
+        CodemodeCallStatus::Running => Status::Running,
     }
 }
 
@@ -90,91 +68,37 @@ pub(super) fn tool_status(
         error,
         output,
         summary,
-        summary.and_then(primary_call).map(receipt_status),
+        summary.and_then(single_swarm).map(receipt_status),
     )
 }
 
-pub(super) fn receipt_summary(call: &CodemodeCall) -> String {
-    receipt_renderer(tool_name(call)).unwrap_or(generic_receipt_summary)(call)
-}
-
-fn generic_receipt_summary(call: &CodemodeCall) -> String {
-    if let Some(preview) = &call.preview {
-        return tool_row_summary(
-            tool_name(call),
-            &serde_json::json!({"intent": preview}).to_string(),
-        );
+/// The arguments a standalone call to this tool would have shown: its intent,
+/// its primary argument and its action, as the receipt recorded them.
+pub(super) fn receipt_input(call: &CodemodeCall) -> String {
+    let mut input = serde_json::Map::new();
+    if let Some(intent) = &call.intent {
+        input.insert("intent".into(), intent.clone().into());
     }
-    call.action.clone().unwrap_or_default()
-}
-
-fn rollup_labels(summary: &CodemodeSummary) -> Option<(Vec<String>, usize)> {
-    if primary_call(summary).is_some() || !summary.calls.iter().any(recognised) {
-        return None;
+    match (&call.subject, &call.preview) {
+        (Some(subject), _) => {
+            input.insert(subject.key.clone(), subject.value.clone().into());
+        }
+        // Receipts recorded before subjects kept only the command name.
+        (None, Some(preview)) if tool_name(call) == "bash" => {
+            input.insert("command".into(), preview.clone().into());
+        }
+        _ => {}
     }
-    const MAX_CHIPS: usize = 3;
-    let visible = summary
-        .calls
-        .iter()
-        .filter(|call| recognised(call))
-        .take(MAX_CHIPS);
-    let labels: Vec<_> = visible
-        .map(|call| {
-            let detail = if classify::is_swarm(&call.tool) {
-                swarm_card::from_codemode(call, "").receipt_peer()
-            } else {
-                call.action.clone().unwrap_or_default()
-            };
-            if detail.is_empty() {
-                tool_name(call).to_owned()
-            } else if tool_name(call) == "swarm" && detail == "await_members" {
-                "swarm await".to_owned()
-            } else {
-                format!("{} {detail}", tool_name(call))
-            }
-        })
-        .collect();
-    let hidden = summary
-        .calls
-        .len()
-        .saturating_add(summary.calls_omitted)
-        .saturating_sub(labels.len());
-    Some((labels, hidden))
-}
-
-pub(super) fn rollup_text(summary: &CodemodeSummary) -> Option<String> {
-    let (mut labels, hidden) = rollup_labels(summary)?;
-    if hidden > 0 {
-        labels.push(format!("+{hidden}"));
+    if let Some(action) = &call.action {
+        input.insert("action".into(), action.clone().into());
     }
-    Some(labels.join(" · "))
+    serde_json::Value::Object(input).to_string()
 }
 
-pub(super) fn render_rollup(summary: &CodemodeSummary) -> Option<gpui::Div> {
-    let (labels, hidden) = rollup_labels(summary)?;
-    let theme = Theme::global();
-    Some(
-        div()
-            .debug_selector(|| "codemode-rollup".into())
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .flex()
-            .items_center()
-            .gap_1()
-            .text_size(px(11.))
-            .text_color(theme.TEXT_DIM)
-            .children(labels.into_iter().map(|label| {
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .px_2()
-                    .rounded_full()
-                    .bg(theme.INLINE_CODE_BG)
-                    .child(label)
-            }))
-            .children((hidden > 0).then(|| div().flex_none().child(format!("+{hidden}")))),
-    )
+/// The title of an inner call's row: the title the same call made directly
+/// would have.
+pub(super) fn receipt_title(call: &CodemodeCall) -> String {
+    tool_row_summary(tool_name(call), &receipt_input(call))
 }
 
 fn source(input: &str) -> Option<String> {
@@ -190,11 +114,20 @@ fn separate_error<'a>(body: &str, error: Option<&'a str>) -> Option<&'a str> {
 }
 
 fn receipt_detail(call: &CodemodeCall) -> String {
-    let mut parts = [call.diagnostic.as_deref(), call.preview.as_deref()]
-        .into_iter()
-        .flatten()
-        .map(strip_ansi)
-        .collect::<Vec<_>>();
+    let subject = call
+        .subject
+        .as_ref()
+        .map(|subject| format!("{}: {}", subject.key, subject.value));
+    let mut parts = [
+        call.diagnostic.clone(),
+        subject,
+        call.preview.clone().filter(|_| tool_name(call) != "bash"),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|part| strip_ansi(&part))
+    .collect::<Vec<_>>();
+    parts.dedup();
     if parts.is_empty() {
         parts.push("No additional details were recorded for this call.".to_owned());
     }
@@ -215,8 +148,10 @@ fn display_result(report: &str) -> &str {
     }
 }
 
+/// With inner calls listed, the script's result and source fold away behind
+/// their own disclosures.
 fn compact_details(summary: Option<&CodemodeSummary>) -> bool {
-    summary.is_some_and(|summary| summary.calls.iter().any(recognised))
+    summary.is_some_and(|summary| !summary.calls.is_empty() || summary.calls_omitted != 0)
 }
 
 pub(super) fn detail_segments(
@@ -236,8 +171,8 @@ pub(super) fn detail_segments(
     if let Some(error) = separate_error(report, error) {
         rows.push((format!("codemode-error-{index}"), strip_ansi(error)));
     }
-    if let Some(summary) = summary
-        && (codemode_grouped(summary) || regions.contains(&format!("codemode-calls:{call_id}")))
+    if let Some(summary) =
+        summary.filter(|summary| compact_details(Some(summary)) && single_swarm(summary).is_none())
     {
         rows.extend(receipt_segments(index, call_id, summary, regions));
     }
@@ -272,7 +207,7 @@ fn receipt_segments(
             "{} {} {}",
             receipt_status(call).glyph(),
             tool_name(call),
-            receipt_summary(call)
+            receipt_title(call)
         );
         rows.push((
             format!("codemode-call-title-{index}-{ordinal}"),
@@ -303,6 +238,24 @@ pub(super) fn batch_detail_segments(
 }
 
 impl Panel {
+    /// Show the inner calls of a running `codemode` or `batch` call as they
+    /// start and finish, also after the call moved to the background. Live
+    /// snapshots travel on their own stream and can land after the call's
+    /// result: one that adds nothing to a settled list is stale.
+    pub(super) fn apply_tool_receipts(&mut self, call_id: &str, snapshot: &CodemodeSummary) {
+        let settled = self.codemode_summaries.get(call_id).is_some_and(|known| {
+            known.calls.len() >= snapshot.calls.len()
+                && !known
+                    .calls
+                    .iter()
+                    .any(|call| call.status == CodemodeCallStatus::Running)
+        });
+        if !settled {
+            self.codemode_summaries
+                .insert(call_id.to_owned(), Box::new(snapshot.clone()));
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_codemode_detail(
         &self,
@@ -397,14 +350,23 @@ impl Panel {
                     .text_color(theme.ERROR),
                 )
             })
-            .children(summary.map(|summary| {
-                if codemode_grouped(summary) {
-                    self.render_group_receipts(index, call_id, summary, window, cx)
-                        .into_any_element()
-                } else {
-                    self.render_codemode_calls(index, call_id, summary, window, cx)
-                }
-            }))
+            // A single swarm call is the swarm card itself: no list repeats it.
+            .children(
+                summary
+                    .filter(|summary| single_swarm(summary).is_none())
+                    .map(|summary| {
+                        if compact_details(Some(summary)) {
+                            self.render_group_receipts(index, call_id, summary, window, cx)
+                                .into_any_element()
+                        } else {
+                            div()
+                                .debug_selector(|| "codemode-no-calls".into())
+                                .text_color(theme.TEXT_FAINT)
+                                .child("No tools were called")
+                                .into_any_element()
+                        }
+                    }),
+            )
             .children(result)
             .children(source)
             .into_any_element()
@@ -520,70 +482,9 @@ impl Panel {
             })
     }
 
-    fn render_codemode_calls(
-        &self,
-        index: usize,
-        call_id: &str,
-        summary: &CodemodeSummary,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let theme = Theme::global();
-        let count = summary.calls.len().saturating_add(summary.calls_omitted);
-        if count == 0 {
-            return div()
-                .debug_selector(|| "codemode-no-calls".into())
-                .text_color(theme.TEXT_FAINT)
-                .child("No tools were called")
-                .into_any_element();
-        }
-        let failures = summary
-            .calls
-            .iter()
-            .filter(|call| call.status != CodemodeCallStatus::Success)
-            .count();
-        let key = format!("codemode-calls:{call_id}");
-        let expanded = self.expanded_regions.contains(&key);
-        div()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .gap_1()
-            .child(self.codemode_disclosure(
-                key,
-                "codemode-calls-toggle".into(),
-                if failures == 0 {
-                    format!("Calls · {count}")
-                } else {
-                    format!("Calls · {count} · {failures} with issues")
-                },
-                expanded,
-                cx,
-            ))
-            .when(expanded, |el| {
-                el.child(
-                    div()
-                        .debug_selector(|| "codemode-calls-list".into())
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .pl_2()
-                        .children(summary.calls.iter().enumerate().map(|(ordinal, call)| {
-                            self.render_codemode_call(index, call_id, ordinal, call, window, cx)
-                        }))
-                        .when(summary.calls_omitted > 0, |el| {
-                            el.child(
-                                div().text_color(theme.TEXT_FAINT).child(format!(
-                                    "{} more calls not shown",
-                                    summary.calls_omitted
-                                )),
-                            )
-                        }),
-                )
-            })
-            .into_any_element()
-    }
-
+    /// One inner call, drawn as the row the same call made directly would be:
+    /// the tool pill with its status, the call's own title, its duration and
+    /// time of day. Clicking it shows what the receipt recorded.
     fn render_codemode_call(
         &self,
         index: usize,
@@ -597,26 +498,55 @@ impl Panel {
         let status = receipt_status(call);
         let key = format!("codemode-call:{call_id}:{ordinal}");
         let expanded = self.expanded_regions.contains(&key);
-        let label = receipt_summary(call);
         let duration = format_tool_elapsed(Duration::from_millis(call.duration_ms));
-        let mut header = crate::keyboard::button(div().id(key.clone()))
+        let clock = compact_clock()
+            .gap_2()
+            .child(
+                div()
+                    .debug_selector(|| "tool-duration".into())
+                    .child(duration.clone()),
+            )
+            .children(
+                call.started_at_ms
+                    .and_then(tool_clock_label)
+                    .map(tool_wall_clock),
+            );
+        let header = crate::keyboard::button(div().id(key.clone()))
             .aria_expanded(expanded)
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.toggle_line(&key, cx);
                 cx.stop_propagation();
             }));
-        header = if classify::is_swarm(&call.tool) {
-            swarm_card::render_receipt_row(call, status, duration, header, expanded)
+        let header = if classify::is_swarm(&call.tool) {
+            swarm_card::render_receipt_row(call, status, clock.into_any_element(), header, expanded)
         } else {
             header
                 .flex()
+                .flex_row()
                 .items_center()
                 .min_w_0()
                 .gap_2()
+                .px_1()
+                .py(px(2.0))
+                .text_size(px(14.0))
+                .line_height(px(18.0))
                 .child(crate::tool_icon::row_badge(tool_name(call), status))
-                .child(div().flex_1().min_w_0().truncate().child(label))
-                .child(compact_clock().child(duration))
+                .child(
+                    div()
+                        .debug_selector(|| "tool-summary".into())
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.TOOL_TEXT)
+                        .child(receipt_title(call)),
+                )
+                .children(
+                    (window.viewport_size().width >= px(500.))
+                        .then(|| compact_tool_metadata(None, Some(clock.into_any_element())))
+                        .flatten(),
+                )
         };
         div()
             .debug_selector(move || format!("codemode-call-{}", ordinal + 1))
@@ -807,15 +737,12 @@ mod tests {
             "result:\nChecks scheduled.\n"
         );
         let unknown = &entries[3].tool.as_ref().unwrap().codemode.as_ref().unwrap();
-        assert!(primary_call(unknown).is_none());
-        assert!(rollup_text(unknown).is_none());
+        assert!(single_swarm(unknown).is_none());
+        assert!(grouped("codemode", unknown));
         let multi = entries[4].tool.as_ref().unwrap().codemode.as_ref().unwrap();
         assert_eq!(multi.calls[3].tool, "todo");
-        let (labels, hidden) = rollup_labels(multi).unwrap();
-        assert!(labels[0].contains("horse"));
-        assert!(labels[1].contains("koala"));
-        assert_eq!(labels[2], "swarm await");
-        assert_eq!(hidden, 1);
+        assert!(grouped("codemode", multi));
+        assert!(!grouped("codemode", single));
         assert_eq!(
             multi.calls[1].diagnostic.as_deref(),
             Some("Resource not found")
@@ -883,6 +810,7 @@ mod tests {
         panel.update(vcx, |panel, cx| {
             panel.apply(
                 &ApiEvent::ToolDone {
+                    memory: None,
                     session_id: "tool-cards-test".into(),
                     call_id: tool.id.clone(),
                     name: tool.name.clone(),
@@ -1020,6 +948,7 @@ mod tests {
                     );
                     panel.apply(
                         &ApiEvent::ToolDone {
+                            memory: None,
                             session_id,
                             call_id: tool.id.clone(),
                             name: tool.name.clone(),
@@ -1077,7 +1006,7 @@ mod tests {
                 "{mode}"
             );
             assert!(
-                vcx.debug_bounds(if mode == "partial" {
+                vcx.debug_bounds(if matches!(mode, "partial" | "interrupted") {
                     "tool-group-header"
                 } else {
                     "tool-inline"

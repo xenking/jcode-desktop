@@ -36,10 +36,12 @@ impl Panel {
             loader().map(|(messages, images)| {
                 let times = history_tool_times(&messages);
                 let codemode: Vec<_> = codemode_card::history_summaries(&messages).collect();
+                let memory: Vec<_> = memory_card::history_displays(&messages).collect();
                 (
                     crate::panel::history_items::build(messages, images),
                     times,
                     codemode,
+                    memory,
                 )
             })
         });
@@ -50,7 +52,7 @@ impl Panel {
                 if std::mem::take(&mut panel.awaiting_persisted) {
                     cx.notify();
                 }
-                let Ok(((items, user_times), tool_times, codemode)) = result else {
+                let Ok(((items, user_times), tool_times, codemode, memory)) = result else {
                     return;
                 };
                 if items.is_empty() || !panel.can_show_provisional() {
@@ -64,6 +66,7 @@ impl Panel {
                 panel.provisional_items = items.len();
                 panel.user_times = user_times;
                 panel.codemode_summaries.extend(codemode);
+                panel.memory_displays.extend(memory);
                 for (id, (start, finish, duration)) in tool_times {
                     panel.tool_wall_times.insert(id.clone(), (start, finish));
                     if let Some(duration) = duration {
@@ -160,6 +163,8 @@ impl Panel {
         self.restore_tool_times(&messages);
         self.codemode_summaries
             .extend(codemode_card::history_summaries(&messages));
+        self.memory_displays
+            .extend(memory_card::history_displays(&messages));
         if self.history_paging.is_none() {
             self.history_paging = history_paging::HistoryPaging::from_history(&messages);
             if self.history_loaded

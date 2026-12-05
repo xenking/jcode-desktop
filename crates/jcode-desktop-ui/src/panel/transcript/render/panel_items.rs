@@ -290,10 +290,11 @@ pub enum Item {
     /// A completed or in-progress context compaction: one full-width rule with a
     /// centered label that expands to the summary and elided-message detail.
     Compaction(compaction::CompactionRow),
-    /// An automatic memory injection: one full-width rule labelled
-    /// `auto-recalled N memories` that expands to what was recalled. Live and
-    /// reloaded rows share the body the daemon stores, so they cannot drift.
-    Memory(compaction::CompactionRow),
+    /// An automatic memory injection, drawn as a memory card. Live and reloaded
+    /// rows share the body the daemon stores, so they cannot drift. The
+    /// display carries the injected entries; injections stored before entries
+    /// were recorded have none and show the body text whole.
+    Memory(compaction::MemoryRow),
     /// Daemon-reported KV (prompt) cache miss for a provider request.
     CacheMiss(cache_miss::CacheMissNotice),
     /// A decision an attached client (not the agent) asked in this session,

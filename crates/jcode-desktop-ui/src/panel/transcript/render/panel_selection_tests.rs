@@ -269,6 +269,7 @@ impl gpui::Render for MemorySelectionFixture {
                 &panel.expanded_regions,
                 &self.display,
                 &panel.codemode_summaries,
+                &panel.memory_displays,
             ) {
                 selection.update(cx, |selection, _| selection.set_document(document));
             }
@@ -321,6 +322,20 @@ fn transcript_copy_across_memory_calls_obeys_screenshot_mode(cx: &mut gpui::Test
                 ),
                 Item::Assistant("After memory".into()),
             ];
+            let display = |value| Box::new(serde_json::from_value(value).unwrap());
+            panel.memory_displays.insert(
+                "save".into(),
+                display(serde_json::json!({"action": "saved", "items": [{
+                    "category": "preference",
+                    "content": "private saved note: **Never** skip `clippy`, read [the docs](https://example.com/docs)"
+                }]})),
+            );
+            panel.memory_displays.insert(
+                "recall".into(),
+                display(serde_json::json!({"action": "recalled", "items": [{
+                    "category": "fact", "content": "private recalled note"
+                }]})),
+            );
             panel
                 .expanded_regions
                 .extend(["save".into(), "recall".into()]);
@@ -340,6 +355,15 @@ fn transcript_copy_across_memory_calls_obeys_screenshot_mode(cx: &mut gpui::Test
         assert!(copied.ends_with("\nAfter memory"), "{copied:?}");
         for private in ["private saved note", "private recalled note"] {
             assert_eq!(copied.contains(private), !screenshot_mode, "{copied:?}");
+        }
+        // Memory text is Markdown: the clipboard gets what the card shows.
+        assert_eq!(
+            copied.contains("Never skip clippy, read the docs"),
+            !screenshot_mode,
+            "{copied:?}"
+        );
+        for markup in ["**", "`", "](", "https://example.com"] {
+            assert!(!copied.contains(markup), "{markup} in {copied:?}");
         }
     }
     // The output can arrive before the tool is marked done. Completion alone

@@ -609,6 +609,7 @@ mod tests {
                             delta: format!(r#"{{"intent":"step {n}","command":"ls"}}"#),
                         },
                         2 => ApiEvent::ToolDone {
+                            memory: None,
                             session_id,
                             call_id: call.clone(),
                             name: "bash".into(),
@@ -707,6 +708,7 @@ mod pinned_header_tests {
                     name: "todo".into(),
                 },
                 ApiEvent::ToolDone {
+                    memory: None,
                     session_id,
                     call_id,
                     name: "todo".into(),

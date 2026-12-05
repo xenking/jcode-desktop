@@ -14,6 +14,7 @@ pub(in crate::panel) fn history() -> Vec<HistoryMessage> {
             )
         });
         HistoryMessage {
+            memory: None,
             role: "tool".into(),
             content: output.into(),
             timestamp_ms: Some(1_796_482_000_000),

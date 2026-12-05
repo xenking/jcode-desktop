@@ -39,6 +39,7 @@ fn history_reaches_live_panel_when_older_duplicate_is_closing(cx: &mut gpui::Tes
         workspace
     });
     let message = || jcode_sdk::HistoryMessage {
+        memory: None,
         attachments: Vec::new(),
         response_stats: None,
         timestamp_ms: None,

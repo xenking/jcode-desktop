@@ -90,6 +90,7 @@ fn typed_answer_round_trips_from_the_card_to_the_transcript(cx: &mut gpui::TestA
     panel.update(vcx, |panel, cx| {
         panel.apply(
             &ApiEvent::ToolDone {
+                memory: None,
                 session_id: "session-a".into(),
                 call_id: "c1".into(),
                 name: "ask".into(),

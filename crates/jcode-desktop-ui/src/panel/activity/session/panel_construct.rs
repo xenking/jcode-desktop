@@ -203,33 +203,41 @@ impl Panel {
             });
         });
         let fixture = screenshot_fixture_for(&session_id);
-        let tool_card_fixture = crate::harness::screenshot_mode()
-            && matches!(
-                fixture.as_deref(),
-                Some("tool-cards" | "tool-cards-details" | "operation-groups")
-            );
+        let history_fixture = crate::harness::screenshot_mode()
+            .then(|| match fixture.as_deref() {
+                Some("operation-groups") => Some(tool_group::screenshot_history()),
+                Some("tool-cards" | "tool-cards-details") => {
+                    Some(codemode_card::screenshot_history())
+                }
+                Some("memory") => Some(memory_card::screenshot_history()),
+                _ => None,
+            })
+            .flatten();
+        let tool_card_fixture = history_fixture.is_some();
         let (mut fixture_tool_durations, mut fixture_tool_wall_times) =
             demo_tool_times(fixture.as_deref());
-        let (items, fixture_codemode_summaries) = if tool_card_fixture {
-            let history = if fixture.as_deref() == Some("operation-groups") {
-                tool_group::screenshot_history()
-            } else {
-                codemode_card::screenshot_history()
-            };
-            let codemode = codemode_card::history_summaries(&history).collect();
-            for (id, (start, finish, duration)) in history_tool_times(&history) {
-                fixture_tool_wall_times.insert(id.clone(), (start, finish));
-                if let Some(duration) = duration {
-                    fixture_tool_durations.insert(id, duration);
+        let (items, fixture_codemode_summaries, fixture_memory_displays) =
+            if let Some(history) = history_fixture {
+                let codemode = codemode_card::history_summaries(&history).collect();
+                let memory = memory_card::history_displays(&history).collect();
+                for (id, (start, finish, duration)) in history_tool_times(&history) {
+                    fixture_tool_wall_times.insert(id.clone(), (start, finish));
+                    if let Some(duration) = duration {
+                        fixture_tool_durations.insert(id, duration);
+                    }
                 }
-            }
-            (
-                crate::panel::history_items::build(history, Vec::new()).0,
-                codemode,
-            )
-        } else {
-            (demo_items(fixture.as_deref()), HashMap::new())
-        };
+                (
+                    crate::panel::history_items::build(history, Vec::new()).0,
+                    codemode,
+                    memory,
+                )
+            } else {
+                (
+                    demo_items(fixture.as_deref()),
+                    HashMap::new(),
+                    HashMap::new(),
+                )
+            };
         let items: Transcript = items.into();
         // `JCODE_DESKTOP_SCREENSHOT_EXPANDED=1` opens every disclosure in the
         // fixture, so the capture shows the expanded text rather than only the
@@ -681,6 +689,7 @@ impl Panel {
             tool_durations: fixture_tool_durations,
             tool_wall_times: fixture_tool_wall_times,
             codemode_summaries: fixture_codemode_summaries,
+            memory_displays: fixture_memory_displays,
             running_tool_tickers: Default::default(),
             superseded_drafts: Default::default(),
             unfinished_work: None,

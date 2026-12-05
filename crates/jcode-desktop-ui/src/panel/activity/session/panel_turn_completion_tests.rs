@@ -42,6 +42,7 @@ fn interleaved_notifications_do_not_split_or_merge_assistant_markdown(
                 message: "Incoming DM".into(),
             },
             ApiEvent::MemoryInjected {
+                memory: None,
                 session_id: session_id.clone(),
                 count: 1,
                 content: "One recalled memory".into(),
@@ -145,6 +146,7 @@ fn reconnect_history_does_not_extend_a_preceding_framed_answer(cx: &mut gpui::Te
             panel.apply(&event, cx);
         }
         let message = |role: &str, content: &str| jcode_sdk::HistoryMessage {
+            memory: None,
             role: role.into(),
             content: content.into(),
             attachments: vec![],
@@ -198,10 +200,12 @@ fn reconnect_turn_completion_reconciles_idle_and_active_history(cx: &mut gpui::T
             panel.connection_phase = "streaming".into();
             panel.status = "lost: reconnecting".into();
             panel.load_history(vec![jcode_sdk::HistoryMessage {
+                memory: None,
                 attachments: Vec::new(),
                 response_stats: None, timestamp_ms: None, tool: None, role: "user".into(), content: "hello".into(),
     ask: None,
             }, jcode_sdk::HistoryMessage {
+                memory: None,
                 attachments: Vec::new(),
                 response_stats: None, timestamp_ms: None, tool: None,
                 role: "assistant".into(), content: "partial response".into(),
@@ -260,6 +264,7 @@ fn reconnect_history_does_not_replay_previous_answer_over_a_new_turn(
         panel.load_history(
             vec![
                 jcode_sdk::HistoryMessage {
+                    memory: None,
                     attachments: Vec::new(),
                     response_stats: None,
                     timestamp_ms: None,
@@ -269,6 +274,7 @@ fn reconnect_history_does_not_replay_previous_answer_over_a_new_turn(
                     ask: None,
                 },
                 jcode_sdk::HistoryMessage {
+                    memory: None,
                     attachments: Vec::new(),
                     response_stats: None,
                     timestamp_ms: None,

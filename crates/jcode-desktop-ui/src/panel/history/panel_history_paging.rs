@@ -102,7 +102,9 @@ impl HistoryPaging {
                     (Item::Compaction(left), Item::Compaction(right)) => {
                         left.content == right.content
                     }
-                    (Item::Memory(left), Item::Memory(right)) => left.content == right.content,
+                    (Item::Memory(left), Item::Memory(right)) => {
+                        left.row.content == right.row.content
+                    }
                     _ => left == right,
                 })
         })
@@ -164,6 +166,8 @@ impl Panel {
         }
         self.codemode_summaries
             .extend(super::codemode_card::history_summaries(&messages));
+        self.memory_displays
+            .extend(super::memory_card::history_displays(&messages));
         let (mut expanded, new_times) = crate::panel::history_items::build(messages, images);
         let Some(prefix_len) = paging.prefix_len(&expanded) else {
             // A rewind, clear, or changed snapshot must never duplicate or
@@ -272,6 +276,8 @@ impl Panel {
         }
         self.codemode_summaries
             .extend(super::codemode_card::history_summaries(&page.messages));
+        self.memory_displays
+            .extend(super::memory_card::history_displays(&page.messages));
         if let Some(mut recovery) = paging.recovery.take() {
             let (mut items, mut times) =
                 crate::panel::history_items::build(page.messages, page.images);
@@ -399,6 +405,7 @@ mod tests {
         values
             .iter()
             .map(|(role, content)| jcode_sdk::HistoryMessage {
+                memory: None,
                 attachments: Vec::new(),
                 role: (*role).into(),
                 content: (*content).into(),
@@ -836,6 +843,7 @@ mod tests {
         vcx.simulate_window_resize(handle, gpui::size(px(600.), px(500.)));
         let messages = (0..50)
             .map(|i| jcode_sdk::HistoryMessage {
+                memory: None,
                 attachments: Vec::new(),
                 role: "user".into(),
                 content: format!("recent {i}"),
@@ -1109,6 +1117,7 @@ mod tests {
         vcx.simulate_window_resize(handle, gpui::size(px(600.), px(500.)));
         let mut initial = rows(&[("system", marker())]);
         initial.extend((0..50).map(|i| jcode_sdk::HistoryMessage {
+            memory: None,
             attachments: Vec::new(),
             role: "user".into(),
             content: format!("recent {i}"),

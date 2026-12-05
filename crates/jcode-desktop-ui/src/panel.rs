@@ -636,6 +636,8 @@ pub struct Panel {
     tool_durations: HashMap<String, Duration>,
     tool_wall_times: HashMap<String, (Option<i64>, Option<i64>)>,
     codemode_summaries: HashMap<String, Box<jcode_sdk::api::CodemodeSummary>>,
+    /// Entries a completed `memory` call read or wrote, by call id.
+    memory_displays: HashMap<String, Box<jcode_sdk::api::MemoryDisplay>>,
     /// A running tool's breathing veil and clock, each a leaf view that
     /// ticks on its own, so the transcript is not rebuilt 20 times a second
     /// while a tool runs. Filled while the transcript renders.

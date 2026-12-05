@@ -1188,6 +1188,7 @@ fn decline_sends_empty_response_and_renders_question_status(cx: &mut gpui::TestA
     );
     panel.update(vcx, |panel, cx| {
         panel.apply(&jcode_sdk::ApiEvent::ToolDone {
+            memory: None,
             session_id: "session-a".into(), call_id: "toolu_01J29QR2NCg12HueHJkMWtZU".into(),
             name: "ask".into(), output: "User declined to answer the questions.".into(), error: None,
             codemode: None,
@@ -1217,9 +1218,9 @@ fn cancelled_ask_closes_and_renders_questions_and_status(cx: &mut gpui::TestAppC
     let event: jcode_sdk::ApiEvent = serde_json::from_str(REAL_ASK_REQUEST).unwrap();
     panel.update(vcx, |panel, cx| {
         panel.apply(&event, cx);
-        panel.apply(&jcode_sdk::ApiEvent::ToolDone { session_id: "session-a".into(), call_id: "unrelated".into(), name: "ask".into(), output: "cancelled".into(), error: Some("cancelled".into()), codemode: None, ask: None }, cx);
+        panel.apply(&jcode_sdk::ApiEvent::ToolDone { session_id: "session-a".into(), call_id: "unrelated".into(), name: "ask".into(), output: "cancelled".into(), error: Some("cancelled".into()), codemode: None, ask: None, memory: None }, cx);
         assert!(panel.ask_card.is_some());
-        panel.apply(&jcode_sdk::ApiEvent::ToolDone { session_id: "session-a".into(), call_id: "toolu_01J29QR2NCg12HueHJkMWtZU".into(), name: "ask".into(), output: "cancelled by the user".into(), error: Some("cancelled by the user".into()), codemode: None, ask: None }, cx);
+        panel.apply(&jcode_sdk::ApiEvent::ToolDone { session_id: "session-a".into(), call_id: "toolu_01J29QR2NCg12HueHJkMWtZU".into(), name: "ask".into(), output: "cancelled by the user".into(), error: Some("cancelled by the user".into()), codemode: None, ask: None, memory: None }, cx);
         assert!(panel.ask_card.is_none(), "completed tool must close its card");
         let Item::Tool { input, output, error, ask, .. } = panel.items.iter().find(|item| matches!(item, Item::Tool { call_id, .. } if call_id == "toolu_01J29QR2NCg12HueHJkMWtZU")).unwrap() else { unreachable!() };
         let text = super::decision::selection_segments(

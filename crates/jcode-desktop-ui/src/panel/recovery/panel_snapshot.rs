@@ -21,6 +21,8 @@ pub struct TranscriptSnapshot {
     user_times: HashMap<usize, i64>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     codemode_summaries: HashMap<String, Box<jcode_sdk::api::CodemodeSummary>>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    memory_displays: HashMap<String, Box<jcode_sdk::api::MemoryDisplay>>,
     #[serde(default)]
     history_paging: Option<history_paging::HistoryPaging>,
 }
@@ -57,6 +59,7 @@ impl Panel {
             expanded_regions: self.expanded_regions.clone(),
             user_times: self.user_times.clone(),
             codemode_summaries: self.codemode_summaries.clone(),
+            memory_displays: self.memory_displays.clone(),
             history_paging: self.history_paging.clone(),
         }
     }
@@ -76,6 +79,7 @@ impl Panel {
         self.expanded_regions = snapshot.expanded_regions;
         self.user_times = snapshot.user_times;
         self.codemode_summaries = snapshot.codemode_summaries;
+        self.memory_displays = snapshot.memory_displays;
         self.history_paging = snapshot.history_paging;
         if let Some(paging) = &mut self.history_paging {
             paging.in_flight = false;

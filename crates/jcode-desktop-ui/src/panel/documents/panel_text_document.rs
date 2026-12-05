@@ -1,6 +1,6 @@
 //! Logical selectable text, independent of virtual-row layout and painting.
 use super::*;
-use jcode_sdk::api::CodemodeSummary;
+use jcode_sdk::api::{CodemodeSummary, MemoryDisplay};
 use std::hash::{Hash, Hasher};
 
 use expandable::Open;
@@ -33,6 +33,7 @@ impl TranscriptTextDocument {
             expanded_regions,
             &crate::config::display(),
             &HashMap::new(),
+            &HashMap::new(),
         )
     }
 
@@ -45,6 +46,7 @@ impl TranscriptTextDocument {
         expanded_regions: &HashSet<String>,
         display: &crate::config::DisplayConfig,
         codemode_summaries: &HashMap<String, Box<CodemodeSummary>>,
+        memory_displays: &HashMap<String, Box<MemoryDisplay>>,
     ) -> Option<Segments> {
         let preferences_changed = self.display.as_ref() != Some(display);
         if preferences_changed {
@@ -71,6 +73,7 @@ impl TranscriptTextDocument {
                             Open::for_row(expanded_regions, item, index),
                             display,
                             expanded_regions,
+                            None,
                             None,
                         ));
                     }
@@ -109,12 +112,7 @@ impl TranscriptTextDocument {
                 0
             };
             let codemode = match item {
-                Item::Tool {
-                    name,
-                    call_id,
-                    done: true,
-                    ..
-                } if codemode_card::captures_receipts(name) => {
+                Item::Tool { name, call_id, .. } if codemode_card::captures_receipts(name) => {
                     codemode_summaries.get(call_id).map(Box::as_ref)
                 }
                 _ => None,
@@ -143,8 +141,19 @@ impl TranscriptTextDocument {
             {
                 continue;
             }
-            let segments =
-                segments_with_regions(item, row.index, open, display, expanded_regions, codemode);
+            let memory = match item {
+                Item::Tool { call_id, .. } => memory_displays.get(call_id).map(Box::as_ref),
+                _ => None,
+            };
+            let segments = segments_with_regions(
+                item,
+                row.index,
+                open,
+                display,
+                expanded_regions,
+                codemode,
+                memory,
+            );
             if let Some(entry) = self.rows.get_mut(&row.index) {
                 // Input deltas can change the fingerprint without changing any
                 // selectable text (for example, arguments after a completed
@@ -268,7 +277,7 @@ fn fingerprint(
         Item::SwarmWorkerNotice(text) => text.hash(&mut state),
         // A divider's text is selectable, so its state participates in the
         // document hash: expanding it must invalidate the cached document.
-        Item::Compaction(row) | Item::Memory(row) => {
+        Item::Compaction(row) | Item::Memory(compaction::MemoryRow { row, .. }) => {
             row.content.hash(&mut state);
             row.state.hash(&mut state);
         }
@@ -290,7 +299,7 @@ pub(super) fn segments_with_display(
     open: Open,
     display: &crate::config::DisplayConfig,
 ) -> Segments {
-    segments_with_regions(item, index, open, display, &HashSet::new(), None)
+    segments_with_regions(item, index, open, display, &HashSet::new(), None, None)
 }
 
 fn segments_with_regions(
@@ -300,6 +309,7 @@ fn segments_with_regions(
     display: &crate::config::DisplayConfig,
     expanded_regions: &HashSet<String>,
     codemode: Option<&CodemodeSummary>,
+    memory: Option<&MemoryDisplay>,
 ) -> Segments {
     if display.screenshot_mode {
         match item {
@@ -387,7 +397,7 @@ fn segments_with_regions(
                 .map(|(key, text)| (key.into(), text.into()))
                 .collect();
             }
-            if let Some(card) = memory_card::for_item(item) {
+            if let Some(card) = memory_card::for_item(item, memory) {
                 return memory_card::selection_segments(
                     &card,
                     index,
@@ -399,17 +409,12 @@ fn segments_with_regions(
                 return result;
             }
             let batch = tool_group::is_batch(name);
-            if let Some(summary) = codemode.filter(|summary| {
-                if batch {
-                    !summary.calls.is_empty()
-                } else {
-                    codemode_card::codemode_grouped(summary)
-                }
-            }) {
+            if let Some(summary) = codemode.filter(|summary| codemode_card::grouped(name, summary))
+            {
                 let wrapper = if batch { "batch" } else { "codemode" };
                 push(
                     tool_group::group_label_key(call_id),
-                    tool_group::wrapper_label(wrapper, summary),
+                    tool_group::wrapper_label(wrapper, input, summary),
                 );
                 if open.card {
                     let segments = if batch {
@@ -446,21 +451,11 @@ fn segments_with_regions(
                     codemode_card::tool_status(name, *done, error.as_deref(), output, codemode);
                 push(format!("tool-status-{index}"), status.glyph().to_owned());
             }
-            let primary = codemode.and_then(codemode_card::primary_call);
-            let shown_name = primary.map_or(name.as_str(), codemode_card::tool_name);
-            push(format!("tool-name-{index}"), shown_name.to_owned());
-            let summary = if let Some(call) = primary.filter(|call| classify::is_swarm(&call.tool))
-            {
+            push(format!("tool-name-{index}"), name.to_owned());
+            let summary = if let Some(call) = codemode.and_then(codemode_card::single_swarm) {
                 swarm_card::from_codemode(call, input).receipt_label()
             } else {
-                codemode
-                    .and_then(codemode_card::rollup_text)
-                    .or_else(|| {
-                        primary
-                            .map(codemode_card::receipt_summary)
-                            .filter(|summary| !summary.is_empty())
-                    })
-                    .unwrap_or_else(|| tool_row_summary(name, input))
+                tool_row_summary(name, input)
             };
             push(format!("tool-summary-{index}"), summary);
             if open.card && classify::is_codemode(name) && *done {
@@ -631,13 +626,12 @@ fn segments_with_regions(
                 push(format!("{index}-compaction-detail"), detail.to_string());
             }
         }
-        Item::Memory(row) => {
-            let card =
-                jcode_desktop_model::memory_card::MemoryCard::injection(row.label(), row.detail());
+        Item::Memory(memory) => {
+            let card = memory_card::for_row(memory);
             return memory_card::selection_segments(
                 &card,
                 index,
-                row.state.is_expanded(display.screenshot_mode),
+                memory.row.state.is_expanded(display.screenshot_mode),
                 display.screenshot_mode,
             );
         }
@@ -934,7 +928,14 @@ mod tests {
             ..Default::default()
         };
         let doc = document
-            .sync_with_display(&items, &rows, &HashSet::new(), &screenshot, &HashMap::new())
+            .sync_with_display(
+                &items,
+                &rows,
+                &HashSet::new(),
+                &screenshot,
+                &HashMap::new(),
+                &HashMap::new(),
+            )
             .unwrap();
         assert_eq!(
             doc.iter()
@@ -951,7 +952,14 @@ mod tests {
         }
         assert!(
             document
-                .sync_with_display(&items, &rows, &HashSet::new(), &screenshot, &HashMap::new())
+                .sync_with_display(
+                    &items,
+                    &rows,
+                    &HashSet::new(),
+                    &screenshot,
+                    &HashMap::new(),
+                    &HashMap::new(),
+                )
                 .is_none()
         );
     }

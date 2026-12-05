@@ -50,6 +50,7 @@ pub(super) fn session() -> Session {
         Some(GUIDE),
     );
     session.append_stored_message(StoredMessage {
+        memory: None,
         id: "after-compaction".into(),
         role: Role::User,
         content: text("After compaction".into()).into(),
@@ -84,6 +85,7 @@ pub(super) fn reply(session: &Session, command: &Command) -> Option<Update> {
     let messages = messages
         .into_iter()
         .map(|row| jcode_sdk::HistoryMessage {
+            memory: None,
             role: row.role,
             content: row.content,
             timestamp_ms: row.timestamp_ms,

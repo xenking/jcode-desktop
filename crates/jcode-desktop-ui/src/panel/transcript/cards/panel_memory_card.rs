@@ -1,20 +1,50 @@
 use super::{Item, Panel};
+use crate::markdown;
+use crate::text_selection;
 use crate::theme::{Palette, Theme};
-use crate::{markdown, text_selection};
 use gpui::{prelude::*, *};
 use jcode_desktop_model::memory_card::{Action, Body, MemoryCard, relative_time};
+use jcode_sdk::api::MemoryDisplay;
 
-pub(super) fn for_item(item: &Item) -> Option<MemoryCard> {
+/// Entries of `memory` tool rows in a history page, by call id.
+pub(super) fn history_displays(
+    messages: &[jcode_sdk::HistoryMessage],
+) -> impl Iterator<Item = (String, Box<MemoryDisplay>)> + '_ {
+    messages.iter().filter_map(|message| {
+        let tool = message.tool.as_ref()?;
+        Some((tool.id.clone(), message.memory.clone()?))
+    })
+}
+
+/// The native `memory` screenshot fixture: history rows as the bridge sends
+/// them, captured from a live session.
+pub(in crate::panel) fn screenshot_history() -> Vec<jcode_sdk::HistoryMessage> {
+    serde_json::from_str(include_str!("fixtures/memory.json")).expect("memory fixture")
+}
+
+/// The card of an automatic injection. Without recorded entries its stored
+/// text stays one body.
+pub(super) fn for_row(memory: &super::compaction::MemoryRow) -> MemoryCard {
+    match &memory.display {
+        Some(display) => MemoryCard::from_display(display),
+        None => MemoryCard::injection_text(memory.row.label(), memory.row.detail()),
+    }
+}
+
+/// The card a transcript item draws as, when it is a memory card. Entries come
+/// only from the daemon's structured display: a `memory` call from a daemon
+/// that does not send one stays an ordinary tool row.
+pub(super) fn for_item(item: &Item, display: Option<&MemoryDisplay>) -> Option<MemoryCard> {
     match item {
-        Item::Memory(row) => Some(MemoryCard::injection(row.label(), row.detail())),
+        Item::Memory(memory) => Some(for_row(memory)),
         Item::Tool {
             name,
-            input,
-            output,
             done: true,
             error: None,
             ..
-        } if name.trim_start_matches("functions.") == "memory" => MemoryCard::tool(input, output),
+        } if name.trim_start_matches("functions.") == "memory" => {
+            display.map(MemoryCard::from_display)
+        }
         _ => None,
     }
 }
@@ -27,6 +57,8 @@ fn markdown_key(index: usize) -> String {
     format!("memory-markdown-{index}")
 }
 
+/// Copyable text of a card: its label and, when open, each entry's rendered
+/// Markdown text. Markup glyphs never reach the clipboard.
 pub(super) fn selection_segments(
     card: &MemoryCard,
     index: usize,
@@ -41,9 +73,11 @@ pub(super) fn selection_segments(
         Body::Categories(groups) => {
             for (category, group) in groups.iter().enumerate() {
                 for (item, memory) in group.items.iter().enumerate() {
-                    segments.push((
-                        item_key(index, category, item).into(),
-                        memory.content.clone().into(),
+                    segments.extend(markdown::selection_segments_with_prefix(
+                        &memory.content,
+                        &item_key(index, category, item),
+                        false,
+                        false,
                     ));
                 }
             }
@@ -85,29 +119,29 @@ impl Panel {
     ) -> AnyElement {
         let theme = Theme::global();
         let expanded = match item {
-            Item::Memory(row) => row.state.is_expanded(screenshot_mode),
+            Item::Memory(memory) => memory.row.state.is_expanded(screenshot_mode),
             Item::Tool { call_id, .. } => self.expanded_regions.contains(call_id),
             _ => false,
         };
         let selector = match (card.action, item) {
-            (Action::Recalled(_), Item::Memory(_)) => "memory-divider",
-            (Action::Recalled(_), _) => "memory-recall-card",
+            (Action::AutoRecalled, _) => "memory-divider",
             (Action::Saved, _) => "memory-save-card",
             (Action::Updated, _) => "memory-update-card",
             (Action::Forgot, _) => "memory-forget-card",
+            (Action::Searched, _) => "memory-search-card",
+            (Action::Listed, _) => "memory-list-card",
+            (Action::Recalled | Action::Related, _) => "memory-recall-card",
         };
-        let accent = match card.action {
-            Action::Recalled(_) => theme.LINK,
-            _ => theme.WARN,
-        };
-        let plain = |key: String, text: String| {
-            text_selection::plain(self.transcript_selection.clone(), key, text, window, cx)
+        let accent = if card.action.reads() {
+            theme.LINK
+        } else {
+            theme.WARN
         };
         let expandable = !matches!(card.body, Body::Empty);
-        let counts = if screenshot_mode {
+        let summary = if screenshot_mode {
             String::new()
         } else {
-            card.category_counts()
+            card.summary()
         };
         let header = div()
             .relative()
@@ -129,16 +163,23 @@ impl Panel {
                     .flex_shrink_0()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(accent)
-                    .child(plain(format!("memory-label-{index}"), card.label())),
+                    .child(text_selection::plain(
+                        self.transcript_selection.clone(),
+                        format!("memory-label-{index}"),
+                        card.label(),
+                        window,
+                        cx,
+                    )),
             )
             .child(
                 div()
+                    .debug_selector(|| "memory-card-summary".into())
                     .flex_1()
                     .min_w_0()
                     .truncate()
                     .text_size(px(11.))
                     .text_color(theme.TEXT_DIM)
-                    .child(counts),
+                    .child(summary),
             )
             .when(expandable, |header| {
                 header.child(
@@ -155,12 +196,13 @@ impl Panel {
                 _ => None,
             };
             crate::keyboard::button(header.id(("memory-card-header", index)))
+                .aria_expanded(expanded)
                 .cursor_pointer()
                 .on_click(cx.listener(move |panel, _, _, cx| {
                     if let Some(tool_id) = &tool_id {
                         panel.toggle_line(tool_id, cx);
-                    } else if let Some(Item::Memory(row)) = panel.items.get_mut(index) {
-                        row.toggle(screenshot_mode);
+                    } else if let Some(Item::Memory(memory)) = panel.items.get_mut(index) {
+                        memory.row.toggle(screenshot_mode);
                         cx.notify();
                     }
                     cx.stop_propagation();
@@ -213,10 +255,20 @@ impl Panel {
                                     .flex()
                                     .items_start()
                                     .gap_2()
-                                    .child(div().flex_1().min_w_0().child(plain(
-                                        item_key(index, category, item),
-                                        memory.content.clone(),
-                                    )))
+                                    .child(div().flex_1().min_w_0().when(
+                                        !memory.content.is_empty(),
+                                        |entry| {
+                                            entry.child(markdown::render_inline_answer(
+                                                &memory.content,
+                                                index,
+                                                &item_key(index, category, item),
+                                                &self.transcript_selection,
+                                                window,
+                                                cx,
+                                                self.media_preview_handler(cx),
+                                            ))
+                                        },
+                                    ))
                                     .when_some(memory.updated_at, |row, updated| {
                                         row.child(
                                             div()

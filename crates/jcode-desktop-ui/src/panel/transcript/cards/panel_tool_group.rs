@@ -52,6 +52,214 @@ mod tests {
         }
     }
 
+    fn history(value: serde_json::Value) -> Vec<jcode_sdk::HistoryMessage> {
+        serde_json::from_value(value).expect("history rows")
+    }
+
+    fn panel(
+        cx: &mut gpui::TestAppContext,
+        width: f32,
+    ) -> (
+        gpui::Entity<crate::panel::Panel>,
+        &mut gpui::VisualTestContext,
+    ) {
+        cx.update(crate::bind_workspace_keys);
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut workspace =
+                crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+            workspace.push_test_panel("operation-groups", cx);
+            workspace
+        });
+        let handle = vcx.update(|window, _| window.window_handle());
+        vcx.simulate_window_resize(handle, gpui::size(gpui::px(width), gpui::px(900.)));
+        let panel = workspace.read_with(vcx, |w, _| w.test_panel(0).unwrap());
+        (panel, vcx)
+    }
+
+    fn text(
+        panel: &gpui::Entity<crate::panel::Panel>,
+        vcx: &mut gpui::VisualTestContext,
+    ) -> String {
+        panel.read_with(&*vcx, |panel, _| {
+            let rows = panel.transcript_render_rows();
+            let mut document = super::super::text_document::TranscriptTextDocument::default();
+            document
+                .sync_with_display(
+                    &panel.items,
+                    &rows,
+                    &panel.expanded_regions,
+                    &crate::config::display(),
+                    &panel.codemode_summaries,
+                    &panel.memory_displays,
+                )
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(_, text)| text.to_string())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+    }
+
+    fn wrapper(id: &str, intent: &str, calls: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "role": "tool", "content": "result:\ndone\n", "timestamp_ms": 1_796_490_000_000_i64,
+            "tool": {"id": id, "name": "codemode", "duration_ms": 30,
+                "input": {"intent": intent, "code": "return 1;"},
+                "codemode_status": "success", "codemode_calls": calls}
+        })
+    }
+
+    /// D5 and D6: a group header is a tool row. It keeps the call's intent,
+    /// adds the count, and is exactly as tall as the row of a single call.
+    #[gpui::test]
+    fn a_group_header_keeps_the_intent_and_the_height_of_a_tool_row(cx: &mut gpui::TestAppContext) {
+        for width in [900., 420.] {
+            let (panel, vcx) = panel(cx, width);
+            panel.update(vcx, |panel, cx| {
+                panel.load_history(
+                    history(serde_json::json!([
+                        {"role": "tool", "content": "solo", "tool": {"id": "solo", "name": "bash",
+                            "input": {"intent": "Print solo", "command": "echo solo"}}},
+                        wrapper("group", "Plan, run and read", serde_json::json!([
+                            {"tool": "todo", "status": "success", "duration_ms": 3, "intent": "Add a task"},
+                            {"tool": "bash", "status": "success", "duration_ms": 4, "intent": "Write notes"},
+                            {"tool": "read", "status": "success", "duration_ms": 2, "intent": "Read notes"}
+                        ]))
+                    ])),
+                    vec![],
+                    cx,
+                );
+            });
+            vcx.run_until_parked();
+            let row = vcx.debug_bounds("tool-header").expect("single call row");
+            let group = vcx.debug_bounds("tool-group-header").expect("group row");
+            assert_eq!(group.size.height, row.size.height, "{width}");
+            let text = text(&panel, vcx);
+            assert!(text.contains("Plan, run and read · 3 calls"), "{text}");
+        }
+    }
+
+    /// D7: one inner call is a group like any other, with no call stack.
+    #[gpui::test]
+    fn one_inner_call_is_a_compact_group(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(
+                history(serde_json::json!([wrapper("one", "Add one task", serde_json::json!([
+                    {"tool": "todo", "status": "success", "duration_ms": 3, "intent": "Track it"}
+                ]))])),
+                vec![],
+                cx,
+            );
+            panel.toggle_line("one", cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("tool-group-header").is_some());
+        assert!(vcx.debug_bounds("codemode-call-1").is_some());
+        assert!(vcx.debug_bounds("codemode-calls-toggle").is_none());
+        assert!(vcx.debug_bounds("codemode-source").is_none());
+        let text = text(&panel, vcx);
+        assert!(text.contains("Add one task · 1 call"), "{text}");
+        assert!(text.contains("todo Track it"), "{text}");
+    }
+
+    /// D4: an inner call is titled as the same call made directly.
+    #[gpui::test]
+    fn inner_calls_are_titled_like_direct_calls(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(
+                history(serde_json::json!([wrapper("titled", "Run checks", serde_json::json!([
+                    {"tool": "bash", "status": "success", "duration_ms": 3, "intent": "Write the notes file",
+                     "subject": {"key": "command", "value": "printf a > notes.txt"}, "preview": "printf"},
+                    {"tool": "read", "status": "success", "duration_ms": 3,
+                     "subject": {"key": "file_path", "value": "notes.txt"}},
+                    {"tool": "bash", "status": "success", "duration_ms": 3, "preview": "echo"}
+                ]))])),
+                vec![],
+                cx,
+            );
+            panel.toggle_line("titled", cx);
+        });
+        vcx.run_until_parked();
+        let text = text(&panel, vcx);
+        for title in ["bash Write the notes file", "read notes.txt", "bash echo"] {
+            assert!(text.contains(title), "{title} missing from {text}");
+        }
+    }
+
+    /// D8: inner calls show as they start, stay after the call moves to the
+    /// background, and settle when it completes. A late snapshot does not undo
+    /// the final result.
+    #[gpui::test]
+    fn inner_calls_show_while_running_and_after_backgrounding(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        let session = panel.read_with(&*vcx, |panel, _| panel.session_id.clone());
+        let event = |value: serde_json::Value| -> jcode_sdk::ApiEvent {
+            let mut value = value;
+            value["session_id"] = session.clone().into();
+            serde_json::from_value(value).expect("event")
+        };
+        let snapshot = |statuses: &[&str]| {
+            let calls: Vec<_> = statuses
+                .iter()
+                .enumerate()
+                .map(|(n, status)| {
+                    serde_json::json!({"tool": "bash", "status": status,
+                    "duration_ms": 5, "intent": format!("Step {}", n + 1)})
+                })
+                .collect();
+            event(serde_json::json!({"ev": "tool_receipts", "call_id": "slow",
+                "codemode_status": "success", "codemode_calls": calls}))
+        };
+        panel.update(vcx, |panel, cx| {
+            panel.apply(
+                &event(
+                    serde_json::json!({"ev": "tool_start", "call_id": "slow", "name": "codemode"}),
+                ),
+                cx,
+            );
+            panel.apply(
+                &event(
+                    serde_json::json!({"ev": "tool_input_delta", "call_id": "slow",
+                "delta": "{\"intent\":\"Run a slow command\",\"code\":\"x\"}"}),
+                ),
+                cx,
+            );
+            panel.apply(
+                &event(
+                    serde_json::json!({"ev": "tool_exec", "call_id": "slow", "name": "codemode"}),
+                ),
+                cx,
+            );
+            panel.apply(&snapshot(&["running"]), cx);
+            panel.toggle_line("slow", cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("tool-group-header").is_some());
+        assert!(vcx.debug_bounds("codemode-call-1").is_some());
+        assert!(text(&panel, vcx).contains("Run a slow command · 1 call"));
+
+        panel.update(vcx, |panel, cx| {
+            panel.apply(&snapshot(&["success", "running"]), cx);
+            panel.apply(&event(serde_json::json!({"ev": "tool_done", "call_id": "slow", "name": "codemode",
+                "output": "Tool 'codemode' was moved to background automatically after 15 seconds (task_id: t1)."})), cx);
+            panel.apply(&snapshot(&["success", "success", "running"]), cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("codemode-call-3").is_some());
+        assert!(vcx.debug_bounds("tool-icon-running").is_some());
+        assert!(text(&panel, vcx).contains("Step 3"));
+
+        panel.update(vcx, |panel, cx| {
+            panel.apply(&snapshot(&["success", "success", "success"]), cx);
+            panel.apply(&snapshot(&["success", "running"]), cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("codemode-call-3").is_some());
+        assert!(vcx.debug_bounds("tool-icon-running").is_none());
+    }
+
     #[gpui::test]
     fn consecutive_reads_share_a_transcript_row_without_crossing_assistant_text(
         cx: &mut gpui::TestAppContext,
@@ -133,19 +341,24 @@ pub(super) fn collect(rows: &mut Vec<TranscriptRenderRow>, items: &Transcript) {
 #[derive(Default)]
 pub(super) struct Aggregate {
     failed: usize,
-    wrapper_failed: bool,
+    /// For a `codemode` or `batch` group, whether the call itself failed.
+    /// Its badge reports the call, as a single row would; failed inner calls
+    /// it caught are counted beside it. Repeated calls have no wrapper.
+    wrapper_failed: Option<bool>,
     running: bool,
     pub(super) arguments: Option<usize>,
     pub(super) result: Option<usize>,
     pub(super) elapsed: Option<Duration>,
+    /// Unix milliseconds the first grouped call started, for the time of day.
+    pub(super) started_at: Option<i64>,
 }
 
 impl Aggregate {
     fn status(&self) -> Status {
-        if self.wrapper_failed || self.failed > 0 {
-            Status::Failed
-        } else if self.running {
+        if self.running {
             Status::Running
+        } else if self.wrapper_failed.unwrap_or(self.failed > 0) {
+            Status::Failed
         } else {
             Status::Succeeded
         }
@@ -177,10 +390,17 @@ pub(super) fn is_batch(name: &str) -> bool {
     name.trim_start_matches("functions.") == "batch"
 }
 
-pub(super) fn wrapper_label(name: &str, summary: &CodemodeSummary) -> String {
+/// A wrapper call's title: its own intent, as the plain row showed it, then
+/// how many calls it made.
+pub(super) fn wrapper_label(name: &str, input: &str, summary: &CodemodeSummary) -> String {
     let count = summary.calls.len().saturating_add(summary.calls_omitted);
     let noun = if count == 1 { "call" } else { "calls" };
-    format!("{name} · {count} {noun}")
+    let title = super::tool_row_summary(name, input);
+    if title.is_empty() {
+        format!("{count} {noun}")
+    } else {
+        format!("{title} · {count} {noun}")
+    }
 }
 
 impl Panel {
@@ -200,6 +420,7 @@ impl Panel {
             input,
             output,
             error,
+            done,
             ..
         } = item
         else {
@@ -223,37 +444,58 @@ impl Panel {
                     )
                 })
                 .count(),
-            wrapper_failed: matches!(
-                super::codemode_card::tool_status(
-                    name,
-                    true,
-                    error.as_deref(),
-                    output,
-                    Some(summary)
-                ),
-                Status::Failed | Status::Cancelled
+            wrapper_failed: Some(
+                *done
+                    && matches!(
+                        super::codemode_card::tool_status(
+                            name,
+                            true,
+                            error.as_deref(),
+                            output,
+                            Some(summary)
+                        ),
+                        Status::Failed | Status::Cancelled
+                    ),
             ),
+            running: !*done
+                || summary
+                    .calls
+                    .iter()
+                    .any(|call| super::codemode_card::receipt_status(call) == Status::Running),
             arguments: args,
-            result: Some(result),
+            result: done.then_some(result),
             elapsed: (summary.calls_omitted == 0).then(|| {
                 summary.calls.iter().fold(Duration::ZERO, |total, call| {
                     total.saturating_add(Duration::from_millis(call.duration_ms))
                 })
             }),
-            ..Aggregate::default()
+            started_at: self
+                .tool_wall_times
+                .get(call_id)
+                .and_then(|(start, finish)| start.or(*finish)),
         };
         let expanded = self.expanded_regions.contains(call_id);
+        let label = if display.screenshot_mode {
+            wrapper_label(normalized, "", summary)
+        } else {
+            wrapper_label(normalized, input, summary)
+        };
         let header = self.tool_group_header(
             normalized,
             call_id.clone(),
-            wrapper_label(normalized, summary),
+            label,
             &aggregate,
             expanded,
             display.screenshot_mode,
             window,
             cx,
         );
-        let mut view = div().w_full().min_w_0().child(header);
+        let mut view = div()
+            .w_full()
+            .min_w_0()
+            .flex_none()
+            .flex_col()
+            .child(header);
         if expanded && !display.screenshot_mode {
             let details = if normalized == "codemode" {
                 self.render_codemode_detail(
@@ -269,7 +511,7 @@ impl Panel {
             } else {
                 self.render_batch_group_detail(index, call_id, output, summary, window, cx)
             };
-            view = view.child(div().pl_3().pt_1().child(details));
+            view = view.child(div().pl_3().child(details));
         }
         view.into_any_element()
     }
@@ -320,6 +562,11 @@ impl Panel {
                 .elapsed
                 .zip(self.tool_durations.get(call_id).copied())
                 .map(|(total, elapsed)| total.saturating_add(elapsed));
+            aggregate.started_at = aggregate.started_at.or_else(|| {
+                self.tool_wall_times
+                    .get(call_id)
+                    .and_then(|(start, finish)| start.or(*finish))
+            });
         }
         let header = self.tool_group_header(
             name,
@@ -331,7 +578,12 @@ impl Panel {
             window,
             cx,
         );
-        let mut view = div().w_full().min_w_0().child(header);
+        let mut view = div()
+            .w_full()
+            .min_w_0()
+            .flex_none()
+            .flex_col()
+            .child(header);
         if expanded {
             let mut children = div().pl_3().min_w_0().flex().flex_col();
             for index in group.children.clone() {
@@ -342,6 +594,9 @@ impl Panel {
         view.into_any_element()
     }
 
+    /// A group's header is a tool row: the same pill, title weight, metadata
+    /// and metrics as the row of a single call, so a group is exactly as tall
+    /// as the row it replaces. The chevron says it opens.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn tool_group_header(
         &self,
@@ -376,12 +631,13 @@ impl Panel {
             ))
             .aria_expanded(expanded)
             .flex()
+            .flex_row()
             .items_center()
             .gap_2()
-            .px_2()
-            .py_1()
-            .rounded_full()
-            .bg(theme.HEADER_BG)
+            .px_1()
+            .py(px(2.0))
+            .text_size(px(14.0))
+            .line_height(px(18.0))
             .cursor_pointer()
             .on_key_down(cx.listener(move |panel, event: &KeyDownEvent, window, cx| {
                 let open = panel.expanded_regions.contains(&arrow);
@@ -399,24 +655,15 @@ impl Panel {
                 panel.toggle_line(&key, cx);
                 cx.stop_propagation();
             }))
-            .child(tool_icon::render(name).flex_none())
+            .child(tool_icon::row_badge(name, status))
             .child(
                 div()
-                    .text_color(if status == Status::Failed {
-                        theme.ERROR
-                    } else if status == Status::Running {
-                        theme.WARN
-                    } else {
-                        theme.OK
-                    })
-                    .child(status.glyph()),
-            )
-            .child(
-                div()
+                    .debug_selector(|| "tool-summary".into())
                     .flex_1()
                     .min_w_0()
                     .truncate()
                     .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.TOOL_TEXT)
                     .child(label),
             );
         if aggregate.failed > 0 {
@@ -430,15 +677,24 @@ impl Panel {
             );
         }
         if wide && !screenshot_mode {
-            let mut parts = Vec::new();
-            if let Some(tokens) =
-                super::labels::format_tool_cost(aggregate.arguments, aggregate.result)
-            {
-                parts.push(tokens);
-            }
-            if let Some(elapsed) = aggregate.elapsed {
-                parts.push(super::format_tool_elapsed(elapsed));
-            }
+            let tokens = super::labels::format_tool_cost(aggregate.arguments, aggregate.result);
+            let clock =
+                (aggregate.elapsed.is_some() || aggregate.started_at.is_some()).then(|| {
+                    super::compact_clock()
+                        .gap_2()
+                        .children(aggregate.elapsed.map(|elapsed| {
+                            div()
+                                .debug_selector(|| "tool-duration".into())
+                                .child(super::format_tool_elapsed(elapsed))
+                        }))
+                        .children(
+                            aggregate
+                                .started_at
+                                .and_then(super::tool_clock_label)
+                                .map(super::tool_wall_clock),
+                        )
+                        .into_any_element()
+                });
             header = header.child(
                 div()
                     .id("tool-group-stats")
@@ -449,15 +705,24 @@ impl Panel {
                         "Total arguments / result tokens and duration for the grouped calls."
                     }).builder())
                     .flex_none()
-                    .text_color(theme.TEXT_FAINT)
-                    .text_size(px(11.))
-                    .child(parts.join(" · ")),
+                    .children(super::compact_tool_metadata(
+                        tokens.map(|tokens| {
+                            div()
+                                .debug_selector(|| "tool-output-size".into())
+                                .text_size(px(11.))
+                                .text_color(theme.TEXT_FAINT)
+                                .child(tokens)
+                                .into_any_element()
+                        }),
+                        clock,
+                    )),
             );
         }
         header
             .child(
                 div()
                     .flex_none()
+                    .text_size(px(11.))
                     .text_color(theme.TEXT_DIM)
                     .child(if expanded { "▾" } else { "▸" }),
             )

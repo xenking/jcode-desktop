@@ -173,6 +173,7 @@ impl Panel {
                 &self.expanded_regions,
                 &key.display,
                 &self.codemode_summaries,
+                &self.memory_displays,
             ) {
                 self.transcript_selection
                     .update(cx, |selection, _| selection.set_document(document));
@@ -624,11 +625,8 @@ impl Panel {
                 ))
                 .into_any_element(),
             Item::Compaction(row) => self.render_compaction_divider(index, row, window, cx),
-            Item::Memory(row) => {
-                let card = jcode_desktop_model::memory_card::MemoryCard::injection(
-                    row.label(),
-                    row.detail(),
-                );
+            Item::Memory(memory) => {
+                let card = memory_card::for_row(memory);
                 self.render_memory_card(index, item, &card, display.screenshot_mode, window, cx)
             }
             Item::CacheMiss(notice) => self.render_cache_miss_notice(index, notice, window, cx),
@@ -1002,7 +1000,9 @@ impl Panel {
                         cx,
                     );
                 }
-                if let Some(card) = memory_card::for_item(item) {
+                if let Some(card) =
+                    memory_card::for_item(item, self.memory_displays.get(call_id).map(Box::as_ref))
+                {
                     return self.render_memory_card(
                         index,
                         item,
@@ -1028,11 +1028,12 @@ impl Panel {
                     window.request_animation_frame();
                 }
                 let is_codemode = classify::is_codemode(name);
-                if *done
-                    && !self.clean_chat_with_display(display)
+                // Inner calls arrive while the call runs and after it moved to
+                // the background, so the group is drawn from its first call on.
+                if !self.clean_chat_with_display(display)
+                    && codemode_card::captures_receipts(name)
                     && let Some(summary) = self.codemode_summaries.get(call_id)
-                    && (is_codemode && codemode_card::codemode_grouped(summary)
-                        || tool_group::is_batch(name) && !summary.calls.is_empty())
+                    && codemode_card::grouped(name, summary)
                 {
                     return self
                         .render_wrapper_tool_group(index, item, summary, display, window, cx);
@@ -1112,7 +1113,6 @@ impl Panel {
                     })
                     .unwrap_or(if expanded { 1.0 } else { 0.0 });
                 let detail_visible = expanded || self.tool_detail_motion.contains_key(call_id);
-                let native_call = codemode.and_then(codemode_card::primary_call);
                 let summary = if display.screenshot_mode {
                     if *done {
                         "finished".into()
@@ -1120,10 +1120,7 @@ impl Panel {
                         "running".into()
                     }
                 } else {
-                    native_call
-                        .map(codemode_card::receipt_summary)
-                        .filter(|summary| !summary.is_empty())
-                        .unwrap_or_else(|| tool_row_summary(name, input))
+                    tool_row_summary(name, input)
                 };
                 let toggle_key = call_id.clone();
                 let bg_task_for_click = if name == "bg" && *done {
@@ -1209,12 +1206,8 @@ impl Panel {
                             .py(px(2.0))
                             .text_size(px(14.0))
                             .line_height(px(18.0))
-                            .child(crate::tool_icon::row_badge(
-                                native_call.map_or(name.as_str(), |call| call.tool.trim_start_matches("functions.")),
-                                status,
-                            ))
-                            .children(native_call.map(|_| div().flex_none().text_size(px(10.)).text_color(Theme::global().TEXT_FAINT).child("via codemode")))
-                            .child(codemode.and_then(codemode_card::render_rollup).unwrap_or_else(|| {
+                            .child(crate::tool_icon::row_badge(name, status))
+                            .child({
                                 let has_summary = !summary.is_empty();
                                 div()
                                     .when(has_summary, |el| el.debug_selector(|| "tool-summary".into()))
@@ -1224,7 +1217,7 @@ impl Panel {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(Theme::global().TOOL_TEXT)
                                     .child(summary)
-                            }))
+                            })
                             .when_some(tool_output::background_output(name, output), |el, result| {
                                 el.when_some(result.exit_code.filter(|code| *code != 0), |el, code| el.child(div().debug_selector(|| "tool-bg-exit-code".into()).flex_none().text_size(px(11.0)).text_color(Theme::global().ERROR).child(format!("exit {code}"))))
                             })

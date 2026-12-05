@@ -66,6 +66,7 @@ fn state_returns_visible_applet_without_adding_it_to_history(cx: &mut gpui::Test
             );
             p.apply(
                 &jcode_sdk::api::ApiEvent::ToolDone {
+                    memory: None,
                     session_id: "session-a".into(),
                     call_id: "mount-call".into(),
                     name: "applet".into(),

@@ -383,6 +383,9 @@ impl Panel {
                     .get_mut()
                     .retain(|existing| existing != key);
             }
+            ApiEvent::ToolReceipts {
+                call_id, codemode, ..
+            } => self.apply_tool_receipts(call_id, codemode),
             ApiEvent::ToolDone {
                 call_id,
                 name,
@@ -390,9 +393,13 @@ impl Panel {
                 error,
                 codemode,
                 ask: record,
+                memory,
                 ..
             } => {
                 let record = ask::resolve_record(name, record.as_deref(), output);
+                if let Some(memory) = memory {
+                    self.memory_displays.insert(call_id.clone(), memory.clone());
+                }
                 if codemode_card::captures_receipts(name)
                     && let Some(summary) = codemode
                 {
@@ -483,7 +490,9 @@ impl Panel {
                 };
                 self.show_compaction_running(label);
             }
-            ApiEvent::MemoryInjected { content, .. } => {
+            ApiEvent::MemoryInjected {
+                content, memory, ..
+            } => {
                 // The daemon stores the same row it sends here, so the live
                 // line and the reloaded one come from one body. Never coalesce
                 // repeated injections: each delivery is part of the timeline.
@@ -493,6 +502,7 @@ impl Panel {
                     self.items
                         .push(Item::Memory(compaction::CompactionRow::auto_recalled(
                             content.clone(),
+                            memory.clone(),
                         )));
                 }
             }

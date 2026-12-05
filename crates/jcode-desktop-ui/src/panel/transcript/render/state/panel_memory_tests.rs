@@ -23,7 +23,7 @@ fn memory_rows(items: &[Item]) -> Vec<CompactionRow> {
     items
         .iter()
         .filter_map(|item| match item {
-            Item::Memory(row) => Some(row.clone()),
+            Item::Memory(memory) => Some(memory.row.clone()),
             _ => None,
         })
         .collect()
@@ -32,6 +32,7 @@ fn memory_rows(items: &[Item]) -> Vec<CompactionRow> {
 #[test]
 fn organization_tool_rows_are_restored_after_a_reload() {
     let message = jcode_sdk::HistoryMessage {
+        memory: None,
         attachments: Vec::new(),
         timestamp_ms: None,
         response_stats: None,
@@ -51,6 +52,7 @@ fn organization_tool_rows_are_restored_after_a_reload() {
 #[test]
 fn stored_memory_tool_calls_survive_a_reload() {
     let message = jcode_sdk::HistoryMessage {
+        memory: None,
         attachments: Vec::new(),
         timestamp_ms: None,
         response_stats: None,
@@ -118,7 +120,7 @@ fn a_live_memory_event_starts_with_a_collapsed_card(cx: &mut gpui::TestAppContex
         assert!(rows[0].has_detail());
     });
     let text = document_text(&panel, vcx);
-    assert!(text.contains("Recalled 2 memories"), "{text}");
+    assert!(text.contains("Auto-recalled 2 memories"), "{text}");
     assert!(!text.contains("the build uses mold"), "{text}");
 }
 
@@ -221,12 +223,40 @@ fn memory_activity_names_the_pipeline_step_until_output_starts(cx: &mut gpui::Te
     );
 }
 
+fn display(value: serde_json::Value) -> Box<jcode_sdk::api::MemoryDisplay> {
+    Box::new(serde_json::from_value(value).expect("memory display"))
+}
+
+fn injected() -> Box<jcode_sdk::api::MemoryDisplay> {
+    display(serde_json::json!({"action": "auto_recalled", "items": [
+        {"id": "mem_1", "category": "fact", "content": "the build uses mold",
+         "updated_at": "2026-12-05T13:41:09.105246Z"},
+        {"id": "mem_2", "category": "preference", "content": "terse replies"}
+    ]}))
+}
+
 fn live_memory_event() -> ApiEvent {
     ApiEvent::MemoryInjected {
+        memory: Some(injected()),
         session_id: "memory-activity".into(),
         count: 2,
         content: MEMORY_BODY.into(),
     }
+}
+
+fn recalled() -> Box<jcode_sdk::api::MemoryDisplay> {
+    display(
+        serde_json::json!({"action": "recalled", "query": "mold", "items": [
+            {"id": "mem_1", "category": "fact", "content": "the build uses mold", "relevance": 92},
+            {"id": "mem_2", "category": "preference", "content": "terse replies", "relevance": 78}
+        ]}),
+    )
+}
+
+fn saved() -> Box<jcode_sdk::api::MemoryDisplay> {
+    display(serde_json::json!({"action": "saved", "items": [
+        {"id": "mem_9", "category": "fact", "content": SAVED_NOTE, "scope": "project"}
+    ]}))
 }
 
 fn memory_panel(
@@ -270,6 +300,14 @@ fn panel_with(
     cx: &mut gpui::TestAppContext,
     items: Vec<Item>,
 ) -> (gpui::Entity<Panel>, &mut gpui::VisualTestContext) {
+    panel_showing(cx, items, Vec::new())
+}
+
+fn panel_showing<'a>(
+    cx: &'a mut gpui::TestAppContext,
+    items: Vec<Item>,
+    displays: Vec<(&str, Box<jcode_sdk::api::MemoryDisplay>)>,
+) -> (gpui::Entity<Panel>, &'a mut gpui::VisualTestContext) {
     cx.update(crate::input::bind_keys);
     let (panel, vcx) = cx.add_window_view(|_, cx| {
         let mut panel = Panel::new(
@@ -280,6 +318,11 @@ fn panel_with(
             cx,
         );
         *panel.items = items;
+        panel.memory_displays.extend(
+            displays
+                .into_iter()
+                .map(|(id, display)| (id.to_owned(), display)),
+        );
         panel.stick_to_bottom = false;
         panel
     });
@@ -294,7 +337,14 @@ fn document_text(panel: &gpui::Entity<Panel>, vcx: &mut gpui::VisualTestContext)
         let rows = panel.transcript_render_rows();
         let mut cache = super::text_document::TranscriptTextDocument::default();
         cache
-            .sync(&panel.items, &rows, &panel.expanded_regions)
+            .sync_with_display(
+                &panel.items,
+                &rows,
+                &panel.expanded_regions,
+                &crate::config::display(),
+                &panel.codemode_summaries,
+                &panel.memory_displays,
+            )
             .unwrap_or_default()
             .into_iter()
             .map(|(_, text)| text.to_string())
@@ -305,9 +355,10 @@ fn document_text(panel: &gpui::Entity<Panel>, vcx: &mut gpui::VisualTestContext)
 
 #[gpui::test]
 fn a_memory_read_renders_its_own_labelled_row(cx: &mut gpui::TestAppContext) {
-    let (panel, vcx) = panel_with(
+    let (panel, vcx) = panel_showing(
         cx,
         vec![memory_call("call-recall", "recall", RECALL_OUTPUT)],
+        vec![("call-recall", recalled())],
     );
     vcx.debug_bounds("memory-recall-card")
         .expect("a memory read paints its own row");
@@ -323,7 +374,11 @@ fn a_memory_read_renders_its_own_labelled_row(cx: &mut gpui::TestAppContext) {
 
 #[gpui::test]
 fn a_memory_write_renders_its_own_labelled_row(cx: &mut gpui::TestAppContext) {
-    let (panel, vcx) = panel_with(cx, vec![memory_call("call-save", "remember", SAVE_OUTPUT)]);
+    let (panel, vcx) = panel_showing(
+        cx,
+        vec![memory_call("call-save", "remember", SAVE_OUTPUT)],
+        vec![("call-save", saved())],
+    );
     vcx.debug_bounds("memory-save-card")
         .expect("a memory write paints its own row");
     let text = document_text(&panel, vcx);
@@ -337,12 +392,13 @@ fn a_memory_write_renders_its_own_labelled_row(cx: &mut gpui::TestAppContext) {
 
 #[gpui::test]
 fn a_read_and_a_write_in_one_turn_are_two_rows(cx: &mut gpui::TestAppContext) {
-    let (panel, vcx) = panel_with(
+    let (panel, vcx) = panel_showing(
         cx,
         vec![
             memory_call("call-recall", "recall", RECALL_OUTPUT),
             memory_call("call-save", "remember", SAVE_OUTPUT),
         ],
+        vec![("call-recall", recalled()), ("call-save", saved())],
     );
     panel.read_with(vcx, |panel, _| {
         assert_eq!(panel.test_transcript_row_count(), 2, "two calls, two rows");
@@ -359,27 +415,33 @@ fn a_read_and_a_write_in_one_turn_are_two_rows(cx: &mut gpui::TestAppContext) {
 
 #[gpui::test]
 fn restored_memory_calls_paint_the_same_rows_as_live_events(cx: &mut gpui::TestAppContext) {
-    let message = |id: &str, input: serde_json::Value, output: &str| jcode_sdk::HistoryMessage {
-        ask: None,
-        attachments: Vec::new(),
-        timestamp_ms: None,
-        response_stats: None,
-        role: "tool".into(),
-        content: output.into(),
-        tool: Some(jcode_sdk::HistoryTool {
-            duration_ms: None,
-            codemode: None,
-            id: id.into(),
-            name: "memory".into(),
-            input,
+    let message =
+        |id: &str,
+         input: serde_json::Value,
+         output: &str,
+         memory: Box<jcode_sdk::api::MemoryDisplay>| jcode_sdk::HistoryMessage {
+            memory: Some(memory),
             ask: None,
-        }),
-    };
+            attachments: Vec::new(),
+            timestamp_ms: None,
+            response_stats: None,
+            role: "tool".into(),
+            content: output.into(),
+            tool: Some(jcode_sdk::HistoryTool {
+                duration_ms: None,
+                codemode: None,
+                id: id.into(),
+                name: "memory".into(),
+                input,
+                ask: None,
+            }),
+        };
     let messages = vec![
         message(
             "call-recall",
             serde_json::json!({"action": "recall", "query": "mold"}),
             RECALL_OUTPUT,
+            recalled(),
         ),
         message(
             "call-save",
@@ -389,6 +451,7 @@ fn restored_memory_calls_paint_the_same_rows_as_live_events(cx: &mut gpui::TestA
                 "content": SAVED_NOTE,
             }),
             SAVE_OUTPUT,
+            saved(),
         ),
     ];
     let (live, vcx) = panel_with(cx, Vec::new());
@@ -414,6 +477,7 @@ fn restored_memory_calls_paint_the_same_rows_as_live_events(cx: &mut gpui::TestA
             );
             panel.apply(
                 &ApiEvent::ToolDone {
+                    memory: message.memory.clone(),
                     session_id,
                     call_id: tool.id.clone(),
                     name: tool.name.clone(),
@@ -444,4 +508,129 @@ fn restored_memory_calls_paint_the_same_rows_as_live_events(cx: &mut gpui::TestA
     assert!(text.contains("Recalled 2 memories"), "{text}");
     assert!(text.contains("Saved"), "{text}");
     assert_eq!(text, live_text);
+}
+
+const MARKDOWN_NOTE: &str = "Release checklist:\n- run `justrust test`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy.";
+
+/// D1: a memory's text is Markdown, so the card draws it the way the
+/// transcript draws Markdown and copies what it shows.
+#[gpui::test]
+fn memory_text_renders_as_markdown_not_as_source(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = panel_showing(
+        cx,
+        vec![memory_call("call-save", "remember", SAVE_OUTPUT)],
+        vec![(
+            "call-save",
+            display(serde_json::json!({"action": "saved", "items": [
+                {"id": "mem_9", "category": "preference", "content": MARKDOWN_NOTE}
+            ]})),
+        )],
+    );
+    panel.update(vcx, |panel, cx| panel.toggle_line("call-save", cx));
+    vcx.run_until_parked();
+    let text = document_text(&panel, vcx);
+    for shown in [
+        "justrust test",
+        "the docs",
+        "cargo fmt --check",
+        "Never skip clippy.",
+    ] {
+        assert!(text.contains(shown), "{shown} missing from {text}");
+    }
+    for markup in ["`", "**", "](", "https://example.com", "```"] {
+        assert!(!text.contains(markup), "{markup} leaked into {text}");
+    }
+}
+
+/// D2: entries come from the structured result. A numbered list inside one
+/// memory stays one entry and the count is the number of memories.
+#[gpui::test]
+fn a_numbered_list_inside_one_memory_is_one_entry(cx: &mut gpui::TestAppContext) {
+    let output = "Recent memories:\n## Facts\n1. Deploy order:\n1. build\n2. test\n3. ship\n2. Сборка требует DEVELOPER_DIR\n\n## Preferences\n1. Terse replies";
+    let (panel, vcx) = panel_showing(
+        cx,
+        vec![memory_call("call-recall", "recall", output)],
+        vec![(
+            "call-recall",
+            display(serde_json::json!({"action": "recalled", "items": [
+                {"id": "mem_1", "category": "fact", "content": "Deploy order:\n1. build\n2. test\n3. ship"},
+                {"id": "mem_2", "category": "fact", "content": "Сборка требует DEVELOPER_DIR"},
+                {"id": "mem_3", "category": "preference", "content": "Terse replies"}
+            ]})),
+        )],
+    );
+    let text = document_text(&panel, vcx);
+    assert!(text.contains("Recalled 3 memories"), "{text}");
+    panel.update(vcx, |panel, cx| panel.toggle_line("call-recall", cx));
+    vcx.run_until_parked();
+    let text = document_text(&panel, vcx);
+    let build = text.find("build").expect("first memory's list");
+    let ship = text.find("ship").expect("first memory's list");
+    let second = text.find("Сборка").expect("second memory");
+    assert!(build < ship && ship < second, "{text}");
+}
+
+/// D3: every memory read is a card, including an empty one.
+#[gpui::test]
+fn search_list_and_an_empty_recall_are_cards(cx: &mut gpui::TestAppContext) {
+    let call = |id: &str, action: &str, output: &str| Item::Tool {
+        call_id: id.into(),
+        name: "memory".into(),
+        input: serde_json::json!({"action": action, "query": "Desktop"}).to_string(),
+        output: output.into(),
+        done: true,
+        error: None,
+        ask: None,
+    };
+    let (panel, vcx) = panel_showing(
+        cx,
+        vec![
+            call(
+                "search",
+                "search",
+                "Found 1 memories:\n\n- [fact] Desktop\n  id: mem_1\n\n",
+            ),
+            call(
+                "list",
+                "list",
+                "Memories (1):\n\n- [fact] Desktop\n  id: mem_1\n\n",
+            ),
+            call("empty", "recall", "No memories stored yet."),
+        ],
+        vec![
+            (
+                "search",
+                display(
+                    serde_json::json!({"action": "searched", "query": "Desktop", "items": [
+                    {"id": "mem_1", "category": "fact", "content": "Desktop"}]}),
+                ),
+            ),
+            (
+                "list",
+                display(serde_json::json!({"action": "listed", "items": [
+                    {"id": "mem_1", "category": "fact", "content": "Desktop"}]})),
+            ),
+            ("empty", display(serde_json::json!({"action": "recalled"}))),
+        ],
+    );
+    assert!(vcx.debug_bounds("memory-search-card").is_some());
+    assert!(vcx.debug_bounds("memory-list-card").is_some());
+    assert!(vcx.debug_bounds("memory-recall-card").is_some());
+    assert!(vcx.debug_bounds("tool-inline").is_none());
+    let text = document_text(&panel, vcx);
+    for label in ["Found 1 memory", "Listed 1 memory", "No memories recalled"] {
+        assert!(text.contains(label), "{label} missing from {text}");
+    }
+}
+
+/// A daemon that sends no entries keeps the ordinary tool row: its text is
+/// never split into guessed entries.
+#[gpui::test]
+fn a_memory_call_without_entries_stays_a_tool_row(cx: &mut gpui::TestAppContext) {
+    let (_panel, vcx) = panel_with(
+        cx,
+        vec![memory_call("call-recall", "recall", RECALL_OUTPUT)],
+    );
+    assert!(vcx.debug_bounds("memory-recall-card").is_none());
+    assert!(vcx.debug_bounds("tool-inline").is_some());
 }

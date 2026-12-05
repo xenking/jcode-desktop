@@ -1,0 +1,21 @@
+[
+ {"role":"user","content":"Check how the build is linked and my reply preferences, then write them down.","timestamp_ms":1796482000000},
+ {"role":"memory","content":"auto-recalled 2 memories\n\n# Memory\n\n## Facts\n1. Deploy order:\n1. build\n2. test\n3. ship\n\n## Preferences\n1. Keep release notes concise.","timestamp_ms":1796482000000,
+  "memory":{"action":"auto_recalled","items":[
+   {"id":"mem_1","category":"fact","content":"Deploy order:\n1. build\n2. test\n3. ship","updated_at":"2026-12-05T13:41:09.105246Z"},
+   {"id":"mem_2","category":"preference","content":"Keep release notes concise.","updated_at":"2026-12-05T13:41:09.105246Z"}]}},
+ {"role":"tool","content":"Found 2 relevant memories for 'build':\n\n- [fact] Links with `mold` [build, rust]\n  id: mem_3 (relevance: 92%)\n\n- [preference] terse replies\n  id: mem_4 (relevance: 78%)\n\n","timestamp_ms":1796482000000,
+  "tool":{"id":"memory-recall-fixture","name":"memory","input":{"action":"recall","query":"build","intent":"Recall build memories"},"duration_ms":40},
+  "memory":{"action":"recalled","query":"build","items":[
+   {"id":"mem_3","category":"fact","content":"Links with `mold`","tags":["build","rust"],"relevance":92},
+   {"id":"mem_4","category":"preference","content":"terse replies","relevance":78}]}},
+ {"role":"tool","content":"Remembered preference (project): \"Release checklist:\n- run `justrust test`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy.\" [id: mem_9]","timestamp_ms":1796482000000,
+  "tool":{"id":"memory-save-fixture","name":"memory","input":{"action":"remember","category":"preference","content":"Release checklist:\n- run `justrust test`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy.","intent":"Remember the release checklist"},"duration_ms":12},
+  "memory":{"action":"saved","items":[{"id":"mem_9","category":"preference","content":"Release checklist:\n- run `justrust test`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy.","scope":"project"}]}},
+ {"role":"tool","content":"Found 1 memories:\n\n- [fact] Links with `mold`\n  id: mem_3\n\n","timestamp_ms":1796482000000,
+  "tool":{"id":"memory-search-fixture","name":"memory","input":{"action":"search","query":"mold","intent":"Search memories"},"duration_ms":5},
+  "memory":{"action":"searched","query":"mold","items":[{"id":"mem_3","category":"fact","content":"Links with `mold`","tags":["build","rust"]}]}},
+ {"role":"tool","content":"No memories stored yet.","timestamp_ms":1796482000000,
+  "tool":{"id":"memory-empty-fixture","name":"memory","input":{"action":"recall","intent":"Recall recent memories"},"duration_ms":3},
+  "memory":{"action":"recalled"}}
+]

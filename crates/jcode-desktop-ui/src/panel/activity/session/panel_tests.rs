@@ -439,6 +439,7 @@ fn a_few_tall_restored_messages_keep_their_measured_scroll(cx: &mut gpui::TestAp
         panel.load_history(
             vec![
                 jcode_sdk::HistoryMessage {
+                    memory: None,
                     attachments: Vec::new(),
                     response_stats: None,
                     timestamp_ms: None,
@@ -451,6 +452,7 @@ fn a_few_tall_restored_messages_keep_their_measured_scroll(cx: &mut gpui::TestAp
                     ask: None,
                 },
                 jcode_sdk::HistoryMessage {
+                    memory: None,
                     attachments: Vec::new(),
                     response_stats: None,
                     timestamp_ms: None,
@@ -500,6 +502,7 @@ fn short_restored_history_discards_stale_offscreen_scroll(cx: &mut gpui::TestApp
         panel.load_history(
             vec![
                 jcode_sdk::HistoryMessage {
+                    memory: None,
                     attachments: Vec::new(),
                     response_stats: None,
                     timestamp_ms: None,
@@ -509,6 +512,7 @@ fn short_restored_history_discards_stale_offscreen_scroll(cx: &mut gpui::TestApp
                     ask: None,
                 },
                 jcode_sdk::HistoryMessage {
+                    memory: None,
                     attachments: Vec::new(),
                     response_stats: None,
                     timestamp_ms: None,
@@ -630,6 +634,7 @@ fn restored_alternating_history_still_overflows_and_scrolls(cx: &mut gpui::TestA
     panel.update(vcx, |panel, cx| {
         let history = (0..80)
             .map(|index| jcode_sdk::HistoryMessage {
+                memory: None,
                 attachments: Vec::new(),
                 response_stats: None,
                 timestamp_ms: None,

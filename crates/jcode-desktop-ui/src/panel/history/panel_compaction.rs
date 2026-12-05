@@ -61,10 +61,16 @@ impl CompactionRow {
         }
     }
 
-    pub(super) fn auto_recalled(content: impl Into<String>) -> Self {
-        Self {
-            content: content.into(),
-            state: CompactionState::Collapsed,
+    pub(super) fn auto_recalled(
+        content: impl Into<String>,
+        display: Option<Box<jcode_sdk::api::MemoryDisplay>>,
+    ) -> MemoryRow {
+        MemoryRow {
+            row: Self {
+                content: content.into(),
+                state: CompactionState::Collapsed,
+            },
+            display,
         }
     }
 
@@ -105,6 +111,17 @@ impl CompactionRow {
         self.state = next;
         true
     }
+}
+
+/// One automatic memory injection: its stored row and, from daemons that
+/// record them, the injected entries. A snapshot written before entries were
+/// kept restores with none.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MemoryRow {
+    #[serde(flatten)]
+    pub row: CompactionRow,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<Box<jcode_sdk::api::MemoryDisplay>>,
 }
 
 #[cfg(test)]

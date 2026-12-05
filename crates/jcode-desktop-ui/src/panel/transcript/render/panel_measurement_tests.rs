@@ -294,6 +294,7 @@ fn tools_selection_and_recovery_still_invalidate_existing_rows(cx: &mut gpui::Te
     panel.update(vcx, |panel, cx| {
         panel.apply(
             &ApiEvent::ToolDone {
+                memory: None,
                 session_id: panel.session_id.clone(),
                 call_id: "test-tool".into(),
                 name: "bash".into(),
