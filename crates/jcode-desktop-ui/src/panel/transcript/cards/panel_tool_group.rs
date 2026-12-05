@@ -122,7 +122,7 @@ mod tests {
                     history(serde_json::json!([
                         {"role": "tool", "content": "solo", "tool": {"id": "solo", "name": "bash",
                             "input": {"intent": "Print solo", "command": "echo solo"}}},
-                        wrapper("group", "Plan, run and read", serde_json::json!([
+                        wrapper("group", "Plan, run and read the notes, then compare every frame of the narrow window", serde_json::json!([
                             {"tool": "todo", "status": "success", "duration_ms": 3, "intent": "Add a task"},
                             {"tool": "bash", "status": "success", "duration_ms": 4, "intent": "Write notes"},
                             {"tool": "read", "status": "success", "duration_ms": 2, "intent": "Read notes"}
@@ -136,8 +136,19 @@ mod tests {
             let row = vcx.debug_bounds("tool-header").expect("single call row");
             let group = vcx.debug_bounds("tool-group-header").expect("group row");
             assert_eq!(group.size.height, row.size.height, "{width}");
+            // The count stays whole beside the intent, also when it truncates.
+            let count = vcx.debug_bounds("tool-group-count").expect("count");
+            assert!(
+                count.size.width > gpui::px(0.) && count.right() <= group.right(),
+                "{width}"
+            );
             let text = text(&panel, vcx);
-            assert!(text.contains("Plan, run and read · 3 calls"), "{text}");
+            assert!(
+                text.contains(
+                    "Plan, run and read the notes, then compare every frame of the narrow window · 3 calls"
+                ),
+                "{text}"
+            );
         }
     }
 
@@ -452,16 +463,21 @@ pub(super) fn is_batch(name: &str) -> bool {
     name.trim_start_matches("functions.") == "batch"
 }
 
-/// A wrapper call's title: its own intent, as the plain row showed it, then
+/// A wrapper call's title, its own intent as the plain row showed it, and
 /// how many calls it made.
-pub(super) fn wrapper_label(name: &str, input: &str, summary: &CodemodeSummary) -> String {
+fn wrapper_title(name: &str, input: &str, summary: &CodemodeSummary) -> (String, String) {
     let count = summary.calls.len().saturating_add(summary.calls_omitted);
     let noun = if count == 1 { "call" } else { "calls" };
-    let title = super::tool_row_summary(name, input);
-    if title.is_empty() {
-        format!("{count} {noun}")
-    } else {
-        format!("{title} · {count} {noun}")
+    (
+        super::tool_row_summary(name, input),
+        format!("{count} {noun}"),
+    )
+}
+
+pub(super) fn wrapper_label(name: &str, input: &str, summary: &CodemodeSummary) -> String {
+    match wrapper_title(name, input, summary) {
+        (title, count) if title.is_empty() => count,
+        (title, count) => format!("{title} · {count}"),
     }
 }
 
@@ -537,15 +553,22 @@ impl Panel {
                 .and_then(|(start, finish)| start.or(*finish)),
         };
         let expanded = self.expanded_regions.contains(call_id);
-        let label = if display.screenshot_mode {
-            wrapper_label(normalized, "", summary)
+        let (title, count) = wrapper_title(
+            normalized,
+            if display.screenshot_mode { "" } else { input },
+            summary,
+        );
+        // A narrow window truncates the intent; the count stays beside it.
+        let (title, count) = if title.is_empty() {
+            (count, None)
         } else {
-            wrapper_label(normalized, input, summary)
+            (title, Some(format!("· {count}")))
         };
         let header = self.tool_group_header(
             normalized,
             call_id.clone(),
-            label,
+            title,
+            count,
             &aggregate,
             expanded,
             display.screenshot_mode,
@@ -634,6 +657,7 @@ impl Panel {
             name,
             key,
             label,
+            None,
             &aggregate,
             expanded,
             display.screenshot_mode,
@@ -665,6 +689,7 @@ impl Panel {
         name: &str,
         key: String,
         label: String,
+        count: Option<String>,
         aggregate: &Aggregate,
         expanded: bool,
         screenshot_mode: bool,
@@ -721,13 +746,21 @@ impl Panel {
             .child(
                 div()
                     .debug_selector(|| "tool-summary".into())
-                    .flex_1()
                     .min_w_0()
                     .truncate()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.TOOL_TEXT)
                     .child(label),
-            );
+            )
+            .children(count.map(|count| {
+                div()
+                    .debug_selector(|| "tool-group-count".into())
+                    .flex_none()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.TOOL_TEXT)
+                    .child(count)
+            }))
+            .child(div().flex_1());
         if aggregate.failed > 0 {
             header = header.child(
                 div()
