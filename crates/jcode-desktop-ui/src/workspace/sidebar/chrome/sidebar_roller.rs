@@ -351,8 +351,8 @@ impl Workspace {
                         ),
                     ))
                     .child(self.render_sidebar_search_icon(cx))
-                    .child(waiting_button)
                     .child(trigger)
+                    .child(waiting_button)
                     .child(toggle),
             )
             .when(self.sidebar_roller.expanded, |el| {
