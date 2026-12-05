@@ -409,14 +409,17 @@ fn reconnect_settles_a_buffered_reply_before_the_next_turn(cx: &mut gpui::TestAp
 fn reconnect_restores_missed_turns_before_a_wake_seen_live(cx: &mut gpui::TestAppContext) {
     let mut user = history(&[("user", "A")]).remove(0);
     user.timestamp_ms = Some(1_000);
-    for boundary in [user, wake("A", 1_000)] {
-        assert_missed_turn_before_live_wake(cx, boundary);
+    for live_a in [true, false] {
+        for boundary in [user.clone(), wake("A", 1_000)] {
+            assert_missed_turn_before_live_wake(cx, boundary, live_a);
+        }
     }
 }
 
 fn assert_missed_turn_before_live_wake(
     cx: &mut gpui::TestAppContext,
     missed: jcode_sdk::HistoryMessage,
+    live_a: bool,
 ) {
     let (panel, vcx) = setup(cx);
     panel.update(vcx, |panel, cx| {
@@ -426,6 +429,23 @@ fn assert_missed_turn_before_live_wake(
             Item::Assistant("answer".into()),
         ];
         panel.connection_lost("stream closed", cx);
+        if live_a {
+            panel.apply(
+                &ApiEvent::TextDelta {
+                    session_id: "reload-test".into(),
+                    message_id: Some("reply-a".into()),
+                    text: "A reply".into(),
+                },
+                cx,
+            );
+            panel.apply(
+                &ApiEvent::TextDone {
+                    session_id: "reload-test".into(),
+                    message_id: Some("reply-a".into()),
+                },
+                cx,
+            );
+        }
         let live_wake = wake("B", 2_000);
         panel.apply(
             &ApiEvent::SoftInterruptInjected {

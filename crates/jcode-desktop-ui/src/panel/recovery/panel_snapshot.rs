@@ -243,31 +243,48 @@ impl Panel {
         let mut turn = 0;
         let mut added = 0;
         let mut whole_turn_missing = false;
-        let mut after_anchor = 0;
+        let mut after_boundary = 0;
         for (index, boundary) in boundaries {
-            let before = if let Some((_, position)) = anchors.front() {
-                position + added
-            } else {
-                self.reconnect_live_row(after_anchor)
-                    .unwrap_or(self.items.len())
-            };
+            let existing = anchors.front().is_some_and(|(seen, _)| *seen == index);
+            let limit = anchors
+                .front()
+                .map_or(self.items.len(), |(_, position)| position + added);
             let old_len = self.items.len();
             let span = &messages[turn..index];
+            let before = if existing {
+                limit
+            } else {
+                self.reconnect_live_row(after_boundary)
+                    .filter(|&row| row < limit)
+                    .filter(|&row| {
+                        !self.items[row].assistant_text().is_some_and(|text| {
+                            span.iter().any(|message| {
+                                message.role == "assistant" && message.content.starts_with(text)
+                            })
+                        })
+                    })
+                    .unwrap_or(limit)
+            };
             let insertion = if whole_turn_missing {
                 let (items, times) = history_items::build(span.to_vec(), vec![]);
-                let end = before + items.len();
-                for (position, item) in (before..end).zip(items) {
-                    self.insert_transcript_item(position, item);
+                let mut cursor = before;
+                for (index, item) in items.into_iter().enumerate().rev() {
+                    if let Some(row) = self.merge_reconnect_assistant(after_boundary..cursor, &item)
+                    {
+                        cursor = row;
+                    } else {
+                        self.insert_transcript_item(cursor, item);
+                        if let Some(&at) = times.get(&index) {
+                            self.user_times.insert(cursor, at);
+                        }
+                    }
                 }
-                self.user_times
-                    .extend(times.into_iter().map(|(index, at)| (before + index, at)));
-                end
+                before + self.items.len() - old_len
             } else {
                 self.recover_settled_history_assistant(last_reply(span), before)
             };
-            if anchors.front().is_some_and(|(seen, _)| *seen == index) {
+            if existing {
                 anchors.pop_front();
-                after_anchor = insertion + 1;
                 whole_turn_missing = false;
             } else {
                 let timestamp = messages[index]
@@ -279,6 +296,7 @@ impl Panel {
                 }
                 whole_turn_missing = true;
             }
+            after_boundary = insertion + 1;
             added += self.items.len() - old_len;
             turn = index + 1;
         }

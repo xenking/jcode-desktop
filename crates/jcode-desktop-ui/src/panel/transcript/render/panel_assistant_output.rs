@@ -82,6 +82,33 @@ impl Panel {
             .map(|offset| after + offset)
     }
 
+    pub(super) fn merge_reconnect_assistant(
+        &mut self,
+        range: std::ops::Range<usize>,
+        stored: &Item,
+    ) -> Option<usize> {
+        let response = stored.assistant_text()?;
+        let reconnect = self.disconnected_output.as_ref()?;
+        let row = range.rev().find(|&index| {
+            matches!(&self.items[index], Item::AssistantOutput { stream_id: Some(id), text, .. }
+                if reconnect.live_streams.contains(id) && !text.is_empty() && response.starts_with(text.as_str()))
+        })?;
+        if let Item::AssistantOutput { text, phase, .. } = &mut self.items[row] {
+            response.clone_into(text);
+            if matches!(
+                stored,
+                Item::AssistantOutput {
+                    phase: AssistantOutputPhase::Final,
+                    ..
+                }
+            ) {
+                *phase = AssistantOutputPhase::Final;
+            }
+        }
+        self.transcript_measurements.invalidate();
+        Some(row)
+    }
+
     pub(super) fn assistant_output_item(&self, text: String) -> Item {
         match &self.live_assistant_output {
             Some(output) => Item::AssistantOutput {
