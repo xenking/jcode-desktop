@@ -315,6 +315,7 @@ impl Panel {
                     this.routing_popover = None;
                     this.swarm_list_open = true;
                     this.swarm_finished_open = false;
+                    this.background_jobs.finished_open = false;
                     this.swarm_list_scroll
                         .set_offset(gpui::point(px(0.), px(0.)));
                     window.focus(&this.swarm_list_focus, cx);
@@ -355,7 +356,13 @@ impl Panel {
             return None;
         }
         let theme = Theme::global();
-        let jobs = self.background_jobs.tasks.clone();
+        let (running_jobs, finished_jobs) = self.background_jobs.sections();
+        let running_jobs = running_jobs.to_vec();
+        let finished_count_jobs = finished_jobs.len();
+        let finished_jobs = self
+            .background_jobs
+            .finished_open
+            .then(|| finished_jobs.to_vec());
         let owner = cx.weak_entity();
         let focus = self.swarm_list_focus.clone();
         let key_focus = focus.clone();
@@ -562,41 +569,71 @@ impl Panel {
             row_focus.extend_from_slice(&self.swarm_picker_rows[primary_count..]);
             rows.extend(worker_rows);
         }
-        if !jobs.is_empty() {
+        if !running_jobs.is_empty() {
             rows.push(
                 work_section(
                     "Background tasks",
-                    format!("Background tasks · {}", jobs.len()),
+                    format!("Background tasks · {}", running_jobs.len()),
                     !rows.is_empty(),
                 )
                 .into_any_element(),
             );
         }
-        for (index, job) in jobs.iter().enumerate() {
+        for (index, job) in running_jobs.iter().enumerate() {
+            scroll_indices.push(rows.len());
+            let (entry, focus) = self.render_background_job_entry(index, rows.len(), job, cx);
+            rows.push(entry);
+            row_focus.push(focus);
+        }
+        if finished_count_jobs > 0 {
+            let arrow = if self.background_jobs.finished_open {
+                '▾'
+            } else {
+                '▸'
+            };
             let focus = self
                 .background_jobs
-                .row_focus
-                .entry(job.task_id.clone())
-                .or_insert_with(|| cx.focus_handle())
+                .finished_focus
+                .get_or_insert_with(|| cx.focus_handle())
                 .clone();
             scroll_indices.push(rows.len());
-            let row = self.render_background_job_row(index, job, &focus, cx);
+            row_focus.push(focus.clone());
             rows.push(
-                if let Some(detail) = self.render_background_job_detail(job, cx) {
-                    if std::mem::take(&mut self.background_jobs.reveal_selected) {
-                        self.swarm_list_scroll.scroll_to_item(rows.len());
-                    }
-                    div()
-                        .flex_none()
-                        .min_w_0()
-                        .child(row)
-                        .child(detail)
-                        .into_any_element()
-                } else {
-                    row
-                },
+                crate::keyboard::tracked_button(
+                    work_section(
+                        "Finished tasks",
+                        format!("{arrow} Finished tasks · {finished_count_jobs}"),
+                        !rows.is_empty(),
+                    )
+                    .id("finished-tasks-toggle"),
+                    &focus,
+                )
+                .cursor_pointer()
+                .rounded_full()
+                .hover(|el| el.bg(theme.USER_BG))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.toggle_finished_background_jobs(cx);
+                }))
+                .children(crate::fixture_control_targets::marker(
+                    || "finished-tasks".into(),
+                    || Some(self.session_id.clone()),
+                ))
+                .into_any_element(),
             );
-            row_focus.push(focus);
+            if let Some(finished) = finished_jobs {
+                for (index, job) in finished.into_iter().enumerate() {
+                    scroll_indices.push(rows.len());
+                    let (entry, focus) = self.render_background_job_entry(
+                        running_jobs.len() + index,
+                        rows.len(),
+                        &job,
+                        cx,
+                    );
+                    rows.push(entry);
+                    row_focus.push(focus);
+                }
+            }
         }
         let scroll = self.swarm_list_scroll.clone();
         let limit = popup::scroll_height(window.viewport_size().height, false);
@@ -1230,6 +1267,10 @@ mod tests {
         vcx.run_until_parked();
         let pill = vcx.debug_bounds("composer-workers").unwrap();
         vcx.simulate_click(pill.center(), Default::default());
+        vcx.run_until_parked();
+        let history = vcx.debug_bounds("work-section-Finished tasks").unwrap();
+        assert!(vcx.debug_bounds("background-job-row-1").is_none());
+        vcx.simulate_click(history.center(), Default::default());
         for width in [1100., 430.] {
             vcx.simulate_window_resize(window, gpui::size(px(width), px(700.)));
             vcx.run_until_parked();

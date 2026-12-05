@@ -9,9 +9,11 @@ use jcode_sdk::api::{
 #[derive(Default)]
 pub(super) struct BackgroundJobs {
     pub tasks: Vec<Job>,
-    pub row_focus: HashMap<String, FocusHandle>,
+    pub finished_open: bool,
+    pub finished_focus: Option<FocusHandle>,
+    row_focus: HashMap<String, FocusHandle>,
     selected: Option<String>,
-    pub reveal_selected: bool,
+    reveal_selected: bool,
     output: Option<BackgroundTaskOutput>,
     scroll: gpui::ScrollHandle,
     started: HashMap<String, Instant>,
@@ -35,9 +37,11 @@ impl BackgroundJobs {
 
     pub fn active(&self) -> usize {
         self.tasks
-            .iter()
-            .filter(|job| job.status == Status::Running)
-            .count()
+            .partition_point(|job| job.status == Status::Running)
+    }
+
+    pub fn sections(&self) -> (&[Job], &[Job]) {
+        self.tasks.split_at(self.active())
     }
 }
 
@@ -127,6 +131,10 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         let state = &mut self.background_jobs;
+        let watching_live = state
+            .selected
+            .as_ref()
+            .is_some_and(|id| state.started.contains_key(id));
         state.tasks.clone_from(&snapshot.tasks);
         // Keep running jobs reachable when there is a long history of completed tasks.
         state.tasks.sort_by_key(|job| job.status != Status::Running);
@@ -171,12 +179,15 @@ impl Panel {
             state.output = Some(output.clone());
             state.scroll.scroll_to_bottom();
         }
-        if state
-            .selected
-            .as_ref()
-            .is_some_and(|id| !state.tasks.iter().any(|job| &job.task_id == id))
-        {
-            self.select_background_job(None, cx);
+        if let Some(id) = &state.selected {
+            match state.tasks.iter().find(|job| &job.task_id == id) {
+                None => self.select_background_job(None, cx),
+                Some(job) if watching_live && job.status != Status::Running => {
+                    state.finished_open = true;
+                    state.reveal_selected = true;
+                }
+                _ => {}
+            }
         }
         if self.background_jobs.tasks.is_empty() && self.swarm_workers.is_empty() {
             self.swarm_list_open = false;
@@ -210,7 +221,51 @@ impl Panel {
         }
     }
 
-    pub(super) fn render_background_job_row(
+    pub(super) fn toggle_finished_background_jobs(&mut self, cx: &mut Context<Self>) {
+        let jobs = &mut self.background_jobs;
+        jobs.finished_open = !jobs.finished_open;
+        if !jobs.finished_open
+            && jobs
+                .selected
+                .as_ref()
+                .is_some_and(|id| jobs.sections().1.iter().any(|job| &job.task_id == id))
+        {
+            self.select_background_job(None, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn render_background_job_entry(
+        &mut self,
+        index: usize,
+        scroll_index: usize,
+        job: &Job,
+        cx: &mut Context<Self>,
+    ) -> (gpui::AnyElement, FocusHandle) {
+        let focus = self
+            .background_jobs
+            .row_focus
+            .entry(job.task_id.clone())
+            .or_insert_with(|| cx.focus_handle())
+            .clone();
+        let row = self.render_background_job_row(index, job, &focus, cx);
+        let entry = if let Some(detail) = self.render_background_job_detail(job, cx) {
+            if std::mem::take(&mut self.background_jobs.reveal_selected) {
+                self.swarm_list_scroll.scroll_to_item(scroll_index);
+            }
+            div()
+                .flex_none()
+                .min_w_0()
+                .child(row)
+                .child(detail)
+                .into_any_element()
+        } else {
+            row
+        };
+        (entry, focus)
+    }
+
+    fn render_background_job_row(
         &mut self,
         index: usize,
         job: &Job,
@@ -346,7 +401,7 @@ impl Panel {
         .into_any_element()
     }
 
-    pub(super) fn render_background_job_detail(
+    fn render_background_job_detail(
         &self,
         job: &Job,
         cx: &mut Context<Self>,

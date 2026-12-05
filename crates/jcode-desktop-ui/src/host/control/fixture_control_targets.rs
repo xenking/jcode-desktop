@@ -164,7 +164,7 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || selector.starts_with("work-row:")
         || selector.starts_with("build-row:")
         || (selector.starts_with("openrig-chat:") && selector.ends_with(":open"))
-        || selector == "finished-workers"
+        || matches!(selector, "finished-workers" | "finished-tasks")
         || selector == "hover:panel-cache"
         || selector == "panel-model-pending"
         // The composer's model chip: the only way to open the picker on a live session.
