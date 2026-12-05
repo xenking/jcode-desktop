@@ -786,6 +786,7 @@ impl Workspace {
         }));
         settings
             .child(self.render_account_settings(cx))
+            .child(self.render_account_status_setting(cx))
             .child(self.render_account_email_setting(cx))
             .child(self.render_sound_settings(cx))
             .child(self.render_voice_settings(cx))

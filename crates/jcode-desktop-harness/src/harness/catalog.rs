@@ -94,13 +94,11 @@ impl PersistedSession {
         })
     }
 
-    /// The coordinator that owns this session. A transcript fork also has a
-    /// `parent_id`, but only daemon-spawned workers are `is_debug`, and only
-    /// swarm ownership may nest a session under another in the sidebar.
+    /// An ordinary transcript fork has a parent id but no worker provenance.
     fn swarm_parent(&self) -> Option<String> {
-        self.parent_id
-            .clone()
-            .filter(|parent| self.is_debug && !self.hidden && !parent.trim().is_empty())
+        self.parent_id.clone().filter(|parent| {
+            (self.is_swarm_worker || self.is_debug) && !self.hidden && !parent.trim().is_empty()
+        })
     }
 
     fn is_private_side_question(&self) -> bool {
@@ -670,6 +668,7 @@ pub fn merge_persisted_sessions(
             }
         }
         sessions.reverse();
+        include_local_swarm_ancestors(home, &mut sessions, &visibility, &archived);
         return sessions;
     }
 
@@ -719,55 +718,12 @@ pub fn merge_persisted_sessions(
         if !known.insert(id.clone()) {
             continue;
         }
-        let transcript_bytes = std::fs::metadata(&path).ok().map(|metadata| metadata.len());
-        let Some(record) = read_persisted_session(&path, transcript_bytes.unwrap_or_default())
-        else {
-            continue;
-        };
-        if !visibility.contains_key(&id) && record.is_private_side_question() {
-            continue;
+        if let Some(session) = read_catalog_session(home, id, &path, recency, &visibility) {
+            disk_sessions.push(session);
         }
-        let status = record.lifecycle_status();
-        let parent_session_id = record.swarm_parent();
-        let todo_title = persisted_todo_title(home, &id);
-        let agent_label = parent_session_id.as_ref().and(todo_title.clone());
-        let context = record.catalog_context();
-        let save_label = record
-            .saved
-            .then_some(record.save_label)
-            .flatten()
-            .filter(|label| !label.trim().is_empty());
-        let title = record
-            .custom_title
-            .filter(|title| !title.trim().is_empty())
-            .or_else(|| save_label.clone())
-            .or(todo_title)
-            .or_else(|| record.title.filter(|title| !title.trim().is_empty()));
-        disk_sessions.push((
-            recency,
-            SessionInfo {
-                user_connected: false,
-                session_id: id,
-                working_dir: record.working_dir,
-                title,
-                status,
-                transcript_bytes,
-                saved: record.saved,
-                updated_at_ms: i64::try_from(recency).ok(),
-                last_active_at_ms: None,
-                archived: false,
-                archived_at_ms: None,
-                save_label,
-                parent_session_id,
-                agent_label,
-                swarm_status: None,
-                spawn_grant: None,
-                edit_stats: None,
-                context,
-            },
-        ));
     }
-    sessions.extend(disk_sessions.into_iter().map(|(_, session)| session));
+    sessions.extend(disk_sessions);
+    include_local_swarm_ancestors(home, &mut sessions, &visibility, &archived);
     for session in &mut sessions {
         if session
             .title
@@ -784,6 +740,99 @@ pub fn merge_persisted_sessions(
             .unwrap_or_else(|| session_recency_ms(&session.session_id).unwrap_or_default())
     });
     sessions
+}
+
+fn read_catalog_session(
+    home: &Path,
+    id: String,
+    path: &Path,
+    recency: u128,
+    visibility: &HashMap<String, bool>,
+) -> Option<SessionInfo> {
+    let transcript_bytes = std::fs::metadata(path).ok().map(|metadata| metadata.len());
+    let record = read_persisted_session(path, transcript_bytes.unwrap_or_default())?;
+    if visibility.get(&id) == Some(&true)
+        || (!visibility.contains_key(&id) && record.is_private_side_question())
+    {
+        return None;
+    }
+    let status = record.lifecycle_status();
+    let parent_session_id = record.swarm_parent();
+    let todo_title = persisted_todo_title(home, &id);
+    let agent_label = parent_session_id.as_ref().and(todo_title.clone());
+    let context = record.catalog_context();
+    let save_label = record
+        .saved
+        .then_some(record.save_label)
+        .flatten()
+        .filter(|label| !label.trim().is_empty());
+    let title = record
+        .custom_title
+        .filter(|title| !title.trim().is_empty())
+        .or_else(|| save_label.clone())
+        .or(todo_title)
+        .or_else(|| record.title.filter(|title| !title.trim().is_empty()));
+    Some(SessionInfo {
+        user_connected: false,
+        session_id: id,
+        working_dir: record.working_dir,
+        title,
+        status,
+        transcript_bytes,
+        saved: record.saved,
+        updated_at_ms: i64::try_from(recency).ok(),
+        last_active_at_ms: None,
+        archived: false,
+        archived_at_ms: None,
+        save_label,
+        parent_session_id,
+        agent_label,
+        swarm_status: None,
+        spawn_grant: None,
+        edit_stats: None,
+        context,
+    })
+}
+
+/// Restore the unlisted spawners of listed workers. An archived spawner stays
+/// out, so its worker shows at the top level, as the bridge reports it.
+fn include_local_swarm_ancestors(
+    home: &Path,
+    sessions: &mut Vec<SessionInfo>,
+    visibility: &HashMap<String, bool>,
+    archived: &HashSet<String>,
+) {
+    let mut known: HashSet<_> = sessions
+        .iter()
+        .map(|session| session.session_id.clone())
+        .collect();
+    let mut index = 0;
+    while let Some(session) = sessions.get(index) {
+        index += 1;
+        let Some(parent) = session.parent_session_id.as_deref().filter(|id| {
+            !id.is_empty()
+                && id.len() <= 128
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        }) else {
+            continue;
+        };
+        if !known.insert(parent.to_owned()) || archived.contains(parent) {
+            continue;
+        }
+        let path = home.join("sessions").join(format!("{parent}.json"));
+        let recency = std::fs::metadata(&path)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |duration| duration.as_millis());
+        if let Some(parent) =
+            read_catalog_session(home, parent.to_owned(), &path, recency, visibility)
+        {
+            sessions.push(parent);
+        }
+    }
 }
 
 #[cfg(test)]

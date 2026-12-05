@@ -1909,12 +1909,7 @@ impl Panel {
         let (bounds, automatic) = self.ask_height(window);
         // A cap, never a height: the card is as tall as its content up to it, so a
         // remembered drag taller than the content leaves no blank area.
-        let height = self
-            .ask_resize
-            .requested_height()
-            .map_or(automatic, |dragged| {
-                dragged.clamp(*bounds.start(), *bounds.end())
-            });
+        let height = self.ask_resize.content_cap(automatic, &bounds);
         let measured = Rc::new(Cell::new(height));
         let drag_height = measured.clone();
         let mut body = super::ask_frame::frame("ask-card")

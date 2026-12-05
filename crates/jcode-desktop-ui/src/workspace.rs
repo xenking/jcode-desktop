@@ -371,6 +371,8 @@ mod version;
 mod sidebar_cache;
 #[path = "workspace/sidebar/chrome/sidebar_roller.rs"]
 mod sidebar_roller;
+#[path = "workspace/sidebar/chrome/sidebar_row_metadata.rs"]
+mod sidebar_row_metadata;
 #[path = "workspace/sidebar/chrome/sidebar_search_button.rs"]
 mod sidebar_search_button;
 
@@ -659,6 +661,7 @@ pub struct Workspace {
     compact_sidebar_open: bool,
     compact_sidebar_motion: responsive::VisibilityMotion,
     sidebar_hover_open: bool,
+    sidebar_row_fit: sidebar_row_metadata::FitCache,
     sidebar_hover_motion: responsive::VisibilityMotion,
     last_canvas_width: Option<f32>,
     // Temporarily hidden. Keep the renderer available for re-enabling later.
@@ -668,6 +671,7 @@ pub struct Workspace {
     sidebar_view: SidebarView,
     session_catalog: sidebar_session_catalog::Preferences,
     sidebar_grouping: crate::config::SidebarGrouping,
+    sidebar_waiting_on_me: bool,
     worktrees: sidebar_worktrees::State,
     /// User-created collections of sessions (issue #7).
     collections: sidebar_collections::State,
@@ -1046,6 +1050,11 @@ impl Render for Workspace {
             sidebar_width
         };
         let hover_sliding = layout_sidebar_width != sidebar_width;
+        let sidebar_top = if cfg!(target_os = "macos") {
+            STRIP_PADDING_TOP + FOLDER_CONTENT_INSET
+        } else {
+            0.0
+        };
         let canvas_w = (f32::from(viewport.width)
             - layout_sidebar_width
             - connector_width
@@ -1374,18 +1383,15 @@ impl Render for Workspace {
                     .when(hover_sliding, |root| root.overflow_hidden())
                     .on_mouse_move(cx.listener(Self::handle_sidebar_hover_mouse_move))
                     .when(self.show_sidebar && !compact, |root| {
-                        root.child(if cfg!(target_os = "macos") {
+                        root.child(
                             div()
                                 .h_full()
                                 .flex_none()
                                 .flex()
                                 .flex_col()
-                                .pt(px(STRIP_PADDING_TOP + FOLDER_CONTENT_INSET))
-                                .child(sidebar_chrome.clone())
-                                .into_any_element()
-                        } else {
-                            sidebar_chrome.clone().into_any_element()
-                        })
+                                .pt(px(sidebar_top))
+                                .child(sidebar_chrome.clone()),
+                        )
                     })
                     .when(
                         !self.show_sidebar && !compact && self.sidebar_hover_open,
@@ -1405,7 +1411,7 @@ impl Render for Workspace {
                                     .child(
                                         div()
                                             .absolute()
-                                            .top_0()
+                                            .top(px(sidebar_top))
                                             .bottom_0()
                                             .left(px(visible_w - full_w))
                                             .w(px(full_w))

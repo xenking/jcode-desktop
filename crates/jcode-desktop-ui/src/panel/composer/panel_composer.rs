@@ -196,12 +196,22 @@ impl Panel {
                                     .flex_none()
                                     .flex()
                                     .child(icon.render(BAR_ICON, theme.composer_secondary()))
+                                    .when(index == 0, |el| {
+                                        el.relative().children(
+                                            crate::fixture_control_targets::marker(
+                                                || "panel-mode-first".into(),
+                                                || Some(self.session_id.clone()),
+                                            ),
+                                        )
+                                    })
                             });
                             crate::keyboard::popover_trigger(
                                 composer_pill("panel-mode"),
                                 &self.picker_triggers[PickerKind::Context as usize],
                             )
                             .relative()
+                            .role(gpui::Role::Button)
+                            .aria_label("Add context")
                             .children(crate::fixture_control_targets::marker(
                                 || "panel-mode".into(),
                                 || Some(self.session_id.clone()),
@@ -210,12 +220,14 @@ impl Panel {
                             .min_w(px(TAB_HEIGHT))
                             .max_w(relative(0.4))
                             .overflow_hidden()
-                            .child(
-                                div()
-                                    .debug_selector(|| "composer-context-plus".into())
-                                    .text_size(px(17.))
-                                    .child("+"),
-                            )
+                            .when(names.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .debug_selector(|| "composer-context-plus".into())
+                                        .text_size(px(17.))
+                                        .child("+"),
+                                )
+                            })
                             .children(icons)
                             .tooltip(move |_, cx| cx.new(|_| EffortTooltip(hover.clone())).into())
                             .on_click(cx.listener(
