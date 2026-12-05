@@ -100,7 +100,13 @@ fn generic_receipt_summary(call: &CodemodeCall) -> String {
     call.action.clone().unwrap_or_default()
 }
 
-fn rollup_labels(summary: &CodemodeSummary, compact: bool) -> Option<(Vec<String>, usize)> {
+#[derive(Debug, PartialEq, Eq)]
+struct RollupChip {
+    label: String,
+    status: crate::tool_icon::Status,
+}
+
+fn rollup_chips(summary: &CodemodeSummary, compact: bool) -> Option<(Vec<RollupChip>, usize)> {
     if primary_call(summary).is_some() || !summary.calls.iter().any(recognised) {
         return None;
     }
@@ -109,19 +115,23 @@ fn rollup_labels(summary: &CodemodeSummary, compact: bool) -> Option<(Vec<String
         .iter()
         .filter(|call| recognised(call))
         .take(if compact { 1 } else { 3 });
-    let labels: Vec<_> = visible
+    let chips: Vec<_> = visible
         .map(|call| {
             let detail = if classify::is_swarm(&call.tool) {
                 swarm_card::from_codemode(call, "").receipt_peer()
             } else {
                 call.action.clone().unwrap_or_default()
             };
-            if detail.is_empty() {
+            let label = if detail.is_empty() {
                 tool_name(call).to_owned()
             } else if tool_name(call) == "swarm" && detail == "await_members" {
                 "swarm await".to_owned()
             } else {
                 format!("{} {detail}", tool_name(call))
+            };
+            RollupChip {
+                label,
+                status: receipt_status(call),
             }
         })
         .collect();
@@ -129,12 +139,12 @@ fn rollup_labels(summary: &CodemodeSummary, compact: bool) -> Option<(Vec<String
         .calls
         .len()
         .saturating_add(summary.calls_omitted)
-        .saturating_sub(labels.len());
-    Some((labels, hidden))
+        .saturating_sub(chips.len());
+    Some((chips, hidden))
 }
 
 pub(super) fn render_rollup(summary: &CodemodeSummary, compact: bool) -> Option<gpui::Div> {
-    let (labels, hidden) = rollup_labels(summary, compact)?;
+    let (chips, hidden) = rollup_chips(summary, compact)?;
     let theme = Theme::global();
     Some(
         div()
@@ -147,14 +157,26 @@ pub(super) fn render_rollup(summary: &CodemodeSummary, compact: bool) -> Option<
             .gap_1()
             .text_size(px(11.))
             .text_color(theme.TEXT_DIM)
-            .children(labels.into_iter().map(|label| {
+            .children(chips.into_iter().map(|chip| {
+                let failed = chip.status != crate::tool_icon::Status::Succeeded;
                 div()
+                    .debug_selector(move || format!("codemode-chip-{}", chip.status.label()))
                     .min_w_0()
-                    .truncate()
+                    .flex()
+                    .items_center()
+                    .gap_1()
                     .px_2()
                     .rounded_full()
                     .bg(theme.INLINE_CODE_BG)
-                    .child(label)
+                    .when(failed, |el| {
+                        el.child(
+                            div()
+                                .flex_none()
+                                .text_color(theme.ERROR)
+                                .child(chip.status.glyph()),
+                        )
+                    })
+                    .child(div().min_w_0().truncate().child(chip.label))
             }))
             .children((hidden > 0).then(|| div().flex_none().child(format!("+{hidden}")))),
     )
@@ -717,16 +739,18 @@ mod tests {
         );
         let unknown = &entries[3].tool.as_ref().unwrap().codemode.as_ref().unwrap();
         assert!(primary_call(unknown).is_none());
-        assert!(rollup_labels(unknown, false).is_none());
+        assert!(rollup_chips(unknown, false).is_none());
         let multi = entries[4].tool.as_ref().unwrap().codemode.as_ref().unwrap();
         assert_eq!(multi.calls[3].tool, "todo");
-        let (labels, hidden) = rollup_labels(multi, false).unwrap();
-        let (narrow_labels, narrow_hidden) = rollup_labels(multi, true).unwrap();
-        assert_eq!(narrow_labels, labels[..1]);
+        let (chips, hidden) = rollup_chips(multi, false).unwrap();
+        let (narrow_chips, narrow_hidden) = rollup_chips(multi, true).unwrap();
+        assert_eq!(narrow_chips, chips[..1]);
         assert_eq!(narrow_hidden, hidden + 2);
-        assert!(labels[0].contains("horse"));
-        assert!(labels[1].contains("koala"));
-        assert_eq!(labels[2], "swarm await");
+        assert!(chips[0].label.contains("horse"));
+        assert!(chips[1].label.contains("koala"));
+        assert_eq!(chips[0].status, crate::tool_icon::Status::Succeeded);
+        assert_eq!(chips[1].status, crate::tool_icon::Status::Failed);
+        assert_eq!(chips[2].label, "swarm await");
         assert_eq!(hidden, 1);
         assert_eq!(
             multi.calls[1].diagnostic.as_deref(),
@@ -743,7 +767,7 @@ mod tests {
         let todo = screenshot_history().pop().unwrap();
         let summary = todo.tool.unwrap().codemode.unwrap();
         assert_eq!(primary_call(&summary).map(tool_name), Some("todo"));
-        assert!(rollup_labels(&summary, false).is_none());
+        assert!(rollup_chips(&summary, false).is_none());
     }
 
     #[test]
