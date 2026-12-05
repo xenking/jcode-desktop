@@ -298,7 +298,6 @@ pub(super) fn render_workers<T: 'static>(
                             el.children(worker.label.clone().map(|label| format!(" · {label}")))
                         })
                 })
-                .child(sidebar_session_catalog::agent_badge())
                 .when(label_truncated, |el| {
                     let key = toggle_key.clone();
                     el.child(expandable::Disclosure::glyph(
@@ -1200,9 +1199,12 @@ mod tests {
             cx.notify();
         });
         vcx.run_until_parked();
-        assert!(
-            vcx.debug_bounds("sidebar-worker-name-0-0").is_some(),
-            "worker name is never replaced by whitespace"
+        let name = vcx.debug_bounds("sidebar-worker-name-0-0").unwrap();
+        let model = vcx.debug_bounds("sidebar-worker-model-0-0").unwrap();
+        assert_eq!(
+            model.left() - name.right(),
+            px(3.0),
+            "the name uses all space up to the model, without an Agent badge"
         );
         assert!(
             vcx.debug_bounds("sidebar-worker-state-0-0").is_none(),
