@@ -1,187 +1,120 @@
-//! The Jcode account pill pinned to the bottom of the sidebar.
-//!
-//! Clicking it opens the backend status card, or sign-in when signed out.
+//! Sidebar usage meters and the Settings entries for the Jcode account.
 use super::account_sign_in::account_button;
 use super::jcode_account::{JcodeAccount, set_show_email, show_email};
 use super::*;
 
 impl Workspace {
-    pub(super) fn render_sidebar_account(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        // The avatar is the app's single update control. `render_sidebar` has
-        // already started the release check for this frame.
-        let offer = version::offered_update();
+    pub(super) fn render_sidebar_usage(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let quota = self.render_sidebar_quota(cx);
+        if quota.is_empty() {
+            return None;
+        }
         let theme = Theme::global();
-        let account = JcodeAccount::current(cx);
-        let signed_in = account.signed_in;
-        let show_email = show_email();
-        let ink = if signed_in {
-            theme.TEXT
-        } else {
-            theme.TEXT_DIM
-        };
-        let account_off = !super::account_sign_in::backend_configured();
-        let menu_open = self.account_menu.is_open();
-        // The block spells out whom it belongs to only on hover now.
-        let account_tooltip = format!("{} · {}", account.title(show_email), account.detail());
+        Some(
+            div()
+                .id("sidebar-account")
+                .debug_selector(|| "sidebar-account".into())
+                .mx_2()
+                .mt_1()
+                .mb_2()
+                .px_3()
+                .h(px(32.0))
+                .flex_none()
+                .rounded_full()
+                .bg(theme.INLINE_CODE_BG)
+                .flex()
+                .items_center()
+                .gap_2()
+                .when_some(self.row_host(self.active_row), |el, host| {
+                    el.child(
+                        div()
+                            .debug_selector(|| "sidebar-account-machine".into())
+                            .max_w(px(80.0))
+                            .truncate()
+                            .text_size(px(11.0))
+                            .text_color(theme.TEXT)
+                            .child(machines::machine_label(host)),
+                    )
+                })
+                .child(
+                    div()
+                        .id("sidebar-quota-scroll")
+                        .debug_selector(|| "sidebar-quota-strip".into())
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .gap_1()
+                        .overflow_x_scroll()
+                        .whitespace_nowrap()
+                        .children(quota),
+                )
+                .into_any_element(),
+        )
+    }
 
+    pub(super) fn render_account_status_setting(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let account = JcodeAccount::current(cx);
+        let can_login = !account.signed_in && super::account_sign_in::backend_configured();
+        let title = account.title(show_email());
         div()
-            .id("sidebar-account-area")
-            .flex_none()
-            .px_2()
-            .pt_1()
-            .pb_2()
             .flex()
             .flex_col()
             .gap_1()
-            .when(menu_open, |el| {
-                el.on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_account_menu(cx)))
-                    .child(self.render_account_menu())
-            })
             .child(
-                div()
-                    .id("sidebar-account")
-                    .debug_selector(|| "sidebar-account".into())
-                    .h(px(40.0))
-                    .pl(px(8.0))
-                    .pr_3()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .bg(if menu_open {
-                        theme.HEADER_BG
-                    } else {
-                        theme.INLINE_CODE_BG
-                    })
-                    .hover(|el| el.bg(theme.HEADER_BG))
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            if signed_in || account_off {
-                                this.toggle_account_menu(cx);
-                                return;
-                            }
-                            // Email sign-in is paused, so reuse the Jcode
-                            // provider login the Accounts page already runs.
-                            let source = this
-                                .slots
-                                .get(this.active)
-                                .filter(|slot| !slot.closing)
-                                .map(|slot| slot.panel.entity_id());
-                            match source {
-                                Some(source) => this.open_accounts(
-                                    &OpenAccounts {
-                                        source,
-                                        login_command: Some("/login jcode".into()),
-                                    },
-                                    window,
-                                    cx,
-                                ),
-                                None => this.open_account_sign_in(window, cx),
-                            }
-                        }),
-                    )
-                    .child(
-                        div()
-                            .debug_selector(|| "sidebar-account-avatar".into())
-                            .relative()
-                            .size(px(26.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .bg(if signed_in {
-                                theme.ACCENT_DIM
-                            } else {
-                                theme.PANEL_BG
-                            })
-                            .text_size(px(11.0))
-                            .text_color(ink)
-                            .child(account.initial(show_email))
-                            // Update indication lives on the avatar and nowhere
-                            // else. No update means a plain avatar with no
-                            // extra text, exactly as before.
-                            .when_some(offer, |el, offer| {
-                                el.child(
-                                    div()
-                                        .id("sidebar-update-badge")
-                                        .debug_selector(|| "sidebar-update-badge".into())
-                                        .absolute()
-                                        .top(px(-3.0))
-                                        .right(px(-3.0))
-                                        .size(px(13.0))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded_full()
-                                        .bg(theme.ACCENT)
-                                        .text_color(theme.BG)
-                                        .text_size(px(9.0))
-                                        .line_height(px(9.0))
-                                        .cursor_pointer()
-                                        .hover(|el| el.opacity(0.85))
-                                        .tooltip(
-                                            sidebar_atoms::tab_tooltip(format!(
-                                                "{}\nClick to {}",
-                                                offer.label,
-                                                offer.action.to_lowercase()
-                                            ))
-                                            .builder(),
-                                        )
-                                        // The badge acts on the press and keeps
-                                        // the click from opening the account
-                                        // popup, so a restart is never a
-                                        // side effect of a mis-aimed click.
-                                        .on_mouse_down(
-                                            gpui::MouseButton::Left,
-                                            cx.listener(|_, _, window, cx| {
-                                                cx.stop_propagation();
-                                                window.prevent_default();
-                                                Self::check_and_apply_update(cx);
-                                                cx.notify();
-                                            }),
-                                        )
-                                        .child("↑"),
-                                )
-                            }),
-                    )
-                    .when_some(self.row_host(self.active_row), |el, host| {
-                        el.child(
-                            div()
-                                .debug_selector(|| "sidebar-account-machine".into())
-                                .max_w(px(80.0))
-                                .truncate()
-                                .text_size(px(11.0))
-                                .text_color(theme.TEXT)
-                                .child(machines::machine_label(host)),
-                        )
-                    })
-                    // The avatar plus one icon and figure per provider. The
-                    // account identity lives in the hover, so the block is
-                    // usage at a glance instead of repeated identity.
-                    // The figures share what the avatar leaves and clip there:
-                    // a long label or a narrow sidebar never stretches the pill.
-                    .child(
-                        div()
-                            .id("sidebar-quota-scroll")
-                            .debug_selector(|| "sidebar-quota-strip".into())
-                            .flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_1()
-                            .overflow_x_scroll()
-                            .whitespace_nowrap()
-                            .children(self.render_sidebar_quota(cx)),
-                    )
-                    .tooltip(move |_, cx| {
-                        cx.new(|_| crate::panel::meter::MeterTooltip(account_tooltip.clone()))
-                            .into()
-                    }),
+                account_button("settings-account-status", "Backend status", false, false)
+                    .relative()
+                    .children(crate::fixture_control_targets::marker(
+                        || "settings-account-status".into(),
+                        || None,
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_account_menu(cx))),
             )
-            .into_any_element()
+            .children(
+                self.account_menu
+                    .is_open()
+                    .then(|| self.render_account_menu()),
+            )
+            .when(can_login, |el| {
+                el.child(
+                    account_button(
+                        "settings-account-provider-login",
+                        "Sign in via Accounts",
+                        false,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let source = this
+                            .slots
+                            .get(this.active)
+                            .filter(|slot| !slot.closing)
+                            .map(|slot| slot.panel.entity_id());
+                        if let Some(source) = source {
+                            this.open_accounts(
+                                &OpenAccounts {
+                                    source,
+                                    login_command: Some("/login jcode".into()),
+                                },
+                                window,
+                                cx,
+                            );
+                        } else {
+                            this.open_account_sign_in(window, cx);
+                        }
+                    })),
+                )
+            })
+            .when(
+                account.signed_in && show_email() && !self.account_menu.is_open(),
+                |el| {
+                    el.child(
+                        div()
+                            .truncate()
+                            .text_color(Theme::global().TEXT_DIM)
+                            .child(title),
+                    )
+                },
+            )
     }
 
     /// Provider quota icons for the account block: one icon plus figure per
@@ -190,9 +123,17 @@ impl Workspace {
     fn render_sidebar_quota(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let host = self.row_host(self.active_row);
         let Some(accounts) = crate::account_status::accounts_for_host(cx, host) else {
-            return host.map(|_| div().debug_selector(|| "remote-quota-no-report".into())
-                .text_size(px(10.)).text_color(Theme::global().TEXT_DIM)
-                .child("No usage report").into_any_element()).into_iter().collect();
+            return host
+                .map(|_| {
+                    div()
+                        .debug_selector(|| "remote-quota-no-report".into())
+                        .text_size(px(10.))
+                        .text_color(Theme::global().TEXT_DIM)
+                        .child("No usage report")
+                        .into_any_element()
+                })
+                .into_iter()
+                .collect();
         };
         let chips = crate::panel::usage::quota_chips(accounts);
         if chips.is_empty() {
@@ -223,13 +164,17 @@ impl Workspace {
                         .expect("quota chip has a matching account");
                     let mut tooltip = crate::panel::usage::quota_card(account, &chip);
                     // The daemon's icon for the login wins over the default.
-                    let reported_icon = chip.report_index
+                    let reported_icon = chip
+                        .report_index
                         .and_then(|i| account.usage_reports.get(i))
                         .and_then(|report| report.identity.as_ref())
                         .and_then(|identity| identity.icon.clone());
-                    let icon = reported_icon.or_else(|| chip.account.as_deref()
-                        .filter(|_| host.is_none())
-                        .and_then(|label| self.account_icon(&account.id, label)));
+                    let icon = reported_icon.or_else(|| {
+                        chip.account
+                            .as_deref()
+                            .filter(|_| host.is_none())
+                            .and_then(|label| self.account_icon(&account.id, label))
+                    });
                     tooltip.icon.clone_from(&icon);
                     let color = match chip.ramp_percent() {
                         Some(percent) if percent >= 70. => {
@@ -308,7 +253,7 @@ impl Workspace {
         }
     }
 
-    /// Settings row: reveal the account email in the sidebar. Off by default.
+    /// Settings row: reveal the Jcode account email. Off by default.
     pub(super) fn render_account_email_setting(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let theme = Theme::global();
         let enabled = show_email();
@@ -336,7 +281,7 @@ impl Workspace {
                     cx.notify();
                 }),
             )
-            .child("Show account email in sidebar")
+            .child("Show Jcode account email")
             .child(
                 div()
                     .text_color(if enabled {
@@ -385,27 +330,19 @@ impl Workspace {
                         "Optional · Separate from your AI providers"
                     }),
             )
-            .child(
-                account_button(
-                    "settings-account-sign-in",
-                    if connected {
-                        "Show backend status"
-                    } else {
-                        "Sign in with email"
-                    },
-                    false,
-                    false,
+            .when(!connected, |el| {
+                el.child(
+                    account_button(
+                        "settings-account-sign-in",
+                        "Sign in with email",
+                        false,
+                        false,
+                    )
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.open_account_sign_in(window, cx)),
+                    ),
                 )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if connected {
-                        if !this.account_menu.is_open() {
-                            this.toggle_account_menu(cx);
-                        }
-                    } else {
-                        this.open_account_sign_in(window, cx);
-                    }
-                })),
-            )
+            })
     }
 }
 
@@ -413,12 +350,8 @@ impl Workspace {
 mod tests {
     use super::JcodeAccount;
 
-    /// The user's layout: one block at the bottom of the sidebar with the
-    /// avatar on the left and the provider figures to its right. The account
-    /// name is hover text, so the block never repeats identity
-    /// over the usage it exists to show.
     #[gpui::test]
-    fn the_quota_icons_sit_inside_the_account_block(cx: &mut gpui::TestAppContext) {
+    fn the_quota_icons_lead_the_sidebar_footer_without_an_avatar(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| {
             let mut accounts = crate::accounts::parse(
                 r#"{"providers":[{"id":"claude","status":"available"},{"id":"openai","status":"available"}]}"#,
@@ -448,11 +381,8 @@ mod tests {
                 && chip.bottom() <= block.bottom(),
             "the quota icon lives inside the account pill: {chip:?} {block:?}"
         );
-        let avatar = vcx.debug_bounds("sidebar-account-avatar").unwrap();
-        assert!(
-            avatar.right() <= chip.left(),
-            "the avatar leads, then the provider figures: {avatar:?} {chip:?}"
-        );
+        assert!(vcx.debug_bounds("sidebar-account-avatar").is_none());
+        assert!(chip.left() - block.left() <= super::px(14.0));
         assert!(
             vcx.debug_bounds("sidebar-account-name").is_none(),
             "the block no longer spells the account name inline"
@@ -703,8 +633,6 @@ mod tests {
             email: Some("ada@example.com".into()),
         };
         assert_eq!(account.title(true), "ada@example.com");
-        assert_eq!(account.detail(), "Signed in");
-        assert_eq!(account.initial(true), "A");
     }
 
     #[test]
@@ -714,7 +642,6 @@ mod tests {
             email: Some("ada@example.com".into()),
         };
         assert_eq!(account.title(false), "Jcode account");
-        assert_eq!(account.initial(false), "J");
         assert!(
             !crate::config::DesktopConfig::default()
                 .workspace
@@ -729,7 +656,5 @@ mod tests {
             email: Some("stale@example.com".into()),
         };
         assert_eq!(account.title(true), "Sign in to Jcode");
-        assert_eq!(account.detail(), "Not signed in");
-        assert_eq!(account.initial(true), "J");
     }
 }

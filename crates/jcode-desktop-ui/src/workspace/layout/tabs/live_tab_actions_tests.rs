@@ -1,6 +1,55 @@
 use super::*;
 
 #[gpui::test]
+fn focused_worker_uses_the_same_root_tab_at_both_depths(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut w = Workspace::for_test(learning::Coach::new(), cx);
+        w.push_test_panel("session_fox_worker", cx);
+        w.sessions = [
+            ("session_owl_root", None),
+            ("session_fox_worker", Some("session_owl_root")),
+            ("session_cat_grandchild", Some("session_fox_worker")),
+        ]
+        .into_iter()
+        .map(|(id, parent)| {
+            serde_json::from_value(serde_json::json!({
+                "session_id": id, "status": "idle", "parent_session_id": parent,
+            }))
+            .unwrap()
+        })
+        .collect();
+        w
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("live-session-tab-0").is_none());
+    assert!(vcx.debug_bounds("live-session-root-tab-focused").is_some());
+    let root_tab = vcx.debug_bounds("focused-worker-root-tab-slot").unwrap();
+    vcx.simulate_click(root_tab.center(), Default::default());
+    vcx.run_until_parked();
+    let root_index = workspace.read_with(vcx, |w, cx| {
+        assert_eq!(w.slots[w.active].panel.session_id(cx), "session_owl_root");
+        w.active
+    });
+    vcx.update(|window, cx| {
+        workspace.update(cx, |w, cx| {
+            let grandchild = w
+                .sessions
+                .iter()
+                .find(|session| session.session_id == "session_cat_grandchild")
+                .unwrap()
+                .clone();
+            w.activate_session(grandchild, window, cx);
+        })
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("live-session-root-tab").is_none());
+    let slot = vcx.debug_bounds("focused-worker-root-tab-slot").unwrap();
+    vcx.simulate_click(slot.center(), Default::default());
+    vcx.run_until_parked();
+    assert_eq!(workspace.read_with(vcx, |w, _| w.active), root_index);
+}
+
+#[gpui::test]
 fn title_actions_fit_and_rename_does_not_select_or_close(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut w = Workspace::for_test(learning::Coach::new(), cx);

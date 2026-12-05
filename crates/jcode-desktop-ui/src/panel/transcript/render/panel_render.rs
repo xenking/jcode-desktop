@@ -11,7 +11,7 @@ impl Render for Panel {
         {
             self.focus_input(window, cx);
         }
-        self.expandable_viewport_height = self.transcript_list.viewport_bounds().size.height;
+        self.transcript_viewport = self.transcript_list.viewport_bounds().size;
         if std::mem::take(&mut self.focus_pending) {
             if self.composer_popover_focus(cx).is_none()
                 && let Some(trigger) = self.composer_popover_trigger.take()

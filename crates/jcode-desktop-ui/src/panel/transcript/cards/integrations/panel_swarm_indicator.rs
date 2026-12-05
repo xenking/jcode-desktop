@@ -3,7 +3,10 @@
 use super::*;
 use crate::input::popup::{self, Popup};
 use crate::swarm_glyph::{Icon, Mark, Motion};
-use crate::swarm_view::{Indicator, Worker};
+use crate::swarm_view::Worker;
+
+#[path = "active_work_tooltip.rs"]
+mod active_work_tooltip;
 
 #[path = "swarm_picker_tree.rs"]
 mod picker_tree;
@@ -212,11 +215,10 @@ impl Panel {
 
     #[cfg(test)]
     pub(crate) fn test_swarm_indicator_count(&self) -> usize {
-        self.swarm_indicator().map_or(0, |i| i.count())
-    }
-
-    pub(super) fn swarm_indicator(&self) -> Option<Indicator> {
-        Indicator::from_workers(&self.swarm_workers)
+        self.swarm_workers
+            .iter()
+            .filter(|worker| worker.is_live())
+            .count()
     }
 
     /// The worker cluster and count of live workers and jobs. Finished
@@ -232,74 +234,76 @@ impl Panel {
             return None;
         }
         let theme = Theme::global();
-        let mut tooltip = Vec::new();
-        if let Some(line) = self.await_line() {
-            tooltip.push(line);
-        }
-        let summary = tally.summary();
-        if !summary.is_empty() {
-            tooltip.push(summary);
-        }
-        if let Some(indicator) = self.swarm_indicator() {
-            tooltip.push(indicator.tooltip());
-        }
-        if job_total > 0 {
-            tooltip.push(format!(
-                "Background tasks: {jobs} active, {} finished",
-                job_total - jobs
-            ));
-        }
-        let tooltip = tooltip.join("\n");
+        let panel = cx.weak_entity();
         let open = self.swarm_list_open;
-        let live = tally.running + tally.waiting + jobs;
-        // Running breathes, the way the activity mark does while thinking;
-        // a swarm parked on dependencies is warm and still; a finished one
-        // is faint, there only to carry the hover.
-        let (color, motion) = if tally.running + jobs > 0 {
-            (theme.ACCENT, Motion::Pulse(Duration::from_millis(1600)))
-        } else if live > 0 {
-            (theme.WARN, Motion::Still)
-        } else {
-            (theme.composer_secondary(), Motion::Still)
-        };
-        let cluster = div()
-            .debug_selector(|| "composer-workers-icon".into())
-            .flex_none()
-            .child(self.swarm_marks.element(
-                "workers-cluster",
-                Mark {
-                    icon: Icon::Workers,
-                    color,
-                    size: super::chrome::BAR_ICON,
-                    motion,
-                },
-                cx,
-            ));
-        let count = (live > 0).then(|| {
-            div()
-                .debug_selector(|| "composer-workers-count".into())
-                .child(live.to_string())
+        let workers = tally.running + tally.waiting;
+        let worker_chip = (workers > 0 || jobs == 0).then(|| {
+            let (color, motion) = if tally.running > 0 {
+                (theme.ACCENT, Motion::Pulse(Duration::from_millis(1600)))
+            } else if workers > 0 {
+                (theme.WARN, Motion::Still)
+            } else {
+                (theme.composer_secondary(), Motion::Still)
+            };
+            work_count_chip(open)
+                .child(
+                    div()
+                        .debug_selector(|| "composer-workers-icon".into())
+                        .flex_none()
+                        .child(self.swarm_marks.element(
+                            "workers-cluster",
+                            Mark {
+                                icon: Icon::Workers,
+                                color,
+                                size: super::chrome::BAR_ICON,
+                                motion,
+                            },
+                            cx,
+                        )),
+                )
+                .when(workers > 0, |chip| {
+                    chip.child(
+                        div()
+                            .debug_selector(|| "composer-workers-count".into())
+                            .child(workers.to_string()),
+                    )
+                })
+        });
+        let job_chip = (jobs > 0).then(|| {
+            work_count_chip(open)
+                .child(
+                    div()
+                        .debug_selector(|| "composer-background-icon".into())
+                        .child(crate::tool_icon::render_colored("bg", theme.ACCENT)),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "composer-background-count".into())
+                        .child(jobs.to_string()),
+                )
         });
         Some(
             crate::keyboard::popover_trigger(
-                super::chrome::composer_pill("composer-workers"),
+                super::chrome::composer_button("composer-workers", true),
                 &self.swarm_trigger_focus,
             )
             .flex_none()
-            .px_2()
-            .gap_1()
-            .when(open, |el| {
-                el.bg(theme.chip_active_background()).text_color(theme.TEXT)
-            })
+            .px_0()
+            .gap(px(2.0))
+            .when(open, |el| el.text_color(theme.TEXT))
             .tooltip(move |_, cx| {
-                cx.new(|_| super::meter::RowsTooltip {
-                    title: (if job_total > 0 {
-                        "Active work"
-                    } else {
-                        "Workers"
-                    })
-                    .into(),
-                    rows: tooltip.lines().map(str::to_owned).collect(),
+                cx.new(|cx| {
+                    active_work_tooltip::WorkTooltip::new(
+                        panel.clone(),
+                        |panel| {
+                            active_work_tooltip::ActiveWorkRows::of(
+                                &panel.swarm_workers,
+                                &panel.background_jobs,
+                                panel.await_line(),
+                            )
+                        },
+                        cx,
+                    )
                 })
                 .into()
             })
@@ -315,6 +319,7 @@ impl Panel {
                     this.routing_popover = None;
                     this.swarm_list_open = true;
                     this.swarm_finished_open = false;
+                    this.background_jobs.finished_open = false;
                     this.swarm_list_scroll
                         .set_offset(gpui::point(px(0.), px(0.)));
                     window.focus(&this.swarm_list_focus, cx);
@@ -325,8 +330,8 @@ impl Panel {
                 || "swarm-status".into(),
                 || Some(self.session_id.clone()),
             ))
-            .child(cluster)
-            .children(count)
+            .children(worker_chip)
+            .children(job_chip)
             .into_any_element(),
         )
     }
@@ -355,7 +360,13 @@ impl Panel {
             return None;
         }
         let theme = Theme::global();
-        let jobs = self.background_jobs.tasks.clone();
+        let (running_jobs, finished_jobs) = self.background_jobs.sections();
+        let running_jobs = running_jobs.to_vec();
+        let finished_count_jobs = finished_jobs.len();
+        let finished_jobs = self
+            .background_jobs
+            .finished_open
+            .then(|| finished_jobs.to_vec());
         let owner = cx.weak_entity();
         let focus = self.swarm_list_focus.clone();
         let key_focus = focus.clone();
@@ -545,7 +556,7 @@ impl Panel {
                     &self.swarm_finished_focus,
                 )
                 .cursor_pointer()
-                .rounded_md()
+                .rounded_full()
                 .hover(|el| el.bg(theme.USER_BG))
                 .on_click(cx.listener(|this, _, _, cx| {
                     cx.stop_propagation();
@@ -562,30 +573,80 @@ impl Panel {
             row_focus.extend_from_slice(&self.swarm_picker_rows[primary_count..]);
             rows.extend(worker_rows);
         }
-        if !jobs.is_empty() {
+        if !running_jobs.is_empty() {
             rows.push(
                 work_section(
                     "Background tasks",
-                    format!("Background tasks · {}", jobs.len()),
+                    format!("Background tasks · {}", running_jobs.len()),
                     !rows.is_empty(),
                 )
                 .into_any_element(),
             );
         }
-        let detail_index = rows.len() + jobs.len();
-        for (index, job) in jobs.iter().enumerate() {
-            let focus = self
-                .background_jobs
-                .row_focus
-                .entry(job.task_id.clone())
-                .or_insert_with(|| cx.focus_handle())
-                .clone();
+        for (index, job) in running_jobs.iter().enumerate() {
             scroll_indices.push(rows.len());
-            rows.push(self.render_background_job_row(index, job, &focus, detail_index, cx));
+            let (entry, focus) = self.render_background_job_entry(index, rows.len(), job, cx);
+            rows.push(entry);
             row_focus.push(focus);
         }
+        if finished_count_jobs > 0 {
+            let arrow = if self.background_jobs.finished_open {
+                '▾'
+            } else {
+                '▸'
+            };
+            let focus = self
+                .background_jobs
+                .finished_focus
+                .get_or_insert_with(|| cx.focus_handle())
+                .clone();
+            scroll_indices.push(rows.len());
+            row_focus.push(focus.clone());
+            rows.push(
+                crate::keyboard::tracked_button(
+                    work_section(
+                        "Finished tasks",
+                        format!("{arrow} Finished tasks · {finished_count_jobs}"),
+                        !rows.is_empty(),
+                    )
+                    .id("finished-tasks-toggle"),
+                    &focus,
+                )
+                .cursor_pointer()
+                .rounded_full()
+                .hover(|el| el.bg(theme.USER_BG))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.toggle_finished_background_jobs(cx);
+                }))
+                .children(crate::fixture_control_targets::marker(
+                    || "finished-tasks".into(),
+                    || Some(self.session_id.clone()),
+                ))
+                .into_any_element(),
+            );
+            if let Some(finished) = finished_jobs {
+                for (index, job) in finished.into_iter().enumerate() {
+                    scroll_indices.push(rows.len());
+                    let (entry, focus) = self.render_background_job_entry(
+                        running_jobs.len() + index,
+                        rows.len(),
+                        &job,
+                        cx,
+                    );
+                    rows.push(entry);
+                    row_focus.push(focus);
+                }
+            }
+        }
         let scroll = self.swarm_list_scroll.clone();
-        let limit = popup::scroll_height(window.viewport_size().height, false);
+        let measure = scroll.clone();
+        let viewport = window.viewport_size().height;
+        let automatic = popup::scroll_height(viewport, false);
+        let resize_bounds = px(80.).min(automatic)..=(viewport * 0.8).max(automatic);
+        let limit = self
+            .swarm_list_resize
+            .content_cap(automatic, &resize_bounds);
         let row_focus = std::rc::Rc::new(row_focus);
         let focus_row: std::rc::Rc<dyn Fn(&FocusHandle, &mut Window, &mut App)> = {
             let rows = row_focus.clone();
@@ -674,6 +735,13 @@ impl Panel {
                         .border_color(theme.PANEL_BORDER_FOCUS)
                         .shadow_lg()
                         .occlude()
+                        .child(self.swarm_list_resize.handle(
+                            "active-work-resize",
+                            "active-work-resize",
+                            move || measure.bounds().size.height,
+                            resize_bounds,
+                            cx,
+                        ))
                         .child(
                             div()
                                 .id("swarm-list-scroll")
@@ -684,8 +752,7 @@ impl Panel {
                                 .overflow_y_scroll()
                                 .flex()
                                 .flex_col()
-                                .children(rows)
-                                .children(self.render_background_job_detail(cx)),
+                                .children(rows),
                         ),
                     px(5.),
                 )
@@ -700,6 +767,26 @@ impl Panel {
             .into_any_element(),
         )
     }
+}
+
+fn work_count_chip(open: bool) -> gpui::Div {
+    let theme = Theme::global();
+    div()
+        .h_full()
+        .px(px(5.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(2.0))
+        .rounded_full()
+        .bg(if open {
+            theme.chip_active_background()
+        } else {
+            theme.chip_background()
+        })
+        .group_hover("composer-workers", |chip| {
+            chip.bg(theme.chip_active_background())
+        })
 }
 
 fn work_section(label: &'static str, title: String, separated: bool) -> gpui::Div {
@@ -877,6 +964,70 @@ mod tests {
         assert!(vcx.debug_bounds("session-status-idle").is_some());
         assert!(vcx.debug_bounds("composer-workers-count").is_none());
         assert!(vcx.debug_bounds("composer-workers-awaiting").is_none());
+    }
+
+    #[gpui::test]
+    fn active_work_shows_only_the_live_kinds_and_keeps_an_idle_history_trigger(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (panel, vcx) = setup(cx);
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("composer-workers").is_none());
+
+        panel.update(vcx, |panel, cx| panel.seed_active_work_fixture(2, cx));
+        vcx.run_until_parked();
+        let workers = vcx.debug_bounds("composer-workers-count").unwrap();
+        let jobs = vcx.debug_bounds("composer-background-icon").unwrap();
+        assert!(vcx.debug_bounds("composer-background-count").is_some());
+        assert!(jobs.left() > workers.right());
+
+        panel.update(vcx, |panel, cx| panel.set_swarm_workers(Vec::new(), cx));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("composer-workers-icon").is_none());
+        assert!(vcx.debug_bounds("composer-workers-count").is_none());
+        assert!(vcx.debug_bounds("composer-background-count").is_some());
+
+        panel.update(vcx, |panel, cx| {
+            panel.apply(
+                &event(serde_json::json!({
+                    "ev": "background_tasks",
+                    "snapshot": {"tasks": [{
+                        "task_id": "finished", "label": "Finished", "status": "completed",
+                        "started_at": "2026-11-20T13:00:00Z", "stalled": false, "can_cancel": false
+                    }]}
+                })),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("composer-workers-icon").is_some());
+        assert!(vcx.debug_bounds("composer-workers-count").is_none());
+        assert!(vcx.debug_bounds("composer-background-icon").is_none());
+    }
+
+    #[gpui::test]
+    fn active_work_hover_orders_live_rows_and_caps_them_before_finished_summary(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (panel, vcx) = setup(cx);
+        panel.update(vcx, |panel, cx| panel.seed_active_work_fixture(8, cx));
+        vcx.run_until_parked();
+        let pill = vcx.debug_bounds("composer-workers").unwrap();
+        vcx.simulate_mouse_move(pill.center(), None, Default::default());
+        vcx.run_until_parked();
+        vcx.executor().advance_clock(Duration::from_secs(1));
+        vcx.run_until_parked();
+
+        let worker = vcx.debug_bounds("active-work-tooltip-worker-1").unwrap();
+        let first_job = vcx.debug_bounds("active-work-tooltip-job-0").unwrap();
+        let last_job = vcx.debug_bounds("active-work-tooltip-job-5").unwrap();
+        let more = vcx.debug_bounds("active-work-tooltip-more").unwrap();
+        let summary = vcx.debug_bounds("active-work-tooltip-finished").unwrap();
+        assert!(worker.bottom() <= first_job.top());
+        assert!(last_job.bottom() <= more.top());
+        assert!(more.bottom() <= summary.top());
+        assert!(vcx.debug_bounds("active-work-tooltip-worker-2").is_none());
+        assert!(vcx.debug_bounds("active-work-tooltip-job-6").is_none());
     }
 
     #[gpui::test]
@@ -1196,6 +1347,61 @@ mod tests {
     }
 
     #[gpui::test]
+    fn resizing_active_work_keeps_the_composer_and_transcript_in_place(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (panel, vcx) = setup(cx);
+        panel.update(vcx, |panel, cx| {
+            panel.apply(
+                &event(serde_json::json!({"ev":"text_delta","text":"Transcript before resizing."})),
+                cx,
+            );
+            panel.seed_active_work_fixture(2, cx);
+        });
+        vcx.run_until_parked();
+        let pill = vcx.debug_bounds("composer-workers").unwrap().center();
+        vcx.simulate_click(pill, Default::default());
+        vcx.run_until_parked();
+        let history = vcx
+            .debug_bounds("work-section-Finished tasks")
+            .unwrap()
+            .center();
+        vcx.simulate_click(history, Default::default());
+        vcx.run_until_parked();
+
+        let overlay = vcx.debug_bounds("swarm-list").unwrap();
+        let composer = vcx.debug_bounds("composer").unwrap();
+        let transcript = panel.update(vcx, |panel, _| panel.transcript_list.viewport_bounds());
+        let start = vcx.debug_bounds("active-work-resize").unwrap().center();
+        let end = start - gpui::point(px(0.), px(140.));
+        vcx.simulate_mouse_down(start, gpui::MouseButton::Left, Default::default());
+        vcx.simulate_mouse_move(end, Some(gpui::MouseButton::Left), Default::default());
+        vcx.simulate_mouse_up(end, gpui::MouseButton::Left, Default::default());
+        vcx.run_until_parked();
+
+        let taller = vcx.debug_bounds("swarm-list").unwrap();
+        assert!(taller.top() < overlay.top());
+        assert_eq!(taller.bottom(), overlay.bottom());
+        assert_eq!(composer, vcx.debug_bounds("composer").unwrap());
+        assert_eq!(
+            transcript,
+            panel.update(vcx, |panel, _| panel.transcript_list.viewport_bounds())
+        );
+
+        vcx.simulate_click(pill, Default::default());
+        vcx.run_until_parked();
+        vcx.simulate_click(pill, Default::default());
+        vcx.run_until_parked();
+        let history = vcx
+            .debug_bounds("work-section-Finished tasks")
+            .unwrap()
+            .center();
+        vcx.simulate_click(history, Default::default());
+        vcx.run_until_parked();
+        assert_eq!(taller, vcx.debug_bounds("swarm-list").unwrap());
+    }
+
+    #[gpui::test]
     fn work_overlay_keeps_job_metadata_on_one_row_and_wraps_the_hover(
         cx: &mut gpui::TestAppContext,
     ) {
@@ -1217,16 +1423,27 @@ mod tests {
         vcx.run_until_parked();
         let pill = vcx.debug_bounds("composer-workers").unwrap();
         vcx.simulate_click(pill.center(), Default::default());
+        vcx.run_until_parked();
+        let history = vcx.debug_bounds("work-section-Finished tasks").unwrap();
+        assert!(vcx.debug_bounds("background-job-row-1").is_none());
+        vcx.simulate_click(history.center(), Default::default());
         for width in [1100., 430.] {
             vcx.simulate_window_resize(window, gpui::size(px(width), px(700.)));
             vcx.run_until_parked();
             let workers = vcx.debug_bounds("work-section-Workers").unwrap();
             let jobs = vcx.debug_bounds("work-section-Background tasks").unwrap();
             assert!(workers.bottom() <= jobs.top());
+            assert!(vcx.debug_bounds("background-job-status-3").is_none());
             for (index, selectors) in [
-                (0, ["mark", "title", "progress", "duration"].as_slice()),
-                (1, ["mark", "title", "exit", "duration"].as_slice()),
-                (2, ["mark", "title", "duration"].as_slice()),
+                (
+                    0,
+                    ["mark", "title", "progress", "status", "duration"].as_slice(),
+                ),
+                (
+                    1,
+                    ["mark", "title", "status", "exit", "duration"].as_slice(),
+                ),
+                (2, ["mark", "title", "status", "duration"].as_slice()),
                 (3, ["mark", "title", "duration"].as_slice()),
             ] {
                 let mut bounds = |field| {
@@ -1266,7 +1483,9 @@ mod tests {
             let frame = serde_json::json!({
                 "ev": "background_tasks", "session_id": "activity-bar",
                 "snapshot": {"tasks": [{"task_id":"job123","label":"Compile","status":status,
-                    "started_at":"2026-11-20T13:00:00Z","stalled":false,"can_cancel": status == "running"}],
+                    "started_at":"2026-11-20T13:00:00Z","stalled":false,"can_cancel": status == "running"},
+                    {"task_id":"next","label":"Watch logs","status":"running",
+                    "started_at":"2026-11-20T13:00:00Z","stalled":false,"can_cancel":true}],
                 "output": tail.map(|tail| serde_json::json!({"task_id":"job123","tail":tail,"truncated":false}))},
             });
             serde_json::from_value::<jcode_sdk::ApiEvent>(frame).unwrap()
@@ -1301,6 +1520,14 @@ mod tests {
                 vcx.debug_bounds("background-job-detail").is_some(),
                 "{key:?}"
             );
+            let row = vcx.debug_bounds("background-job-row-0").unwrap();
+            let detail = vcx.debug_bounds("background-job-detail").unwrap();
+            let following = vcx.debug_bounds("background-job-row-1").unwrap();
+            assert!(row.bottom() <= detail.top() && detail.bottom() <= following.top());
+            assert!(inside(
+                detail,
+                vcx.debug_bounds("swarm-list-scroll").unwrap()
+            ));
             panel.update(vcx, |panel, cx| {
                 panel.apply(&snapshot("completed", Some("last line")), cx)
             });

@@ -194,9 +194,7 @@ fn project_and_branch_plus_open_local_threads_in_that_checkout(cx: &mut gpui::Te
 }
 
 #[gpui::test]
-fn swarm_agents_nest_in_their_checkout_and_worktree_agents_get_their_branch(
-    cx: &mut gpui::TestAppContext,
-) {
+fn swarm_workers_only_nest_under_their_spawner_across_worktrees(cx: &mut gpui::TestAppContext) {
     let f = fixture();
     let lead = session("lead", &f.main);
     let mut helper = session("helper", &f.main);
@@ -212,10 +210,10 @@ fn swarm_agents_nest_in_their_checkout_and_worktree_agents_get_their_branch(
             .map(|row| row.session_id.clone())
             .collect::<Vec<_>>()
     });
-    assert_eq!(ids, vec!["lead".to_string(), "isolated".to_string()]);
+    assert_eq!(ids, ["lead"]);
     assert!(
         text(vcx, "sidebar-agents-0"),
-        "the coordinator counts its same-checkout agent"
+        "the coordinator counts its nested workers"
     );
     assert!(!text(vcx, "sidebar-agents-1"));
     assert!(
@@ -227,8 +225,8 @@ fn swarm_agents_nest_in_their_checkout_and_worktree_agents_get_their_branch(
         "both live workers must remain visible"
     );
     assert!(
-        text(vcx, "sidebar-checkout-1"),
-        "the worktree agent sits under its own branch"
+        !text(vcx, "sidebar-checkout-1"),
+        "workers do not make a separate branch row"
     );
 }
 

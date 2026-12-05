@@ -77,13 +77,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_2()
-            .text_size(px(11.0))
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(theme.TEXT)
-                    .child("Jcode account"),
-            );
+            .text_size(px(11.0));
 
         let Some(snapshot) = &self.account_menu.snapshot else {
             return body
@@ -146,14 +140,17 @@ impl Workspace {
                 .truncate()
                 .child(account.to_owned()),
         )
-        .when(matches!(snapshot.health(), BackendHealth::NotConfigured), |body| {
-            body.child(
-                div()
-                    .debug_selector(|| "account-backend-not-configured".into())
-                    .text_color(theme.TEXT_DIM)
-                    .child("Set JCODE_API_BASE to a Jcode backend to use account features."),
-            )
-        })
+        .when(
+            matches!(snapshot.health(), BackendHealth::NotConfigured),
+            |body| {
+                body.child(
+                    div()
+                        .debug_selector(|| "account-backend-not-configured".into())
+                        .text_color(theme.TEXT_DIM)
+                        .child("Set JCODE_API_BASE to a Jcode backend to use account features."),
+                )
+            },
+        )
         .children(manage_url.map(|url| {
             let url = url.to_owned();
             div()

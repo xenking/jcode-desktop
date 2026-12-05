@@ -32,8 +32,9 @@ const TAB_ACTIONS_WIDTH: f32 = TAB_ACTION_SLOT
     } else {
         TAB_ACTION_SLOT
     };
-const TAB_GROUP_LABEL_WIDTH: f32 = 24.0;
-const TAB_GROUP_GAP: f32 = 28.0;
+const TAB_GROUP_LABEL_WIDTH: f32 = 16.0;
+const TAB_GROUP_GAP: f32 = 6.0;
+const TAB_CONNECTION_GAP: f32 = 14.0;
 /// Room for a machine's name before the first of its workspaces.
 const TAB_MACHINE_LABEL_WIDTH: f32 = 56.0;
 
@@ -42,34 +43,78 @@ fn fps_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var("JCODE_DESKTOP_SHOW_FPS").as_deref() == Ok("1"))
 }
 
-type TabEntry = (Option<usize>, usize, usize);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TabTarget {
+    Panel(usize),
+    ClosedRoot,
+    Empty,
+}
+
+impl TabTarget {
+    fn panel(self) -> Option<usize> {
+        match self {
+            Self::Panel(index) => Some(index),
+            Self::ClosedRoot | Self::Empty => None,
+        }
+    }
+
+    fn selector(self, suffix: &str) -> String {
+        match self {
+            Self::Panel(index) => format!("live-session-tab-{index}{suffix}"),
+            Self::ClosedRoot => format!("live-session-root-tab{suffix}"),
+            Self::Empty => format!("live-session-empty-tab{suffix}"),
+        }
+    }
+}
+
+type TabEntry = (TabTarget, usize, usize);
+type TabCatalog<'a> = HashMap<&'a str, &'a jcode_sdk::SessionInfo>;
+
+fn catalog_parent<'a>(catalog: &TabCatalog<'a>, id: &str) -> Option<&'a jcode_sdk::SessionInfo> {
+    let parent = catalog.get(id)?.parent_session_id.as_deref()?;
+    if parent == id {
+        return None;
+    }
+    catalog.get(parent).copied()
+}
+
+fn worker_root<'a>(catalog: &TabCatalog<'a>, worker: &str) -> Option<&'a jcode_sdk::SessionInfo> {
+    let mut root = catalog_parent(catalog, worker)?;
+    for _ in 0..catalog.len() {
+        let Some(parent) = catalog_parent(catalog, &root.session_id) else {
+            return Some(root);
+        };
+        root = parent;
+    }
+    None
+}
 
 fn fit_tabs(
     entries: &mut Vec<TabEntry>,
     selected: usize,
     available: f32,
-    named: bool,
+    machine_widths: &[f32],
 ) -> Vec<usize> {
     let groups = entries
         .iter()
         .filter(|(_, _, position)| *position == 0)
         .count();
-    let machines = if named {
-        let mut spaces: Vec<_> = entries
-            .iter()
-            .map(|(_, row, _)| row / ROWS_PER_SPACE)
-            .collect();
-        spaces.dedup();
-        spaces.len()
-    } else {
-        0
-    };
+    let mut spaces: Vec<_> = entries
+        .iter()
+        .map(|(_, row, _)| row / ROWS_PER_SPACE)
+        .collect();
+    spaces.dedup();
     let capacity = |width: f32| {
         let width = width.max(0.0);
         let group_space = groups as f32 * group_label_width(width, groups)
-            + machines as f32 * machine_label_width(width, groups)
-            + groups.saturating_sub(1) as f32
-                * TAB_GROUP_GAP.min(width / (groups.max(1) as f32 * 4.0));
+            + spaces
+                .iter()
+                .flat_map(|space| machine_widths.get(*space))
+                .map(|label| machine_label_width(width, groups).min(*label))
+                .sum::<f32>()
+            + groups.saturating_sub(spaces.len()) as f32 * group_gap(width, groups, false)
+            + spaces.len().saturating_sub(1) as f32
+                * group_gap(width, groups, !machine_widths.is_empty());
         ((width - group_space) / MIN_TAB_EXPOSURE).floor() as usize
     };
     if entries.len() <= capacity(available).max(1) {
@@ -104,7 +149,7 @@ fn fit_tabs(
                 .map_or(0, |(_, prev)| prev + 1);
             position = Some((entry.1, row_position));
             entry.2 = row_position;
-        } else if let Some(panel) = entry.0 {
+        } else if let Some(panel) = entry.0.panel() {
             hidden.push(panel);
         }
         visible
@@ -151,6 +196,15 @@ fn group_label_width(available: f32, group_count: usize) -> f32 {
 
 fn machine_label_width(available: f32, group_count: usize) -> f32 {
     TAB_MACHINE_LABEL_WIDTH.min(available.max(0.0) / (group_count.max(1) as f32 * 3.0))
+}
+
+fn group_gap(available: f32, group_count: usize, new_connection: bool) -> f32 {
+    let gap = if new_connection {
+        TAB_CONNECTION_GAP
+    } else {
+        TAB_GROUP_GAP
+    };
+    gap.min(available.max(0.0) / (group_count.max(1) as f32 * 4.0))
 }
 
 /// Whether the group starting at `rows[start]` is the first of its machine's
@@ -235,7 +289,15 @@ impl TabLayout {
         selected: usize,
         named: bool,
     ) -> Vec<TabGeometry> {
-        Self::grouped_named_visible(available, rows, selected, named, &vec![false; rows.len()])
+        let widths = if named {
+            vec![
+                TAB_MACHINE_LABEL_WIDTH;
+                rows.iter().copied().max().unwrap_or(0) / ROWS_PER_SPACE + 1
+            ]
+        } else {
+            Vec::new()
+        };
+        Self::grouped_named_visible(available, rows, selected, &widths, &vec![false; rows.len()])
     }
 
     /// `named` reserves a machine's name before its first workspace.
@@ -243,7 +305,7 @@ impl TabLayout {
         available: f32,
         rows: &[usize],
         selected: usize,
-        named: bool,
+        machine_widths: &[f32],
         visible: &[bool],
     ) -> Vec<TabGeometry> {
         if rows.is_empty() {
@@ -263,15 +325,27 @@ impl TabLayout {
             .unwrap();
         // At normal sizes there is real air between workspaces, not merely an
         // outline. On tiny tracks reserve most of the width for actual tabs.
-        let gap = TAB_GROUP_GAP.min(available / (groups.len() as f32 * 4.0));
         let label_width = group_label_width(available, groups.len());
-        let machine_width = machine_label_width(available, groups.len());
-        let heads: Vec<bool> = (0..groups.len())
-            .map(|group| names_machine(named, rows, &groups, group))
+        let max_machine_width = machine_label_width(available, groups.len());
+        let spacing: Vec<_> = groups
+            .iter()
+            .enumerate()
+            .map(|(index, group)| {
+                let head = names_machine(!machine_widths.is_empty(), rows, &groups, index);
+                let machine = if head {
+                    max_machine_width.min(machine_widths[rows[group.start] / ROWS_PER_SPACE])
+                } else {
+                    0.0
+                };
+                let gap = if index == 0 {
+                    0.0
+                } else {
+                    group_gap(available, groups.len(), head)
+                };
+                label_width + machine + gap
+            })
             .collect();
-        let labels_width = label_width * groups.len() as f32
-            + machine_width * heads.iter().filter(|head| **head).count() as f32;
-        let content = (available - gap * (groups.len() - 1) as f32 - labels_width).max(0.0);
+        let content = (available - spacing.iter().sum::<f32>()).max(0.0);
         let compact_ideal =
             |count: usize| (56.0 + (56.0 + TAB_GAP) * (count - 1) as f32).min(144.0);
         let compact_total: f32 = groups
@@ -308,12 +382,7 @@ impl TabLayout {
         let mut left = 0.0;
         let mut tabs = Vec::with_capacity(rows.len());
         for (group_index, group) in groups.iter().enumerate() {
-            left += label_width
-                + if heads[group_index] {
-                    machine_width
-                } else {
-                    0.0
-                };
+            left += spacing[group_index];
             let width = if group_index == active_group {
                 active_used
             } else {
@@ -328,9 +397,8 @@ impl TabLayout {
                 let tab_width = if group.len() == 1 {
                     width
                 } else {
-                    width * 0.65
-                }
-                .min(56.0);
+                    (width * 0.65).min(56.0)
+                };
                 let step = if group.len() == 1 {
                     0.0
                 } else {
@@ -344,7 +412,7 @@ impl TabLayout {
                     });
                 }
             }
-            left += width + gap;
+            left += width;
         }
         tabs
     }
@@ -1036,36 +1104,111 @@ impl Workspace {
         };
         let mut available =
             (canvas_width - right - track_left - controls_width - drag_width).max(0.0);
-        let can_rename = self.slots.get(self.active).is_some_and(|slot| {
-            slot.row == self.active_row && !slot.closing && self.panel_metadata(slot, cx).can_rename
+        let catalog: TabCatalog<'_> = self
+            .sessions
+            .iter()
+            .map(|session| (session.session_id.as_str(), session))
+            .collect();
+        let focused_panel = self
+            .slots
+            .get(self.active)
+            .filter(|slot| slot.row == self.active_row && !slot.closing);
+        let focused_id =
+            focused_panel.map(|slot| self.panel_metadata(slot, cx).session_id.as_str());
+        let root = focused_id.and_then(|id| worker_root(&catalog, id));
+        let worker_suffix = root.and_then(|_| {
+            let worker = catalog.get(focused_id?)?;
+            let (icon, _) = sidebar_session_title_with_open_title(worker, None);
+            Some(format!(
+                "· {icon} {}",
+                crate::swarm_view::display_name(worker)
+            ))
         });
+        let active_tab = if let Some(root) = root {
+            self.slots
+                .iter()
+                .position(|slot| {
+                    !slot.closing && self.panel_metadata(slot, cx).session_id == root.session_id
+                })
+                .map_or(TabTarget::ClosedRoot, TabTarget::Panel)
+        } else {
+            focused_panel.map_or(TabTarget::Empty, |_| TabTarget::Panel(self.active))
+        };
+        let closed_root = root.filter(|_| active_tab == TabTarget::ClosedRoot);
+        let can_rename = root.is_none()
+            && focused_panel.is_some_and(|slot| self.panel_metadata(slot, cx).can_rename);
         let mut entries = Vec::new();
         for row in 0..self.row_count() {
             // Closing surfaces stay mounted for their fade, but their tabs
             // must leave now. Otherwise selection first animates right in the
             // old group, then reverses when the dismissed slot is retired.
-            let indices: Vec<_> = self
+            let mut targets = self
                 .row_indices(row)
-                .filter(|&index| !self.slots[index].closing)
-                .collect();
-            if indices.is_empty() && row == self.active_row {
-                entries.push((None, row, 0));
-            }
-            for (row_position, index) in indices.into_iter().enumerate() {
-                entries.push((Some(index), row, row_position));
+                .filter(|&index| {
+                    let slot = &self.slots[index];
+                    !slot.closing
+                        && (TabTarget::Panel(index) == active_tab
+                            || catalog_parent(&catalog, &self.panel_metadata(slot, cx).session_id)
+                                .is_none())
+                })
+                .map(TabTarget::Panel)
+                .peekable();
+            if row == self.active_row && closed_root.is_some() {
+                entries.push((TabTarget::ClosedRoot, row, 0));
+                entries.extend(
+                    targets
+                        .enumerate()
+                        .map(|(position, target)| (target, row, position + 1)),
+                );
+            } else if row == self.active_row && targets.peek().is_none() && root.is_none() {
+                entries.push((TabTarget::Empty, row, 0));
+            } else {
+                entries.extend(
+                    targets
+                        .enumerate()
+                        .map(|(position, target)| (target, row, position)),
+                );
             }
         }
+        let is_active = |target, row| {
+            target == active_tab && (target != TabTarget::Empty || row == self.active_row)
+        };
         let selected_entry = |entries: &[TabEntry]| {
             entries
                 .iter()
-                .position(|(index, row, _)| {
-                    *row == self.active_row && index.is_none_or(|index| index == self.active)
-                })
+                .position(|&(target, row, _)| is_active(target, row))
                 .unwrap_or(0)
         };
         let selected = selected_entry(&entries);
         let named = !self.space_hosts.is_empty();
-        let hidden = fit_tabs(&mut entries, selected, available, named);
+        let font = gpui::font(Theme::global().FONT_MONO);
+        let label_style = gpui::TextStyle {
+            font_family: font.family.clone(),
+            ..Default::default()
+        };
+        let machine_labels: Vec<_> = if named {
+            (0..self.row_count().div_ceil(ROWS_PER_SPACE))
+                .map(|space| {
+                    let label = self
+                        .row_host(space * ROWS_PER_SPACE)
+                        .map_or_else(|| "Local".to_owned(), machines::machine_label);
+                    let width = window
+                        .text_system()
+                        .shape_line(
+                            label.clone().into(),
+                            px(11.0),
+                            &[label_style.to_run(label.len())],
+                            None,
+                        )
+                        .width;
+                    (label, f32::from(width) + 5.0)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let machine_widths: Vec<_> = machine_labels.iter().map(|(_, width)| *width).collect();
+        let hidden = fit_tabs(&mut entries, selected, available, &machine_widths);
         let selected = selected_entry(&entries);
         let overflow_width = if hidden.is_empty() {
             0.0
@@ -1106,15 +1249,20 @@ impl Workspace {
             .collect();
         let visible: Vec<_> = entries
             .iter()
-            .map(|(index, _, _)| index.is_some_and(|index| on_screen.contains(&index)))
+            .map(|(target, _, _)| {
+                target
+                    .panel()
+                    .is_some_and(|index| on_screen.contains(&index))
+            })
             .collect();
-        let layout = TabLayout::grouped_named_visible(available, &rows, selected, named, &visible);
+        let layout =
+            TabLayout::grouped_named_visible(available, &rows, selected, &machine_widths, &visible);
         let keys: Vec<u64> = entries
             .iter()
-            .map(|(index, row, _)| {
-                index
-                    .map(|index| self.slots[index].panel.entity_id().as_u64())
-                    .unwrap_or(u64::MAX - *row as u64)
+            .map(|(target, row, _)| match target {
+                TabTarget::Panel(index) => self.slots[*index].panel.entity_id().as_u64(),
+                TabTarget::ClosedRoot => u64::MAX - self.row_count() as u64,
+                TabTarget::Empty => u64::MAX - *row as u64,
             })
             .collect();
         // The hovered tab pops out over its neighbours. Layout (hit targets,
@@ -1122,7 +1270,7 @@ impl Workspace {
         let hovered = self
             .live_tabs
             .hovered_position(&keys)
-            .filter(|&position| entries[position].0.is_some());
+            .filter(|&position| entries[position].0 != TabTarget::Empty);
         let focused_width = layout.get(selected).map_or(0.0, |tab| tab.width);
         let targets: Vec<_> = keys
             .iter()
@@ -1181,11 +1329,15 @@ impl Workspace {
         let mut tab_bodies = Vec::with_capacity(entries.len());
         let mut slots = Vec::with_capacity(entries.len());
         for &position in &paint_order {
-            let (index, row, _) = entries[position];
-            let focused = position == selected;
+            let (target, row, _) = entries[position];
+            let index = target.panel();
+            let focused = is_active(target, row);
+            let suffix = worker_suffix.as_ref().filter(|_| focused);
+            let shows_worker = suffix.is_some();
+            let tab_root = closed_root.filter(|_| target == TabTarget::ClosedRoot);
             let hot = Some(position) == hovered;
             let popped = hot && !focused;
-            let compact = row != self.active_row && !popped;
+            let compact = row != self.active_row && !focused && !popped;
             let key = keys[position];
             let accent = Theme::global().workspace_accent(row);
             let background = Theme::global()
@@ -1223,7 +1375,13 @@ impl Workspace {
                         panel.tab_outline.clone(),
                     )
                 }
-                None => ("Empty workspace".into(), "📁", None, None),
+                None => match tab_root {
+                    Some(root) => {
+                        let (icon, title) = sidebar_session_title_with_open_title(root, None);
+                        (title.into(), icon, None, None)
+                    }
+                    None => ("Empty workspace".into(), "📁", None, None),
+                },
             };
             let base = if hot {
                 background.blend(accent.opacity(0.12))
@@ -1240,7 +1398,7 @@ impl Workspace {
                 0.0
             };
             // A stacked tab cannot draw a close cap on top of its neighbour.
-            let close_index = index.filter(|_| {
+            let close_index = suffix.map(|_| self.active).or(index).filter(|_| {
                 !compact && visible >= diameter + 24.0 && exposed_left + visible >= right - 0.01
             });
             let close_focus = close_index.map(|_| self.live_tabs.close_focus(key, cx));
@@ -1299,7 +1457,25 @@ impl Workspace {
                             .min_w_0()
                             .overflow_hidden()
                             .whitespace_nowrap()
-                            .child(title.clone())
+                            .child(if let Some(suffix) = suffix {
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .pr(px(title_cover))
+                                    .child(div().min_w_0().truncate().child(title.clone()))
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .max_w(px(visible * 0.47))
+                                            .truncate()
+                                            .text_size(px(10.0))
+                                            .text_color(Theme::global().TEXT_DIM)
+                                            .child(suffix.clone()),
+                                    )
+                            } else {
+                                div().child(title.clone())
+                            })
                             .child(
                                 div()
                                     .debug_selector(move || match index {
@@ -1328,10 +1504,7 @@ impl Workspace {
                 });
             tab_bodies.push(
                 div()
-                    .debug_selector(move || match index {
-                        Some(index) => format!("live-session-tab-{index}"),
-                        None => "live-session-empty-tab".into(),
-                    })
+                    .debug_selector(move || target.selector(""))
                     .absolute()
                     .left(px(current.left))
                     .bottom(px(TAB_FLOAT_GAP + center_offset))
@@ -1366,10 +1539,13 @@ impl Workspace {
                     } else {
                         Theme::global().TEXT_DIM
                     })
-                    .when(focused && index.is_some(), |el| {
-                        el.child(div().absolute().inset_0().debug_selector(move || {
-                            format!("live-session-tab-{}-focused", index.unwrap())
-                        }))
+                    .when(focused && target != TabTarget::Empty, |el| {
+                        el.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .debug_selector(move || target.selector("-focused")),
+                        )
                     })
                     .child(text)
                     .when_some(outline.filter(|_| ring.is_some()), |el, outline| {
@@ -1386,9 +1562,12 @@ impl Workspace {
             slots.push(
                 div()
                     .id(("workspace-session", index.unwrap_or(usize::MAX)))
-                    .debug_selector(move || match index {
-                        Some(index) => format!("live-session-tab-{index}-slot"),
-                        None => "live-session-empty-tab-slot".into(),
+                    .debug_selector(move || {
+                        if shows_worker {
+                            "focused-worker-root-tab-slot".into()
+                        } else {
+                            target.selector("-slot")
+                        }
                     })
                     .absolute()
                     .left(px(slot_left))
@@ -1437,7 +1616,7 @@ impl Workspace {
                                 )),
                         )
                     })
-                    .when(index.is_some(), |el| {
+                    .when(target != TabTarget::Empty, |el| {
                         el.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                             if this.live_tabs.hover(key, *hovered) {
                                 cx.notify();
@@ -1445,15 +1624,35 @@ impl Workspace {
                         }))
                     })
                     .tooltip(
-                        tab_tooltip(format!("{} · {title}", self.workspace_title(row))).builder(),
+                        tab_tooltip(format!(
+                            "{} · {title}{}",
+                            self.workspace_title(row),
+                            suffix.map_or(String::new(), |suffix| format!(" {suffix}")),
+                        ))
+                        .builder(),
                     )
-                    .when_some(index, |el, index| {
+                    .when_some(suffix, |el, _| {
+                        el.children(crate::fixture_control_targets::marker(
+                            || "focused-worker-root-tab".into(),
+                            || None,
+                        ))
+                    })
+                    .when(target != TabTarget::Empty, |el| {
+                        let tab_root = tab_root.cloned();
                         let entity = cx.weak_entity();
                         crate::keyboard::press_button(el, move |window, cx| {
                             cx.stop_propagation();
                             window.prevent_default();
-                            let _ = entity.update(cx, |this, cx| {
-                                this.activate_live_tab(index, window, cx);
+                            let _ = entity.update(cx, |this, cx| match target {
+                                TabTarget::Panel(index) => {
+                                    this.activate_live_tab(index, window, cx)
+                                }
+                                TabTarget::ClosedRoot => {
+                                    if let Some(root) = tab_root.clone() {
+                                        this.activate_session(root, window, cx);
+                                    }
+                                }
+                                TabTarget::Empty => {}
                             });
                         })
                     }),
@@ -1467,7 +1666,7 @@ impl Workspace {
             .filter(|(_, _, position)| *position == 0)
             .count();
         let label_width = group_label_width(available, group_count);
-        let machine_width = machine_label_width(available, group_count);
+        let max_machine_width = machine_label_width(available, group_count);
         let mut previous_space = None;
         for (position, &(_, row, row_position)) in entries.iter().enumerate() {
             if row_position != 0 {
@@ -1475,6 +1674,8 @@ impl Workspace {
             }
             let space = row / ROWS_PER_SPACE;
             if named && previous_space != Some(space) {
+                let (label, width) = &machine_labels[space];
+                let machine_width = max_machine_width.min(*width);
                 tabs = tabs.child(
                     div()
                         .debug_selector(move || format!("workspace-tab-machine-{space}"))
@@ -1487,16 +1688,13 @@ impl Workspace {
                         .h(px(TAB_HEIGHT))
                         .flex()
                         .items_center()
-                        .pl_1()
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
+                        .font_family(Theme::global().FONT_MONO)
                         .text_size(px(11.0))
                         .text_color(Theme::global().TEXT_DIM)
-                        .child(
-                            self.row_host(row)
-                                .map_or_else(|| "Local".to_owned(), machines::machine_label),
-                        ),
+                        .child(label.clone()),
                 );
             }
             previous_space = Some(space);

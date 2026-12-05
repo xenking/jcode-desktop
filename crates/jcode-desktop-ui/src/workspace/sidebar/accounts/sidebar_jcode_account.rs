@@ -89,21 +89,4 @@ impl JcodeAccount {
             _ => "Sign in to Jcode".into(),
         }
     }
-
-    pub(super) fn detail(&self) -> &'static str {
-        if self.signed_in {
-            "Signed in"
-        } else {
-            "Not signed in"
-        }
-    }
-
-    pub(super) fn initial(&self, show_email: bool) -> String {
-        self.email
-            .as_deref()
-            .filter(|_| self.signed_in && show_email)
-            .and_then(|email| email.chars().next())
-            .map(|c| c.to_uppercase().to_string())
-            .unwrap_or_else(|| "J".into())
-    }
 }

@@ -141,7 +141,12 @@ impl Workspace {
             el.bg(Theme::global().PANEL_BG)
                 .text_color(Theme::global().TEXT)
         })
-        .child("☰")
+        .child(
+            gpui::svg()
+                .data(sidebar_atoms::HIDE_SIDEBAR_ICON)
+                .size(px(16.0))
+                .text_color(Theme::global().TEXT_DIM),
+        )
         .into_any_element()
     }
 
@@ -754,6 +759,10 @@ mod tests {
             assert!(!w.show_sidebar);
         });
         let sidebar_bounds = vcx.debug_bounds("hover-sidebar-column").unwrap();
+        let hover_header = vcx.debug_bounds("sidebar-navigation-tabs").unwrap();
+        if cfg!(target_os = "macos") {
+            assert!(hover_header.top() >= vcx.debug_bounds("workspace-tab-row").unwrap().bottom());
+        }
         let canvas_open = vcx.debug_bounds("workspace-canvas").unwrap();
         assert_eq!(sidebar_bounds.size.width, px(SIDEBAR_WIDTH));
         assert!(canvas_open.origin.x >= sidebar_bounds.right());
@@ -778,5 +787,14 @@ mod tests {
         workspace.read_with(vcx, |w, _| assert!(!w.sidebar_hover_open));
         assert!(vcx.debug_bounds("hover-sidebar-column").is_none());
         assert_eq!(vcx.debug_bounds("workspace-canvas").unwrap(), canvas_before);
+        workspace.update(vcx, |w, cx| {
+            w.show_sidebar = true;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            vcx.debug_bounds("sidebar-navigation-tabs").unwrap(),
+            hover_header
+        );
     }
 }

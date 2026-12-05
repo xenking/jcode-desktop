@@ -1100,7 +1100,10 @@ fn sidebar_spins_for_daemon_running_sessions_without_open_panels(cx: &mut gpui::
         .debug_bounds(format!("sidebar-todos-icon-{row}").leak())
         .unwrap();
     assert_eq!(todo_icon.size.width, px(9.0));
-    assert!(todo_icon.left() + px(16.0) <= title.left());
+    let metadata = vcx
+        .debug_bounds(format!("sidebar-metadata-{row}").leak())
+        .unwrap();
+    assert_eq!(todo_icon.left(), metadata.left());
     assert!(
         vcx.debug_bounds(format!("sidebar-todos-{}", 1 - row).leak())
             .is_none()
@@ -1393,17 +1396,18 @@ fn sidebar_title_lengths_keep_normal_font_size_and_equal_row_heights(
         cx.notify();
     });
     vcx.run_until_parked();
-    // At 12px with 1.5 line height, every title occupies 18px. Long
-    // titles must truncate at that size, never shrink to fit the row.
+    // Long titles truncate at the same line height as short titles.
     for selector in [
         "sidebar-session-title-0",
         "sidebar-session-title-1",
         "sidebar-session-title-2",
     ] {
         let title = vcx.debug_bounds(selector).unwrap();
-        assert_eq!(title.size.height, px(18.0));
+        assert_eq!(title.size.height, px(16.0));
     }
     let short = vcx.debug_bounds("sidebar-session-0").unwrap();
+    let next = vcx.debug_bounds("sidebar-session-1").unwrap();
+    assert!(next.top() - short.top() <= px(34.0));
     for selector in ["sidebar-session-1", "sidebar-session-2"] {
         let bounds = vcx.debug_bounds(selector).unwrap();
         assert_eq!(short.size.height, bounds.size.height);

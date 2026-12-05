@@ -148,8 +148,7 @@ impl Panel {
             clock: timestamp_ms.and_then(swarm_card::render_swarm_timestamp),
             tokens: None,
             via_codemode: false,
-            done: true,
-            failed: false,
+            status: crate::tool_icon::Status::Succeeded,
         };
         div()
             .debug_selector(|| "agent-message".into())

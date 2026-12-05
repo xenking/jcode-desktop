@@ -147,6 +147,7 @@ pub struct WorkspaceConfig {
     pub snap_scroll: bool,
     /// Session list arrangement: project folders or one flat list.
     pub sidebar_grouping: SidebarGrouping,
+    pub sidebar_waiting_on_me: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -188,6 +189,7 @@ impl Default for WorkspaceConfig {
             show_account_email: false,
             snap_scroll: true,
             sidebar_grouping: SidebarGrouping::default(),
+            sidebar_waiting_on_me: false,
         }
     }
 }
@@ -1006,6 +1008,24 @@ pub fn persist_sidebar_grouping(grouping: SidebarGrouping) -> std::io::Result<()
 
 #[cfg(any(test, feature = "test-support"))]
 pub fn persist_sidebar_grouping(_grouping: SidebarGrouping) -> std::io::Result<()> {
+    Ok(())
+}
+
+#[cfg(not(test))]
+pub fn persist_sidebar_waiting_on_me(enabled: bool) -> std::io::Result<()> {
+    let path = path();
+    let standalone = std::env::var_os("JCODE_DESKTOP_CONFIG").is_some();
+    persist_value_at(
+        &path,
+        standalone,
+        "workspace",
+        "sidebar_waiting_on_me",
+        if enabled { "true" } else { "false" },
+    )
+}
+
+#[cfg(test)]
+pub fn persist_sidebar_waiting_on_me(_enabled: bool) -> std::io::Result<()> {
     Ok(())
 }
 

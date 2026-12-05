@@ -268,6 +268,7 @@ impl gpui::Render for MemorySelectionFixture {
                 &transcript,
                 &panel.expanded_regions,
                 &self.display,
+                &panel.codemode_summaries,
             ) {
                 selection.update(cx, |selection, _| selection.set_document(document));
             }

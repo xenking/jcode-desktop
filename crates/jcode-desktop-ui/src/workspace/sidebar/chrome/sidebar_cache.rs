@@ -42,6 +42,31 @@ pub(super) struct CacheClock {
     tick: Option<gpui::Task<()>>,
 }
 
+fn appearance(seconds: u64, theme: &crate::theme::Palette) -> (gpui::Rgba, &'static str) {
+    match seconds {
+        0 => (theme.ERROR, "sidebar-cache-expired"),
+        1..1200 => (theme.WARN, "sidebar-cache-low"),
+        _ => (theme.TEXT_DIM, "sidebar-cache-warm"),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn sidebar_cache_colors_at_nineteen_twenty_twenty_one_minutes_and_expiry() {
+    let theme = Theme::global();
+    assert_eq!(
+        appearance(19 * 60, theme),
+        (theme.WARN, "sidebar-cache-low")
+    );
+    for minutes in [20, 21] {
+        assert_eq!(
+            appearance(minutes * 60, theme),
+            (theme.TEXT_DIM, "sidebar-cache-warm")
+        );
+    }
+    assert_eq!(appearance(0, theme), (theme.ERROR, "sidebar-cache-expired"));
+}
+
 impl gpui::Render for CacheClock {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let remaining = self
@@ -73,7 +98,7 @@ impl gpui::Render for CacheClock {
                     }));
                 }
                 let theme = Theme::global();
-                let ink = if cold { theme.ERROR } else { theme.TEXT_DIM };
+                let (ink, state) = appearance(seconds, theme);
                 let label = if cold {
                     "Prompt cache expired"
                 } else if is_estimate {
@@ -83,13 +108,7 @@ impl gpui::Render for CacheClock {
                 };
                 div()
                     .id("sidebar-cache-clock")
-                    .debug_selector(move || {
-                        if cold {
-                            "sidebar-cache-expired".into()
-                        } else {
-                            "sidebar-cache-warm".into()
-                        }
-                    })
+                    .debug_selector(move || state.into())
                     .flex()
                     .items_center()
                     .gap_0p5()

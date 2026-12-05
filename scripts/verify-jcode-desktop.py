@@ -246,9 +246,13 @@ class Instance:
         if self.manifest["fixture"] == "orb-todos":
             modes = []
         if self.manifest["fixture"] == "sidebar-catalog":
+            lead, worker = seed_swarm_worktrees(self.profile, env)
             env.update(JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT="expandable",
-                       JCODE_DESKTOP_SCREENSHOT_SIDEBAR_CATALOG="1")
-            modes = []
+                       JCODE_DESKTOP_SCREENSHOT_SIDEBAR_CATALOG="1",
+                       JCODE_DESKTOP_CONTROL_CATALOG_LEAD=str(lead),
+                       JCODE_DESKTOP_CONTROL_CATALOG_WORKER=str(worker),
+                       JCODE_DESKTOP_SCREENSHOT_HIDE_BETA="1")
+            modes = ["--no-sidebar"] if self.manifest.get("no_sidebar") else []
         if self.manifest["fixture"] == "sidebar-todos":
             session = "session_owl_1795071600000_sidebar"
             todos = self.profile / "jcode" / "todos"
@@ -342,7 +346,7 @@ class Instance:
                         state = self.native({"action": "state", "target": self.target})
                     fixture = self.manifest["fixture"]
                     if (state["panel"].get("visible_transcript_items")
-                            or fixture in ("empty", "mode-picker", "draft-session", "background-jobs", "swarm-dm", "side-question-history", "descendant-ask", "open-decision", "voice-rt")
+                            or fixture in ("empty", "context-usage", "mode-picker", "draft-session", "background-jobs", "swarm-dm", "side-question-history", "descendant-ask", "open-decision", "voice-rt")
                             or (fixture in ("openrig", "openrig-live", "openrig-live-split")
                                 and len(panels) == (2 if fixture == "openrig-live-split" else 1))
                             or (fixture == "tabbar" and state["navigation"]["visible_panels"] == 12)):
@@ -1801,8 +1805,8 @@ def launch(args):
     require_safe_host()
     if args.fullscreen_layout and args.fixture != "tabbar":
         raise RuntimeError("--fullscreen-layout requires --fixture tabbar")
-    if args.no_sidebar and args.fixture != "tabbar":
-        raise RuntimeError("--no-sidebar requires --fixture tabbar")
+    if args.no_sidebar and args.fixture not in ("tabbar", "sidebar-catalog"):
+        raise RuntimeError("--no-sidebar requires --fixture tabbar or sidebar-catalog")
     if args.fixture in ("background-jobs", "swarm-dm", "side-question-history", "open-decision") and not all(
         path and path.is_file() and os.access(path, os.X_OK) for path in (args.jcode_bin, args.bridge_bin)
     ):
@@ -1889,11 +1893,11 @@ def main():
         if command == "launch":
             child.add_argument("--theme", choices=("neutral-dark", "neutral-light"),
                                help="override the theme in this private profile")
-            child.add_argument("--fixture", choices=("all", "empty", "expandable", "memory", "rollout-admission", "reasoning", *ASK_FIXTURES, "routing-panel", "routing-panel-alert", "errors", "decision", "decision-legacy", "swarm-worktree", "swarm-nested", "image-prompt", "gallery-preload", "gallery-navigation", "compaction", "orb-todos", "tabbar", "tab-statuses", "sidebar-todos", "sidebar-catalog", "mode-picker", "transcript-scroll", "draft-session", "background-tasks", "background-jobs", "open-decision", "swarm-dm", "side-question-history", "cache-card", "resume-preview", "voice-rt", "openrig", "openrig-live", "openrig-live-split", "files-panel"), default="expandable")
+            child.add_argument("--fixture", choices=("all", "empty", "expandable", "memory", "rollout-admission", "reasoning", *ASK_FIXTURES, "routing-panel", "routing-panel-alert", "errors", "decision", "decision-legacy", "swarm-worktree", "swarm-nested", "image-prompt", "gallery-preload", "gallery-navigation", "compaction", "context-usage", "tool-cards", "tool-cards-details", "tool-rows", "orb-todos", "tabbar", "tab-statuses", "sidebar-todos", "sidebar-catalog", "mode-picker", "transcript-scroll", "draft-session", "background-tasks", "background-jobs", "active-work", "active-work-overflow", "open-decision", "swarm-dm", "side-question-history", "cache-card", "resume-preview", "voice-rt", "openrig", "openrig-live", "openrig-live-split", "files-panel"), default="expandable")
             child.add_argument("--fullscreen-layout", action="store_true",
                                help="render the tabbar fixture without traffic-light insets, without entering a macOS Space")
             child.add_argument("--no-sidebar", action="store_true",
-                               help="render the tabbar fixture with the sidebar closed")
+                               help="render the tabbar or sidebar-catalog fixture with the sidebar closed")
             child.add_argument("--persist-restart-manifest", action="store_true",
                                help="exercise real restart manifests in the private profile")
             child.add_argument("--window-width", type=int, choices=range(360, 1601), metavar="360..1600",
