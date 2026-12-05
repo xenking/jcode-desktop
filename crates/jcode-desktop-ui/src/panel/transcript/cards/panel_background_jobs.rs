@@ -50,6 +50,23 @@ impl BackgroundJobs {
 }
 
 impl Panel {
+    pub(super) fn seed_tool_row_clocks(&mut self, cx: &mut Context<Self>) {
+        let now = chrono::Utc::now();
+        let snapshot = serde_json::from_value(serde_json::json!({"tasks": [
+            {"task_id":"row-job-live", "label":"Index live", "status":"running", "started_at":(now - chrono::Duration::seconds(42)).to_rfc3339(), "stalled":false, "can_cancel":true},
+            {"task_id":"row-job-done", "label":"Index done", "status":"completed", "started_at":(now - chrono::Duration::seconds(95)).to_rfc3339(), "duration_secs":83.42, "stalled":false, "can_cancel":false},
+        ]})).expect("valid transcript row fixture jobs");
+        self.apply_background_tasks(&snapshot, cx);
+        self.tool_started.insert(
+            "row-running".into(),
+            Instant::now() - Duration::from_secs(3),
+        );
+        self.tool_wall_times.insert(
+            "row-running".into(),
+            (Some(now.timestamp_millis() - 3_000), None),
+        );
+    }
+
     pub(super) fn seed_active_work_fixture(&mut self, running_jobs: i64, cx: &mut Context<Self>) {
         use crate::swarm_view::Worker;
         use jcode_sdk::{SessionInfo, WorkerMeta, WorkerPhase};

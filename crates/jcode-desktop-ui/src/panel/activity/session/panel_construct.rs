@@ -725,6 +725,7 @@ impl Panel {
             match fixture.as_deref() {
                 Some("active-work") => panel.seed_active_work_fixture(2, cx),
                 Some("active-work-overflow") => panel.seed_active_work_fixture(8, cx),
+                Some("tool-rows") => panel.seed_tool_row_clocks(cx),
                 _ => {}
             }
         }

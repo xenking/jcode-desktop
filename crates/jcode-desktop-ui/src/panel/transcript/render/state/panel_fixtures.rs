@@ -67,19 +67,132 @@ pub(super) type DemoToolTimes = (
     HashMap<String, (Option<i64>, Option<i64>)>,
 );
 
+fn tool_row_items() -> Vec<Item> {
+    use serde_json::json;
+    let row = |id: &str,
+               name: &str,
+               input: serde_json::Value,
+               output: &str,
+               done,
+               error: Option<&str>| Item::Tool {
+        call_id: format!("row-{id}"),
+        name: name.into(),
+        input: input.to_string(),
+        output: output.into(),
+        error: error.map(str::to_owned),
+        done,
+        ask: None,
+    };
+    let started = (chrono::Utc::now() - chrono::Duration::seconds(95)).to_rfc3339();
+    let completed = format!(
+        "Task: row-job-done\n\nName: Index files\n\nStatus: completed\n\nStarted: {started}\nDuration: 83.42s\nExit code: 0"
+    );
+    vec![
+        Item::User("Review the tool row states and the background job clock.".into()),
+        row(
+            "read",
+            "read",
+            json!({"path":"docs/design.md"}),
+            "Review notes and open questions",
+            true,
+            None,
+        ),
+        row(
+            "edit",
+            "edit",
+            json!({"file_path":"docs/design.md", "old_string":"draft", "new_string":"reviewed"}),
+            "Updated one occurrence",
+            true,
+            None,
+        ),
+        row(
+            "mcp",
+            "mcp",
+            json!({"action":"call", "server":"docs", "tool":"search", "arguments":{"query":"release"}}),
+            "Four release notes found",
+            true,
+            None,
+        ),
+        row(
+            "cancelled",
+            "bash",
+            json!({"command":"sleep 60"}),
+            "",
+            true,
+            Some("Cancelled by user"),
+        ),
+        row(
+            "bash-background",
+            "bash",
+            json!({"command":"index-files", "run_in_background":true}),
+            "Command started in background as requested.\n\nTask ID: row-job-live\nName: Index files\nOutput file: /fixture/output\nStatus file: /fixture/status",
+            true,
+            None,
+        ),
+        row(
+            "bg-wait",
+            "bg",
+            json!({"action":"wait", "task_id":"row-job-done"}),
+            &format!(
+                "Background task finished.\n\n{completed}\n\nOutput preview:\n```text\nIndex complete\n```"
+            ),
+            true,
+            None,
+        ),
+        row(
+            "bg-status",
+            "bg",
+            json!({"action":"status", "task_id":"row-job-done"}),
+            &completed,
+            true,
+            None,
+        ),
+        row(
+            "bg-output",
+            "bg",
+            json!({"action":"output", "task_id":"row-job-done"}),
+            "[task row-job-done · status: completed · exit: 0]\n\nIndex complete",
+            true,
+            None,
+        ),
+        row(
+            "running",
+            "read",
+            json!({"path":"docs/appendix.md"}),
+            "",
+            false,
+            None,
+        ),
+    ]
+}
+
 pub(super) fn demo_tool_times(fixture: Option<&str>) -> DemoToolTimes {
     let mut durations = HashMap::new();
     let mut wall = HashMap::new();
-    if !crate::harness::screenshot_mode() || fixture != Some("expandable") {
+    if !crate::harness::screenshot_mode() {
         return (durations, wall);
     }
     let Some(now) = response_stats::now_ms() else {
         return (durations, wall);
     };
-    for (call_id, ago_ms, ran_ms) in [
-        ("expandable-title", 95_000_i64, 83_400_u64),
-        ("expandable-error", 9_000, 40),
-    ] {
+    let fixtures: &[(&str, i64, u64)] = match fixture {
+        Some("expandable") => &[
+            ("expandable-title", 95_000, 83_400),
+            ("expandable-error", 9_000, 40),
+        ],
+        Some("tool-rows") => &[
+            ("row-read", 24_000, 1210),
+            ("row-edit", 22_000, 600),
+            ("row-mcp", 20_000, 2700),
+            ("row-cancelled", 16_000, 5200),
+            ("row-bash-background", 95_000, 120),
+            ("row-bg-wait", 15_000, 2900),
+            ("row-bg-status", 11_000, 110),
+            ("row-bg-output", 10_000, 85),
+        ],
+        _ => &[],
+    };
+    for &(call_id, ago_ms, ran_ms) in fixtures {
         let start = now - ago_ms;
         durations.insert(call_id.to_string(), Duration::from_millis(ran_ms));
         wall.insert(
@@ -95,6 +208,9 @@ pub(super) fn demo_tool_times(fixture: Option<&str>) -> DemoToolTimes {
 /// real session through each case.
 pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
     let fixture = fixture.map(str::to_owned);
+    if crate::harness::screenshot_mode() && fixture.as_deref() == Some("tool-rows") {
+        return tool_row_items();
+    }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("clean-chat") {
         return clean_chat::screenshot_fixture();
     }
