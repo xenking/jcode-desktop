@@ -1,5 +1,6 @@
 //! Logical selectable text, independent of virtual-row layout and painting.
 use super::*;
+use jcode_sdk::api::CodemodeSummary;
 use std::hash::{Hash, Hasher};
 
 use expandable::Open;
@@ -26,7 +27,13 @@ impl TranscriptTextDocument {
         rows: &[TranscriptRenderRow],
         expanded_regions: &HashSet<String>,
     ) -> Option<Segments> {
-        self.sync_with_display(items, rows, expanded_regions, &crate::config::display())
+        self.sync_with_display(
+            items,
+            rows,
+            expanded_regions,
+            &crate::config::display(),
+            &HashMap::new(),
+        )
     }
 
     /// Return a replacement only when text, disclosure state, or row order
@@ -37,6 +44,7 @@ impl TranscriptTextDocument {
         rows: &[TranscriptRenderRow],
         expanded_regions: &HashSet<String>,
         display: &crate::config::DisplayConfig,
+        codemode_summaries: &HashMap<String, Box<CodemodeSummary>>,
     ) -> Option<Segments> {
         let preferences_changed = self.display.as_ref() != Some(display);
         if preferences_changed {
@@ -55,13 +63,17 @@ impl TranscriptTextDocument {
             let open = Open::for_row(expanded_regions, item, row.index);
             let flags = open.bits();
             let json_candidate = matches!(item, Item::Tool { name, output, .. } if open.card && !matches!(name.as_str(), "bash" | "bg" | "read" | "edit" | "apply_patch" | "diff") && matches!(output.trim_start().chars().next(), Some('{' | '[')));
+            let codemode_open =
+                open.card && matches!(item, Item::Tool { name, .. } if classify::is_codemode(name));
             let json_state = if let Item::Tool { call_id, .. } = item
-                && json_candidate
+                && (json_candidate || codemode_open)
             {
                 let prefix = tool_output::json_prefix(call_id);
                 let mut keys: Vec<_> = expanded_regions
                     .iter()
-                    .filter(|key| key.starts_with(&prefix))
+                    .filter(|key| {
+                        key.starts_with(&prefix) || (codemode_open && key.starts_with("codemode-"))
+                    })
                     .collect();
                 keys.sort_unstable();
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -70,7 +82,19 @@ impl TranscriptTextDocument {
             } else {
                 0
             };
+            let codemode = match item {
+                Item::Tool {
+                    name,
+                    call_id,
+                    done: true,
+                    ..
+                } if classify::is_codemode(name) => {
+                    codemode_summaries.get(call_id).map(Box::as_ref)
+                }
+                _ => None,
+            };
             if settled_unchanged
+                && !matches!(item, Item::Tool { name, .. } if classify::is_codemode(name))
                 && !json_candidate
                 && matches!(row.source, TranscriptRowSource::Settled(_))
                 && self
@@ -82,9 +106,10 @@ impl TranscriptTextDocument {
             }
             // The low bits carry the disclosure flags so a settled row
             // skipped above still notices when it is expanded or collapsed.
-            let fingerprint =
-                ((fingerprint(item, open, display.screenshot_mode) ^ json_state) & !Open::MASK)
-                    | flags;
+            let fingerprint = ((fingerprint(item, open, display.screenshot_mode, codemode)
+                ^ json_state)
+                & !Open::MASK)
+                | flags;
             if self
                 .rows
                 .get(&row.index)
@@ -92,7 +117,8 @@ impl TranscriptTextDocument {
             {
                 continue;
             }
-            let segments = segments_with_regions(item, row.index, open, display, expanded_regions);
+            let segments =
+                segments_with_regions(item, row.index, open, display, expanded_regions, codemode);
             if let Some(entry) = self.rows.get_mut(&row.index) {
                 // Input deltas can change the fingerprint without changing any
                 // selectable text (for example, arguments after a completed
@@ -125,7 +151,12 @@ impl TranscriptTextDocument {
     }
 }
 
-fn fingerprint(item: &Item, open: Open, screenshot_mode: bool) -> u64 {
+fn fingerprint(
+    item: &Item,
+    open: Open,
+    screenshot_mode: bool,
+    codemode: Option<&CodemodeSummary>,
+) -> u64 {
     let mut state = std::collections::hash_map::DefaultHasher::new();
     std::mem::discriminant(item).hash(&mut state);
     open.bits().hash(&mut state);
@@ -158,22 +189,41 @@ fn fingerprint(item: &Item, open: Open, screenshot_mode: bool) -> u64 {
             output.hash(&mut state);
             error.hash(&mut state);
             done.hash(&mut state);
+            if let Some(summary) = codemode {
+                summary.report_body_bytes.hash(&mut state);
+                summary.calls_omitted.hash(&mut state);
+                for call in &summary.calls {
+                    (
+                        &call.tool,
+                        &call.action,
+                        &call.target,
+                        &call.preview,
+                        &call.diagnostic,
+                    )
+                        .hash(&mut state);
+                }
+            }
             if name == "ask" && *done {
                 // AskSettled can replace only the record. Hash the same text the
                 // card projects, not the unchanged acknowledgement from action open.
-                decision::questions(ask.as_deref(), input, output, error.as_deref(), screenshot_mode)
-                    .hash(&mut state);
+                decision::questions(
+                    ask.as_deref(),
+                    input,
+                    output,
+                    error.as_deref(),
+                    screenshot_mode,
+                )
+                .hash(&mut state);
             }
         }
         Item::BackgroundTask {
             label,
             summary,
             detail,
+            done,
             ..
         } => {
-            label.hash(&mut state);
-            summary.hash(&mut state);
-            detail.hash(&mut state);
+            (label, summary, detail, done).hash(&mut state);
         }
         Item::Stopped(notice) => {
             notice.detail.hash(&mut state);
@@ -214,7 +264,7 @@ pub(super) fn segments_with_display(
     open: Open,
     display: &crate::config::DisplayConfig,
 ) -> Segments {
-    segments_with_regions(item, index, open, display, &HashSet::new())
+    segments_with_regions(item, index, open, display, &HashSet::new(), None)
 }
 
 fn segments_with_regions(
@@ -223,6 +273,7 @@ fn segments_with_regions(
     open: Open,
     display: &crate::config::DisplayConfig,
     expanded_regions: &HashSet<String>,
+    codemode: Option<&CodemodeSummary>,
 ) -> Segments {
     if display.screenshot_mode {
         match item {
@@ -290,7 +341,9 @@ fn segments_with_regions(
                     format!("blocked-ask-heading-{index}"),
                     decision::BLOCKED_HEADING.into(),
                 );
-                if let Some(reason) = decision::visible_blocked_reason(reason, display.screenshot_mode) {
+                if let Some(reason) =
+                    decision::visible_blocked_reason(reason, display.screenshot_mode)
+                {
                     push(format!("blocked-ask-{index}"), reason.to_owned());
                 }
                 return result;
@@ -323,6 +376,20 @@ fn segments_with_regions(
                 format!("tool-summary-{index}"),
                 tool_row_summary(name, input),
             );
+            if open.card && classify::is_codemode(name) && *done {
+                for (key, text) in codemode_card::detail_segments(
+                    index,
+                    call_id,
+                    input,
+                    output,
+                    error.as_deref(),
+                    codemode,
+                    expanded_regions,
+                ) {
+                    push(key, text);
+                }
+                return result;
+            }
             if open.card {
                 if classify::is_swarm(name) {
                     push(
@@ -441,7 +508,7 @@ fn segments_with_regions(
             push(format!("background-label-{index}"), label.clone());
             push(
                 format!("background-summary-{index}"),
-                background_task::summary_parts(summary).0,
+                background_task::copy_summary(summary),
             );
             if open.details {
                 push(
@@ -669,7 +736,7 @@ mod tests {
                 role: None,
                 show_label: false,
             }];
-            let fingerprint = fingerprint(&item, Open::default(), false) & !Open::MASK;
+            let fingerprint = fingerprint(&item, Open::default(), false, None) & !Open::MASK;
             if last_fingerprint != Some(fingerprint) {
                 fingerprint_misses += 1;
             }
@@ -717,6 +784,7 @@ mod tests {
         }
         let doc = cache.sync(&items, &rows(&items), &tools).unwrap();
         assert!(doc.iter().any(|(_, text)| text == "Visible error"));
+        assert!(doc.iter().all(|(key, _)| !key.starts_with("tool-status-")));
         let mut reordered = rows(&items);
         reordered.reverse();
         let doc = cache.sync(&items, &reordered, &tools).unwrap();
@@ -778,7 +846,7 @@ mod tests {
             ..Default::default()
         };
         let doc = document
-            .sync_with_display(&items, &rows, &HashSet::new(), &screenshot)
+            .sync_with_display(&items, &rows, &HashSet::new(), &screenshot, &HashMap::new())
             .unwrap();
         assert_eq!(
             doc.iter()
@@ -795,7 +863,7 @@ mod tests {
         }
         assert!(
             document
-                .sync_with_display(&items, &rows, &HashSet::new(), &screenshot)
+                .sync_with_display(&items, &rows, &HashSet::new(), &screenshot, &HashMap::new())
                 .is_none()
         );
     }
@@ -830,8 +898,8 @@ mod tests {
         let moved = segments(&edit, 99, open);
         assert!(moved.iter().any(|(key, _)| key == "tool-edit-edit-0-path"));
         assert_ne!(
-            fingerprint(&edit, Open::default(), false),
-            fingerprint(&edit, open, false)
+            fingerprint(&edit, Open::default(), false, None),
+            fingerprint(&edit, open, false, None)
         );
     }
 
@@ -859,11 +927,11 @@ mod tests {
                 "tool-edit-diff-fixture-1-path"
             ]
         );
-        let old = fingerprint(&tool, open, false);
+        let old = fingerprint(&tool, open, false, None);
         if let Item::Tool { call_id, .. } = &mut tool {
             *call_id = "replacement-call".into();
         }
-        assert_ne!(old, fingerprint(&tool, open, false));
+        assert_ne!(old, fingerprint(&tool, open, false, None));
         assert!(
             segments(&tool, 12, open)
                 .iter()

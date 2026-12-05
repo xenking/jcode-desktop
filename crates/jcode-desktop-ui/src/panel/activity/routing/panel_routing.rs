@@ -154,6 +154,19 @@ impl Panel {
             .login_icon(self.provider.as_deref(), label)
     }
 
+    pub(crate) fn sidebar_account_icon(&self, cx: &App) -> Option<String> {
+        let account = self
+            .routing_chip
+            .as_ref()
+            .map(|chip| chip.account.as_str())
+            .or(self.account_label.as_deref())?;
+        self.input
+            .read(cx)
+            .login_has_peers(self.provider.as_deref(), account)
+            .then(|| self.serving_account_icon(cx))
+            .flatten()
+    }
+
     /// The chip with the icons the routes carry, which the daemon resolves only
     /// where an account has to be told from its siblings.
     fn with_account_icons(&self, chip: RoutingChip, cx: &App) -> RoutingChip {

@@ -254,7 +254,7 @@ impl Panel {
             crate::harness::screenshot_mode() && fixture.as_deref() == Some("tokens");
         let effort_fixture = usage_fixture
             || (crate::fixture_control_targets::enabled()
-                && fixture.as_deref() == Some("mode-picker"));
+                && matches!(fixture.as_deref(), Some("mode-picker" | "context-usage")));
         let activity_status = if crate::harness::screenshot_mode() {
             match fixture.as_deref() {
                 Some("orb-working" | "orb-todos") => "running",
@@ -500,7 +500,7 @@ impl Panel {
                 let session = session_id.clone();
                 cx.new(|_| openrig::State::screenshot_fixture(focus, session))
             });
-        Self {
+        let mut panel = Self {
             session_id,
             title: display_title.into(),
             working_dir,
@@ -554,6 +554,7 @@ impl Panel {
             swarm_finished_focus: cx.focus_handle(),
             swarm_picker_rows: Vec::new(),
             swarm_list_scroll: ScrollHandle::new(),
+            swarm_list_resize: crate::input::VerticalResize::default(),
             swarm_trigger_focus: cx.focus_handle(),
             swarm_marks: Default::default(),
             swarm_usage: Default::default(),
@@ -617,7 +618,7 @@ impl Panel {
             routing_popover_focus: cx.focus_handle(),
             routing_trigger_focus: cx.focus_handle(),
             routing_gate: None,
-            expandable_viewport_height: px(0.),
+            transcript_viewport: Default::default(),
             transcript_row_count: 0,
             transcript_measurements: Default::default(),
             flicker_diagnostics: Default::default(),
@@ -719,7 +720,16 @@ impl Panel {
             available_models: Vec::new(),
             models_loaded: false,
             models_error: None,
+        };
+        if crate::harness::screenshot_mode() {
+            match fixture.as_deref() {
+                Some("active-work") => panel.seed_active_work_fixture(2, cx),
+                Some("active-work-overflow") => panel.seed_active_work_fixture(8, cx),
+                Some("tool-rows") => panel.seed_tool_row_clocks(cx),
+                _ => {}
+            }
         }
+        panel
     }
 
     pub(super) fn wire_input(panel: &Entity<Panel>, cx: &mut App) {

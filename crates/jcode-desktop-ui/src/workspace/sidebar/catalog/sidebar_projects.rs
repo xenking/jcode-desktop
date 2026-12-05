@@ -340,10 +340,9 @@ impl Workspace {
             .group(group)
             .relative()
             .mx_2()
-            .mb_1()
             .pl_2()
             .pr_1()
-            .h(px(24.0))
+            .h(px(sidebar_atoms::density::HEADER_HEIGHT))
             .flex()
             .items_center()
             .gap_1()
@@ -488,10 +487,9 @@ impl Workspace {
             .relative()
             .ml(px(18.0))
             .mr_2()
-            .mb(px(2.0))
             .pl_1()
             .pr_1()
-            .h(px(22.0))
+            .h(px(sidebar_atoms::density::HEADER_HEIGHT))
             .flex()
             .items_center()
             .gap_1()
@@ -780,7 +778,7 @@ mod tests {
             vcx.debug_bounds("sidebar-project-dock").is_none(),
             "projects already have clickable headers in the session list"
         );
-        assert!(vcx.debug_bounds("sidebar-account").is_some());
+        assert!(vcx.debug_bounds("sidebar-account-avatar").is_none());
         assert!(alpha.bottom() <= vcx.debug_bounds("sidebar-session-0").unwrap().top());
         assert!(vcx.debug_bounds("sidebar-session-2").unwrap().bottom() <= beta.top());
 

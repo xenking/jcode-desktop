@@ -1,5 +1,6 @@
 //! One-line summaries of tool calls and how long they took.
 use super::*;
+use jcode_sdk::api::{CodemodeCallStatus, CodemodeSummary};
 
 /// The human-readable intent of a tool call, with a useful argument fallback.
 #[cfg(test)]
@@ -143,6 +144,106 @@ pub(super) fn history_tool_times(messages: &[jcode_sdk::HistoryMessage]) -> Hist
         .collect()
 }
 
+impl Panel {
+    pub(super) fn tool_clock(
+        &self,
+        _index: usize,
+        call_id: &str,
+        finished: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let time = self
+            .tool_wall_times
+            .get(call_id)
+            .and_then(|(start, finish)| start.or(*finish))
+            .and_then(tool_clock_label);
+        let elapsed = if finished {
+            self.tool_durations
+                .get(call_id)
+                .map(|duration| format_tool_elapsed(*duration))
+                .map(IntoElement::into_any_element)
+        } else {
+            self.tool_started
+                .get(call_id)
+                .map(|&since| self.elapsed_clock(call_id, since, cx))
+        };
+        row_clock(elapsed, time)
+    }
+
+    pub(super) fn background_row_clock(
+        &self,
+        row_id: &str,
+        task_id: &str,
+        output: &str,
+        duration_hint: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        use jcode_sdk::api::BackgroundTaskStatus;
+
+        let (mut start, mut duration, mut running) = background_task::reported_timing(output);
+        let mut since = None;
+        if let Some(job) = self
+            .background_jobs
+            .tasks
+            .iter()
+            .find(|job| job.task_id == task_id)
+        {
+            start = background_task::timestamp(&job.started_at).or(start);
+            running = job.status == BackgroundTaskStatus::Running;
+            if running {
+                since = self.background_jobs.started_at(task_id);
+            } else {
+                duration = job
+                    .duration_secs
+                    .and_then(|secs| Duration::try_from_secs_f64(secs).ok())
+                    .or(duration);
+            }
+        }
+        let elapsed = if running {
+            since
+                .or_else(|| {
+                    let elapsed = chrono::Utc::now()
+                        .timestamp_millis()
+                        .saturating_sub(start?)
+                        .max(0);
+                    Instant::now().checked_sub(Duration::from_millis(elapsed as u64))
+                })
+                .map(|since| self.elapsed_clock(row_id, since, cx))
+        } else {
+            duration
+                .or_else(|| duration_hint.and_then(background_task::seconds))
+                .map(|duration| format_tool_elapsed(duration).into_any_element())
+        };
+        row_clock(elapsed, start.and_then(tool_clock_label))
+    }
+
+    fn elapsed_clock(&self, id: &str, since: Instant, cx: &mut Context<Self>) -> gpui::AnyElement {
+        self.running_tool_tickers
+            .borrow_mut()
+            .get(
+                &format!("clock:{id}"),
+                crate::pulse_text::Kind::Elapsed {
+                    since,
+                    format: format_tool_elapsed,
+                },
+                cx,
+            )
+            .into_any_element()
+    }
+}
+
+fn row_clock(elapsed: Option<gpui::AnyElement>, time: Option<String>) -> Option<gpui::AnyElement> {
+    (elapsed.is_some() || time.is_some()).then(|| {
+        compact_clock()
+            .gap_2()
+            .children(
+                elapsed.map(|value| div().debug_selector(|| "tool-duration".into()).child(value)),
+            )
+            .children(time.map(tool_wall_clock))
+            .into_any_element()
+    })
+}
+
 pub(super) fn compact_clock() -> gpui::Div {
     div()
         .debug_selector(|| "tool-elapsed".into())
@@ -152,6 +253,13 @@ pub(super) fn compact_clock() -> gpui::Div {
         .whitespace_nowrap()
         .text_size(px(11.0))
         .text_color(Theme::global().TEXT_FAINT)
+}
+
+pub(super) fn tool_wall_clock(label: String) -> gpui::Div {
+    div()
+        .debug_selector(|| "tool-wall-clock".into())
+        .text_color(Theme::global().TEXT_DIM)
+        .child(label)
 }
 
 pub(super) fn tool_clock_label(ms: i64) -> Option<String> {
@@ -182,6 +290,71 @@ mod tests {
         assert!(!detail.contains("notify"));
     }
 
+    /// A reload shows the outcome the live row showed: a failed call keeps
+    /// its failure mark and error line, from the stored record and from the
+    /// bridge's history alike.
+    #[test]
+    fn a_reloaded_failed_call_keeps_its_failure_and_error_line() {
+        use crate::tool_icon::Status;
+        use jcode_base::message::{ContentBlock, Role};
+        let rows = |messages: Vec<jcode_sdk::HistoryMessage>| {
+            let (items, _) = crate::panel::history_items::build(messages, Vec::new());
+            items
+                .into_iter()
+                .filter_map(|item| match item {
+                    Item::Tool {
+                        name,
+                        done,
+                        error,
+                        output,
+                        ..
+                    } => Some((
+                        tool_row_status(&name, done, error.as_deref(), &output, None, None),
+                        error,
+                    )),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let expected = [
+            (Status::Succeeded, None),
+            (Status::Failed, Some("Error: missing content".to_owned())),
+        ];
+        let mut session =
+            jcode_base::session::Session::create_with_id("reloaded-failure".into(), None, None);
+        for (id, failed, content) in [
+            ("ok", None, "Saved 1 preference"),
+            ("bad", Some(true), "Error: missing content"),
+        ] {
+            session.add_message(
+                Role::Assistant,
+                vec![ContentBlock::ToolUse {
+                    id: id.into(),
+                    name: "memory".into(),
+                    input: serde_json::json!({"action": "remember"}),
+                    thought_signature: None,
+                }],
+            );
+            session.add_message(
+                Role::User,
+                vec![ContentBlock::ToolResult {
+                    tool_use_id: id.into(),
+                    content: content.into(),
+                    is_error: failed,
+                }],
+            );
+        }
+        assert_eq!(rows(crate::persisted_history::render(&session).0), expected);
+        let bridge: Vec<jcode_sdk::HistoryMessage> = serde_json::from_value(serde_json::json!([
+            {"role":"tool", "content":"Saved 1 preference",
+             "tool":{"id":"ok", "name":"memory", "input":{}}},
+            {"role":"tool", "content":"Error: missing content",
+             "tool":{"id":"bad", "name":"memory", "input":{}, "is_error":true}}
+        ]))
+        .unwrap();
+        assert_eq!(rows(bridge), expected);
+    }
+
     #[test]
     fn history_tool_times_reconstruct_start_and_preserve_missing_data() {
         let rows: Vec<jcode_sdk::HistoryMessage> = serde_json::from_value(serde_json::json!([
@@ -203,16 +376,72 @@ mod tests {
     }
 }
 
-pub(super) fn tool_bg_status(name: &str, output: &str) -> Option<String> {
-    if name != "bg" {
-        return None;
+pub(super) fn tool_row_status(
+    name: &str,
+    done: bool,
+    error: Option<&str>,
+    output: &str,
+    codemode: Option<&CodemodeSummary>,
+    receipt_status: Option<crate::tool_icon::Status>,
+) -> crate::tool_icon::Status {
+    use crate::tool_icon::Status;
+    if matches!(
+        error,
+        Some("Cancelled by user" | "Response stopped before the tool result was received.")
+    ) || codemode.is_some_and(|summary| {
+        !summary.calls.is_empty()
+            && summary
+                .calls
+                .iter()
+                .all(|call| call.status == CodemodeCallStatus::Interrupted)
+    }) {
+        return Status::Cancelled;
     }
-    output
-        .lines()
-        .find_map(|line| line.strip_prefix("Status: "))
-        .map(str::trim)
-        .filter(|status| !status.is_empty())
-        .map(str::to_owned)
+    if error.is_some()
+        || (classify::is_codemode(name) && classify::wrapper_failed(codemode, None, output))
+    {
+        return Status::Failed;
+    }
+    if name == "bg"
+        && let Some(result) = tool_output::background_output(name, output)
+    {
+        if result.fields.iter().any(|line| {
+            matches!(
+                line.as_str(),
+                "Error: Cancelled by user" | "Status: interrupted" | "Status: superseded"
+            )
+        }) {
+            return Status::Cancelled;
+        }
+        if result.exit_code.is_some_and(|code| code != 0)
+            || result.fields.iter().any(|line| line == "Status: failed")
+        {
+            return Status::Failed;
+        }
+    }
+    if tool_output::bash_exit_code(name, output).is_some_and(|code| code != 0) {
+        return Status::Failed;
+    }
+    receipt_status.unwrap_or(if done {
+        Status::Succeeded
+    } else {
+        Status::Running
+    })
+}
+
+pub(super) fn compact_tool_metadata(
+    tokens: Option<gpui::AnyElement>,
+    clock: Option<gpui::AnyElement>,
+) -> Option<gpui::Div> {
+    (tokens.is_some() || clock.is_some()).then(|| {
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_2()
+            .children(tokens)
+            .children(clock)
+    })
 }
 
 /// Keep a block short from the top, noting how much was hidden.

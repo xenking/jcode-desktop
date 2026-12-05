@@ -107,6 +107,23 @@ fn handle_window_request(
             Ok(panel) => panel,
             Err(response) => return response,
         };
+        if key == "sidebar-catalog-resolve"
+            && std::env::var("JCODE_DESKTOP_SCREENSHOT_SIDEBAR_CATALOG").as_deref() == Ok("1")
+        {
+            panel.update(cx, |panel, cx| {
+                panel.apply(
+                    &jcode_sdk::ApiEvent::AskClosed {
+                        session_id: target.session_id.clone(),
+                        request_id: "sidebar-fixture-ask".into(),
+                        closure: jcode_session_types::AskClosure::Answered {
+                            by: "the fixture".into(),
+                        },
+                    },
+                    cx,
+                );
+            });
+            return ok(json!({"key": key}));
+        }
         if let Some(text) = key.strip_prefix("follow-up-text:")
             && crate::fixture_control_targets::side_questions()
         {
@@ -145,7 +162,10 @@ fn handle_window_request(
         }
         if let Some(key) = key.strip_prefix("type-character:") {
             if !(key == "space" || (key.len() == 1 && key.as_bytes()[0].is_ascii_lowercase())) {
-                return error("unsupported_key", "fixture typing requires one unmodified character");
+                return error(
+                    "unsupported_key",
+                    "fixture typing requires one unmodified character",
+                );
             }
             if !panel.read(cx).composer_focused(window, cx) {
                 return error("selector_not_focused", "typing requires composer focus");
@@ -165,7 +185,11 @@ fn handle_window_request(
             if !panel.read(cx).composer_focused(window, cx) {
                 return error("selector_not_focused", "text paste requires composer focus");
             }
-            let chord = if cfg!(target_os = "macos") { "super-v" } else { "ctrl-v" };
+            let chord = if cfg!(target_os = "macos") {
+                "super-v"
+            } else {
+                "ctrl-v"
+            };
             let Ok(key) = gpui::Keystroke::parse(chord) else {
                 return error("unsupported_key", "invalid fixture paste chord");
             };
@@ -252,7 +276,6 @@ fn handle_window_request(
         window.refresh();
         window.draw(cx).clear(cx);
         return ok(json!({"key": key}));
-
     }
     // Hidden windows do not receive compositor frames. Drawing can also
     // update entities, so refresh before leasing the Workspace for capture.

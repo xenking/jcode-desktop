@@ -4,6 +4,16 @@
 use super::*;
 use crate::components::Tooltip;
 
+pub(super) mod density {
+    pub(in super::super) const LIST_EDGE: f32 = 3.0;
+    pub(in super::super) const GROUP_GAP: f32 = 4.0;
+    pub(in super::super) const CONNECTION_HEIGHT: f32 = 18.0;
+    pub(in super::super) const HEADER_HEIGHT: f32 = 16.0;
+    pub(in super::super) const TITLE_HEIGHT: f32 = 16.0;
+    pub(in super::super) const DETAILS_HEIGHT: f32 = 12.0;
+    pub(in super::super) const ROW_INSET: f32 = 1.0;
+}
+
 pub(super) const BRANCH_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="black" stroke-width="1.6"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><path d="M6 7.5v9M18 7.5c0 6-12 2-12 8"/></g></svg>"#;
 pub(super) const FOLDER_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7Zm0 3h18" fill="none" stroke="black" stroke-width="1.6" stroke-linejoin="round"/></svg>"#;
 pub(super) const HIDE_SIDEBAR_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="black" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16M16 9.5 13.5 12l2.5 2.5"/></g></svg>"#;

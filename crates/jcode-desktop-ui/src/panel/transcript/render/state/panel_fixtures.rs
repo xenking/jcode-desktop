@@ -2,6 +2,110 @@
 //! before any runtime has answered.
 use super::*;
 
+impl Panel {
+    pub(super) fn seed_active_work_fixture(&mut self, running_jobs: i64, cx: &mut Context<Self>) {
+        use crate::swarm_view::Worker;
+        use jcode_sdk::api::{
+            BackgroundTaskStatus as Status, BackgroundTaskSummary as Job, BackgroundTasksSnapshot,
+        };
+        use jcode_sdk::{SessionInfo, WorkerMeta, WorkerPhase};
+
+        let now = chrono::Utc::now();
+        let workers = (0..5)
+            .map(|index| {
+                let (animal, label, phase) = match index {
+                    0 => ("vole", "Polish workspace navigation", WorkerPhase::Thinking),
+                    1 => ("fox", "Check transcript cards", WorkerPhase::Tool),
+                    _ => ("otter", "Finish verification", WorkerPhase::Idle),
+                };
+                let active = index < 2;
+                let session: SessionInfo = serde_json::from_value(serde_json::json!({
+                    "session_id": format!("session_{animal}_{index}_a"),
+                    "status": if active { "active" } else { "idle" },
+                    "parent_session_id": self.session_id,
+                    "swarm_status": if active { "running" } else { "ready" },
+                    "agent_label": label,
+                }))
+                .expect("valid active-work fixture session");
+                let meta = WorkerMeta {
+                    provider: Some(if index == 1 { "anthropic" } else { "openai" }.into()),
+                    model: Some(
+                        if index == 1 {
+                            "claude-opus-5-5"
+                        } else {
+                            "gpt-6.2-sol"
+                        }
+                        .into(),
+                    ),
+                    effort: Some("high".into()),
+                    phase: Some(phase),
+                    tool: (index == 1).then(|| "bash".into()),
+                    last_activity_ms: Some(now.timestamp_millis() - 18_000 - index * 1_000),
+                    ..Default::default()
+                };
+                Worker::from_session(&session, Some(&meta), now.timestamp_millis() as u64)
+            })
+            .collect();
+        self.set_swarm_workers(workers, cx);
+
+        let tasks = (0..running_jobs + 12)
+            .map(|index| {
+                let running = index < running_jobs;
+                let label = match index {
+                    0 => "Build the Desktop UI".into(),
+                    1 => "Run focused tests".into(),
+                    _ if running => format!("Running check {index:02}"),
+                    _ => format!("Completed check {index:02}"),
+                };
+                Job {
+                    task_id: format!("active-work-{index}"),
+                    label,
+                    status: if running {
+                        Status::Running
+                    } else {
+                        Status::Completed
+                    },
+                    started_at: (now - chrono::Duration::seconds(18 + index * 3)).to_rfc3339(),
+                    duration_secs: (!running).then_some(76.0),
+                    stalled: false,
+                    can_cancel: running,
+                    progress: None,
+                    error: None,
+                    exit_code: (!running).then_some(0),
+                    cancelled: false,
+                    last_output_line: None,
+                }
+            })
+            .collect();
+        self.apply_background_tasks(
+            &BackgroundTasksSnapshot {
+                tasks,
+                output: None,
+            },
+            cx,
+        );
+    }
+
+    pub(crate) fn seed_model_route_fixture(
+        &mut self,
+        model: &str,
+        provider: &str,
+        account_label: &str,
+        effort: &str,
+        routes: &[jcode_sdk::ModelRouteInfo],
+        cx: &mut Context<Self>,
+    ) {
+        self.model = Some(model.into());
+        self.provider = Some(provider.into());
+        self.account_label = Some(account_label.into());
+        self.reasoning_effort = Some(effort.into());
+        self.input.update(cx, |input, cx| {
+            input.set_model_routes(Vec::new(), routes, Some(model.into()), cx);
+        });
+        cx.notify();
+    }
+}
+
 pub(super) fn screenshot_fixture_for(session_id: &str) -> Option<String> {
     let per_panel = std::env::var("JCODE_DESKTOP_SCREENSHOT_PANEL_TRANSCRIPTS").ok();
     let global = std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").ok();
@@ -67,19 +171,132 @@ pub(super) type DemoToolTimes = (
     HashMap<String, (Option<i64>, Option<i64>)>,
 );
 
+fn tool_row_items() -> Vec<Item> {
+    use serde_json::json;
+    let row = |id: &str,
+               name: &str,
+               input: serde_json::Value,
+               output: &str,
+               done,
+               error: Option<&str>| Item::Tool {
+        call_id: format!("row-{id}"),
+        name: name.into(),
+        input: input.to_string(),
+        output: output.into(),
+        error: error.map(str::to_owned),
+        done,
+        ask: None,
+    };
+    let started = (chrono::Utc::now() - chrono::Duration::seconds(95)).to_rfc3339();
+    let completed = format!(
+        "Task: row-job-done\n\nName: Index files\n\nStatus: completed\n\nStarted: {started}\nDuration: 83.42s\nExit code: 0"
+    );
+    vec![
+        Item::User("Review the tool row states and the background job clock.".into()),
+        row(
+            "read",
+            "read",
+            json!({"path":"docs/design.md"}),
+            "Review notes and open questions",
+            true,
+            None,
+        ),
+        row(
+            "edit",
+            "edit",
+            json!({"file_path":"docs/design.md", "old_string":"draft", "new_string":"reviewed"}),
+            "Updated one occurrence",
+            true,
+            None,
+        ),
+        row(
+            "mcp",
+            "mcp",
+            json!({"action":"call", "server":"docs", "tool":"search", "arguments":{"query":"release"}}),
+            "Four release notes found",
+            true,
+            None,
+        ),
+        row(
+            "cancelled",
+            "bash",
+            json!({"command":"sleep 60"}),
+            "",
+            true,
+            Some("Cancelled by user"),
+        ),
+        row(
+            "bash-background",
+            "bash",
+            json!({"command":"index-files", "run_in_background":true}),
+            "Command started in background as requested.\n\nTask ID: row-job-live\nName: Index files\nOutput file: /fixture/output\nStatus file: /fixture/status",
+            true,
+            None,
+        ),
+        row(
+            "bg-wait",
+            "bg",
+            json!({"action":"wait", "task_id":"row-job-done"}),
+            &format!(
+                "Background task finished.\n\n{completed}\n\nOutput preview:\n```text\nIndex complete\n```"
+            ),
+            true,
+            None,
+        ),
+        row(
+            "bg-status",
+            "bg",
+            json!({"action":"status", "task_id":"row-job-done"}),
+            &completed,
+            true,
+            None,
+        ),
+        row(
+            "bg-output",
+            "bg",
+            json!({"action":"output", "task_id":"row-job-done"}),
+            "[task row-job-done · status: completed · exit: 0]\n\nIndex complete",
+            true,
+            None,
+        ),
+        row(
+            "running",
+            "read",
+            json!({"path":"docs/appendix.md"}),
+            "",
+            false,
+            None,
+        ),
+    ]
+}
+
 pub(super) fn demo_tool_times(fixture: Option<&str>) -> DemoToolTimes {
     let mut durations = HashMap::new();
     let mut wall = HashMap::new();
-    if !crate::harness::screenshot_mode() || fixture != Some("expandable") {
+    if !crate::harness::screenshot_mode() {
         return (durations, wall);
     }
     let Some(now) = response_stats::now_ms() else {
         return (durations, wall);
     };
-    for (call_id, ago_ms, ran_ms) in [
-        ("expandable-title", 95_000_i64, 83_400_u64),
-        ("expandable-error", 9_000, 40),
-    ] {
+    let fixtures: &[(&str, i64, u64)] = match fixture {
+        Some("expandable") => &[
+            ("expandable-title", 95_000, 83_400),
+            ("expandable-error", 9_000, 40),
+        ],
+        Some("tool-rows") => &[
+            ("row-read", 24_000, 1210),
+            ("row-edit", 22_000, 600),
+            ("row-mcp", 20_000, 2700),
+            ("row-cancelled", 16_000, 5200),
+            ("row-bash-background", 95_000, 120),
+            ("row-bg-wait", 15_000, 2900),
+            ("row-bg-status", 11_000, 110),
+            ("row-bg-output", 10_000, 85),
+        ],
+        _ => &[],
+    };
+    for &(call_id, ago_ms, ran_ms) in fixtures {
         let start = now - ago_ms;
         durations.insert(call_id.to_string(), Duration::from_millis(ran_ms));
         wall.insert(
@@ -97,6 +314,9 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
     let fixture = fixture.map(str::to_owned);
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("wake-rows") {
         return compaction::wake_fixture();
+    }
+    if crate::harness::screenshot_mode() && fixture.as_deref() == Some("tool-rows") {
+        return tool_row_items();
     }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("clean-chat") {
         return clean_chat::screenshot_fixture();
@@ -127,9 +347,13 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
         let mut items: Vec<_> = (1..118)
             .map(|number| Item::User(format!("Offline history item {number}").into()))
             .collect();
-        items.push(Item::User(format!(
-            "Check attachment [#{}], compare it with [#{}], and save both results.", ids[0], ids[1],
-        ).into()));
+        items.push(Item::User(
+            format!(
+                "Check attachment [#{}], compare it with [#{}], and save both results.",
+                ids[0], ids[1],
+            )
+            .into(),
+        ));
         if fixture.as_deref() == Some("image-ordinals-resolved") {
             items.extend(ids.into_iter().zip([113, 114]).map(|(id, ordinal)| {
                 let mut image =
@@ -513,6 +737,7 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
             Some(
                 "empty"
                     | "compaction"
+                    | "context-usage"
                     | "mode-picker"
                     | "draft-session"
                     | "voice-rt"

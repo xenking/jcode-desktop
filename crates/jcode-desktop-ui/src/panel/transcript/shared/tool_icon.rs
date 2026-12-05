@@ -12,24 +12,12 @@ pub(crate) fn render(name: &str) -> Div {
 /// The tool glyph itself carries execution status, without a second status mark.
 pub(crate) fn render_status(name: &str, done: bool, failed: bool) -> Div {
     let state = status(done, failed);
-    let theme = Theme::global();
-    let color = match state {
-        Status::Running => theme.WARN,
-        Status::Succeeded => theme.OK,
-        Status::Failed => theme.ERROR,
-    };
-    let icon = render_colored(name, color);
+    let icon = render_colored(name, state.color());
     div()
         .size(px(14.0))
         .flex_shrink_0()
         .debug_selector(move || state.selector().into())
         .child(icon)
-}
-
-/// Keep the tool identity together in a quiet, non-interactive pill.
-/// The intent remains outside so it stays the primary label.
-pub(crate) fn render_badge(name: &str, done: bool, failed: bool) -> Div {
-    render_badge_with_label(name, done, failed, name.to_owned().into_any_element())
 }
 
 /// The badge with a caller-supplied name leaf, such as a selectable one.
@@ -39,6 +27,18 @@ pub(crate) fn render_badge_with_label(
     failed: bool,
     label: gpui::AnyElement,
 ) -> Div {
+    identity_pill(name, status(done, failed), label)
+}
+
+pub(crate) fn render_badge(name: &str, done: bool, failed: bool) -> Div {
+    row_badge(name, status(done, failed))
+}
+
+pub(crate) fn row_badge(name: &str, state: Status) -> Div {
+    identity_pill(name, state, name.to_owned().into_any_element())
+}
+
+fn identity_pill(name: &str, state: Status, label: gpui::AnyElement) -> Div {
     let theme = Theme::global();
     div()
         .debug_selector(|| "tool-identity-pill".into())
@@ -50,7 +50,18 @@ pub(crate) fn render_badge_with_label(
         .py(px(2.0))
         .rounded_full()
         .bg(theme.INLINE_CODE_BG)
-        .child(render_status(name, done, failed))
+        .child(render(name))
+        .child(
+            div()
+                .id("tool-status")
+                .debug_selector(move || state.selector().into())
+                .aria_label(state.label())
+                .flex_none()
+                .text_size(px(12.0))
+                .line_height(px(14.0))
+                .text_color(state.color())
+                .child(state.glyph()),
+        )
         .child(
             div()
                 .debug_selector(|| "tool-name".into())
@@ -96,18 +107,48 @@ pub(crate) fn running_veil(background: Rgba) -> crate::pulse_text::Kind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Status {
+pub(crate) enum Status {
     Running,
     Succeeded,
     Failed,
+    Cancelled,
 }
 
 impl Status {
+    pub(crate) fn glyph(self) -> &'static str {
+        match self {
+            Self::Running => "↻",
+            Self::Succeeded => "✓",
+            Self::Failed => "×",
+            Self::Cancelled => "⊘",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Running => "Running",
+            Self::Succeeded => "Succeeded",
+            Self::Failed => "Failed",
+            Self::Cancelled => "Cancelled",
+        }
+    }
+
+    fn color(self) -> Rgba {
+        let theme = Theme::global();
+        match self {
+            Self::Running => theme.WARN,
+            Self::Succeeded => theme.OK,
+            Self::Failed => theme.ERROR,
+            Self::Cancelled => theme.TEXT_FAINT,
+        }
+    }
+
     fn selector(self) -> &'static str {
         match self {
             Self::Running => "tool-icon-running",
             Self::Succeeded => "tool-icon-succeeded",
             Self::Failed => "tool-icon-failed",
+            Self::Cancelled => "tool-icon-cancelled",
         }
     }
 }
@@ -126,7 +167,7 @@ fn pulse_opacity(phase: f32) -> f32 {
     0.7 + 0.3 * (phase * std::f32::consts::TAU).cos()
 }
 
-fn render_colored(name: &str, color: Rgba) -> Div {
+pub(crate) fn render_colored(name: &str, color: Rgba) -> Div {
     div()
         .debug_selector(|| "tool-type-icon".into())
         .size(px(14.0))
