@@ -118,7 +118,9 @@ impl Workspace {
             hints_overlay: self.hints_overlay,
             folder_picker_sets_default: picker.as_ref().is_some_and(|p| p.read(cx).sets_default),
             folder_picker_dir: picker.as_ref().map(|p| p.read(cx).dir.clone()),
-            folder_picker_remote_host: picker.as_ref().and_then(|p| p.read(cx).remote_host.clone()),
+            folder_picker_remote_host: picker
+                .as_ref()
+                .and_then(|p| p.read(cx).remote_host().map(str::to_owned)),
             folder_picker_error: picker.as_ref().and_then(|p| p.read(cx).checkpoint(cx).0),
             folder_search: picker.as_ref().map(|p| p.read(cx).checkpoint(cx).1),
             focus,
@@ -163,7 +165,7 @@ impl Workspace {
                 repaired_active_row = Some(row);
             }
             // Some(needs a session now) for a local draft from the last run.
-            let mut restored_local_draft = None;
+            let mut restored_draft = None;
             // Preview fixture IDs are never runtime sessions, including old snapshots.
             if panel_state.session_id.starts_with("preview://")
                 || panel_state.session_id.starts_with("accounts://")
@@ -184,7 +186,7 @@ impl Workspace {
                 if let Some(host) = remote_host {
                     let host = machines::new_session_host(&host).to_owned();
                     panel_state.session_id = pending::next_remote_draft_id(&host);
-                    self.create_remote_draft_session(host, panel_state.session_id.clone(), cx);
+                    restored_draft = Some(false);
                 } else if !panel_state
                     .session_id
                     .starts_with("startup://draft/remote/")
@@ -203,7 +205,7 @@ impl Workspace {
                             1,
                         );
                     }
-                    restored_local_draft = Some(help || publish);
+                    restored_draft = Some(help || publish);
                 }
             }
             if panel_state.terminal_resource_id.is_some()
@@ -316,11 +318,11 @@ impl Workspace {
             panel.update(cx, |panel, cx| {
                 panel.restore_snapshot(panel_state, cx);
                 panel.prefetch_persisted_history(cx);
-                if let Some(needs_session) = restored_local_draft {
+                if let Some(needs_session) = restored_draft {
                     panel.resume_draft_session(needs_session, cx);
                 }
             });
-            if panel.read(cx).is_remote_draft() {
+            if panel.read(cx).is_remote_draft() && !panel.read(cx).session_deferred() {
                 panel.update(cx, |panel, cx| {
                     let host = pending::remote_draft_host(&panel.session_id).map(str::to_owned);
                     let status = match host.as_deref() {
@@ -419,7 +421,7 @@ impl Workspace {
             let workspace = cx.weak_entity();
             let picker = cx.new(|cx| {
                 let mut picker = Self::new_folder_picker(workspace, sets_default, dir, None, cx);
-                picker.remote_host = snapshot.folder_picker_remote_host;
+                picker = picker.with_destination(snapshot.folder_picker_remote_host, Vec::new());
                 picker.restore_checkpoint(snapshot.folder_picker_error, snapshot.folder_search, cx);
                 picker
             });

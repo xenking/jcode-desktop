@@ -127,7 +127,7 @@ impl Panel {
 
     /// Match the popover's latest request route once telemetry is available.
     /// Without it, restored turns and in-flight usage can still seed retention.
-    pub(super) fn cache_facts(&self) -> Option<CacheFacts> {
+    pub(crate) fn cache_facts(&self) -> Option<CacheFacts> {
         if self.cache_telemetry.has_requests() {
             let on_route = self
                 .cache_telemetry
@@ -188,6 +188,18 @@ impl Panel {
 }
 
 impl Panel {
+    pub(crate) fn seed_sidebar_cache_fixture(&mut self, age_ms: i64, cx: &mut Context<Self>) {
+        self.provider = Some("anthropic".into());
+        self.model = Some("claude-opus-5-5".into());
+        self.items
+            .push(Item::ResponseStats(super::response_stats::ResponseStats {
+                at_ms: Some(now_ms() - age_ms),
+                cache_read_tokens: Some(18_200),
+                ..Default::default()
+            }));
+        cx.notify();
+    }
+
     /// Offline screenshot fixture (`JCODE_DESKTOP_SCREENSHOT_BAR=<effort>`):
     /// a cache-capable route, a level, a context reading and a response that
     /// touched the cache 12 minutes ago, so the bar shows every drawn mark.

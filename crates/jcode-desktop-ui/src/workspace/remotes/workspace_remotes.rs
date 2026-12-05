@@ -1,6 +1,5 @@
 //! Machine selection is a workspace preference, not a mutation of existing panels.
-use super::folder_picker::{compact_path_in, spawn_shortcut};
-use super::machines::{self, cloud_alpha, *};
+use super::machines::{cloud_alpha, *};
 use super::*;
 use crate::login_input::LoginInput;
 use crate::managed_cloud::{self, Destination, RegisteredMachine};
@@ -146,7 +145,7 @@ impl Workspace {
         self.remotes.status_host = Some(host.clone());
         self.remotes.status = Some("Connecting…".into());
         self.remotes.failed = false;
-        self.open_remote_draft_in(host, Some(path), cx);
+        self.connect_remote_draft(host, Some(path), cx);
         cx.notify();
     }
 
@@ -565,7 +564,7 @@ impl Workspace {
             self.remotes.status_host = Some(host.clone());
             self.remotes.row_notices.remove(&host);
             self.remotes.reachable.remove(&host);
-            self.open_remote_draft(host, cx);
+            self.connect_remote_draft(host, None, cx);
         } else {
             self.remotes.notice = None;
             self.open_local_draft(self.default_working_dir(), cx);
@@ -595,56 +594,42 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The destination row. Folder mode passes the sidebar's section menu and
-    /// toggle as `trailing`, making this the sidebar's only header line.
-    pub(super) fn render_machine_switcher(
-        &self,
-        trailing: Option<gpui::AnyElement>,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
+    pub(super) fn render_connection_notices(&self) -> Option<gpui::AnyElement> {
+        let warning = self.remotes.cloud.lease_warning();
+        if !self.remotes.failed && self.remotes.notice.is_none() && warning.is_none() {
+            return None;
+        }
         let theme = Theme::global();
-        div()
-            .debug_selector(|| "machine-destination-switcher".into())
-            .flex_none()
-            .px_3()
-            .py_1p5()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .border_b_1()
-            .border_color(theme.PANEL_BORDER)
-            .text_size(px(10.5))
-            .child(
-                div()
-                    .when(trailing.is_some(), |el| {
-                        el.debug_selector(|| "sidebar-navigation-tabs".into())
-                    })
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(self.render_default_directory_button(cx))
-                    .children(trailing),
-            )
-            .when(self.remotes.failed, |el| {
-                el.child(
-                    div()
-                        .text_color(theme.ERROR)
-                        .child("Connection needs attention"),
+        Some(
+            div()
+                .flex_none()
+                .px_3()
+                .py_1p5()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .text_size(px(10.5))
+                .when(self.remotes.failed, |el| {
+                    el.child(
+                        div()
+                            .text_color(theme.ERROR)
+                            .child("Connection needs attention"),
+                    )
+                })
+                .children(
+                    self.remotes
+                        .notice
+                        .as_ref()
+                        .map(|notice| div().text_color(theme.ERROR).child(notice.clone())),
                 )
-            })
-            .children(
-                self.remotes
-                    .notice
-                    .as_ref()
-                    .map(|notice| div().text_color(theme.ERROR).child(notice.clone())),
-            )
-            .children(self.remotes.cloud.lease_warning().map(|warning| {
-                div()
-                    .debug_selector(|| "cloud-alpha-lease-warning".into())
-                    .text_color(Theme::global().ERROR)
-                    .child(warning)
-            }))
-            .into_any_element()
+                .children(warning.map(|warning| {
+                    div()
+                        .debug_selector(|| "cloud-alpha-lease-warning".into())
+                        .text_color(Theme::global().ERROR)
+                        .child(warning)
+                }))
+                .into_any_element(),
+        )
     }
 
     /// Machine and directory preferences live together, without starting a session.
@@ -1364,114 +1349,6 @@ impl Workspace {
             }
             .into_any_element(),
         )
-    }
-
-    pub(super) fn render_default_directory_button(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let path = self
-            .pinned_working_dir
-            .clone()
-            .or_else(|| self.default_working_dir())
-            .unwrap_or_else(|| "Not set".into());
-        let host = self.remotes.default_host.as_deref();
-        let (icon, display, description): (&'static [u8], String, String) = match host {
-            None => (
-                include_bytes!("../../../../../assets/icons/computer.svg"),
-                compact_path_in(&path, self.default_working_dir()),
-                format!("Local · {path}"),
-            ),
-            Some(host) if machines::managed_destination(host) => (
-                include_bytes!("../../../../../assets/icons/machine-cloud.svg"),
-                format!("{} · ~", machines::machine_label(host)),
-                format!("{} · ~ (remote home)", machines::machine_label(host)),
-            ),
-            Some(host) if machines::named_destination(host) => {
-                let project = self.paired_project(host);
-                (
-                    include_bytes!("../../../../../assets/icons/computer.svg"),
-                    format!(
-                        "{} · {}",
-                        machines::machine_label(host),
-                        path_tail(&project)
-                    ),
-                    format!("{} · {project}", machines::machine_label(host)),
-                )
-            }
-            Some(host) => (
-                include_bytes!("../../../../../assets/icons/ssh.svg"),
-                format!("{host} · ~"),
-                format!("SSH · {host} · ~ (remote home)"),
-            ),
-        };
-        let tooltip = crate::panel::meter::RowsTooltip {
-            title: "New session destination".into(),
-            rows: vec![description, format!("New session: {}", spawn_shortcut())],
-        };
-        div()
-            .id("machines-picker-button")
-            .debug_selector(|| "machines-picker-button".into())
-            .flex_1()
-            .min_w_0()
-            .gap_1()
-            .px_2()
-            .h(px(28.0))
-            .flex()
-            .items_center()
-            .rounded_full()
-            .bg(Theme::global().TOOL_BG)
-            .cursor_pointer()
-            .occlude()
-            .hover(|el| el.bg(Theme::global().ACCENT_DIM))
-            .tooltip(move |_, cx| {
-                cx.new(|_| crate::panel::meter::RowsTooltip {
-                    title: tooltip.title.clone(),
-                    rows: tooltip.rows.clone(),
-                })
-                .into()
-            })
-            .on_click(cx.listener(|this, _, window, cx| {
-                cx.stop_propagation();
-                this.open_machines(window, cx);
-            }))
-            .child(
-                gpui::svg()
-                    .data(icon)
-                    .size(px(14.0))
-                    .flex_none()
-                    .text_color(Theme::global().TEXT_DIM),
-            )
-            .child(
-                div()
-                    .debug_selector(|| "default-directory-button".into())
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .child(
-                        div()
-                            .debug_selector(|| "default-directory-path".into())
-                            .flex_1()
-                            .min_w_0()
-                            // Keep the leaf directory readable when the path overflows.
-                            .text_size(px(11.0))
-                            .text_color(Theme::global().ACCENT)
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis_start()
-                            .child(display),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(10.0))
-                    .text_color(Theme::global().TEXT_DIM)
-                    .child("⌄"),
-            )
-            .into_any_element()
     }
 }
 

@@ -48,19 +48,8 @@ fn destination_picker_cloud_changes_default_without_spawning(cx: &mut gpui::Test
         w
     });
     vcx.run_until_parked();
-    let destination = vcx.debug_bounds("machines-picker-button").unwrap();
-    assert!(destination.size.width > px(100.0));
-    assert!(vcx.debug_bounds("machine-destination-local").is_none());
-    assert!(vcx.debug_bounds("machine-destination-cloud").is_none());
-    // Swarms and worktrees share one sidebar. There is no mode switch.
-    assert!(vcx.debug_bounds("sidebar-mode-swarm").is_none());
-    assert!(vcx.debug_bounds("sidebar-mode-worktrees").is_none());
-    let directory = vcx.debug_bounds("default-directory-button").unwrap();
-    assert!(directory.left() >= destination.left());
-    assert!(directory.right() <= destination.right());
-    assert_eq!(directory.size.height, destination.size.height);
-
-    click(vcx, "machines-picker-button");
+    assert!(vcx.debug_bounds("machines-picker-button").is_none());
+    tests::open_test_machines(&workspace, vcx);
     assert!(vcx.debug_bounds("machines-picker").is_some());
     click(vcx, "machine-destination-cloud");
     workspace.read_with(vcx, |w, _| {
@@ -86,16 +75,18 @@ fn destination_picker_cloud_changes_default_without_spawning(cx: &mut gpui::Test
         assert_eq!(w.slots.len(), 3);
         w.slots[w.active].panel.read(cx).session_id.clone()
     });
+    assert!(commands.try_recv().is_err());
+    workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(matches!(
         commands.try_recv(),
         Ok(Command::CreateRemoteSession { host, working_dir: None, request_id: Some(id) })
             if host == machines::MANAGED_CLOUD_HOST && id == next_draft
     ));
-    click(vcx, "default-directory-button");
+    tests::open_test_machines(&workspace, vcx);
     assert!(vcx.debug_bounds("machines-picker").is_some());
     assert!(
         vcx.debug_bounds("default-directory-panel").is_none(),
-        "the sidebar destination pill opens the destination picker, not a folder picker"
+        "Machines is separate from the folder picker"
     );
     assert!(vcx.debug_bounds("sidebar-session-list").is_some());
     click(vcx, "machine-destination-local");
@@ -104,7 +95,7 @@ fn destination_picker_cloud_changes_default_without_spawning(cx: &mut gpui::Test
         assert_eq!(w.slots.len(), 3);
     });
     assert!(commands.try_recv().is_err());
-    click(vcx, "machines-picker-button");
+    tests::open_test_machines(&workspace, vcx);
     assert!(vcx.debug_bounds("machine-host-input").is_some());
     workspace.read_with(vcx, |w, _| assert_eq!(w.remotes.default_host, None));
 }
@@ -144,7 +135,7 @@ fn machines_picker_connect_default_shortcuts_and_local_override(cx: &mut gpui::T
         workspace.push_test_panel("existing", cx);
         workspace
     });
-    click(vcx, "machines-picker-button");
+    tests::open_test_machines(&workspace, vcx);
     assert!(vcx.debug_bounds("machines-picker").is_some());
     click(vcx, "machine-connect-1");
     assert!(
@@ -163,7 +154,7 @@ fn machines_picker_connect_default_shortcuts_and_local_override(cx: &mut gpui::T
             "type immediately after Connect"
         );
     });
-    click(vcx, "machines-picker-button");
+    tests::open_test_machines(&workspace, vcx);
     click(vcx, "machine-default-1");
     assert!(
         commands.try_recv().is_err(),
@@ -181,11 +172,13 @@ fn machines_picker_connect_default_shortcuts_and_local_override(cx: &mut gpui::T
         } else {
             vcx.simulate_keystrokes(key);
         }
+        assert!(commands.try_recv().is_err());
+        workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
         assert!(
             matches!(commands.try_recv(), Ok(Command::CreateRemoteSession {host, working_dir: None, ..}) if host == "desktop")
         );
     }
-    click(vcx, "machines-picker-button");
+    tests::open_test_machines(&workspace, vcx);
     click(vcx, "machine-connect-0");
     workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     match commands.try_recv() {
@@ -197,7 +190,7 @@ fn machines_picker_connect_default_shortcuts_and_local_override(cx: &mut gpui::T
     workspace.read_with(vcx, |w, _| {
         assert_eq!(w.remotes.default_host.as_deref(), Some("desktop"))
     });
-    click(vcx, "machines-picker-button");
+    tests::open_test_machines(&workspace, vcx);
     click(vcx, "machine-default-0");
     vcx.simulate_keystrokes("super-n");
     workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
@@ -244,6 +237,8 @@ fn remote_new_panel_exposes_progress_failure_retry_and_explicit_local_choice(
             vcx.simulate_keystrokes(key);
         }
         vcx.run_until_parked();
+        assert!(commands.try_recv().is_err());
+        workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
         let request = match commands.try_recv().unwrap() {
             Command::CreateRemoteSession {
                 host,
@@ -389,6 +384,9 @@ fn cloud_new_panel_connects_to_managed_cloud_without_aws(cx: &mut gpui::TestAppC
     vcx.run_until_parked();
     vcx.simulate_keystrokes("ctrl-alt-enter");
     vcx.run_until_parked();
+    assert!(commands.try_recv().is_err());
+    workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
+    vcx.run_until_parked();
     assert!(vcx.debug_bounds("pending-session-status").is_some());
     assert!(vcx.debug_bounds("pending-cloud-label").is_some());
     assert!(vcx.debug_bounds("pending-cloud-background").is_some());
@@ -459,7 +457,7 @@ fn machines_input_validates_and_connects_without_changing_default(cx: &mut gpui:
         workspace.push_test_panel("existing", cx);
         workspace
     });
-    click(vcx, "machines-picker-button");
+    tests::open_test_machines(&workspace, vcx);
     vcx.update(|window, cx| {
         workspace.update(cx, |w, cx| w.focus_active(window, cx));
     });
@@ -473,14 +471,14 @@ fn machines_input_validates_and_connects_without_changing_default(cx: &mut gpui:
         assert_eq!(w.remotes.hosts, ["user@desktop"]);
         assert!(w.remotes.default_host.is_none());
     });
-    click(vcx, "machines-picker-button");
+    tests::open_test_machines(&workspace, vcx);
     click(vcx, "machine-host-input");
     vcx.simulate_input("button@desktop");
     click(vcx, "machine-connect-input");
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, .. }) if host == "button@desktop")
     );
-    click(vcx, "machines-picker-button");
+    tests::open_test_machines(&workspace, vcx);
     workspace.update(vcx, |w, cx| {
         w.connect_machine(Some("-oProxyCommand=bad".into()), cx)
     });
@@ -514,8 +512,11 @@ fn remote_startup_is_independent_of_local_runtime_and_promotes_draft(
         w.restore_focus(window, cx);
         w
     });
+    let request_id = workspace.read_with(vcx, |w, cx| w.slots[0].panel.session_id(cx).to_owned());
+    assert!(commands.try_recv().is_err());
+    workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(
-        matches!(commands.try_recv(), Ok(Command::CreateRemoteSession {working_dir: None, request_id: Some(id), ..}) if id == Panel::STARTUP_SESSION_ID)
+        matches!(commands.try_recv(), Ok(Command::CreateRemoteSession {working_dir: None, request_id: Some(id), ..}) if id == request_id)
     );
     vcx.run_until_parked();
     vcx.simulate_input("keep my remote draft");
@@ -531,7 +532,7 @@ fn remote_startup_is_independent_of_local_runtime_and_promotes_draft(
         w.apply(
             Update::SessionCreated {
                 session: session("ssh://desktop/remote-1"),
-                request_id: Some(Panel::STARTUP_SESSION_ID.into()),
+                request_id: Some(request_id.clone()),
             },
             cx,
         );
@@ -566,6 +567,9 @@ fn remote_failure_survives_local_status_and_startup_retry_is_explicit(
         w.open_machines(window, cx);
         w
     });
+    let request_id = workspace.read_with(vcx, |w, cx| w.slots[0].panel.session_id(cx).to_owned());
+    workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
+    let _ = commands.try_recv();
     workspace.update(vcx, |w, cx| {
         w.apply(
             Update::RemoteStatus {
@@ -573,7 +577,7 @@ fn remote_failure_survives_local_status_and_startup_retry_is_explicit(
                 message: "SSH permission denied".into(),
                 failed: true,
                 failure: None,
-                request_id: Some(Panel::STARTUP_SESSION_ID.into()),
+                request_id: Some(request_id.clone()),
             },
             cx,
         );
@@ -587,9 +591,9 @@ fn remote_failure_survives_local_status_and_startup_retry_is_explicit(
                 .contains("permission denied")
         );
     });
-    click(vcx, "machine-retry-startup");
+    workspace.update(vcx, |w, cx| w.retry_pending_session(0, false, cx));
     assert!(
-        matches!(commands.try_recv(), Ok(Command::CreateRemoteSession {request_id: Some(id), ..}) if id == Panel::STARTUP_SESSION_ID)
+        matches!(commands.try_recv(), Ok(Command::CreateRemoteSession {request_id: Some(id), ..}) if pending::remote_draft_host(&id) == Some("desktop"))
     );
     assert!(
         vcx.debug_bounds("machine-retry-startup").is_none(),
@@ -803,7 +807,7 @@ fn machines_panel_preserves_sidebar_reuses_tabs_and_restores_input(cx: &mut gpui
         w.sidebar_view = SidebarView::Files;
         w
     });
-    click(vcx, "machines-picker-button");
+    tests::open_test_machines(&workspace, vcx);
     vcx.simulate_input("user@reload-host");
     let original = workspace.read_with(vcx, |w, cx| {
         assert_eq!(w.sidebar_view, SidebarView::Files);
@@ -811,7 +815,7 @@ fn machines_panel_preserves_sidebar_reuses_tabs_and_restores_input(cx: &mut gpui
         assert!(!w.slots[w.active].panel.read(cx).can_fork());
         w.slots[0].panel.entity_id()
     });
-    click(vcx, "machines-picker-button");
+    tests::open_test_machines(&workspace, vcx);
     workspace.read_with(vcx, |w, cx| {
         assert_eq!(w.slots.iter().filter(|slot| !slot.closing).count(), 2);
         assert_eq!(w.slots[0].panel.entity_id(), original);
@@ -936,15 +940,16 @@ fn startup_enter_queues_and_inline_local_recovery_preserves_it_without_remote_fa
         w.restore_focus(window, cx);
         w
     });
+    assert!(commands.try_recv().is_err());
+    vcx.run_until_parked();
+    vcx.simulate_input("send after connection");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    let request_id = workspace.read_with(vcx, |w, cx| w.slots[0].panel.session_id(cx).to_owned());
     assert!(matches!(
         commands.try_recv(),
         Ok(Command::CreateRemoteSession { .. })
     ));
-    vcx.run_until_parked();
-    assert!(vcx.debug_bounds("pending-session-status").is_some());
-    vcx.simulate_input("send after connection");
-    vcx.simulate_keystrokes("enter");
-    vcx.run_until_parked();
     assert!(vcx.debug_bounds("prompt-queue").is_some());
     assert!(
         commands.try_recv().is_err(),
@@ -962,7 +967,7 @@ fn startup_enter_queues_and_inline_local_recovery_preserves_it_without_remote_fa
                 message: "credentials expired".into(),
                 failed: true,
                 failure: None,
-                request_id: Some(Panel::STARTUP_SESSION_ID.into()),
+                request_id: Some(request_id.clone()),
             },
             cx,
         );
@@ -989,7 +994,7 @@ fn startup_enter_queues_and_inline_local_recovery_preserves_it_without_remote_fa
     vcx.run_until_parked();
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, request_id: Some(id), .. })
-        if host == "offline-remote" && id == Panel::STARTUP_SESSION_ID)
+        if host == "offline-remote" && pending::remote_draft_host(&id) == Some("offline-remote"))
     );
     assert!(vcx.debug_bounds("pending-session-retry").is_none());
     // Even while retrying, an explicit target choice is available. Preserve
@@ -1083,6 +1088,8 @@ fn cloud_startup_progress_and_failure_are_visible_in_the_composer(cx: &mut gpui:
         w.restore_focus(window, cx);
         w
     });
+    let request_id = workspace.read_with(vcx, |w, cx| w.slots[0].panel.session_id(cx).to_owned());
+    workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("pending-cloud-label").is_some());
     assert!(vcx.debug_bounds("pending-cloud-background").is_some());
@@ -1093,7 +1100,7 @@ fn cloud_startup_progress_and_failure_are_visible_in_the_composer(cx: &mut gpui:
     workspace.update(vcx, |w, cx| {
         // A real managed-cloud failure, never an AWS login error.
         w.update_pending_remote_status(
-            Some(Panel::STARTUP_SESSION_ID),
+            Some(&request_id),
             "Jcode Cloud requires an active paid Jcode subscription.",
             true,
             cx,
@@ -1147,6 +1154,7 @@ fn ssh_startup_does_not_claim_to_be_a_cloud_vm(cx: &mut gpui::TestAppContext) {
         let mut w = Workspace::for_test(learning::Coach::new(), cx);
         w.remotes.default_host = Some("my-ssh-machine".into());
         w.open_startup_draft(cx);
+        w.request_deferred_sessions(cx);
         w.restore_focus(window, cx);
         w
     });
@@ -1198,6 +1206,10 @@ fn concurrent_remote_drafts_queue_immediately_and_promote_out_of_order(
     for text in ["first waiting prompt", "second waiting prompt"] {
         vcx.simulate_keystrokes("super-n");
         vcx.run_until_parked();
+        assert!(commands.try_recv().is_err());
+        vcx.simulate_input(text);
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
         let request = match commands.try_recv().unwrap() {
             Command::CreateRemoteSession {
                 host,
@@ -1209,9 +1221,6 @@ fn concurrent_remote_drafts_queue_immediately_and_promote_out_of_order(
             }
             _ => panic!("expected correlated remote create"),
         };
-        vcx.simulate_input(text);
-        vcx.simulate_keystrokes("enter");
-        vcx.run_until_parked();
         vcx.simulate_input("unsent next draft");
         let identities = workspace.read_with(vcx, |w, cx| {
             let panel = &w.slots[w.active].panel;
@@ -1319,7 +1328,7 @@ fn remote_retry_and_local_choice_keep_editor_but_replace_request_after_default_c
     let (workspace, vcx) = cx.add_window_view(|window, cx| {
         let mut w = Workspace::for_test(learning::Coach::new(), cx);
         w.bridge = bridge;
-        w.open_remote_draft("original-host".into(), cx);
+        w.connect_remote_draft("original-host".into(), None, cx);
         w.restore_focus(window, cx);
         w
     });
@@ -1433,7 +1442,7 @@ fn closed_remote_draft_ignores_status_and_unwatches_late_completion(cx: &mut gpu
         let mut w = Workspace::for_test(learning::Coach::new(), cx);
         w.bridge = bridge;
         w.push_test_panel("existing", cx);
-        w.open_remote_draft("desktop".into(), cx);
+        w.connect_remote_draft("desktop".into(), None, cx);
         w.restore_focus(window, cx);
         w
     });
@@ -1493,6 +1502,9 @@ fn remote_pending_snapshot_restores_destination_with_fresh_request_and_queued_te
         w.restore_focus(window, cx);
         w
     });
+    vcx.run_until_parked();
+    vcx.simulate_input("queued across reload");
+    vcx.simulate_keystrokes("enter");
     let original = match commands.try_recv().unwrap() {
         Command::CreateRemoteSession {
             request_id: Some(id),
@@ -1500,9 +1512,6 @@ fn remote_pending_snapshot_restores_destination_with_fresh_request_and_queued_te
         } => id,
         _ => panic!("expected remote create"),
     };
-    vcx.run_until_parked();
-    vcx.simulate_input("queued across reload");
-    vcx.simulate_keystrokes("enter");
     vcx.simulate_input("draft across reload");
     vcx.update(|window, cx| {
         workspace.update(cx, |w, cx| {
@@ -1614,7 +1623,7 @@ fn cloud_pending_branding_uses_draft_host_instead_of_changed_default(
     let (workspace, vcx) = cx.add_window_view(|window, cx| {
         let mut w = Workspace::for_test(learning::Coach::new(), cx);
         w.remotes.default_host = Some("ordinary-ssh".into());
-        w.open_remote_draft("jcode-cloud-alpha".into(), cx);
+        w.connect_remote_draft("jcode-cloud-alpha".into(), None, cx);
         w.restore_focus(window, cx);
         w
     });

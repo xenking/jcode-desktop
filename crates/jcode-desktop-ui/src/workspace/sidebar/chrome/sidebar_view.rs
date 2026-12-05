@@ -2,90 +2,6 @@
 use super::*;
 
 impl Workspace {
-    pub(super) fn scroll_sidebar_navigation_to(
-        &mut self,
-        position: gpui::Point<gpui::Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        let handle = &self.sidebar_navigation_scroll;
-        let bounds = handle.bounds();
-        let width = f32::from(bounds.size.width).max(1.0);
-        let max = f32::from(handle.max_offset().x).max(0.0);
-        let thumb = (width * width / (width + max)).max(28.0).min(width);
-        let travel = (width - thumb).max(1.0);
-        let progress =
-            ((f32::from(position.x - bounds.left()) - thumb / 2.0) / travel).clamp(0.0, 1.0);
-        handle.set_offset(gpui::point(px(-max * progress), px(0.0)));
-        cx.stop_propagation();
-        cx.notify();
-    }
-
-    pub(super) fn render_sidebar_navigation_scrollbar(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let folders = self.layout_mode == crate::config::LayoutMode::FolderTabs;
-        let handle = &self.sidebar_navigation_scroll;
-        let width = f32::from(handle.bounds().size.width).max(1.0);
-        let max = f32::from(handle.max_offset().x).max(0.0);
-        let thumb = (width * width / (width + max)).max(28.0).min(width);
-        let progress = if max > 0.0 {
-            (-f32::from(handle.offset().x) / max).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let track = div()
-            .id("sidebar-navigation-scrollbar")
-            .debug_selector(|| "sidebar-navigation-scrollbar".into())
-            .relative()
-            .w_full()
-            .h(px(if folders { 16.0 } else { 6.0 }))
-            .when(folders, |el| el.absolute().top(px(10.0)))
-            .flex_none()
-            .cursor_pointer()
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                    this.scroll_sidebar_navigation_to(event.position, cx);
-                }),
-            )
-            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
-                if event.dragging() {
-                    this.scroll_sidebar_navigation_to(event.position, cx);
-                }
-            }))
-            .when(!folders, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .top(px(1.0))
-                        .w_full()
-                        .h(px(4.0))
-                        .rounded_full()
-                        .bg(Theme::global().PANEL_BORDER),
-                )
-            })
-            .when(!folders, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .top(px(1.0))
-                        .left(relative((width - thumb) * progress / width))
-                        .w(relative(thumb / width))
-                        .h(px(4.0))
-                        .rounded_full()
-                        .bg(Theme::global().TEXT_FAINT),
-                )
-            });
-        div()
-            .relative()
-            .w_full()
-            .h(px(if folders { 10.0 } else { 6.0 }))
-            .flex_none()
-            .child(track)
-            .into_any_element()
-    }
-
     pub(super) fn render_files_sidebar(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         if self.pending_remote_files(cx) {
             return div()
@@ -243,6 +159,19 @@ impl Workspace {
                 (panel.session_id.clone(), panel.latest_todo_progress())
             })
             .collect::<HashMap<_, _>>();
+        let open_caches = self
+            .slots
+            .iter()
+            .filter(|slot| !slot.closing && sidebar_panels[&slot.panel.entity_id()].has_cache)
+            .filter_map(|slot| {
+                let panel = slot.panel.chat()?;
+                Some((
+                    sidebar_panels[&panel.entity_id()].session_id.clone(),
+                    panel.clone(),
+                ))
+            })
+            .collect::<HashMap<_, _>>();
+        let now_ms = swarm_now_ms();
         let working = open_marks
             .iter()
             .filter(|(_, mark)| mark.is_some())
@@ -263,10 +192,6 @@ impl Workspace {
                 (panel.session_id.clone(), panel.title.to_string())
             })
             .collect::<HashMap<_, _>>();
-        // A session which already has a panel is navigation. Everything else
-        // is an invitation to open another panel, so keep those two actions in
-        // visibly separate sections. Preserve the TUI saved/recency ordering
-        // within each section.
         // Live panels are authoritative, including sessions still waiting for
         // creation/catalog acknowledgement. Never wait for a server refresh to
         // make a newly opened neighbor reachable in the sidebar.
@@ -328,31 +253,53 @@ impl Workspace {
         // Headless swarm workers are never opened or closed in this window,
         // but they belong under a coordinator that is listed here.
         sidebar_swarm::keep_workers_of(&catalog, &mut kept);
-        let preferences = self.session_catalog;
         catalog.retain(|session| {
-            preferences.origin.matches(session)
-                && (kept.contains(&session.session_id)
-                    || (session.is_agent_started()
-                        && (preferences.origin == sidebar_session_catalog::OriginFilter::Agents
-                            || working.contains(&session.session_id))))
+            kept.contains(&session.session_id)
+                || (session.is_agent_started() && working.contains(&session.session_id))
         });
         let original_catalog = duplicate_catalog_ids.then(|| catalog.clone());
-        // Sort the owned render catalog in place, avoiding a second session clone.
-        sort_sidebar_sessions(&mut catalog, preferences.sort);
+        let positions = self
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(index, slot)| {
+                (
+                    sidebar_panels[&slot.panel.entity_id()].session_id.as_str(),
+                    (slot.row, index),
+                )
+            })
+            .collect::<HashMap<_, _>>();
+        catalog.sort_by_key(|session| {
+            (
+                std::cmp::Reverse(sidebar_activity_ms(session)),
+                positions
+                    .get(session.session_id.as_str())
+                    .copied()
+                    .unwrap_or((usize::MAX, usize::MAX)),
+            )
+        });
         let ordered_sessions = catalog;
         let swarm = sidebar_swarm::groups_by(&ordered_sessions, |a, b| {
-            let spawn_order = || {
-                crate::swarm_view::spawn_order(&a.session_id)
-                    .cmp(&crate::swarm_view::spawn_order(&b.session_id))
-            };
-            if preferences.sort == sidebar_session_catalog::Sort::AgentActivity {
-                b.last_agent_activity_at_ms()
-                    .cmp(&a.last_agent_activity_at_ms())
-                    .then_with(spawn_order)
-            } else {
-                spawn_order()
-            }
+            crate::swarm_view::spawn_order(&a.session_id)
+                .cmp(&crate::swarm_view::spawn_order(&b.session_id))
         });
+        let mut attention = self
+            .slots
+            .iter()
+            .filter(|slot| !slot.closing)
+            .map(|slot| &sidebar_panels[&slot.panel.entity_id()])
+            .filter(|panel| panel.tab_ring.is_some_and(|ring| ring.needs_owner()))
+            .map(|panel| panel.session_id.clone())
+            .collect::<HashSet<_>>();
+        for (root, children) in &swarm.children {
+            if children
+                .iter()
+                .any(|child| attention.contains(&child.session.session_id))
+            {
+                attention.insert(root.clone());
+            }
+        }
+        let by_project = self.sidebar_grouping == crate::config::SidebarGrouping::ByProject;
         // Swarms and worktrees are one concept here: an agent is a thread. It
         // nests under its coordinator while it shares that checkout, and
         // surfaces under its own branch when it works in a separate worktree.
@@ -434,82 +381,34 @@ impl Workspace {
             .filter(|slot| slot.closing)
             .map(|slot| sidebar_panels[&slot.panel.entity_id()].session_id.clone())
             .collect::<HashSet<_>>();
-        let (mut open_sessions, other_sessions): (Vec<_>, Vec<_>) = ordered_sessions
+        let mut grouped = ordered_sessions
             .into_iter()
             .filter(|session| {
-                !nested.contains(&session.session_id)
-                    && !closing_sessions.contains(&session.session_id)
+                !closing_sessions.contains(&session.session_id)
+                    && !nested.contains(&session.session_id)
             })
-            .partition(|session| {
-                open_marks.contains_key(&session.session_id)
-                    || session.user_connected
-                    // A coordinator with live workers is live work even when
-                    // this window has no panel for it: putting it in history
-                    // would fold it into a collapsed project.
-                    || live_swarms.contains(&session.session_id)
-            });
-        let mut panel_positions = self.slots.iter().enumerate().collect::<Vec<_>>();
-        panel_positions.sort_by_key(|(slot_index, slot)| (slot.row, *slot_index));
-        let panel_positions = panel_positions
-            .into_iter()
-            .enumerate()
-            .map(|(position, (_, slot))| {
-                (
-                    sidebar_panels[&slot.panel.entity_id()].session_id.clone(),
-                    position,
-                )
-            })
-            .collect::<HashMap<_, _>>();
-        if preferences.sort == sidebar_session_catalog::Sort::Recent {
-            open_sessions.sort_by_key(|session| {
-                panel_positions
-                    .get(&session.session_id)
-                    .copied()
-                    .unwrap_or(usize::MAX)
-            });
-        }
-        // External user clients are live too, but are not locally open panels.
-        // Keep their rows without changing navigation or selection semantics.
-        // Group by project (Git repository, else spawn directory). Projects
-        // appear in the order of their first open panel, then by history
-        // recency. Inside a project, threads group by checkout (the main
-        // working tree first, then linked worktrees), and open panels precede
-        // history within each checkout.
-        //
-        // User-created collections come first, in their own order, and take
-        // their sessions out of the directory groups below.
+            .collect::<Vec<_>>();
+        // Activity order survives within each connection. Owner questions
+        // form a single group across all connections.
+        grouped.sort_by_key(|session| {
+            if attention.contains(&session.session_id) {
+                (false, 0)
+            } else {
+                (true, self.session_machine(session))
+            }
+        });
         let mut groups: Vec<(sidebar_projects::Project, usize, usize)> = Vec::new();
-        let mut group_indices: HashMap<String, usize> = HashMap::new();
+        let mut group_indices = HashMap::<(bool, usize, String), usize>::new();
         let mut members: Vec<Vec<SidebarRow>> = Vec::new();
         let mut project_checkouts: Vec<Vec<sidebar_projects::Checkout>> = Vec::new();
-        let collection_order = self
-            .collections
-            .all()
-            .into_iter()
-            .map(|c| c.id)
-            .collect::<Vec<_>>();
-        let rank_collection = |session: &jcode_sdk::SessionInfo| {
-            self.collections
-                .collection_of(&session.session_id)
-                .and_then(|c| collection_order.iter().position(|id| *id == c.id))
-                .unwrap_or(usize::MAX)
-        };
-        let mut grouped = open_sessions
-            .into_iter()
-            .map(|session| (true, session))
-            .chain(other_sessions.into_iter().map(|session| (false, session)))
-            .collect::<Vec<_>>();
-        // Stable: open-before-history and recency survive inside each group.
-        // One list, grouped by machine: this machine's projects, then each
-        // paired machine's in the order of its workspaces.
-        grouped
-            .sort_by_key(|(_, session)| (self.session_machine(session), rank_collection(session)));
-        for (live, session) in grouped {
-            // open_marks contains exactly the non-closing local panel ids.
+        for session in grouped {
             let open = open_marks.contains_key(&session.session_id);
-            let collection = self
-                .collections
-                .collection_of(&session.session_id)
+            let live = open || session.user_connected || live_swarms.contains(&session.session_id);
+            let needs_owner = attention.contains(&session.session_id);
+            let project_grouping = by_project && !needs_owner;
+            let collection = project_grouping
+                .then(|| self.collections.collection_of(&session.session_id))
+                .flatten()
                 .map(|c| (c.id.clone(), c.name.clone()));
             let (project, subdirectory) = match collection {
                 // Inside a collection, the session's folder is a detail line.
@@ -522,18 +421,31 @@ impl Workspace {
                     },
                     sidebar_session_directory(&session),
                 ),
-                None => self.sidebar_projects.project(&session),
+                None if project_grouping => self.sidebar_projects.project(&session),
+                None => (
+                    sidebar_projects::Project {
+                        key: sidebar_projects::OTHER.into(),
+                        label: String::new(),
+                        location: None,
+                        git: false,
+                    },
+                    None,
+                ),
             };
-            // Collections mix folders, so they never split into checkouts.
-            let checkout = if sidebar_collections::id_from_key(&project.key).is_some() {
-                None
+            let checkout = (project_grouping
+                && sidebar_collections::id_from_key(&project.key).is_none())
+            .then(|| self.sidebar_projects.checkout(&session))
+            .flatten();
+            let machine = if needs_owner {
+                0
             } else {
-                self.sidebar_projects.checkout(&session)
+                self.session_machine(&session)
             };
-            let index = match group_indices.get(&project.key).copied() {
+            let key = (needs_owner, machine, project.key.clone());
+            let index = match group_indices.get(&key).copied() {
                 Some(index) => index,
                 None => {
-                    group_indices.insert(project.key.clone(), groups.len());
+                    group_indices.insert(key, groups.len());
                     groups.push((project, 0, 0));
                     members.push(Vec::new());
                     project_checkouts.push(Vec::new());
@@ -570,16 +482,11 @@ impl Workspace {
                 machine_header: None,
                 header: false,
                 collapsed: false,
-                divider: false,
                 checkout,
                 checkout_header: false,
-                section: None,
+                section: needs_owner.then_some("Needs attention"),
                 agents,
             });
-        }
-        // The main working tree leads, then worktrees in order of first use.
-        for checkouts in &mut project_checkouts {
-            checkouts.sort_by_key(|checkout| checkout.linked);
         }
         for (index, rows) in members.iter_mut().enumerate() {
             let rank = |row: &SidebarRow| {
@@ -618,15 +525,17 @@ impl Workspace {
             active_id.as_deref(),
             active_project.map(|index| groups[index].0.key.as_str()),
         );
-        let headers = groups.len() > 1
-            || groups
-                .first()
-                .is_some_and(|(project, _, _)| project.key != sidebar_projects::OTHER);
+        let headers = |index: usize| {
+            by_project
+                && members[index][0].section.is_none()
+                && (groups[index].0.key != sidebar_projects::OTHER || groups.len() > 1)
+        };
         let any_live = groups.iter().any(|(_, live, _)| *live > 0);
         let collapsed_projects = groups
             .iter()
             .zip(&members)
-            .map(|((project, live, _), rows)| {
+            .enumerate()
+            .map(|(index, ((project, live, _), rows))| {
                 // A collection the user built stays open unless they fold it, and so does
                 // a paired machine's work: its sessions are the reason its heading is there.
                 let default = sidebar_collections::id_from_key(&project.key).is_none()
@@ -635,43 +544,41 @@ impl Workspace {
                     && rows
                         .first()
                         .is_none_or(|row| self.session_machine(&row.session) == 0);
-                headers && self.sidebar_projects.collapsed(&project.key, default)
+                headers(index) && self.sidebar_projects.collapsed(&project.key, default)
             })
             .collect::<Vec<_>>();
         let machines_shown = self.machines_shown();
         let mut machines_listed = std::collections::BTreeSet::new();
         let mut ordered_sessions = Vec::new();
+        let project_headers = (0..groups.len()).map(headers).collect::<Vec<_>>();
         for (index, rows) in members.into_iter().enumerate() {
             let collapsed = collapsed_projects[index];
             let machine = rows
                 .first()
                 .map_or(0, |row| self.session_machine(&row.session));
-            let mut previous: Option<(bool, bool)> = None;
             let mut previous_checkout: Option<Option<String>> = None;
             for (position, mut row) in rows.into_iter().enumerate() {
                 if collapsed && position > 0 {
                     // One representative keeps the header a real list row.
                     break;
                 }
-                if position == 0 && machines_shown && machines_listed.insert(machine) {
+                if position == 0
+                    && row.section.is_none()
+                    && machines_shown
+                    && machines_listed.insert(machine)
+                {
                     row.machine_header = Some(machine);
                 }
-                row.header = headers && position == 0;
+                row.header = project_headers[index] && position == 0;
+                if position != 0 {
+                    row.section = None;
+                }
                 row.collapsed = collapsed;
                 let checkout = row.checkout.as_ref().map(|c| c.path.clone());
                 if previous_checkout.as_ref() != Some(&checkout) {
                     row.checkout_header = checkout_rows[index] && !collapsed;
-                    previous = None;
                 }
                 previous_checkout = Some(checkout);
-                // Live includes externally connected user clients, while
-                // row.open continues to mean navigation to a local panel.
-                if !collapsed && !row.live && previous.is_none_or(|(live, _)| live) {
-                    row.section = Some("Past");
-                }
-                row.divider = !row.live
-                    && previous.is_some_and(|(live, saved)| !live && saved && !row.session.saved);
-                previous = Some((row.live, row.session.saved));
                 ordered_sessions.push(row);
             }
         }
@@ -681,7 +588,9 @@ impl Workspace {
         let (machines_above, machines_below): (Vec<usize>, Vec<usize>) =
             (0..=self.space_hosts.len())
                 .filter(|machine| machines_shown && !machines_listed.contains(machine))
-                .partition(|machine| first_listed.is_none_or(|first| *machine < first));
+                .partition(|machine| {
+                    attention.is_empty() && first_listed.is_none_or(|first| *machine < first)
+                });
         let selection_order = std::rc::Rc::new(
             ordered_sessions
                 .iter()
@@ -705,14 +614,17 @@ impl Workspace {
                     machine_header: row.machine_header,
                     header: row.header,
                     checkout_header: row.checkout_header,
-                    divider: row.divider,
                     section: row.section,
                     collapsed: row.collapsed,
                     selected,
                     saved: session.saved,
-                    details: (row.subdirectory.is_some()
-                        || sidebar_session_created_ms(&session.session_id).is_some()
-                        || session.transcript_bytes.is_some_and(|bytes| bytes > 0)),
+                    details: open_caches.contains_key(&session.session_id)
+                        || open_todos
+                            .get(&session.session_id)
+                            .is_some_and(Option::is_some)
+                        || self.sidebar_todo_progress.contains_key(&session.session_id)
+                        || sidebar_activity_ms(session) > 0
+                        || session.transcript_bytes.is_some_and(|bytes| bytes > 0),
                     menu: self.collection_menu.is_open_for(&session.session_id),
                     workers: (!row.collapsed)
                         .then(|| nested_workers.get(&session.session_id))
@@ -759,7 +671,6 @@ impl Workspace {
             .min_h_0()
             .overflow_hidden();
         list = list.flex().flex_col();
-        list = list.child(self.render_sidebar_quick_actions(cx));
         if let Some(applets) = self.sidebar_applets.take() {
             list = list.child(applets);
         }
@@ -780,8 +691,13 @@ impl Workspace {
                     .any(|(p, _, _)| p.key == sidebar_collections::key(&c.id))
             })
             .collect::<Vec<_>>();
-        if let Some(empty) = self.render_empty_collections(&empty_collections, cx) {
-            list = list.child(empty);
+        let mut trailing_empty_collections = None;
+        if by_project && let Some(empty) = self.render_empty_collections(&empty_collections, cx) {
+            if attention.is_empty() {
+                list = list.child(empty);
+            } else {
+                trailing_empty_collections = Some(empty);
+            }
         }
         for machine in machines_above {
             list = list.child(self.render_machine_header(machine, true, cx));
@@ -828,10 +744,11 @@ impl Workspace {
             list = list.child(div().relative().w_full().flex_1().min_h_0().child(
                 gpui::list(
                     self.sidebar_sessions_list.clone(),
-                    move |sidebar_index, _window, cx| {
+                    move |sidebar_index, window, cx| {
                         let row = &ordered_sessions[sidebar_index];
                         let is_open = row.open;
                         let live = row.live;
+                        let needs_owner = attention.contains(&row.session.session_id);
                         let session = &row.session;
                         workspace.update(cx, |this, cx| {
                             let mut list = div()
@@ -841,7 +758,7 @@ impl Workspace {
                                 .relative()
                                 .when(sidebar_index == 0, |el| el.pt_2())
                                 .when(sidebar_index + 1 == ordered_sessions.len(), |el| el.pb_2())
-                                .when(this.machine_offline(this.session_machine(session)), |el| el.opacity(0.55));
+                                .when(!needs_owner && this.machine_offline(this.session_machine(session)), |el| el.opacity(0.55));
                             if let Some(machine) = row.machine_header {
                                 list = list.child(this.render_machine_header(machine, false, cx));
                             }
@@ -865,7 +782,7 @@ impl Workspace {
                             if let Some(section) = row.section {
                                 list = list.child(
                                     div()
-                                        .debug_selector(move || format!("sidebar-section-{sidebar_index}"))
+                                        .debug_selector(|| "sidebar-needs-attention".into())
                                         .ml(px(if checkout_rows[row.project] { 30.0 } else { 20.0 }))
                                         .mt(px(2.0))
                                         .mb(px(2.0))
@@ -873,17 +790,6 @@ impl Workspace {
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(Theme::global().TEXT_FAINT)
                                         .child(section),
-                                );
-                            }
-                            if row.divider {
-                                list = list.child(
-                                    div()
-                                        .id("sidebar-session-divider")
-                                        .debug_selector(|| "sidebar-session-divider".into())
-                                        .mx_4()
-                                        .my_2()
-                                        .border_t_1()
-                                        .border_color(Theme::global().PANEL_BORDER),
                                 );
                             }
                             let selected =
@@ -903,15 +809,11 @@ impl Workspace {
                                 .flatten()
                                 .or_else(|| this.sidebar_todo_progress.get(&session.session_id).copied());
                             let todo_session = session.clone();
-                            let meta = sidebar_session_meta(session);
-                            let details = match (directory, meta) {
-                                (Some(directory), Some(meta)) => {
-                                    Some(format!("{directory} · {meta}"))
-                                }
-                                (Some(directory), None) => Some(directory),
-                                (None, Some(meta)) => Some(meta),
-                                (None, None) => None,
-                            };
+                            let tokens = sidebar_tokens(session);
+                            let age = sidebar_age(session, now_ms);
+                            let cache = open_caches.get(&session.session_id)
+                                .map(|panel| sidebar_cache::render(&session.session_id, panel, window, cx));
+                            let has_details = tokens.is_some() || age.is_some() || cache.is_some();
                             // An open panel owns its richer live mark. Otherwise
                             // show the daemon's view, so sessions running in the
                             // background (other clients, swarm workers, closed
@@ -972,6 +874,9 @@ impl Workspace {
                                         }
                                     }))
                                     .group("sidebar-session-row")
+                                    .when_some(directory, |el, directory| el.tooltip(
+                                        crate::components::Tooltip::text(directory).builder()
+                                    ))
                                     .debug_selector(move || {
                                         format!("sidebar-session-{sidebar_index}")
                                     })
@@ -1147,7 +1052,7 @@ impl Workspace {
                                                 )
                                             })
                                     )
-                                    .when(details.is_some() || todo_progress.is_some(), |row| {
+                                    .when(has_details || todo_progress.is_some(), |row| {
                                         row.child(
                                             div()
                                                 .when(todo_progress.is_none(), |line| line.pl(px(20.0)))
@@ -1191,8 +1096,18 @@ impl Workspace {
                                                         ))
                                                         .child(div().min_w_0().truncate().child(format!("{done}/{total}"))),
                                                 ))
-                                                .when_some(details.map(|d| if todo_progress.is_some() { format!("· {d}") } else { d }), |line, details| {
-                                                    line.child(div().min_w_0().flex_1().truncate().child(details))
+                                                .when_some(tokens, |line, tokens| {
+                                                    let selector = format!("sidebar-tokens-{sidebar_index}:{tokens}");
+                                                    line.child(div().flex_none()
+                                                        .debug_selector(move || selector.clone())
+                                                        .child(tokens))
+                                                })
+                                                .children(cache)
+                                                .when_some(age, |line, age| {
+                                                    let selector = format!("sidebar-activity-{sidebar_index}:{age}");
+                                                    line.child(div().flex_none()
+                                                        .debug_selector(move || selector.clone())
+                                                        .child(age))
                                                 }),
                                         )
                                     }),
@@ -1230,6 +1145,9 @@ impl Workspace {
                 .size_full(),
             ));
         }
+        if let Some(empty) = trailing_empty_collections {
+            list = list.child(empty);
+        }
         for machine in machines_below {
             list = list.child(self.render_machine_header(machine, true, cx));
         }
@@ -1262,435 +1180,8 @@ impl Workspace {
             .on_mouse_move(cx.listener(|this, event, _, _| this.move_sidebar_gesture(event)))
             .relative()
             .when(!folders, |el| el.bg(Theme::global().HEADER_BG))
-            // Folder mode leaves this transparent: the native path owns its tab.
-            .child({
-                let navigation = if folders {
-                    self.render_sidebar_roller(fullscreen, cx)
-                } else {
-                    div()
-                        .h(px(TITLEBAR_HEIGHT))
-                        // The transparent macOS titlebar puts the traffic lights in
-                        // this row. Start navigation after them; on other platforms
-                        // preserve the existing 12px inset.
-                        .pl(px(sidebar_header_left_padding(fullscreen)))
-                        .pr_3()
-                        .flex()
-                        .items_end()
-                        .justify_start()
-                        .relative()
-                        // Keep one backing tone around the folder's top-left curve.
-                        // A dark navigation rectangle here pinches that curve into a notch.
-                        .bg(if folders {
-                            Theme::global().HEADER_BG
-                        } else {
-                            Theme::global().PANEL_BG
-                        })
-                        .child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .right_0()
-                                .bottom_0()
-                                .h(px(1.0))
-                                .bg(Theme::global().PANEL_BORDER),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .h_full()
-                                .flex()
-                                .flex_col()
-                                .justify_end()
-                                // Folder mode uses the tabs' upper contour as the thumb.
-                                // Reserve the same header geometry in both modes.
-                                .child(self.render_sidebar_navigation_scrollbar(cx))
-                                .child(
-                                    div()
-                                        .id("sidebar-navigation-tabs")
-                                        .debug_selector(|| "sidebar-navigation-tabs".into())
-                                        // Clicks here select tabs, not the Windows caption drag.
-                                        .occlude()
-                                        .flex_none()
-                                        .h(px(34.0))
-                                        .min_w_0()
-                                        .flex()
-                                        .items_end()
-                                        .gap_1()
-                                        .overflow_x_scroll()
-                                        .track_scroll(&self.sidebar_navigation_scroll)
-                                        .on_scroll_wheel(cx.listener(
-                                            |this, event: &gpui::ScrollWheelEvent, window, cx| {
-                                                let delta =
-                                                    event.delta.pixel_delta(window.line_height());
-                                                let dx = if delta.x != px(0.0) {
-                                                    delta.x
-                                                } else {
-                                                    delta.y
-                                                };
-                                                let handle = &this.sidebar_navigation_scroll;
-                                                let x = (handle.offset().x + dx)
-                                                    .clamp(-handle.max_offset().x, px(0.0));
-                                                handle.set_offset(gpui::point(x, px(0.0)));
-                                                cx.stop_propagation();
-                                                cx.notify();
-                                            },
-                                        ))
-                                        .child(
-                                            div()
-                                                .id("sidebar-sessions-tab")
-                                                .debug_selector(|| "sidebar-sessions-tab".into())
-                                                .flex_none()
-                                                .border_1()
-                                                .border_color(Theme::global().PANEL_BORDER)
-                                                .px_2()
-                                                .py_1()
-                                                .rounded_t_md()
-                                                .h(px(30.0))
-                                                .flex()
-                                                .items_center()
-                                                .when(
-                                                    self.sidebar_view == SidebarView::Sessions,
-                                                    |el| {
-                                                        el.h(px(34.0))
-                                                            .border_b_0()
-                                                            .bg(Theme::global().HEADER_BG)
-                                                    },
-                                                )
-                                                .cursor_pointer()
-                                                .text_size(px(11.0))
-                                                .text_color(
-                                                    if self.sidebar_view == SidebarView::Sessions {
-                                                        Theme::global().TEXT
-                                                    } else {
-                                                        Theme::global().TEXT_DIM
-                                                    },
-                                                )
-                                                .hover(|el| el.bg(Theme::global().HEADER_BG))
-                                                .on_mouse_down(
-                                                    gpui::MouseButton::Left,
-                                                    cx.listener(|this, _, _, cx| {
-                                                        this.sidebar_view = SidebarView::Sessions;
-                                                        cx.notify();
-                                                    }),
-                                                )
-                                                .child("chat"),
-                                        )
-                                        .child(self.render_tutorial_tab(cx))
-                                        .child(
-                                            div()
-                                                .id("sidebar-files-tab")
-                                                .debug_selector(|| "sidebar-files-tab".into())
-                                                .flex_none()
-                                                .border_1()
-                                                .border_color(Theme::global().PANEL_BORDER)
-                                                .px_2()
-                                                .py_1()
-                                                .rounded_t_md()
-                                                .h(px(30.0))
-                                                .flex()
-                                                .items_center()
-                                                .when(
-                                                    self.sidebar_view == SidebarView::Files,
-                                                    |el| {
-                                                        el.h(px(34.0))
-                                                            .border_b_0()
-                                                            .bg(Theme::global().HEADER_BG)
-                                                    },
-                                                )
-                                                .cursor_pointer()
-                                                .text_size(px(11.0))
-                                                .text_color(
-                                                    if self.sidebar_view == SidebarView::Files {
-                                                        Theme::global().TEXT
-                                                    } else {
-                                                        Theme::global().TEXT_DIM
-                                                    },
-                                                )
-                                                .hover(|el| el.bg(Theme::global().HEADER_BG))
-                                                .on_mouse_down(
-                                                    gpui::MouseButton::Left,
-                                                    cx.listener(|this, _, _, cx| {
-                                                        this.sidebar_view = SidebarView::Files;
-                                                        let mut tree = this.file_tree.borrow_mut();
-                                                        tree.rows.clear();
-                                                        tree.revision += 1;
-                                                        cx.notify();
-                                                    }),
-                                                )
-                                                .child("files"),
-                                        )
-                                        .child(
-                                            div()
-                                                .id("sidebar-accounts-tab")
-                                                .debug_selector(|| "sidebar-accounts-tab".into())
-                                                .flex_none()
-                                                .border_1()
-                                                .border_color(Theme::global().PANEL_BORDER)
-                                                .px_2()
-                                                .py_1()
-                                                .rounded_t_md()
-                                                .h(px(30.0))
-                                                .flex()
-                                                .items_center()
-                                                .when(
-                                                    self.sidebar_view == SidebarView::Accounts,
-                                                    |el| {
-                                                        el.h(px(34.0))
-                                                            .border_b_0()
-                                                            .bg(Theme::global().HEADER_BG)
-                                                    },
-                                                )
-                                                .cursor_pointer()
-                                                .text_size(px(11.0))
-                                                .text_color(
-                                                    if self.sidebar_view == SidebarView::Accounts {
-                                                        Theme::global().TEXT
-                                                    } else {
-                                                        Theme::global().TEXT_DIM
-                                                    },
-                                                )
-                                                .hover(|el| el.bg(Theme::global().HEADER_BG))
-                                                .on_mouse_down(
-                                                    gpui::MouseButton::Left,
-                                                    cx.listener(|this, _, _, cx| {
-                                                        this.sidebar_view = SidebarView::Accounts;
-                                                        cx.notify();
-                                                    }),
-                                                )
-                                                .child("accounts"),
-                                        )
-                                        .child(self.render_preference_tab(
-                                            SidebarView::Theme,
-                                            "theme",
-                                            cx,
-                                        ))
-                                        .child(self.render_preference_tab(
-                                            SidebarView::Settings,
-                                            "settings",
-                                            cx,
-                                        ))
-                                        .child(self.render_sidebar_search_button(cx))
-                                        .child(
-                                            div()
-                                                .id("sidebar-openrig")
-                                                .px_2()
-                                                .py_1()
-                                                .rounded_full()
-                                                .cursor_pointer()
-                                                .text_size(px(11.))
-                                                .text_color(Theme::global().TEXT_DIM)
-                                                .hover(|el| el.bg(Theme::global().HEADER_BG))
-                                                .on_mouse_down(
-                                                    gpui::MouseButton::Left,
-                                                    cx.listener(|this, _, window, cx| {
-                                                        this.open_openrig(&OpenOpenrig, window, cx)
-                                                    }),
-                                                )
-                                                .child("OpenRig"),
-                                        )
-                                        .child(
-                                            crate::keyboard::press_button(
-                                                div().id("sidebar-orchestration"),
-                                                {
-                                                    let owner = cx.weak_entity();
-                                                    move |window, cx| {
-                                                        let _ = owner.update(cx, |this, cx| {
-                                                            this.open_orchestration(
-                                                                &OpenOrchestration,
-                                                                window,
-                                                                cx,
-                                                            );
-                                                        });
-                                                    }
-                                                },
-                                            )
-                                            .debug_selector(|| "sidebar-orchestration".into())
-                                            .flex_none()
-                                            .border_1()
-                                            .border_color(Theme::global().PANEL_BORDER)
-                                            .px_2()
-                                            .py_1()
-                                            .rounded_t_md()
-                                            .h(px(30.0))
-                                            .flex()
-                                            .items_center()
-                                            .cursor_pointer()
-                                            .text_size(px(11.0))
-                                            .text_color(Theme::global().TEXT_DIM)
-                                            .hover(|el| {
-                                                el.bg(Theme::global().HEADER_BG)
-                                                    .text_color(Theme::global().TEXT)
-                                            })
-                                            .child("orchestration"),
-                                        )
-                                        .child(
-                                            div()
-                                                .id("sidebar-unfinished-work")
-                                                .debug_selector(|| "sidebar-unfinished-work".into())
-                                                .flex_none()
-                                                .border_1()
-                                                .border_color(Theme::global().PANEL_BORDER)
-                                                .px_2()
-                                                .py_1()
-                                                .rounded_t_md()
-                                                .h(px(30.0))
-                                                .flex()
-                                                .items_center()
-                                                .cursor_pointer()
-                                                .text_size(px(11.0))
-                                                .text_color(Theme::global().TEXT_DIM)
-                                                .hover(|el| {
-                                                    el.bg(Theme::global().HEADER_BG)
-                                                        .text_color(Theme::global().TEXT)
-                                                })
-                                                .on_mouse_down(
-                                                    gpui::MouseButton::Left,
-                                                    cx.listener(|this, _event, window, cx| {
-                                                        this.new_unfinished_work(
-                                                            &NewUnfinishedWork,
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    }),
-                                                )
-                                                .child("todos"),
-                                        )
-                                        .child(
-                                            div()
-                                                .id("open-todoist")
-                                                .debug_selector(|| "open-todoist".into())
-                                                .flex_none()
-                                                .border_1()
-                                                .border_color(Theme::global().PANEL_BORDER)
-                                                .px_2()
-                                                .py_1()
-                                                .rounded_t_md()
-                                                .h(px(30.0))
-                                                .flex()
-                                                .items_center()
-                                                .cursor_pointer()
-                                                .text_size(px(11.0))
-                                                .text_color(Theme::global().TEXT_DIM)
-                                                .hover(|el| {
-                                                    el.bg(Theme::global().HEADER_BG)
-                                                        .text_color(Theme::global().TEXT)
-                                                })
-                                                .on_mouse_down(
-                                                    gpui::MouseButton::Left,
-                                                    cx.listener(|this, _, window, cx| {
-                                                        this.open_todoist(&OpenTodoist, window, cx)
-                                                    }),
-                                                )
-                                                .child("todoist"),
-                                        )
-                                        .child(
-                                            div()
-                                                .id("open-gmail")
-                                                .debug_selector(|| "open-gmail".into())
-                                                .flex_none()
-                                                .border_1()
-                                                .border_color(Theme::global().PANEL_BORDER)
-                                                .px_2()
-                                                .py_1()
-                                                .rounded_t_md()
-                                                .h(px(30.0))
-                                                .flex()
-                                                .items_center()
-                                                .cursor_pointer()
-                                                .text_size(px(11.0))
-                                                .text_color(Theme::global().TEXT_DIM)
-                                                .hover(|el| {
-                                                    el.bg(Theme::global().HEADER_BG)
-                                                        .text_color(Theme::global().TEXT)
-                                                })
-                                                .on_mouse_down(
-                                                    gpui::MouseButton::Left,
-                                                    cx.listener(|this, _, window, cx| {
-                                                        this.open_gmail(&OpenGmail, window, cx)
-                                                    }),
-                                                )
-                                                .child("email"),
-                                        )
-                                        .child(
-                                            div()
-                                                .id("sidebar-open-folder")
-                                                .debug_selector(|| "sidebar-open-folder".into())
-                                                .flex_none()
-                                                .border_1()
-                                                .border_color(Theme::global().PANEL_BORDER)
-                                                .px_2()
-                                                .py_1()
-                                                .rounded_t_md()
-                                                .h(px(30.0))
-                                                .flex()
-                                                .items_center()
-                                                .cursor_pointer()
-                                                .text_size(px(11.0))
-                                                .text_color(Theme::global().TEXT_DIM)
-                                                .hover(|el| {
-                                                    el.bg(Theme::global().HEADER_BG)
-                                                        .text_color(Theme::global().TEXT)
-                                                })
-                                                .on_mouse_down(
-                                                    gpui::MouseButton::Left,
-                                                    cx.listener(|this, _event, window, cx| {
-                                                        this.open_folder(&OpenFolder, window, cx);
-                                                    }),
-                                                )
-                                                .child("folder"),
-                                        )
-                                        .child(
-                                            crate::keyboard::press_button(
-                                                div().id("sidebar-new-session"),
-                                                {
-                                                    let owner = cx.weak_entity();
-                                                    move |_, cx| {
-                                                        let _ = owner.update(cx, |this, cx| {
-                                                            this.missed("new_panel", cx);
-                                                            this.open_new_session(cx);
-                                                        });
-                                                    }
-                                                },
-                                            )
-                                            // Tagged so a render test can click the real button
-                                            // and confirm it counts as a slow path, not as
-                                            // knowledge of super-enter.
-                                            .debug_selector(|| "sidebar-new-session".into())
-                                            .flex_none()
-                                            .border_1()
-                                            .border_color(Theme::global().PANEL_BORDER)
-                                            .px_2()
-                                            .py_1()
-                                            .rounded_t_md()
-                                            .h(px(30.0))
-                                            .flex()
-                                            .items_center()
-                                            .cursor_pointer()
-                                            .text_size(px(16.0))
-                                            .text_color(Theme::global().TEXT_DIM)
-                                            .hover(|el| {
-                                                el.bg(Theme::global().HEADER_BG)
-                                                    .text_color(Theme::global().TEXT)
-                                            })
-                                            .child("+"),
-                                        ),
-                                ),
-                        )
-                        .into_any_element()
-                };
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .child(div().flex_1().min_w_0().child(navigation))
-            })
-            // Folder mode's header already is the destination row.
-            .children((!folders).then(|| self.render_machine_switcher(None, cx)))
-            .children(
-                (self.sidebar_view == SidebarView::Sessions)
-                    .then(|| self.session_catalog_controls("sidebar", cx).px_2().py_1()),
-            )
+            .child(self.render_sidebar_roller(fullscreen, cx))
+            .children(self.render_connection_notices())
             .child(
                 div()
                     .flex_1()

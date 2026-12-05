@@ -128,6 +128,10 @@ impl TabRing {
         self.mode == TabMode::Working
     }
 
+    pub(crate) fn needs_owner(self) -> bool {
+        self.mode == TabMode::Question
+    }
+
     fn animated(&self) -> bool {
         matches!(self.mode, TabMode::Working | TabMode::Done)
     }

@@ -190,6 +190,13 @@ impl Workspace {
         let trigger =
             crate::keyboard::tracked_button(div().id("sidebar-section-trigger"), &trigger_focus)
                 .debug_selector(|| "sidebar-section-trigger".into())
+                .role(gpui::Role::Button)
+                .aria_label(format!("Sidebar sections: {label}"))
+                .relative()
+                .children(crate::fixture_control_targets::marker(
+                    || "sidebar-section-trigger".into(),
+                    || None,
+                ))
                 .flex_none()
                 .size(px(28.0))
                 .rounded_full()
@@ -252,36 +259,68 @@ impl Workspace {
                             .text_color(Theme::global().TEXT_DIM),
                     ),
                 );
+        let (grouping_icon, grouping_label, next) = match self.sidebar_grouping {
+            crate::config::SidebarGrouping::ByProject => (
+                super::sidebar_atoms::FOLDER_ICON,
+                "Grouped by project. Switch to one list",
+                crate::config::SidebarGrouping::OneList,
+            ),
+            crate::config::SidebarGrouping::OneList => (
+                include_bytes!("../../../../../../assets/icons/list.svg").as_slice(),
+                "One list. Group by project",
+                crate::config::SidebarGrouping::ByProject,
+            ),
+        };
+        let grouping = IconButton::new("sidebar-grouping", grouping_label)
+            .icon(grouping_icon, 16.0)
+            .tooltip(Tooltip::text(grouping_label))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.sidebar_grouping = next;
+                if let Err(error) = crate::config::persist_sidebar_grouping(next) {
+                    eprintln!("failed to persist sidebar grouping: {error}");
+                }
+                cx.notify();
+            }));
         let toggle = IconButton::new("workspace-sidebar-toggle", "Hide sidebar")
-            .icon(
-                include_bytes!("../../../../../../assets/icons/menu.svg").as_slice(),
-                16.0,
-            )
+            .icon(super::sidebar_atoms::HIDE_SIDEBAR_ICON, 16.0)
             .tooltip(Tooltip::text("Hide sidebar").key_hint("Ctrl+B"))
             .on_click(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();
                 this.sidebar_roller.expanded = false;
-                this.toggle_sidebar(&ToggleSidebar, window, cx);
+                if this.compact_sidebar_open {
+                    this.compact_sidebar_open = false;
+                    this.focus_pending = true;
+                    cx.notify();
+                } else {
+                    this.toggle_sidebar(&ToggleSidebar, window, cx);
+                }
             }));
-        // The section menu and the sidebar toggle share the destination row,
-        // so the sidebar has no separate header line. The toggle sits rightmost.
-        let controls = div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap_1()
-            // Fork: global search lives beside the section menu at compact
-            // widths, where the wide sidebar's pill row does not exist.
-            .child(self.render_sidebar_search_icon(cx))
-            .child(trigger)
-            .child(toggle)
-            .into_any_element();
-        let top = sidebar_traffic_light_inset(fullscreen);
         div()
             .relative()
             .flex_none()
-            .pt(px(top))
-            .child(self.render_machine_switcher(Some(controls), cx))
+            .pt(px(sidebar_traffic_light_inset(fullscreen)))
+            .child(
+                div()
+                    .debug_selector(|| "sidebar-navigation-tabs".into())
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap_1()
+                    .px_3()
+                    .py_1()
+                    .child(
+                        grouping
+                            .relative()
+                            .children(crate::fixture_control_targets::marker(
+                                || "sidebar-grouping".into(),
+                                || None,
+                            )),
+                    )
+                    .child(self.render_sidebar_search_icon(cx))
+                    .child(trigger)
+                    .child(toggle),
+            )
             .when(self.sidebar_roller.expanded, |el| {
                 // Deferred paint keeps the pop-out above the sidebar body
                 // without moving it or changing the workspace's geometry.
@@ -541,19 +580,22 @@ mod tests {
     }
 
     #[gpui::test]
-    fn hamburger_only_toggles_sidebar(cx: &mut gpui::TestAppContext) {
+    fn hide_button_only_toggles_sidebar(cx: &mut gpui::TestAppContext) {
         let (workspace, vcx) =
             cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx));
         vcx.run_until_parked();
         let toggle = vcx.debug_bounds("workspace-sidebar-toggle").unwrap();
         let menu = vcx.debug_bounds("sidebar-section-trigger").unwrap();
-        assert!(menu.right() <= toggle.left(), "hamburger sits rightmost");
-        let row = vcx.debug_bounds("machine-destination-switcher").unwrap();
-        let sidebar = vcx.debug_bounds("sidebar").unwrap();
-        assert_eq!(row.top(), sidebar.top(), "no separate header line");
-        assert!(toggle.top() >= row.top() && toggle.bottom() <= row.bottom());
-        let directory = vcx.debug_bounds("default-directory-button").unwrap();
-        assert!(directory.right() <= menu.left());
+        let row = vcx.debug_bounds("sidebar-navigation-tabs").unwrap();
+        let grouping = vcx.debug_bounds("sidebar-grouping").unwrap();
+        let search = vcx.debug_bounds("sidebar-search-icon").unwrap();
+        assert!(grouping.right() <= search.left());
+        assert!(search.right() <= menu.left());
+        assert!(menu.right() <= toggle.left(), "hide sits rightmost");
+        for button in [grouping, search, menu, toggle] {
+            assert_eq!(button.center().y, row.center().y);
+        }
+        assert!(vcx.debug_bounds("default-directory-button").is_none());
         vcx.update(|window, cx| window.simulate_mouse_move(toggle.center(), cx));
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("sidebar-roller-popout").is_none());
@@ -585,10 +627,8 @@ mod tests {
         vcx.run_until_parked();
         let canvas = vcx.debug_bounds("workspace-canvas").unwrap();
         let body = vcx.debug_bounds("sidebar-tab-body").unwrap();
-        let catalog = vcx
-            .debug_bounds("sidebar-session-catalog-controls")
-            .unwrap();
-        assert_eq!(catalog.bottom(), body.top());
+        let bar = vcx.debug_bounds("sidebar-navigation-tabs").unwrap();
+        assert_eq!(bar.bottom(), body.top());
         let header = vcx.debug_bounds("sidebar-section-trigger").unwrap();
         vcx.update(|window, cx| window.simulate_mouse_move(header.center(), cx));
         vcx.run_until_parked();
@@ -627,21 +667,8 @@ mod tests {
             });
             assert_eq!(vcx.debug_bounds("workspace-canvas").unwrap(), canvas);
             let current_body = vcx.debug_bounds("sidebar-tab-body").unwrap();
-            assert_eq!(current_body.bottom(), body.bottom());
-            assert_eq!(current_body.size.width, body.size.width);
-            if expected == SidebarView::Sessions {
-                assert_eq!(current_body, body);
-                assert_eq!(
-                    vcx.debug_bounds("sidebar-session-catalog-controls"),
-                    Some(catalog)
-                );
-            } else {
-                assert!(
-                    vcx.debug_bounds("sidebar-session-catalog-controls")
-                        .is_none()
-                );
-                assert_eq!(current_body.top(), catalog.top());
-            }
+            assert_eq!(current_body, body);
+            assert_eq!(vcx.debug_bounds("sidebar-navigation-tabs"), Some(bar));
             // One unified sidebar: no Swarm/Worktrees mode switch in any view.
             assert!(vcx.debug_bounds("sidebar-workflow-switch").is_none());
             assert!(
@@ -659,30 +686,6 @@ mod tests {
         assert!(
             vcx.debug_bounds("theme-settings").is_some(),
             "leaving keeps the live selection"
-        );
-    }
-
-    #[gpui::test]
-    fn open_menu_does_not_block_sidebar_buttons(cx: &mut gpui::TestAppContext) {
-        let (_, vcx) = cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx));
-        vcx.run_until_parked();
-        let trigger = vcx.debug_bounds("sidebar-section-trigger").unwrap();
-        vcx.update(|window, cx| window.simulate_mouse_move(trigger.center(), cx));
-        vcx.run_until_parked();
-        let button = vcx.debug_bounds("sidebar-open-project").unwrap();
-        let bridge = vcx.debug_bounds("sidebar-roller-popout").unwrap();
-        assert!(
-            bridge.contains(&button.center()),
-            "exercise the transparent hover bridge"
-        );
-        vcx.update(|window, cx| window.simulate_mouse_move(button.center(), cx));
-        vcx.run_until_parked();
-        assert!(vcx.debug_bounds("sidebar-section-menu").is_some());
-        vcx.simulate_click(button.center(), gpui::Modifiers::default());
-        vcx.run_until_parked();
-        assert!(
-            vcx.debug_bounds("folder-picker-list").is_some(),
-            "sidebar button remains clickable with the menu open"
         );
     }
 

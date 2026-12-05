@@ -322,10 +322,20 @@ mod interaction_tests {
             }
         });
         // The inline close must not bubble into the row and reopen the panel.
-        let row = vcx.debug_bounds("sidebar-session-0").unwrap();
+        let index = workspace.read_with(vcx, |w, _| {
+            w.sidebar_session_layout
+                .iter()
+                .position(|row| row.open)
+                .unwrap()
+        });
+        let row = vcx
+            .debug_bounds(format!("sidebar-session-{index}").leak())
+            .unwrap();
         vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::default());
         vcx.run_until_parked();
-        let close = vcx.debug_bounds("sidebar-close-0").unwrap();
+        let close = vcx
+            .debug_bounds(format!("sidebar-close-{index}").leak())
+            .unwrap();
         vcx.simulate_click(close.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
         workspace.read_with(vcx, |w, _| assert!(w.slots.iter().all(|s| s.closing)));

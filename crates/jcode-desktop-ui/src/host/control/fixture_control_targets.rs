@@ -174,11 +174,8 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || selector.starts_with("sidebar-todos:")
         || matches!(
             selector,
-            "sidebar-sort-agent-activity"
-                | "sidebar-sort-recent"
-                | "sidebar-origin-all"
-                | "sidebar-origin-mine"
-                | "sidebar-origin-agents"
+            "sidebar-grouping"
+                | "sidebar-section-trigger"
                 | "resume-sort-agent-activity"
                 | "resume-sort-recent"
                 | "resume-origin-all"

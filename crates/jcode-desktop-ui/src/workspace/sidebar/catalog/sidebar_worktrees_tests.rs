@@ -112,7 +112,7 @@ fn one_sidebar_without_modes_groups_threads_by_branch_under_their_project(
         !text(vcx, "sidebar-project-1"),
         "a worktree belongs to its repository's project"
     );
-    // The main checkout leads even though the worktree thread is more recent.
+    // Checkouts follow their newest session.
     let ids = workspace.read_with(vcx, |w, _| {
         w.sidebar_session_layout
             .iter()
@@ -121,12 +121,12 @@ fn one_sidebar_without_modes_groups_threads_by_branch_under_their_project(
     });
     assert_eq!(
         ids,
-        vec![("main-chat".into(), true), ("search-chat".into(), true)]
+        vec![("search-chat".into(), true), ("main-chat".into(), true)]
     );
-    let main_row = vcx.debug_bounds("sidebar-checkout-0").unwrap();
-    let search_row = vcx.debug_bounds("sidebar-checkout-1").unwrap();
-    assert!(main_row.bottom() <= vcx.debug_bounds("sidebar-session-0").unwrap().top());
-    assert!(vcx.debug_bounds("sidebar-session-0").unwrap().bottom() <= search_row.top());
+    let search_row = vcx.debug_bounds("sidebar-checkout-0").unwrap();
+    let main_row = vcx.debug_bounds("sidebar-checkout-1").unwrap();
+    assert!(search_row.bottom() <= vcx.debug_bounds("sidebar-session-0").unwrap().top());
+    assert!(vcx.debug_bounds("sidebar-session-0").unwrap().bottom() <= main_row.top());
     assert!(
         vcx.debug_bounds("sidebar-session-1").unwrap().left()
             > vcx.debug_bounds("sidebar-project-0").unwrap().left(),
@@ -191,28 +191,6 @@ fn project_and_branch_plus_open_local_threads_in_that_checkout(cx: &mut gpui::Te
             Some(f.search.as_str())
         );
     });
-}
-
-#[gpui::test]
-fn quick_actions_open_a_thread_and_the_project_picker(cx: &mut gpui::TestAppContext) {
-    let (workspace, vcx, commands) = setup(cx, Vec::new());
-    click(vcx, "sidebar-open-project");
-    workspace.read_with(vcx, |w, cx| assert!(w.picker_search(cx).is_some()));
-    assert!(
-        commands.try_recv().is_err(),
-        "choosing a folder comes before any session"
-    );
-    vcx.update(|window, cx| {
-        workspace.update(cx, |w, cx| {
-            w.modal_layer.update(cx, |layer, cx| layer.hide(window, cx))
-        })
-    });
-    click(vcx, "sidebar-new-thread");
-    workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
-    assert!(matches!(
-        commands.try_recv(),
-        Ok(Command::CreateSession { .. })
-    ));
 }
 
 #[gpui::test]

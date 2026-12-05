@@ -26,15 +26,7 @@ pub(super) fn next_remote_draft_id(host: &str) -> String {
     )
 }
 
-/// The destination travels with the draft through reloads and default-machine
-/// changes. Valid destinations cannot contain '/', so no escaping is needed.
-pub(super) fn remote_draft_host(id: &str) -> Option<&str> {
-    let (host, request) = id
-        .strip_prefix("startup://draft/remote/")?
-        .split_once('/')?;
-    (!request.is_empty() && crate::remote_targets::validate_destination(host).is_ok())
-        .then_some(host)
-}
+pub(super) use crate::panel::remote_draft_host;
 
 impl Workspace {
     pub(super) fn open_default_draft(&mut self, directory: Option<String>, cx: &mut Context<Self>) {
@@ -106,6 +98,25 @@ impl Workspace {
         directory: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        self.mount_remote_draft(host, directory, false, cx);
+    }
+
+    pub(super) fn connect_remote_draft(
+        &mut self,
+        host: String,
+        directory: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.mount_remote_draft(host, directory, true, cx);
+    }
+
+    fn mount_remote_draft(
+        &mut self,
+        host: String,
+        directory: Option<String>,
+        connect_now: bool,
+        cx: &mut Context<Self>,
+    ) {
         // The old Cloud button stored a personal AWS alias. New drafts must
         // never turn that legacy preference into an implicit AWS operation.
         // Existing live SSH sessions keep their original destination.
@@ -118,32 +129,28 @@ impl Workspace {
             host
         };
         let request_id = next_remote_draft_id(&host);
-        self.remotes.failed = false;
-        self.remotes.status = Some(format!(
-            "Preparing connection to {}…",
-            machines::machine_label(&host)
-        ));
-        self.mount_session_draft(
-            request_id.clone(),
-            directory,
-            if machines::named_destination(&host) {
-                machines::machine_label(&host).into()
-            } else {
-                format!("Connecting to {host}…")
-            },
-            cx,
-        );
+        let title = if connect_now {
+            format!("Connecting to {}…", machines::machine_label(&host))
+        } else {
+            "New session".into()
+        };
+        self.mount_session_draft(request_id.clone(), directory, title, cx);
         let panel = self.slots[self.active].panel.clone();
-        panel.update_chat(cx, |panel, cx| {
-            panel.set_status(
-                format!(
-                    "Preparing connection to {}…",
-                    machines::machine_label(&host)
-                ),
-                cx,
+        if connect_now {
+            self.remotes.failed = false;
+            let status = format!(
+                "Preparing connection to {}…",
+                machines::machine_label(&host)
             );
-        });
-        self.create_remote_draft_session(host, request_id, cx);
+            self.remotes.status = Some(status.clone());
+            panel.update_chat(cx, |panel, cx| {
+                panel.mark_session_requested();
+                panel.set_status(status, cx);
+            });
+            self.create_remote_draft_session(host, request_id, cx);
+        } else {
+            panel.update_chat(cx, |panel, cx| panel.defer_session(cx));
+        }
     }
 
     pub(super) fn mount_session_draft(
@@ -445,14 +452,11 @@ impl Workspace {
                             .child(panel.read(cx).status.clone()),
                     )
                     .when_some(
-                        cloud
-                            .then(|| {
-                                self.remotes
-                                    .cloud_progress
-                                    .get(&panel.read(cx).session_id)
-                            })
-                            .flatten(),
-                        |el, progress| el.child(progress.render()),
+                        cloud.then(|| {
+                            self.remotes.cloud_progress.get(&panel.read(cx).session_id)
+                                .map_or_else(|| machines::cloud_progress::Progress::default().render(), |progress| progress.render())
+                        }),
+                        |el, progress| el.child(progress),
                     )
                     .child(div().text_color(theme.TEXT_DIM).child(if failed {
                         "Not sent. Your draft and queued prompts are preserved."

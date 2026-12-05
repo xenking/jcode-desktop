@@ -1583,7 +1583,14 @@ impl Panel {
     }
 }
 
-impl Panel {}
+/// The destination encoded in an unbound remote draft ID.
+pub(crate) fn remote_draft_host(id: &str) -> Option<&str> {
+    let (host, request) = id
+        .strip_prefix("startup://draft/remote/")?
+        .split_once('/')?;
+    (!request.is_empty() && crate::remote_targets::validate_destination(host).is_ok())
+        .then_some(host)
+}
 
 impl Panel {
     /// Hold the runtime session back until the user commits to this draft.
@@ -1673,10 +1680,21 @@ impl Panel {
         }
         self.draft_session = DraftSession::Requested;
         self.status = "Starting session · you can type now".into();
-        self.bridge.send(Command::CreateSession {
-            working_dir: self.working_dir.clone(),
-            request_id: Some(self.session_id.clone()),
-        });
+        let working_dir = self.working_dir.clone();
+        let request_id = Some(self.session_id.clone());
+        let command = if let Some(host) = remote_draft_host(&self.session_id) {
+            Command::CreateRemoteSession {
+                host: host.to_owned(),
+                working_dir,
+                request_id,
+            }
+        } else {
+            Command::CreateSession {
+                working_dir,
+                request_id,
+            }
+        };
+        self.bridge.send(command);
         cx.notify();
     }
 

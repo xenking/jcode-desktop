@@ -68,11 +68,32 @@ impl Workspace {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("/"))
         });
+        let can_retarget = source.is_some_and(|source| {
+            self.slots.iter().any(|slot| {
+                slot.panel.entity_id() == source
+                    && slot
+                        .panel
+                        .read_chat(cx)
+                        .is_some_and(Panel::session_deferred)
+            })
+        });
+        let mut draft_machines = Vec::new();
+        if can_retarget {
+            draft_machines.extend(remote_host.clone());
+            draft_machines.extend(self.remotes.paired.iter().map(|machine| machine.host()));
+            draft_machines.extend(self.remotes.hosts.iter().cloned());
+            draft_machines.extend(self.remotes.default_host.clone());
+            let mut seen = HashSet::new();
+            draft_machines.retain_mut(|host| {
+                *host = machines::new_session_host(host).to_owned();
+                crate::remote_targets::validate_destination(host).is_ok()
+                    && seen.insert(host.clone())
+            });
+        }
         let workspace = cx.weak_entity();
         let picker = cx.new(|cx| {
-            let mut picker = Self::new_folder_picker(workspace, false, dir, source, cx);
-            picker.remote_host = remote_host;
-            picker
+            Self::new_folder_picker(workspace, false, dir, source, cx)
+                .with_destination(remote_host, draft_machines)
         });
         cx.subscribe(&picker, |this, _, chosen: &Chosen, cx| {
             this.open_chosen_folder(chosen, cx)
@@ -89,12 +110,48 @@ impl Workspace {
         // Restore a mounted target on the next render so navigation keeps
         // working even if session creation is slow or fails.
         self.focus_pending = true;
+        if self.retarget_unsubmitted_draft(chosen, cx) {
+            cx.notify();
+            return;
+        }
         if let Some(host) = &chosen.remote_host {
             self.open_remote_draft_in(host.clone(), Some(chosen.directory.clone()), cx);
         } else if !self.switch_source_directory(chosen.source, &chosen.directory, cx) {
             self.open_local_draft(Some(chosen.directory.clone()), cx);
         }
         cx.notify();
+    }
+
+    fn retarget_unsubmitted_draft(&mut self, chosen: &Chosen, cx: &mut Context<Self>) -> bool {
+        let Some(panel) = chosen.source.and_then(|source| {
+            self.slots
+                .iter()
+                .find(|slot| !slot.closing && slot.panel.entity_id() == source)
+                .and_then(|slot| slot.panel.chat().cloned())
+        }) else {
+            return false;
+        };
+        let draft = panel.read(cx);
+        if !draft.session_deferred() {
+            return false;
+        }
+        let request =
+            if pending::remote_draft_host(&draft.session_id) == chosen.remote_host.as_deref() {
+                draft.session_id.clone()
+            } else if let Some(host) = &chosen.remote_host {
+                pending::next_remote_draft_id(host)
+            } else {
+                pending::next_draft_id()
+            };
+        let previous = panel.update(cx, |panel, cx| {
+            panel.retarget_draft(request.clone(), chosen.directory.clone(), cx)
+        });
+        for (draft, _) in &mut self.pending_collection_drafts {
+            if *draft == previous {
+                draft.clone_from(&request);
+            }
+        }
+        true
     }
 
     pub(super) fn switch_directory(
@@ -226,7 +283,10 @@ mod tests {
         let (_, vcx) = cx.add_window_view(|_, cx| {
             let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
             workspace.set_test_bridge(bridge);
-            workspace.active = workspace.open_session(crate::workspace::remote_tests::session("ssh://work/session"), cx);
+            workspace.active = workspace.open_session(
+                crate::workspace::remote_tests::session("ssh://work/session"),
+                cx,
+            );
             workspace
         });
         click_location(vcx);
