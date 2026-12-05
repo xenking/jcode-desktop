@@ -311,30 +311,13 @@ pub(super) fn render_workers<T: 'static>(
                     ))
                 })
                 .children(model.filter(|_| width >= 200.0 || expanded).map(|model| {
-                    div()
-                        .debug_selector(move || {
-                            format!("sidebar-worker-model-{sidebar_index}-{index}")
-                        })
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(3.0))
-                        // Metadata sits a half step below the task, so the
-                        // task keeps a readable width in this column.
-                        .text_size(px(9.5))
-                        .text_color(theme.TEXT_FAINT)
-                        .child(provider)
-                        .child(model)
-                        // The rung rides beside the model: one circle is the
-                        // level, and the tooltip still spells it out.
-                        .children(effort.map(|effort| {
-                            div()
-                                .debug_selector(move || {
-                                    format!("sidebar-worker-effort-{sidebar_index}-{index}")
-                                })
-                                .flex_none()
-                                .child(effort)
-                        }))
+                    sidebar_row_metadata::route(
+                        "sidebar-worker",
+                        &format!("{sidebar_index}-{index}"),
+                        Some(provider),
+                        Some(model),
+                        effort,
+                    )
                 }))
                 .children(spend.map(|spend| {
                     div()
@@ -1200,9 +1183,9 @@ mod tests {
         });
         vcx.run_until_parked();
         let name = vcx.debug_bounds("sidebar-worker-name-0-0").unwrap();
-        let model = vcx.debug_bounds("sidebar-worker-model-0-0").unwrap();
+        let route = vcx.debug_bounds("sidebar-worker-route-0-0").unwrap();
         assert_eq!(
-            model.left() - name.right(),
+            route.left() - name.right(),
             px(3.0),
             "the name uses all space up to the model, without an Agent badge"
         );

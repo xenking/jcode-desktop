@@ -299,6 +299,7 @@ impl Workspace {
             compact_sidebar_open: false,
             compact_sidebar_motion: responsive::VisibilityMotion::default(),
             sidebar_hover_open: false,
+            sidebar_row_fit: sidebar_row_metadata::FitCache::default(),
             sidebar_hover_motion: responsive::VisibilityMotion::default(),
             last_canvas_width: None,
             // Offline captures can open on the accounts list directly.
@@ -964,6 +965,7 @@ impl Workspace {
             compact_sidebar_motion: responsive::VisibilityMotion::default(),
             sidebar_hover_open: false,
             sidebar_hover_motion: responsive::VisibilityMotion::default(),
+            sidebar_row_fit: sidebar_row_metadata::FitCache::default(),
             last_canvas_width: None,
             sidebar_view: SidebarView::Sessions,
             session_catalog: Default::default(),

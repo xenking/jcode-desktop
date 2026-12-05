@@ -439,6 +439,38 @@ impl PromptInput {
     /// The icon of the OAuth login `label`, from the route that names that
     /// login. `provider` only breaks a tie when two providers use the label.
     pub fn login_icon(&self, provider: Option<&str>, label: &str) -> Option<String> {
+        self.login_route(provider, label)?.icon.clone()
+    }
+
+    pub(crate) fn login_has_peers(&self, provider: Option<&str>, account: &str) -> bool {
+        let Some(account) = self
+            .login_route(provider, account.rsplit(':').next().unwrap_or(account))
+            .and_then(|route| route.account.as_deref())
+        else {
+            return false;
+        };
+        let Some((family, _)) = account.rsplit_once(':') else {
+            return false;
+        };
+        self.applied_model_routes
+            .as_ref()
+            .is_some_and(|(_, routes)| {
+                routes.iter().any(|route| {
+                    route.account.as_deref().is_some_and(|other| {
+                        other != account
+                            && other
+                                .rsplit_once(':')
+                                .is_some_and(|(prefix, _)| prefix == family)
+                    })
+                })
+            })
+    }
+
+    fn login_route(
+        &self,
+        provider: Option<&str>,
+        label: &str,
+    ) -> Option<&jcode_sdk::ModelRouteInfo> {
         let (_, routes) = self.applied_model_routes.as_ref()?;
         let named: Vec<_> = routes
             .iter()
@@ -460,7 +492,7 @@ impl PromptInput {
         } else {
             named.first()?
         };
-        route.icon.clone()
+        Some(*route)
     }
 
     pub fn set_model_routes(

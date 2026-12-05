@@ -1,5 +1,6 @@
 //! The sidebar, painted.
 use super::*;
+use sidebar_row_metadata::{Field, Fields};
 
 impl Workspace {
     pub(super) fn render_files_sidebar(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -129,6 +130,11 @@ impl Workspace {
     ) -> gpui::AnyElement {
         // Start packaged release checks even while Settings is closed.
         updates::ensure_release_check();
+        let fit = self.sidebar_row_fit.at_width(if self.compact_sidebar_open {
+            SIDEBAR_WIDTH
+        } else {
+            self.sidebar_custom_width
+        });
         let sidebar_panels = self
             .sidebar_panel_metadata
             .as_ref()
@@ -154,6 +160,10 @@ impl Workspace {
                 let panel = &sidebar_panels[&slot.panel.entity_id()];
                 (panel.session_id.clone(), panel.latest_todo_progress())
             })
+            .collect::<HashMap<_, _>>();
+        let open_routes = sidebar_panels
+            .values()
+            .map(|panel| (panel.session_id.clone(), panel.route.clone()))
             .collect::<HashMap<_, _>>();
         let open_caches = self
             .slots
@@ -811,8 +821,32 @@ impl Workspace {
                             let todo_session = session.clone();
                             let tokens = sidebar_tokens(session);
                             let age = sidebar_age(session, now_ms);
-                            let cache = sidebar_cache::render(session, open_caches.get(&session.session_id), window, cx);
-                            let has_details = tokens.is_some() || age.is_some() || cache.is_some();
+                            let cache_panel = open_caches.get(&session.session_id);
+                            let has_cache = cache_panel.is_some() || session.context.as_ref()
+                                .is_some_and(|context| context.cache_expires_at_ms.is_some());
+                            let route = open_routes.get(&session.session_id).cloned().unwrap_or_default()
+                                .with_catalog(session, this.worker_meta.get(&session.session_id));
+                            let model = route.model.as_deref().map(crate::swarm_view::compact_model);
+                            let effort = route.effort.as_deref()
+                                .and_then(|effort| crate::effort_icon::icon(effort, 10.0));
+                            let fields = Fields::present([
+                                (Field::Todos, todo_progress.is_some()),
+                                (Field::Tokens, tokens.is_some()),
+                                (Field::Account, route.account.is_some()),
+                                (Field::Effort, effort.is_some()),
+                                (Field::Cache, has_cache),
+                                (Field::Model, model.is_some()),
+                                (Field::Provider, route.provider.is_some() || model.is_some()),
+                                (Field::Activity, age.is_some()),
+                            ]);
+                            let visible = fit.visible(fields, checkout_rows[row.project]);
+                            let cache = visible.contains(Field::Cache)
+                                .then(|| sidebar_cache::render(session, cache_panel, window, cx)).flatten();
+                            let provider = visible.contains(Field::Provider).then(|| {
+                                crate::provider_mark::render(
+                                    route.provider.as_deref(), route.model.as_deref(), 10.0, Theme::global().TEXT_FAINT,
+                                )
+                            });
                             // An open panel owns its richer live mark. Otherwise
                             // show the daemon's view, so sessions running in the
                             // background (other clients, swarm workers, closed
@@ -1051,19 +1085,20 @@ impl Workspace {
                                                 )
                                             })
                                     )
-                                    .when(has_details || todo_progress.is_some(), |row| {
+                                    .when(!fields.is_empty(), |row| {
                                         row.child(
                                             div()
-                                                .when(todo_progress.is_none(), |line| line.pl(px(20.0)))
+                                                .debug_selector(move || format!("sidebar-metadata-{sidebar_index}"))
                                                 .flex()
+                                                .justify_end()
                                                 .items_center()
-                                                .gap(px(3.0))
+                                                .gap(px(sidebar_row_metadata::GAP))
                                                 .min_w_0()
                                                 .overflow_hidden()
                                                 .whitespace_nowrap()
                                                 .text_size(px(9.0))
                                                 .text_color(Theme::global().TEXT_DIM)
-                                                .when_some(todo_progress, |line, (done, total)| line.child(
+                                                .when_some(todo_progress.filter(|_| visible.contains(Field::Todos)), |line, (done, total)| line.child(
                                                     crate::keyboard::press_button(
                                                         div().id(("sidebar-todos", sidebar_index)),
                                                         {
@@ -1079,7 +1114,7 @@ impl Workspace {
                                                             }
                                                         },
                                                     )
-                                                        .min_w_0().flex().items_center().gap(px(2.0))
+                                                        .flex_none().flex().items_center().gap(px(2.0))
                                                         .relative()
                                                         .debug_selector(move || format!("sidebar-todos-{sidebar_index}"))
                                                         .children(crate::fixture_control_targets::marker(
@@ -1093,9 +1128,22 @@ impl Workspace {
                                                         .child(div().debug_selector(move || format!("sidebar-todos-icon-{sidebar_index}")).flex_none().child(
                                                             gpui::svg().data(include_bytes!("../../../../../../assets/icons/todo-check.svg").as_slice()).size(px(9.0)).text_color(if done == total { Theme::global().OK } else { Theme::global().TEXT_DIM })
                                                         ))
-                                                        .child(div().min_w_0().truncate().child(format!("{done}/{total}"))),
+                                                        .child(format!("{done}/{total}")),
                                                 ))
-                                                .when_some(tokens, |line, tokens| {
+                                                .child(div().flex_1())
+                                                .children(route.account.filter(|_| visible.contains(Field::Account)).map(|account| {
+                                                    div().flex_none().text_size(px(10.0))
+                                                        .debug_selector(move || format!("sidebar-account-icon-{sidebar_index}"))
+                                                        .child(account)
+                                                }))
+                                                .child(sidebar_row_metadata::route(
+                                                    "sidebar",
+                                                    &sidebar_index.to_string(),
+                                                    provider,
+                                                    model.filter(|_| visible.contains(Field::Model)),
+                                                    effort.filter(|_| visible.contains(Field::Effort)),
+                                                ))
+                                                .when_some(tokens.filter(|_| visible.contains(Field::Tokens)), |line, tokens| {
                                                     let selector = format!("sidebar-tokens-{sidebar_index}:{tokens}");
                                                     line.child(div().flex_none()
                                                         .debug_selector(move || selector.clone())

@@ -371,6 +371,8 @@ mod version;
 mod sidebar_cache;
 #[path = "workspace/sidebar/chrome/sidebar_roller.rs"]
 mod sidebar_roller;
+#[path = "workspace/sidebar/chrome/sidebar_row_metadata.rs"]
+mod sidebar_row_metadata;
 #[path = "workspace/sidebar/chrome/sidebar_search_button.rs"]
 mod sidebar_search_button;
 
@@ -659,6 +661,7 @@ pub struct Workspace {
     compact_sidebar_open: bool,
     compact_sidebar_motion: responsive::VisibilityMotion,
     sidebar_hover_open: bool,
+    sidebar_row_fit: sidebar_row_metadata::FitCache,
     sidebar_hover_motion: responsive::VisibilityMotion,
     last_canvas_width: Option<f32>,
     // Temporarily hidden. Keep the renderer available for re-enabling later.

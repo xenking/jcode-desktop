@@ -1100,7 +1100,10 @@ fn sidebar_spins_for_daemon_running_sessions_without_open_panels(cx: &mut gpui::
         .debug_bounds(format!("sidebar-todos-icon-{row}").leak())
         .unwrap();
     assert_eq!(todo_icon.size.width, px(9.0));
-    assert!(todo_icon.left() + px(16.0) <= title.left());
+    let metadata = vcx
+        .debug_bounds(format!("sidebar-metadata-{row}").leak())
+        .unwrap();
+    assert_eq!(todo_icon.left(), metadata.left());
     assert!(
         vcx.debug_bounds(format!("sidebar-todos-{}", 1 - row).leak())
             .is_none()
