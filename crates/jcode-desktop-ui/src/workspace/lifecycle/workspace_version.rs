@@ -57,8 +57,6 @@ pub(super) fn update_offer(
     }
 }
 
-/// The avatar's badge, read straight from the updater for the render path.
-
 /// The installed version and update offer shown in About.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct VersionBlock {

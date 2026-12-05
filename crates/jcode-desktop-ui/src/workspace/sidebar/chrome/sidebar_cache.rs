@@ -55,19 +55,16 @@ fn appearance(seconds: u64, theme: &crate::theme::Palette) -> (gpui::Rgba, &'sta
 fn sidebar_cache_colors_at_nineteen_twenty_twenty_one_minutes_and_expiry() {
     let theme = Theme::global();
     assert_eq!(
-        appearance(19 * 60, &theme),
+        appearance(19 * 60, theme),
         (theme.WARN, "sidebar-cache-low")
     );
     for minutes in [20, 21] {
         assert_eq!(
-            appearance(minutes * 60, &theme),
+            appearance(minutes * 60, theme),
             (theme.TEXT_DIM, "sidebar-cache-warm")
         );
     }
-    assert_eq!(
-        appearance(0, &theme),
-        (theme.ERROR, "sidebar-cache-expired")
-    );
+    assert_eq!(appearance(0, theme), (theme.ERROR, "sidebar-cache-expired"));
 }
 
 impl gpui::Render for CacheClock {
@@ -101,7 +98,7 @@ impl gpui::Render for CacheClock {
                     }));
                 }
                 let theme = Theme::global();
-                let (ink, state) = appearance(seconds, &theme);
+                let (ink, state) = appearance(seconds, theme);
                 let label = if cold {
                     "Prompt cache expired"
                 } else if is_estimate {
