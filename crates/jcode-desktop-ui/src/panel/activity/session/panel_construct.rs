@@ -500,7 +500,7 @@ impl Panel {
                 let session = session_id.clone();
                 cx.new(|_| openrig::State::screenshot_fixture(focus, session))
             });
-        Self {
+        let mut panel = Self {
             session_id,
             title: display_title.into(),
             working_dir,
@@ -719,7 +719,11 @@ impl Panel {
             available_models: Vec::new(),
             models_loaded: false,
             models_error: None,
+        };
+        if crate::harness::screenshot_mode() && fixture.as_deref() == Some("active-work") {
+            panel.seed_active_work_fixture(cx);
         }
+        panel
     }
 
     pub(super) fn wire_input(panel: &Entity<Panel>, cx: &mut App) {

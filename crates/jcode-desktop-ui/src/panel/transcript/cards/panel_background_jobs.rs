@@ -41,6 +41,85 @@ impl BackgroundJobs {
 }
 
 impl Panel {
+    pub(super) fn seed_active_work_fixture(&mut self, cx: &mut Context<Self>) {
+        use crate::swarm_view::Worker;
+        use jcode_sdk::{SessionInfo, WorkerMeta, WorkerPhase};
+
+        let now = chrono::Utc::now();
+        let workers = (0..5)
+            .map(|index| {
+                let (animal, label, phase) = match index {
+                    0 => ("vole", "Polish workspace navigation", WorkerPhase::Thinking),
+                    1 => ("fox", "Check transcript cards", WorkerPhase::Tool),
+                    _ => ("otter", "Finish verification", WorkerPhase::Idle),
+                };
+                let active = index < 2;
+                let session: SessionInfo = serde_json::from_value(serde_json::json!({
+                    "session_id": format!("session_{animal}_{index}_a"),
+                    "status": if active { "active" } else { "idle" },
+                    "parent_session_id": self.session_id,
+                    "swarm_status": if active { "running" } else { "ready" },
+                    "agent_label": label,
+                }))
+                .expect("valid active-work fixture session");
+                let meta = WorkerMeta {
+                    provider: Some(if index == 1 { "anthropic" } else { "openai" }.into()),
+                    model: Some(
+                        if index == 1 {
+                            "claude-opus-5-5"
+                        } else {
+                            "gpt-6.2-sol"
+                        }
+                        .into(),
+                    ),
+                    effort: Some("high".into()),
+                    phase: Some(phase),
+                    tool: (index == 1).then(|| "bash".into()),
+                    last_activity_ms: Some(now.timestamp_millis() - 18_000 - index * 1_000),
+                    ..Default::default()
+                };
+                Worker::from_session(&session, Some(&meta), now.timestamp_millis() as u64)
+            })
+            .collect();
+        self.set_swarm_workers(workers, cx);
+
+        let tasks = (0..14)
+            .map(|index| {
+                let running = index < 2;
+                let label = match index {
+                    0 => "Build the Desktop UI".into(),
+                    1 => "Run focused tests".into(),
+                    _ => format!("Completed check {index:02}"),
+                };
+                Job {
+                    task_id: format!("active-work-{index}"),
+                    label,
+                    status: if running {
+                        Status::Running
+                    } else {
+                        Status::Completed
+                    },
+                    started_at: (now - chrono::Duration::seconds(18 + index * 3)).to_rfc3339(),
+                    duration_secs: (!running).then_some(76.0),
+                    stalled: false,
+                    can_cancel: running,
+                    progress: None,
+                    error: None,
+                    exit_code: (!running).then_some(0),
+                    cancelled: false,
+                    last_output_line: None,
+                }
+            })
+            .collect();
+        self.apply_background_tasks(
+            &BackgroundTasksSnapshot {
+                tasks,
+                output: None,
+            },
+            cx,
+        );
+    }
+
     pub(super) fn apply_background_tasks(
         &mut self,
         snapshot: &BackgroundTasksSnapshot,
@@ -105,6 +184,15 @@ impl Panel {
         if self.background_jobs.selected != task_id {
             self.background_jobs.selected = task_id.clone();
             self.background_jobs.output = None;
+            if crate::harness::screenshot_mode()
+                && let Some(id) = task_id.as_ref().filter(|id| id.starts_with("active-work-"))
+            {
+                self.background_jobs.output = Some(BackgroundTaskOutput {
+                    task_id: id.clone(),
+                    tail: "Checking workspace crates\nCompiled jcode-desktop-ui".into(),
+                    truncated: false,
+                });
+            }
             self.bridge.send(Command::WatchBackgroundTaskOutput {
                 session_id: self.session_id.clone(),
                 task_id,
