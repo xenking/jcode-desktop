@@ -88,6 +88,7 @@ impl Panel {
             }
             let item = match &row.source {
                 TranscriptRowSource::Settled(index) => self.items.get(*index)?,
+                TranscriptRowSource::Group(group) => self.items.get(group.header())?,
                 TranscriptRowSource::Owned(item) => item.as_ref(),
             };
             let selected = selector.strip_prefix("tool:").is_some_and(
@@ -201,6 +202,10 @@ impl Panel {
                     }
                     let item = match &row.source {
                         TranscriptRowSource::Settled(index) => match self.items.get(*index) {
+                            Some(item) => item,
+                            None => continue,
+                        },
+                        TranscriptRowSource::Group(group) => match self.items.get(group.header()) {
                             Some(item) => item,
                             None => continue,
                         },

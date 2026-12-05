@@ -1,4 +1,4 @@
-use super::classify::{is_codemode, wrapper_failed};
+use super::classify::wrapper_failed;
 use super::*;
 use jcode_sdk::api::{CodemodeCall, CodemodeCallStatus, CodemodeSummary};
 
@@ -7,11 +7,19 @@ pub(super) fn history_summaries(
 ) -> impl Iterator<Item = (String, Box<CodemodeSummary>)> + '_ {
     messages.iter().filter_map(|message| {
         let tool = message.tool.as_ref()?;
-        if message.role != "tool" || !is_codemode(&tool.name) {
+        if message.role != "tool" || !captures_receipts(&tool.name) {
             return None;
         }
         Some((tool.id.clone(), tool.codemode.as_ref()?.clone()))
     })
+}
+
+pub(super) fn captures_receipts(name: &str) -> bool {
+    classify::is_codemode(name) || name.trim_start_matches("functions.") == "batch"
+}
+
+pub(super) fn codemode_grouped(summary: &CodemodeSummary) -> bool {
+    summary.calls.len().saturating_add(summary.calls_omitted) > 1
 }
 
 type ReceiptSummary = fn(&CodemodeCall) -> String;
@@ -228,27 +236,10 @@ pub(super) fn detail_segments(
     if let Some(error) = separate_error(report, error) {
         rows.push((format!("codemode-error-{index}"), strip_ansi(error)));
     }
-    if regions.contains(&format!("codemode-calls:{call_id}"))
-        && let Some(summary) = summary
+    if let Some(summary) = summary
+        && (codemode_grouped(summary) || regions.contains(&format!("codemode-calls:{call_id}")))
     {
-        for (ordinal, call) in summary.calls.iter().enumerate() {
-            let title = format!(
-                "{} {} {}",
-                receipt_status(call).glyph(),
-                tool_name(call),
-                receipt_summary(call)
-            );
-            rows.push((
-                format!("codemode-call-title-{index}-{ordinal}"),
-                title.trim_end().to_owned(),
-            ));
-            if regions.contains(&format!("codemode-call:{call_id}:{ordinal}")) {
-                rows.push((
-                    format!("codemode-call-detail-{index}-{ordinal}"),
-                    receipt_detail(call),
-                ));
-            }
-        }
+        rows.extend(receipt_segments(index, call_id, summary, regions));
     }
     if !compact_details(summary) || regions.contains(&format!("codemode-result:{call_id}")) {
         rows.push((
@@ -265,6 +256,48 @@ pub(super) fn detail_segments(
                 tool_output::ToolDetail::arguments(input).into_text(),
             ));
         }
+    }
+    rows
+}
+
+fn receipt_segments(
+    index: usize,
+    call_id: &str,
+    summary: &CodemodeSummary,
+    regions: &HashSet<String>,
+) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    for (ordinal, call) in summary.calls.iter().enumerate() {
+        let title = format!(
+            "{} {} {}",
+            receipt_status(call).glyph(),
+            tool_name(call),
+            receipt_summary(call)
+        );
+        rows.push((
+            format!("codemode-call-title-{index}-{ordinal}"),
+            title.trim_end().to_owned(),
+        ));
+        if regions.contains(&format!("codemode-call:{call_id}:{ordinal}")) {
+            rows.push((
+                format!("codemode-call-detail-{index}-{ordinal}"),
+                receipt_detail(call),
+            ));
+        }
+    }
+    rows
+}
+
+pub(super) fn batch_detail_segments(
+    index: usize,
+    call_id: &str,
+    output: &str,
+    summary: &CodemodeSummary,
+    regions: &HashSet<String>,
+) -> Vec<(String, String)> {
+    let mut rows = receipt_segments(index, call_id, summary, regions);
+    if regions.contains(&format!("codemode-result:{call_id}")) {
+        rows.push((format!("codemode-result-{index}"), strip_ansi(output)));
     }
     rows
 }
@@ -364,10 +397,14 @@ impl Panel {
                     .text_color(theme.ERROR),
                 )
             })
-            .children(
-                summary
-                    .map(|summary| self.render_codemode_calls(index, call_id, summary, window, cx)),
-            )
+            .children(summary.map(|summary| {
+                if codemode_grouped(summary) {
+                    self.render_group_receipts(index, call_id, summary, window, cx)
+                        .into_any_element()
+                } else {
+                    self.render_codemode_calls(index, call_id, summary, window, cx)
+                }
+            }))
             .children(result)
             .children(source)
             .into_any_element()
@@ -423,6 +460,64 @@ impl Panel {
                 cx.stop_propagation();
                 this.toggle_line(&key, cx);
             }))
+    }
+
+    pub(super) fn render_batch_group_detail(
+        &self,
+        index: usize,
+        call_id: &str,
+        output: &str,
+        summary: &CodemodeSummary,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let receipts = self.render_group_receipts(index, call_id, summary, window, cx);
+        let result =
+            self.render_codemode_section(call_id, "result", "Result", true, cx, |panel, cx| {
+                panel
+                    .codemode_section(
+                        "batch-result",
+                        format!("codemode-result-{index}"),
+                        "Result",
+                        output,
+                        window,
+                        cx,
+                    )
+                    .into_any_element()
+            });
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(receipts)
+            .child(result)
+            .into_any_element()
+    }
+
+    pub(super) fn render_group_receipts(
+        &self,
+        index: usize,
+        call_id: &str,
+        summary: &CodemodeSummary,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        div()
+            .debug_selector(|| "operation-group-receipts".into())
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .children(summary.calls.iter().enumerate().map(|(ordinal, call)| {
+                self.render_codemode_call(index, call_id, ordinal, call, window, cx)
+            }))
+            .when(summary.calls_omitted != 0, |el| {
+                el.child(
+                    div()
+                        .text_color(Theme::global().TEXT_DIM)
+                        .child(format!("{} more calls not recorded", summary.calls_omitted,)),
+                )
+            })
     }
 
     fn render_codemode_calls(
@@ -867,15 +962,13 @@ mod tests {
         let history = screenshot_history().pop().unwrap();
         panel.update(vcx, |panel, cx| {
             panel.load_history(vec![history], vec![], cx);
-            panel.toggle_line("fixture-codemode-multi", cx);
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("tool-inline").is_some());
-        assert!(vcx.debug_bounds("codemode-calls-list").is_none());
-        assert!(vcx.debug_bounds("codemode-rollup").is_some());
+        assert!(vcx.debug_bounds("tool-group-failure").is_some());
+        assert!(vcx.debug_bounds("operation-group-receipts").is_none());
         assert!(vcx.debug_bounds("codemode-result").is_none());
         assert!(vcx.debug_bounds("codemode-source").is_none());
-        let toggle = vcx.debug_bounds("codemode-calls-toggle").unwrap();
+        let toggle = vcx.debug_bounds("tool-group-header").unwrap();
         vcx.simulate_click(toggle.center(), gpui::Modifiers::none());
         vcx.run_until_parked();
         let first = vcx.debug_bounds("codemode-call-1").unwrap();
@@ -893,7 +986,66 @@ mod tests {
         vcx.simulate_click(source.center(), gpui::Modifiers::none());
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("codemode-source").is_some());
-        assert!(vcx.debug_bounds("tool-output-size").is_some());
+        assert!(vcx.debug_bounds("tool-group-stats").is_some());
+    }
+
+    #[gpui::test]
+    fn codemode_groups_batch_receipts_identically_after_history_restore(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let history = tool_group::screenshot_history().remove(1);
+        let tool = history.tool.as_ref().unwrap();
+        for restored in [false, true] {
+            let (panel, vcx) = test_panel(cx);
+            panel.update(vcx, |panel, cx| {
+                if restored {
+                    panel.load_history(vec![history.clone()], vec![], cx);
+                } else {
+                    let session_id = panel.session_id.clone();
+                    panel.apply(
+                        &ApiEvent::ToolStart {
+                            session_id: session_id.clone(),
+                            call_id: tool.id.clone(),
+                            name: tool.name.clone(),
+                        },
+                        cx,
+                    );
+                    panel.apply(
+                        &ApiEvent::ToolInputDelta {
+                            session_id: session_id.clone(),
+                            call_id: tool.id.clone(),
+                            delta: tool.input.to_string(),
+                        },
+                        cx,
+                    );
+                    panel.apply(
+                        &ApiEvent::ToolDone {
+                            session_id,
+                            call_id: tool.id.clone(),
+                            name: tool.name.clone(),
+                            output: history.content.clone(),
+                            error: None,
+                            codemode: tool.codemode.clone(),
+                            ask: None,
+                        },
+                        cx,
+                    );
+                }
+            });
+            vcx.run_until_parked();
+            assert!(vcx.debug_bounds("tool-group-failure").is_some());
+            assert!(vcx.debug_bounds("operation-group-receipts").is_none());
+            let header = vcx.debug_bounds("tool-group-header").unwrap();
+            vcx.simulate_click(header.center(), gpui::Modifiers::none());
+            vcx.run_until_parked();
+            let first = vcx.debug_bounds("codemode-call-1").unwrap();
+            let second = vcx.debug_bounds("codemode-call-2").unwrap();
+            assert!(first.bottom() <= second.top());
+            assert!(vcx.debug_bounds("codemode-call-diagnostic").is_none());
+            vcx.simulate_click(second.center(), gpui::Modifiers::none());
+            vcx.run_until_parked();
+            assert!(vcx.debug_bounds("codemode-call-diagnostic").is_some());
+        }
     }
 
     #[gpui::test]
@@ -924,7 +1076,15 @@ mod tests {
                 vcx.debug_bounds("swarm-codemode-provenance").is_none(),
                 "{mode}"
             );
-            assert!(vcx.debug_bounds("tool-inline").is_some(), "{mode}");
+            assert!(
+                vcx.debug_bounds(if mode == "partial" {
+                    "tool-group-header"
+                } else {
+                    "tool-inline"
+                })
+                .is_some(),
+                "{mode}"
+            );
             let compact = matches!(mode, "partial" | "interrupted");
             assert_eq!(
                 vcx.debug_bounds("codemode-result-toggle").is_some(),

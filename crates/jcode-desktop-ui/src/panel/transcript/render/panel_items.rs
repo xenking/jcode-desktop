@@ -307,12 +307,34 @@ pub enum Item {
 }
 
 #[derive(Clone)]
+pub(super) struct ToolGroup {
+    pub(super) children: std::ops::Range<usize>,
+}
+
+impl ToolGroup {
+    pub(super) fn header(&self) -> usize {
+        self.children.start
+    }
+}
+
+#[derive(Clone)]
 pub(super) enum TranscriptRowSource {
     Settled(usize),
     // Almost every row only points into `Panel::items`. Keep the largest Item
     // variant out of every descriptor rebuilt during a frame. Only live text
     // and coalesced reasoning need owned storage.
     Owned(Box<Item>),
+    Group(Box<ToolGroup>),
+}
+
+impl TranscriptRowSource {
+    pub(super) fn item<'a>(&'a self, items: &'a Transcript) -> &'a Item {
+        match self {
+            Self::Settled(index) => &items[*index],
+            Self::Owned(item) => item,
+            Self::Group(group) => &items[group.header()],
+        }
+    }
 }
 
 /// Everything a render derives from the transcript alone. Recomputing it

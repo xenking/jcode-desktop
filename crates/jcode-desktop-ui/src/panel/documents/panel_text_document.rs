@@ -56,15 +56,41 @@ impl TranscriptTextDocument {
         let mut changed = preferences_changed || self.order != order;
         let settled_unchanged = self.settled_revision == Some(items.revision());
         for row in rows {
-            let item = match &row.source {
-                TranscriptRowSource::Settled(index) => &items[*index],
-                TranscriptRowSource::Owned(item) => item,
-            };
+            if let TranscriptRowSource::Group(group) = &row.source {
+                let key = group.key(items);
+                let mut segments = vec![(
+                    tool_group::group_label_key(&key).into(),
+                    group.label(items).into(),
+                )];
+                if expanded_regions.contains(&key) {
+                    for index in group.children.clone() {
+                        let item = &items[index];
+                        segments.extend(segments_with_regions(
+                            item,
+                            index,
+                            Open::for_row(expanded_regions, item, index),
+                            display,
+                            expanded_regions,
+                            None,
+                        ));
+                    }
+                }
+                if self
+                    .rows
+                    .get(&row.index)
+                    .is_none_or(|entry| entry.1 != segments)
+                {
+                    self.rows.insert(row.index, (0, segments));
+                    changed = true;
+                }
+                continue;
+            }
+            let item = row.source.item(items);
             let open = Open::for_row(expanded_regions, item, row.index);
             let flags = open.bits();
             let json_candidate = matches!(item, Item::Tool { name, output, .. } if open.card && !matches!(name.as_str(), "bash" | "bg" | "read" | "edit" | "apply_patch" | "diff") && matches!(output.trim_start().chars().next(), Some('{' | '[')));
-            let codemode_open =
-                open.card && matches!(item, Item::Tool { name, .. } if classify::is_codemode(name));
+            let codemode_open = open.card
+                && matches!(item, Item::Tool { name, .. } if codemode_card::captures_receipts(name));
             let json_state = if let Item::Tool { call_id, .. } = item
                 && (json_candidate || codemode_open)
             {
@@ -88,13 +114,13 @@ impl TranscriptTextDocument {
                     call_id,
                     done: true,
                     ..
-                } if classify::is_codemode(name) => {
+                } if codemode_card::captures_receipts(name) => {
                     codemode_summaries.get(call_id).map(Box::as_ref)
                 }
                 _ => None,
             };
             if settled_unchanged
-                && !matches!(item, Item::Tool { name, .. } if classify::is_codemode(name))
+                && !matches!(item, Item::Tool { name, .. } if codemode_card::captures_receipts(name))
                 && !json_candidate
                 && matches!(row.source, TranscriptRowSource::Settled(_))
                 && self
@@ -370,6 +396,45 @@ fn segments_with_regions(
                 );
             }
             if display.screenshot_mode {
+                return result;
+            }
+            let batch = tool_group::is_batch(name);
+            if let Some(summary) = codemode.filter(|summary| {
+                if batch {
+                    !summary.calls.is_empty()
+                } else {
+                    codemode_card::codemode_grouped(summary)
+                }
+            }) {
+                let wrapper = if batch { "batch" } else { "codemode" };
+                push(
+                    tool_group::group_label_key(call_id),
+                    tool_group::wrapper_label(wrapper, summary),
+                );
+                if open.card {
+                    let segments = if batch {
+                        codemode_card::batch_detail_segments(
+                            index,
+                            call_id,
+                            output,
+                            summary,
+                            expanded_regions,
+                        )
+                    } else {
+                        codemode_card::detail_segments(
+                            index,
+                            call_id,
+                            input,
+                            output,
+                            error.as_deref(),
+                            Some(summary),
+                            expanded_regions,
+                        )
+                    };
+                    for (key, text) in segments {
+                        push(key, text);
+                    }
+                }
                 return result;
             }
             if !codemode

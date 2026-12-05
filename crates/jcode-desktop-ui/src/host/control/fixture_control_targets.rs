@@ -249,6 +249,9 @@ pub(crate) fn is_selector(selector: &str) -> bool {
                 "memory-divider" | "memory-recall-card" | "memory-save-card"
                     | "memory-update-card" | "memory-forget-card"
             ))
+        || (enabled()
+            && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref() == Ok("operation-groups")
+            && selector.starts_with("operation-group:"))
         || (context_overlay_fixture() && selector == "scroll:transcript")
         || (gallery_preload()
             && (matches!(selector, "composer:images" | "gallery:wheel")

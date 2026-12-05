@@ -69,6 +69,7 @@ fn interleaved_notifications_do_not_split_or_merge_assistant_markdown(
             .filter_map(|row| {
                 let item = match &row.source {
                     TranscriptRowSource::Settled(index) => &panel.items[*index],
+                    TranscriptRowSource::Group(group) => &panel.items[group.header()],
                     TranscriptRowSource::Owned(item) => item,
                 };
                 match item {

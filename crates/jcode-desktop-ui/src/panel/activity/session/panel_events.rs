@@ -395,7 +395,7 @@ impl Panel {
                 ..
             } => {
                 let record = ask::resolve_record(name, record.as_deref(), output);
-                if classify::is_codemode(name)
+                if codemode_card::captures_receipts(name)
                     && let Some(summary) = codemode
                 {
                     self.codemode_summaries

@@ -340,8 +340,13 @@ fn consecutive_tool_rows_use_compact_spacing(cx: &mut gpui::TestAppContext) {
         *panel.items = (0..2)
             .map(|index| Item::Tool {
                 call_id: format!("call-{index}"),
-                name: "bash".into(),
-                input: r#"{"command":"echo hello"}"#.into(),
+                name: if index == 0 { "bash" } else { "read" }.into(),
+                input: if index == 0 {
+                    r#"{"command":"echo hello"}"#
+                } else {
+                    r#"{"file_path":"README.md"}"#
+                }
+                .into(),
                 output: "hello".into(),
                 done: true,
                 error: None,
@@ -406,8 +411,8 @@ fn tool_rows_do_not_shrink_when_the_transcript_overflows(cx: &mut gpui::TestAppC
     panel.update(vcx, |panel, cx| {
         panel.items.extend((1..30).map(|index| Item::Tool {
             call_id: format!("call-{index}"),
-            name: "bash".into(),
-            input: format!(r#"{{"command":"echo {index}"}}"#),
+            name: if index % 2 == 0 { "bash" } else { "read" }.into(),
+            input: format!(r#"{{"command":"echo {index}","file_path":"README.md"}}"#),
             output: "done".into(),
             done: true,
             error: None,

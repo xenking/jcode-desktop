@@ -867,8 +867,7 @@ fn unclosed_live_reasoning_fence_does_not_consume_the_next_part(cx: &mut gpui::T
     let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0).unwrap());
     panel.update(vcx, |panel, cx| {
         panel.items.clear();
-        for text in ["```js\nconst x = 1;", "Checking the regular expression."]
-        {
+        for text in ["```js\nconst x = 1;", "Checking the regular expression."] {
             panel.apply(
                 &ApiEvent::ReasoningDelta {
                     session_id: "session-a".into(),
@@ -948,6 +947,41 @@ fn transcript_rows_stay_compact_and_preserve_sources(cx: &mut gpui::TestAppConte
 }
 
 #[gpui::test]
+fn consecutive_reads_share_a_transcript_row_without_crossing_assistant_text(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        workspace.push_test_panel("tool-group", cx);
+        workspace
+    });
+    let panel = workspace.read_with(vcx, |w, _| w.test_panel(0).unwrap());
+    panel.update(vcx, |panel, _| {
+        let read = |id: &str| Item::Tool {
+            call_id: id.into(),
+            name: "read".into(),
+            input: format!(r#"{{"file_path":"{id}.rs"}}"#),
+            output: "contents".into(),
+            done: true,
+            error: None,
+            ask: None,
+        };
+        *panel.items = vec![
+            read("one"),
+            read("two"),
+            Item::Assistant("Checking the other file.".into()),
+            read("three"),
+        ];
+        let rows = panel.transcript_render_rows();
+        assert_eq!(
+            rows.iter().map(|row| row.index).collect::<Vec<_>>(),
+            [0, 2, 3]
+        );
+    });
+}
+
+#[gpui::test]
 fn reasoning_rows_never_get_role_captions(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace =
@@ -973,6 +1007,7 @@ fn reasoning_rows_never_get_role_captions(cx: &mut gpui::TestAppContext) {
         for row in rows {
             let item = match &row.source {
                 TranscriptRowSource::Settled(index) => &panel.items[*index],
+                TranscriptRowSource::Group(group) => &panel.items[group.header()],
                 TranscriptRowSource::Owned(item) => item,
             };
             if matches!(item, Item::Reasoning(_)) {
@@ -1112,6 +1147,7 @@ fn reasoning_after_streamed_text_starts_a_new_block_below_it(cx: &mut gpui::Test
             .iter()
             .map(|row| match &row.source {
                 TranscriptRowSource::Settled(index) => &panel.items[*index],
+                TranscriptRowSource::Group(group) => &panel.items[group.header()],
                 TranscriptRowSource::Owned(item) => item.as_ref(),
             })
             .map(|item| match item {
@@ -1353,7 +1389,8 @@ fn compact_directory_marks_home_but_not_its_children() {
 fn labelled_api_key_follows_routing_in_the_open_picker_and_composer(cx: &mut gpui::TestAppContext) {
     cx.update(crate::bind_workspace_keys);
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
-        let mut workspace = crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
         workspace.push_test_panel("session-a", cx);
         workspace
     });
@@ -1366,9 +1403,17 @@ fn labelled_api_key_follows_routing_in_the_open_picker_and_composer(cx: &mut gpu
         let check = |panel: &Panel, cx: &App, header: &str, label: Option<&str>| {
             assert_eq!(picker.read(cx).model_group_headers_for_test(), [header]);
             let suffix = label.map_or_else(String::new, |label| format!(" · {label}"));
-            assert_eq!(panel.composer_identity().0, format!("Deepseek v4 Flash{suffix}"));
+            assert_eq!(
+                panel.composer_identity().0,
+                format!("Deepseek v4 Flash{suffix}")
+            );
         };
-        check(panel, cx, "OpenCode Go · xenking · API key", Some("xenking"));
+        check(
+            panel,
+            cx,
+            "OpenCode Go · xenking · API key",
+            Some("xenking"),
+        );
 
         panel.apply(
             &ApiEvent::RoutingDecision {
@@ -1398,7 +1443,12 @@ fn labelled_api_key_follows_routing_in_the_open_picker_and_composer(cx: &mut gpu
             },
             cx,
         );
-        check(panel, cx, "OpenCode Go · xenking · API key", Some("xenking"));
+        check(
+            panel,
+            cx,
+            "OpenCode Go · xenking · API key",
+            Some("xenking"),
+        );
 
         panel.apply(&runtime(None), cx);
         check(panel, cx, "OpenCode Go · API key", None);

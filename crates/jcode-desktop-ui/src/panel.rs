@@ -163,6 +163,8 @@ mod background_task;
 
 #[path = "panel/transcript/cards/panel_codemode_card.rs"]
 mod codemode_card;
+#[path = "panel/transcript/cards/panel_tool_group.rs"]
+mod tool_group;
 #[path = "panel/transcript/tools/panel_tool_output.rs"]
 mod tool_output;
 

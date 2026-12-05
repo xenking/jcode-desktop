@@ -491,6 +491,9 @@ impl Panel {
             previous_role = role.or(previous_role);
         }
 
+        if !clean_chat {
+            tool_group::collect(&mut rows, &self.items);
+        }
         rows
     }
 
@@ -1020,6 +1023,15 @@ impl Panel {
                     window.request_animation_frame();
                 }
                 let is_codemode = classify::is_codemode(name);
+                if *done
+                    && !self.clean_chat_with_display(display)
+                    && let Some(summary) = self.codemode_summaries.get(call_id)
+                    && (is_codemode && codemode_card::codemode_grouped(summary)
+                        || tool_group::is_batch(name) && !summary.calls.is_empty())
+                {
+                    return self
+                        .render_wrapper_tool_group(index, item, summary, display, window, cx);
+                }
                 let codemode = (is_codemode && *done)
                     .then(|| self.codemode_summaries.get(call_id).map(Box::as_ref))
                     .flatten();

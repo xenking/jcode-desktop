@@ -206,12 +206,16 @@ impl Panel {
         let tool_card_fixture = crate::harness::screenshot_mode()
             && matches!(
                 fixture.as_deref(),
-                Some("tool-cards" | "tool-cards-details")
+                Some("tool-cards" | "tool-cards-details" | "operation-groups")
             );
         let (mut fixture_tool_durations, mut fixture_tool_wall_times) =
             demo_tool_times(fixture.as_deref());
         let (items, fixture_codemode_summaries) = if tool_card_fixture {
-            let history = codemode_card::screenshot_history();
+            let history = if fixture.as_deref() == Some("operation-groups") {
+                tool_group::screenshot_history()
+            } else {
+                codemode_card::screenshot_history()
+            };
             let codemode = codemode_card::history_summaries(&history).collect();
             for (id, (start, finish, duration)) in history_tool_times(&history) {
                 fixture_tool_wall_times.insert(id.clone(), (start, finish));
