@@ -2,10 +2,22 @@ use super::*;
 
 #[gpui::test]
 fn focused_worker_uses_the_same_root_tab_at_both_depths(cx: &mut gpui::TestAppContext) {
-    let (workspace, vcx) = cx.add_window_view(|window, cx| {
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut w = Workspace::for_test(learning::Coach::new(), cx);
-        w.push_test_panel("screenshot-fixture", cx);
-        w.show_sidebar_catalog_fixture(window, cx);
+        w.push_test_panel("session_fox_worker", cx);
+        w.sessions = [
+            ("session_owl_root", None),
+            ("session_fox_worker", Some("session_owl_root")),
+            ("session_cat_grandchild", Some("session_fox_worker")),
+        ]
+        .into_iter()
+        .map(|(id, parent)| {
+            serde_json::from_value(serde_json::json!({
+                "session_id": id, "status": "idle", "parent_session_id": parent,
+            }))
+            .unwrap()
+        })
+        .collect();
         w
     });
     vcx.run_until_parked();
@@ -15,10 +27,7 @@ fn focused_worker_uses_the_same_root_tab_at_both_depths(cx: &mut gpui::TestAppCo
     vcx.simulate_click(root_tab.center(), Default::default());
     vcx.run_until_parked();
     let root_index = workspace.read_with(vcx, |w, cx| {
-        assert_eq!(
-            w.slots[w.active].panel.session_id(cx),
-            "fixture-closed-coordinator"
-        );
+        assert_eq!(w.slots[w.active].panel.session_id(cx), "session_owl_root");
         w.active
     });
     vcx.update(|window, cx| {
@@ -26,7 +35,7 @@ fn focused_worker_uses_the_same_root_tab_at_both_depths(cx: &mut gpui::TestAppCo
             let grandchild = w
                 .sessions
                 .iter()
-                .find(|session| session.parent_session_id.as_deref() == Some("screenshot-fixture"))
+                .find(|session| session.session_id == "session_cat_grandchild")
                 .unwrap()
                 .clone();
             w.activate_session(grandchild, window, cx);
