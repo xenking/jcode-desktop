@@ -461,6 +461,12 @@ mod tests {
         vcx.simulate_keystrokes("escape");
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("picker-search").is_none());
+        vcx.update(|window, cx| {
+            assert!(
+                panel.read(cx).picker_triggers[PickerKind::Context as usize].is_focused(window),
+                "Escape should return to the context trigger after a toggle"
+            );
+        });
         pick(vcx, "quiet", "alt-enter");
         assert!(
             commands.try_recv().is_err(),
