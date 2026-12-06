@@ -149,6 +149,50 @@ mod tests {
     }
 
     #[gpui::test]
+    fn stop_settles_foreground_receipts_but_not_handed_off_calls(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        let session = panel.read_with(&*vcx, |panel, _| panel.session_id.clone());
+        panel.update(vcx, |panel, cx| {
+            for (id, intent) in [("detached", "Detached work"), ("foreground", "Foreground work")] {
+                for event in [
+                    serde_json::json!({"ev":"tool_start", "session_id":session, "call_id":id, "name":"codemode"}),
+                    serde_json::json!({"ev":"tool_receipts", "session_id":session, "call_id":id,
+                        "codemode_status":"success", "codemode_calls":[
+                            {"tool":"read", "status":"success", "duration_ms":1, "intent":"Read first"},
+                            {"tool":"bash", "status":"running", "duration_ms":1, "intent":intent}
+                        ]}),
+                ] {
+                    panel.apply(&serde_json::from_value(event).expect("event"), cx);
+                }
+                if id == "detached" {
+                    let handoff = serde_json::json!({"ev":"tool_done", "session_id":session,
+                        "call_id":id, "name":"codemode", "output":"Tool 'codemode' was moved to background by the user (task_id: t1)."});
+                    panel.apply(&serde_json::from_value(handoff).expect("handoff"), cx);
+                }
+                panel.toggle_line(id, cx);
+            }
+        });
+        vcx.run_until_parked();
+        assert!(text(&panel, vcx).contains("↻ bash Foreground work"));
+        panel.update(vcx, |panel, cx| {
+            panel.apply(
+                &jcode_sdk::ApiEvent::TurnStopped {
+                    session_id: session,
+                    reason: jcode_sdk::TurnStopReason::Interrupted,
+                    message: "Stopped by the user".into(),
+                    provider_stop_reason: None,
+                },
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        let copied = text(&panel, vcx);
+        assert!(copied.contains("⊘ bash Foreground work"), "{copied}");
+        assert!(copied.contains("↻ bash Detached work"), "{copied}");
+        assert!(copied.contains("✓ read Read first"), "{copied}");
+    }
+
+    #[gpui::test]
     fn receipt_review_batch_shows_and_copies_the_wrapper_error(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = panel(cx, 900.);
         let session = panel.read_with(&*vcx, |panel, _| panel.session_id.clone());

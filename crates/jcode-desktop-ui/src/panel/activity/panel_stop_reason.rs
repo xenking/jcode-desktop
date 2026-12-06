@@ -122,11 +122,24 @@ impl Panel {
             .rev()
             .take_while(|item| !matches!(item, Item::User(_)))
         {
-            if let Item::Tool { done, error, .. } = item
+            if let Item::Tool {
+                call_id,
+                done,
+                error,
+                ..
+            } = item
                 && !*done
             {
                 *done = true;
                 *error = Some("Response stopped before the tool result was received.".into());
+                if let Some(summary) = self.codemode_summaries.get_mut(call_id) {
+                    for call in &mut summary.calls {
+                        use jcode_sdk::api::CodemodeCallStatus::{Interrupted, Running};
+                        if call.status == Running {
+                            call.status = Interrupted;
+                        }
+                    }
+                }
             }
         }
         // Accounting can be appended by finish_response or replayed during
