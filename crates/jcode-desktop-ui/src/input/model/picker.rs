@@ -13,7 +13,7 @@ pub(super) struct SuggestionsCache {
 
 /// Height of a name-and-description row. Fixed, so a row is one line and a
 /// list of them has the same height before and after it is measured.
-const LEAN_ROW: f32 = 32.0;
+const LEAN_ROW: f32 = 28.0;
 /// How far past its edge a picker list lays rows out on the first frame. More
 /// than any popup is tall, so every visible row is measured, not estimated.
 const PICKER_OVERDRAW: f32 = 600.0;
@@ -55,7 +55,7 @@ pub(super) fn row_paint(
 ) -> (gpui::Rgba, gpui::Rgba) {
     use crate::theme::Ink;
     match (lean, selected) {
-        (true, true) => (theme.wash(Ink::Text, 0.08), theme.TEXT),
+        (true, true) => (crate::components::styles::selected_bg(), theme.TEXT),
         (true, false) => (
             theme.wash(Ink::Text, 0.0),
             if mode { theme.TEXT } else { theme.TEXT_DIM },
@@ -919,9 +919,18 @@ impl PromptInput {
                     .items_center()
                     .justify_between()
                     .when(compact && model.is_some(), |row| row.gap_1().px_2())
-                    .when(!compact || model.is_none(), |row| row.gap_3().px_3())
-                    .when(lean, |row| row.h(px(LEAN_ROW)).rounded_full())
-                    .when(!lean, |row| row.py_1p5().rounded_md())
+                    .when(lean, |row| {
+                        row.gap_2()
+                            .px_2()
+                            .h(px(LEAN_ROW))
+                            .rounded(crate::components::styles::Radius::SM)
+                    })
+                    .when(!lean && (!compact || model.is_none()), |row| {
+                        row.gap_3().px_3()
+                    })
+                    .when(!lean, |row| {
+                        row.py_1p5().rounded(crate::components::styles::Radius::SM)
+                    })
                     .when(
                         model.is_some()
                             || speed.is_some()
@@ -936,6 +945,9 @@ impl PromptInput {
                         },
                     )
                     .bg(fill)
+                    .when(!selected && lean, |row| {
+                        row.hover(|style| style.bg(crate::components::styles::hover_bg()))
+                    })
                     .when(!selected && !lean, |row| {
                         row.hover(|style| style.bg(Theme::global().INPUT_BG))
                     })
@@ -1193,10 +1205,9 @@ impl PromptInput {
             // A bare divider between groups, no label.
             return div()
                 .debug_selector(move || format!("picker-separator-{index}"))
-                .h(px(1.0))
-                .mx_3()
-                .my_1p5()
-                .bg(Theme::global().PANEL_BORDER);
+                .px_2()
+                .py_1()
+                .child(crate::components::Divider::horizontal());
         }
         let faint = Theme::global().TEXT_FAINT;
         let base = div()

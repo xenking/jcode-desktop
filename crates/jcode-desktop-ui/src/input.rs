@@ -1699,12 +1699,19 @@ impl Render for PromptInput {
                                 .flex()
                                 .flex_col()
                                 .when(!two_pane, |overlay| {
+                                    let theme = Theme::global();
                                     overlay
-                                        .rounded_lg()
+                                        .rounded(crate::components::styles::Radius::LG)
                                         .border_1()
-                                        .border_color(Theme::global().PANEL_BORDER_FOCUS)
-                                        .bg(Theme::global().HEADER_BG)
-                                        .shadow_lg()
+                                        .border_color(
+                                            crate::components::styles::Elevation::Elevated
+                                                .border(theme),
+                                        )
+                                        .bg(crate::components::styles::Elevation::Elevated
+                                            .bg(theme))
+                                        .shadow(
+                                            crate::components::styles::Elevation::Elevated.shadow(),
+                                        )
                                 })
                                 .occlude()
                                 .map(|overlay| {
@@ -1715,7 +1722,13 @@ impl Render for PromptInput {
                                             cx,
                                         ))
                                     } else {
-                                        overlay.children(search_field).child(list_body)
+                                        let has_search = search_field.is_some();
+                                        overlay
+                                            .children(search_field)
+                                            .when(has_search, |el| {
+                                                el.child(crate::components::Divider::horizontal())
+                                            })
+                                            .child(list_body)
                                     }
                                 }),
                             px(4.0 + 6.0 * (1.0 - menu_progress)),

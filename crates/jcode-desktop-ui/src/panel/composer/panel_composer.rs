@@ -1,10 +1,11 @@
 //! Composer chrome: the input with a compact Delta-style bottom bar below it.
 //!
 //! Left side: project + git branch trigger (anchored popover with branch/commit
-//! metadata, View Files, Copy path/branch, and folder switching), mode/context
-//! trigger, and clean-chat toggle.
-//! Right side: context window meter, icon-only Thinking Effort trigger
-//! (anchored `ContextMenu`), model selector, and compact Send/Stop button.
+//! metadata, View Files, Copy path/branch, and folder switching) and clean-chat
+//! toggle.
+//! Right side: context window meter, Mode & Skills trigger, icon-only Thinking
+//! Effort trigger (anchored `ContextMenu`), model selector, and compact
+//! Send/Stop button.
 use super::branch_popover::{BRANCH_ICON, FOLDER_ICON, location_label};
 use super::chrome::{BAR_ICON, EffortTooltip, OVERLAY_GAP, TAB_HEIGHT, pretty_model_label};
 use super::*;
@@ -21,6 +22,8 @@ const DOCK_FADE: f32 = 28.;
 /// Opacity of the veil behind the composer. High enough that history behind
 /// the controls is a quiet hint, never competing with the draft.
 const DOCK_VEIL_ALPHA: f32 = 0.86;
+/// Sliders icon for the composer's Mode & Skills trigger.
+const SLIDERS_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M1 14h6m2-6h6m2 8h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
 /// Up-arrow send icon for the compact Send button.
 const SEND_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
 /// Stop square icon for the compact Stop button.
@@ -260,74 +263,9 @@ impl Panel {
                         self.render_branch_popover(can_switch_location, cx)
                             .map(|popover| div().absolute().top_0().left_0().child(popover)),
                     )
-            }))
-            .children(
-                (self.preview_state.is_none()
-                    || !self.mode_names().is_empty()
-                    || !self.skills.is_empty()
-                    || self.session_deferred())
-                .then(|| {
-                    let names = self.mode_names();
-                    let hover = if names.is_empty() {
-                        "Add context".to_owned()
-                    } else {
-                        format!("Active modes: {}", names.join(", "))
-                    };
-                    let icons = names.iter().enumerate().map(|(index, name)| {
-                        let icon = crate::mode_catalog::icon(name, self.mode_catalog.get(name));
-                        div()
-                            .debug_selector(move || {
-                                format!("panel-mode-icon-{}-{index}", icon.name())
-                            })
-                            .flex_none()
-                            .flex()
-                            .child(icon.render(BAR_ICON, theme.composer_secondary()))
-                            .when(index == 0, |el| {
-                                el.relative()
-                                    .children(crate::fixture_control_targets::marker(
-                                        || "panel-mode-first".into(),
-                                        || Some(self.session_id.clone()),
-                                    ))
-                            })
-                    });
-                    let open = self
-                        .picker_search
-                        .as_ref()
-                        .is_some_and(|(kind, _)| *kind == PickerKind::Context);
-                    crate::keyboard::popover_trigger(
-                        bar_button("panel-mode", open),
-                        &self.picker_triggers[PickerKind::Context as usize],
-                    )
-                    .relative()
-                    .role(gpui::Role::Button)
-                    .aria_label("Add context")
-                    .children(crate::fixture_control_targets::marker(
-                        || "panel-mode".into(),
-                        || Some(self.session_id.clone()),
-                    ))
-                    .flex_shrink(3.)
-                    .min_w(px(TAB_HEIGHT))
-                    .max_w(relative(0.4))
-                    .overflow_hidden()
-                    .when(names.is_empty(), |el| {
-                        el.justify_center().child(
-                            div()
-                                .debug_selector(|| "composer-context-plus".into())
-                                .text_size(px(15.))
-                                .child("+"),
-                        )
-                    })
-                    .children(icons)
-                    .tooltip(move |_, cx| cx.new(|_| EffortTooltip(hover.clone())).into())
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.toggle_context_picker(window, cx);
-                        this.remember_picker_trigger(PickerKind::Context);
-                        cx.stop_propagation();
-                    }))
-                }),
-            );
+            }));
         // The left side yields first, but the clean-chat toggle never
-        // disappears: only the project and mode labels give way.
+        // disappears: only the project label gives way.
         let left = div()
             .flex_auto()
             .flex_shrink(8.)
@@ -339,8 +277,8 @@ impl Panel {
             .when(!self.transcript_only && !self.is_pending_session(), |el| {
                 el.child(div().flex_none().child(self.render_clean_chat_toggle(cx)))
             });
-        // The project and mode on the left give way first; on the right the
-        // status text yields before the model, which keeps a readable minimum.
+        // The project on the left gives way first; on the right the status
+        // text and mode label yield before the model, which keeps a readable minimum.
         let right = div()
             .debug_selector(|| "composer-trailing".into())
             .flex_shrink_1()
@@ -353,6 +291,7 @@ impl Panel {
             .child(meta)
             .children(self.render_context_meter(cx))
             .child(Divider::vertical())
+            .children(self.render_mode_control(cx))
             .child(self.render_model_control(model_label, effort, account_icon, cx))
             .children(self.render_pending_model_chip(cx))
             .children(self.render_send_button(cx));
@@ -441,6 +380,95 @@ impl Panel {
             )
             .child(pills)
             .into_any_element()
+    }
+
+    /// Compact Delta-style Mode & Skills trigger in the right-hand control cluster.
+    fn render_mode_control(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        if !(self.preview_state.is_none()
+            || !self.mode_names().is_empty()
+            || !self.skills.is_empty()
+            || self.session_deferred())
+        {
+            return None;
+        }
+        let theme = Theme::global();
+        let names = self.mode_names();
+        let open = self
+            .picker_search
+            .as_ref()
+            .is_some_and(|(kind, _)| *kind == PickerKind::Context);
+        let icon_color = if open {
+            theme.ACCENT
+        } else {
+            theme.composer_secondary()
+        };
+        let hover = if names.is_empty() {
+            "Mode & skills".to_owned()
+        } else {
+            format!("Active modes: {}", names.join(", "))
+        };
+        let single_name = (names.len() == 1).then(|| names[0].clone());
+        let icons = names.iter().enumerate().map(|(index, name)| {
+            let icon = crate::mode_catalog::icon(name, self.mode_catalog.get(name));
+            div()
+                .debug_selector(move || format!("panel-mode-icon-{}-{index}", icon.name()))
+                .flex_none()
+                .flex()
+                .child(icon.render(BAR_ICON, icon_color))
+                .when(index == 0, |el| {
+                    el.relative()
+                        .children(crate::fixture_control_targets::marker(
+                            || "panel-mode-first".into(),
+                            || Some(self.session_id.clone()),
+                        ))
+                })
+        });
+        Some(
+            crate::keyboard::popover_trigger(
+                bar_button("panel-mode", open),
+                &self.picker_triggers[PickerKind::Context as usize],
+            )
+            .relative()
+            .role(gpui::Role::Button)
+            .aria_label("Mode and skills")
+            .children(crate::fixture_control_targets::marker(
+                || "panel-mode".into(),
+                || Some(self.session_id.clone()),
+            ))
+            .flex_shrink(3.)
+            .min_w(px(TAB_HEIGHT))
+            .max_w(px(160.))
+            .overflow_hidden()
+            .when(names.is_empty(), |el| {
+                el.child(
+                    div()
+                        .debug_selector(|| "composer-context-plus".into())
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .min_w_0()
+                        .child(
+                            svg()
+                                .data(SLIDERS_ICON)
+                                .size(IconSize::XSmall.px())
+                                .flex_none()
+                                .text_color(icon_color),
+                        )
+                        .child(div().min_w_0().truncate().child("Auto")),
+                )
+            })
+            .children(icons)
+            .children(single_name.map(|name| div().min_w_0().truncate().child(name)))
+            .when(!open, |el| {
+                el.tooltip(move |_, cx| cx.new(|_| EffortTooltip(hover.clone())).into())
+            })
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.toggle_context_picker(window, cx);
+                this.remember_picker_trigger(PickerKind::Context);
+                cx.stop_propagation();
+            }))
+            .into_any_element(),
+        )
     }
 
     fn render_model_control(
@@ -1366,16 +1394,19 @@ mod tests {
                     vcx.debug_bounds("panel-meta"),
                 );
             }
-            // Right side order: context, effort, model.
+            // Right side order: context, mode, effort, model.
             assert!(
-                context.right() <= effort.left(),
-                "context leads effort at {width}"
+                context.right() <= mode.left(),
+                "context leads mode at {width}"
+            );
+            assert!(
+                mode.right() <= effort.left(),
+                "mode leads effort at {width}"
             );
             assert!(
                 effort.right() <= model.left(),
                 "effort leads the model at {width}"
             );
-            assert!(mode.right() <= context.left());
             assert!(
                 voice.left() >= input.left()
                     && voice.right() <= input.right()
