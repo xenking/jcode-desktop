@@ -141,32 +141,55 @@ impl Panel {
         }];
     }
     pub(crate) fn control_toggle_tool(&mut self, call_id: &str, cx: &mut Context<Self>) -> bool {
-        if self
-            .items
-            .iter()
-            .filter(|item| matches!(item, Item::Tool { call_id: id, .. } if id == call_id))
-            .count()
-            != 1
-        {
-            return false;
-        }
-        self.toggle_region(call_id, cx);
-        true
+        self.control_tool_disclosure(call_id, true, cx)
     }
 
     pub(crate) fn control_expand_tool(&mut self, call_id: &str, cx: &mut Context<Self>) -> bool {
-        let Some(name) = self.items.iter().find_map(|item| match item {
-            Item::Tool {
-                call_id: id, name, ..
-            } if id == call_id => Some(name.as_str()),
-            _ => None,
-        }) else {
+        self.control_tool_disclosure(call_id, false, cx)
+    }
+
+    fn control_tool_disclosure(
+        &mut self,
+        call_id: &str,
+        toggle: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut matches = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| match item {
+                Item::Tool {
+                    call_id: id, name, ..
+                } if id == call_id => Some((index, name)),
+                _ => None,
+            });
+        let Some((index, name)) = matches.next() else {
             return false;
         };
+        if matches.next().is_some() {
+            return false;
+        }
         let expanded = self.expanded_regions.contains(call_id)
             ^ (name == "agentgrep" && crate::config::display().show_agentgrep_output);
-        if !expanded {
+        let containing_group =
+            self.transcript_derived(cx)
+                .rows
+                .iter()
+                .find_map(|row| match &row.source {
+                    TranscriptRowSource::Group(group) if group.children.contains(&index) => {
+                        Some(group.as_ref().clone())
+                    }
+                    _ => None,
+                });
+        let closed_group = containing_group
+            .map(|group| group.key(&self.items))
+            .filter(|key| !self.expanded_regions.contains(key));
+        if !expanded || (toggle && closed_group.is_none()) {
             self.toggle_region(call_id, cx);
+        }
+        if let Some(key) = closed_group {
+            self.toggle_region(&key, cx);
         }
         true
     }

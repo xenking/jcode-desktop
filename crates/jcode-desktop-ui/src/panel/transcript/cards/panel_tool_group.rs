@@ -111,6 +111,73 @@ mod tests {
         })
     }
 
+    #[gpui::test]
+    fn receipt_review_control_opens_the_requested_group_child(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(
+                history(serde_json::json!([
+                    {"role":"tool", "content":"first tool output", "tool":{"id":"first", "name":"bash", "input":{"command":"echo first"}}},
+                    {"role":"tool", "content":"second tool output", "tool":{"id":"second", "name":"bash", "input":{"command":"echo second"}}}
+                ])),
+                vec![],
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("tool-group-header").is_some());
+        assert!(!text(&panel, vcx).contains("second tool output"));
+        panel.update(vcx, |panel, cx| {
+            assert!(panel.control_expand_tool("second", cx))
+        });
+        vcx.run_until_parked();
+        assert!(text(&panel, vcx).contains("second tool output"));
+        assert!(!text(&panel, vcx).contains("first tool output"));
+
+        panel.update(vcx, |panel, cx| {
+            panel.toggle_region("tool-group:first", cx);
+            assert!(panel.control_toggle_tool("first", cx));
+        });
+        vcx.run_until_parked();
+        assert!(text(&panel, vcx).contains("first tool output"));
+        panel.update(vcx, |panel, cx| {
+            assert!(panel.control_toggle_tool("first", cx))
+        });
+        vcx.run_until_parked();
+        assert!(!text(&panel, vcx).contains("first tool output"));
+        assert!(text(&panel, vcx).contains("second tool output"));
+    }
+
+    #[gpui::test]
+    fn receipt_review_batch_shows_and_copies_the_wrapper_error(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        let session = panel.read_with(&*vcx, |panel, _| panel.session_id.clone());
+        let error = "Batch failed after scheduling the first call";
+        panel.update(vcx, |panel, cx| {
+            panel.items.push(Item::Assistant("Before batch".into()));
+            for event in [
+                serde_json::json!({"ev":"tool_start", "session_id":session, "call_id":"batch", "name":"batch"}),
+                serde_json::json!({"ev":"tool_done", "session_id":session, "call_id":"batch", "name":"batch",
+                    "output":"", "error":error, "codemode_status":"error", "codemode_calls":[
+                        {"tool":"bash", "status":"success", "duration_ms":1, "intent":"Print a result"}
+                    ]}),
+            ] {
+                panel.apply(&serde_json::from_value(event).expect("event"), cx);
+            }
+            panel.items.push(Item::Assistant("After batch".into()));
+            panel.toggle_line("batch", cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("operation-group-receipts").is_some());
+        assert!(vcx.debug_bounds("codemode-error").is_some());
+        let copied = crate::panel::selection_tests::drag_copy_between(
+            vcx,
+            "selectable-text-0-0",
+            "selectable-text-2-0",
+        );
+        assert!(copied.contains(error), "copy: {copied:?}");
+    }
+
     /// D5 and D6: a group header is a tool row. It keeps the call's intent,
     /// adds the count, and is exactly as tall as the row of a single call.
     #[gpui::test]
@@ -476,7 +543,7 @@ impl ToolGroup {
         )
     }
 
-    fn key(&self, items: &Transcript) -> String {
+    pub(super) fn key(&self, items: &Transcript) -> String {
         let Item::Tool { call_id, .. } = &items[self.header()] else {
             unreachable!("group header is a tool")
         };
@@ -635,7 +702,15 @@ impl Panel {
                     cx,
                 )
             } else {
-                self.render_batch_group_detail(index, call_id, output, summary, window, cx)
+                self.render_batch_group_detail(
+                    index,
+                    call_id,
+                    output,
+                    error.as_deref(),
+                    summary,
+                    window,
+                    cx,
+                )
             };
             view = view.child(div().pl_3().child(details));
         }

@@ -424,6 +424,7 @@ fn segments_with_regions(
                             index,
                             call_id,
                             output,
+                            error.as_deref(),
                             summary,
                             expanded_regions,
                         )

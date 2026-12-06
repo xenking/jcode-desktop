@@ -297,14 +297,23 @@ pub(super) fn batch_detail_segments(
     index: usize,
     call_id: &str,
     output: &str,
+    error: Option<&str>,
     summary: &CodemodeSummary,
     regions: &HashSet<String>,
 ) -> Vec<(String, String)> {
-    let mut rows = receipt_segments(index, call_id, summary, regions);
-    if regions.contains(&format!("codemode-result:{call_id}")) {
+    let mut rows = Vec::new();
+    if let Some(error) = error {
+        rows.push((format!("codemode-error-{index}"), strip_ansi(error)));
+    }
+    rows.extend(receipt_segments(index, call_id, summary, regions));
+    if has_batch_result(output, error) && regions.contains(&format!("codemode-result:{call_id}")) {
         rows.push((format!("codemode-result-{index}"), strip_ansi(output)));
     }
     rows
+}
+
+fn has_batch_result(output: &str, error: Option<&str>) -> bool {
+    !output.is_empty() && (error.is_none() || separate_error(output, error).is_some())
 }
 
 impl Panel {
@@ -414,17 +423,7 @@ impl Panel {
             .flex_col()
             .gap_1()
             .when_some(error, |el, error| {
-                el.child(
-                    self.codemode_section(
-                        "codemode-error",
-                        format!("codemode-error-{index}"),
-                        "Codemode error",
-                        error,
-                        window,
-                        cx,
-                    )
-                    .text_color(theme.ERROR),
-                )
+                el.child(self.render_wrapper_error(index, "Codemode error", error, window, cx))
             })
             // A single swarm call is the swarm card itself: no list repeats it.
             .children(
@@ -500,17 +499,38 @@ impl Panel {
             }))
     }
 
+    fn render_wrapper_error(
+        &self,
+        index: usize,
+        title: &'static str,
+        error: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        self.codemode_section(
+            "codemode-error",
+            format!("codemode-error-{index}"),
+            title,
+            error,
+            window,
+            cx,
+        )
+        .text_color(Theme::global().ERROR)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_batch_group_detail(
         &self,
         index: usize,
         call_id: &str,
         output: &str,
+        error: Option<&str>,
         summary: &CodemodeSummary,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let receipts = self.render_group_receipts(index, call_id, summary, window, cx);
-        let result =
+        let result = has_batch_result(output, error).then(|| {
             self.render_codemode_section(call_id, "result", "Result", true, cx, |panel, cx| {
                 panel
                     .codemode_section(
@@ -522,13 +542,17 @@ impl Panel {
                         cx,
                     )
                     .into_any_element()
-            });
+            })
+        });
         div()
             .flex()
             .flex_col()
             .gap_1()
+            .when_some(error, |el, error| {
+                el.child(self.render_wrapper_error(index, "Batch error", error, window, cx))
+            })
             .child(receipts)
-            .child(result)
+            .children(result)
             .into_any_element()
     }
 
