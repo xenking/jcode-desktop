@@ -714,6 +714,10 @@ impl Render for Panel {
             && !self.tail_gliding()
             && !startup_growing;
 
+        let user_message_rail = (!fresh_session && !startup_growing)
+            .then(|| self.render_user_message_rail(&rows, dock_pad, window, cx))
+            .flatten();
+
         let chat = div()
             .flex()
             .flex_col()
@@ -882,6 +886,9 @@ impl Render for Panel {
                     .when(!has_pinned_todo, |body| body.mt_2())
                     .child(wheel_root)
                     .child(transcript)
+                    // Above the rows it marks, below every overlay and the
+                    // scrollbar, so their controls keep the pointer.
+                    .children(user_message_rail)
                     .children(self.render_pinned_prompt(cx))
                     // Pace both wheel and touchpad movement on display frames.
                     // Precise deltas use a much shorter smoothing window so
@@ -1004,11 +1011,6 @@ impl Render for Panel {
                             },
                         ))
                     })
-                    .children(
-                        (!fresh_session && !startup_growing)
-                            .then(|| self.render_user_message_rail(&rows, cx))
-                            .flatten(),
-                    )
                     // Float catch-up activity above the composer, centered in the
                     // transcript rather than tucked into the scrollbar corner.
                     .when(show_jump_chip, |el| {
