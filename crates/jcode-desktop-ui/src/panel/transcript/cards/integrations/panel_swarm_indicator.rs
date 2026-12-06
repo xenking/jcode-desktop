@@ -952,19 +952,9 @@ mod tests {
             let after = vcx.debug_bounds("session-status").unwrap();
             assert_eq!(after.size.height, bar, "{expected} keeps the bar height");
             assert_eq!(after.top(), before.top());
-            // Live and failing states are a labelled chip; a settled turn
-            // folds back to a quiet square mark.
-            let chip = !expected.ends_with("-done");
-            assert_eq!(
-                vcx.debug_bounds("session-status-label").is_some(),
-                chip,
-                "{expected} label"
-            );
-            if chip {
-                assert!(after.size.width > bar, "{expected} chip shows its label");
-            } else {
-                assert_eq!(after.size.width, bar, "{expected} is a square mark");
-            }
+            // Every state is a square mark; the words live in the tooltip.
+            assert!(vcx.debug_bounds("session-status-label").is_none());
+            assert_eq!(after.size.width, bar, "{expected} is a square mark");
         }
     }
 

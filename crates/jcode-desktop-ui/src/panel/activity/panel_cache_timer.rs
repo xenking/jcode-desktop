@@ -416,7 +416,10 @@ impl Render for CachePill {
         };
         let ink = reading.level.ink(theme);
         let level = reading.level.key();
-        let has_text = reading.text.is_some();
+        // Cold is said by the red snowflake alone; only a countdown or a
+        // poor hit rate carries a figure.
+        let text = reading.text.filter(|_| !reading.cold);
+        let has_text = text.is_some();
         // A bare bar mark, no pill: square while it is the icon alone, and
         // only as wide as its figure otherwise.
         div()
@@ -457,7 +460,7 @@ impl Render for CachePill {
                             ),
                     ),
             )
-            .children(reading.text.map(|text| {
+            .children(text.map(|text| {
                 div()
                     .debug_selector({
                         let text = text.clone();
@@ -604,7 +607,7 @@ mod tests {
             assert!(vcx.debug_bounds("panel-cache-level-warn").is_some());
             vcx.executor().advance_clock(Duration::from_secs(remaining));
             vcx.run_until_parked();
-            assert!(vcx.debug_bounds("panel-cache-label-cold").is_some());
+            assert!(vcx.debug_bounds("panel-cache-label-cold").is_none());
             assert!(vcx.debug_bounds("panel-cache-level-alarm").is_some());
             assert!(vcx.debug_bounds("panel-cache-icon-snowflake").is_some());
         }

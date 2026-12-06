@@ -11,7 +11,7 @@
 //! prompt cache | Mode & Skills, Thinking Effort, model, speed | Send / Stop.
 use super::branch_popover::{BRANCH_ICON, FOLDER_ICON, location_label};
 use super::chrome::{
-    BAR_ICON, EffortTooltip, OVERLAY_GAP, TAB_HEIGHT, bar_button, bar_icon_button,
+    BAR_ICON, EffortTooltip, OVERLAY_GAP, TAB_HEIGHT, bar_button,
     pretty_model_label,
 };
 use super::*;
@@ -31,7 +31,7 @@ const DOCK_VEIL_ALPHA: f32 = 0.86;
 /// Sliders icon for the composer's Mode & Skills trigger.
 const PLUS_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>"#;
 /// Up-arrow send icon for the compact Send button.
-const SEND_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
+const SEND_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4.5 4.2 20.5 12 4.5 19.8 7.2 12zM7.2 12h6.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
 /// Neutral gauge shown when the session has no effort level yet.
 const EFFORT_UNSET_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 12 16 8"/></g></svg>"#;
 /// Filled square for the Stop button, drawn inside its spinning ring.
@@ -588,7 +588,20 @@ impl Panel {
                     .min_w_0()
                     .truncate()
                     .child(model_label),
-            );
+            )
+            // Speed is chosen in the model picker; the bar only marks an
+            // accelerated tier beside the model name.
+            .children({
+                let speed = self.visible_speed();
+                (speed != jcode_provider_core::SpeedMode::Standard).then(|| {
+                    div()
+                        .debug_selector(move || {
+                            format!("speed-mode-{}", crate::speed_icon::label(speed))
+                        })
+                        .flex_none()
+                        .child(crate::speed_icon::render(speed, BAR_ICON - 2., theme.ACCENT))
+                })
+            });
         div()
             .debug_selector(|| "panel-model-control".into())
             .flex()
@@ -669,58 +682,6 @@ impl Panel {
                     cx.stop_propagation();
                 })),
             )
-            .children(self.render_speed_control(cx))
-    }
-
-    /// Square speed trigger, present whenever the route offers an
-    /// accelerated tier: a quiet bolt outline on Standard, an accent bolt on
-    /// Fast and a double bolt on Ultrafast. A click moves to the next offered
-    /// tier and wraps back to Standard.
-    fn render_speed_control(&self, cx: &mut Context<Self>) -> Option<gpui::Stateful<gpui::Div>> {
-        const SPEED: &str = "panel-model-speed";
-        if self.is_side_document() || self.preview_state.is_some() {
-            return None;
-        }
-        let picker = self.speed_picker();
-        if picker.options.len() < 2 {
-            return None;
-        }
-        let theme = Theme::global();
-        let speed = picker.active;
-        let next = picker
-            .options
-            .iter()
-            .position(|(mode, _)| *mode == speed)
-            .map_or(jcode_provider_core::SpeedMode::Standard, |index| {
-                picker.options[(index + 1) % picker.options.len()].0
-            });
-        let ink = if speed == jcode_provider_core::SpeedMode::Standard {
-            theme.composer_secondary()
-        } else {
-            theme.ACCENT
-        };
-        let tooltip = format!(
-            "{} Click for {}.",
-            picker.tooltip,
-            crate::speed_icon::label(next)
-        );
-        Some(
-            bar_icon_button(SPEED, false)
-                .relative()
-                .children(crate::fixture_control_targets::marker(
-                    || SPEED.into(),
-                    || Some(self.session_id.clone()),
-                ))
-                .debug_selector(move || format!("speed-mode-{}", crate::speed_icon::label(speed)))
-                .role(gpui::Role::Button)
-                .aria_label("Speed")
-                .child(crate::speed_icon::render(speed, BAR_ICON, ink))
-                .tooltip(move |_, cx| cx.new(|_| Tooltip::header_text(tooltip.clone())).into())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.choose_speed(next, cx);
-                    cx.stop_propagation();
-                })),
-        )
     }
 
     /// Delta-style Send and Stop. Idle: a square arrow-up Send, filled
@@ -770,8 +731,9 @@ impl Panel {
         let send = (!running || has_draft).then(|| {
             let input = self.input.clone();
             IconButton::new("composer-send", "Send")
+                // Delta's send: an accent paper plane on an accent tint.
                 .button_style(if has_draft {
-                    ButtonStyle::Primary
+                    ButtonStyle::Accent
                 } else {
                     ButtonStyle::Ghost
                 })
@@ -1548,61 +1510,31 @@ mod tests {
         }
     }
 
-    /// A route that offers an accelerated tier shows its speed even on
-    /// Standard, and each click moves to the next tier through the session.
+    /// Speed lives in the model picker, not the bar, even when the route
+    /// offers an accelerated tier.
     #[gpui::test]
-    fn the_speed_trigger_shows_standard_and_cycles_offered_tiers(cx: &mut gpui::TestAppContext) {
+    fn the_bar_leaves_speed_to_the_model_picker(cx: &mut gpui::TestAppContext) {
         use jcode_provider_core::{SpeedAvailability, SpeedMode, SpeedOption};
-        let (bridge, commands) = crate::harness::spawn_recording();
+        let (bridge, _commands) = crate::harness::spawn_recording();
         let (panel, vcx) =
             cx.add_window_view(|_, cx| Panel::new("composer-speed".into(), None, None, bridge, cx));
-        panel.update(vcx, |panel, cx| {
-            panel.model = Some("claude-opus-5-5".into());
-            panel.provider = Some("anthropic".into());
-            cx.notify();
-        });
-        vcx.run_until_parked();
-        assert!(
-            vcx.debug_bounds("speed-mode-Standard").is_none(),
-            "a route without accelerated tiers has no speed control"
-        );
         let options = [SpeedOption {
             mode: SpeedMode::Fast,
             availability: SpeedAvailability::Available,
             reason: None,
         }];
         panel.update(vcx, |panel, cx| {
-            panel.update_speed(SpeedMode::Standard, &options, cx);
+            panel.model = Some("claude-opus-5-5".into());
+            panel.provider = Some("anthropic".into());
+            panel.update_speed(SpeedMode::Fast, &options, cx);
             cx.notify();
         });
         vcx.run_until_parked();
-        while commands.try_recv().is_ok() {}
-        for (shown, next) in [
-            ("speed-mode-Standard", SpeedMode::Fast),
-            ("speed-mode-Fast", SpeedMode::Standard),
-        ] {
-            let trigger = vcx
-                .debug_bounds(shown)
-                .unwrap_or_else(|| panic!("{shown} trigger"));
-            assert_eq!(trigger.size, gpui::size(px(TAB_HEIGHT), px(TAB_HEIGHT)));
-            vcx.simulate_click(trigger.center(), gpui::Modifiers::default());
-            vcx.run_until_parked();
-            let serial = std::iter::from_fn(|| commands.try_recv().ok())
-                .find_map(|command| match command {
-                    Command::SessionOperation {
-                        operation: SessionOperation::SetSpeed { serial, mode },
-                        ..
-                    } => {
-                        assert_eq!(mode, next);
-                        Some(serial)
-                    }
-                    _ => None,
-                })
-                .unwrap_or_else(|| panic!("{shown} click sends SetSpeed"));
-            panel.update(vcx, |panel, cx| panel.speed_settled(serial, Ok(next), cx));
-            vcx.run_until_parked();
-        }
-        assert!(vcx.debug_bounds("speed-mode-Standard").is_some());
+        assert!(vcx.debug_bounds("panel-model-speed").is_none());
+        // Fast shows only as a small mark inside the model trigger.
+        let mark = vcx.debug_bounds("speed-mode-Fast").expect("fast mark");
+        let model = vcx.debug_bounds("panel-model").expect("model trigger");
+        assert!(model.contains(&mark.center()));
     }
 
     /// The model trigger keeps the same padding and place whether its pane

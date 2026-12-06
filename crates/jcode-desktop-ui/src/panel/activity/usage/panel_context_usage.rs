@@ -1140,7 +1140,7 @@ impl Panel {
                             return;
                         }
                         let moved = owner_for_drag.clone();
-                        window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
+                        window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, _window, cx| {
                             if !phase.capture() {
                                 return;
                             }

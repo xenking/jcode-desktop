@@ -1,12 +1,10 @@
 use super::chrome::{BAR_ICON, TAB_HEIGHT};
 use super::turn::TurnOutcome;
 use super::*;
-use crate::components::styles::{Radius, TextSize};
+use crate::components::styles::Radius;
 use crate::swarm_glyph::{Icon, Mark, Motion};
 use gpui::Rgba;
 
-/// Widest the live status chip grows before its label truncates.
-const STATUS_CHIP_MAX: f32 = 150.;
 
 struct FooterStatus {
     selector: &'static str,
@@ -276,7 +274,7 @@ impl Panel {
         let tone = mark.color;
         let icon = self.swarm_marks.retained_element("activity", mark, cx);
         let tooltip = hover.or(detail.as_deref()).unwrap_or(&label).to_owned();
-        let chip_label = loud.then(|| label.clone());
+        let tinted = loud;
         div()
             .id("composer-activity")
             .debug_selector(|| "session-status".into())
@@ -296,34 +294,13 @@ impl Panel {
                 cx.new(|_| super::meter::MeterTooltip(tooltip.clone()))
                     .into()
             })
-            .map(|el| match chip_label {
-                Some(label) => el
-                    .min_w_0()
-                    .max_w(px(STATUS_CHIP_MAX))
-                    .px(px(6.))
-                    .gap(px(4.))
-                    .rounded(Radius::MD)
-                    .bg(Rgba { a: 0.14, ..tone })
-                    .text_color(tone)
-                    .text_size(TextSize::Small.px())
-                    .child(
-                        div()
-                            .debug_selector(move || selector.into())
-                            .flex_none()
-                            .child(icon),
-                    )
-                    .child(
-                        div()
-                            .debug_selector(|| "session-status-label".into())
-                            .min_w_0()
-                            .truncate()
-                            .child(label),
-                    ),
-                None => el
-                    .w(px(TAB_HEIGHT))
-                    .justify_center()
-                    .child(div().debug_selector(move || selector.into()).child(icon)),
-            })
+            // Always a square mark: live, waiting and failing states sit on
+            // a tint of their ink; the words live in the tooltip.
+            .w(px(TAB_HEIGHT))
+            .justify_center()
+            .rounded(Radius::MD)
+            .when(tinted, |el| el.bg(Rgba { a: 0.16, ..tone }))
+            .child(div().debug_selector(move || selector.into()).child(icon))
             .into_any_element()
     }
 }
