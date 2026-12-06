@@ -72,11 +72,22 @@ fn write(path: &Path, text: &str) {
 #[test]
 #[ignore = "live: starts a private jcode daemon from JCODE_LIVE_DAEMON_BINARY"]
 fn live_file_references_resolve_and_open_on_a_real_session_host() {
+    const CHILD_SESSION: &str = "JCODE_DESKTOP_LIVE_FILE_SESSION";
+    if let Ok(session) = std::env::var(CHILD_SESSION) {
+        let project = std::env::current_dir().unwrap();
+        let socket = project.parent().unwrap().join("jcode/api.sock");
+        assert_eq!(
+            controlled_runtime_socket().as_deref(),
+            Some(socket.as_path())
+        );
+        exercise_live_bridge(&project, session);
+        return;
+    }
     let binary = std::env::var_os("JCODE_LIVE_DAEMON_BINARY")
         .expect("JCODE_LIVE_DAEMON_BINARY names a jcode binary");
     // Unix socket paths are short, so the private home lives directly in /tmp.
     let root = tempfile::Builder::new()
-        .prefix("r3lf-")
+        .prefix("file-ref-")
         .tempdir_in("/tmp")
         .unwrap();
     for name in ["home", "run", "jcode", "project"] {
@@ -103,7 +114,8 @@ fn live_file_references_resolve_and_open_on_a_real_session_host() {
         String::from_utf8_lossy(&started.stdout),
         String::from_utf8_lossy(&started.stderr)
     );
-    let api_socket = daemon.root.path().join("jcode/api.sock");
+    let root = daemon.root.path().canonicalize().unwrap();
+    let api_socket = root.join("jcode/api.sock");
     daemon.bridge = Some(
         daemon
             .command(&["api-bridge", "--api-socket"])
@@ -129,17 +141,32 @@ fn live_file_references_resolve_and_open_on_a_real_session_host() {
         .session_id;
     client.attach_session(&session).unwrap();
 
-    // Desktop's own bridge, pointed at the private daemon the same way its
-    // control acceptance tests do.
-    // SAFETY: this ignored test runs alone, before the bridge thread starts.
-    unsafe {
-        std::env::set_var("JCODE_HOME", daemon.root.path().join("jcode"));
-        std::env::set_var("JCODE_TEST_SESSION", "1");
-        std::env::set_var("JCODE_DESKTOP_SCREENSHOT", "1");
-        std::env::set_var("JCODE_DESKTOP_CONTROL_TEST", "1");
-        std::env::set_var("JCODE_DESKTOP_CONTROL_RUNTIME_SOCKET", &api_socket);
-    }
-    assert_eq!(controlled_runtime_socket().as_deref(), Some(&*api_socket));
+    let module = module_path!().split_once("::").unwrap().1;
+    let test = format!("{module}::live_file_references_resolve_and_open_on_a_real_session_host");
+    let result = Process::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", &test])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", root.join("home"))
+        .env("TMPDIR", root.join("run"))
+        .env("JCODE_HOME", root.join("jcode"))
+        .env("JCODE_TEST_SESSION", "1")
+        .env("JCODE_DESKTOP_SCREENSHOT", "1")
+        .env("JCODE_DESKTOP_CONTROL_TEST", "1")
+        .env("JCODE_DESKTOP_CONTROL_RUNTIME_SOCKET", &api_socket)
+        .env(CHILD_SESSION, session)
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        result.status.success() && stdout.contains("1 passed"),
+        "{stdout}{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+fn exercise_live_bridge(project: &Path, session: String) {
     let bridge = spawn();
 
     let resolve = |references: &[&str]| {

@@ -3755,7 +3755,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3767,6 +3767,7 @@ dependencies = [
  "jcode-desktop-api",
  "jcode-desktop-harness",
  "jcode-desktop-model",
+ "jcode-desktop-sys",
  "jcode-desktop-ui",
  "libc",
  "libloading",
@@ -3778,7 +3779,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-accounts-ui"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "gpui",
  "jcode-desktop-harness",
@@ -3791,14 +3792,14 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-api"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "gpui",
 ]
 
 [[package]]
 name = "jcode-desktop-harness"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-channel",
  "base64",
@@ -3808,6 +3809,7 @@ dependencies = [
  "jcode-base",
  "jcode-build-support",
  "jcode-desktop-model",
+ "jcode-desktop-sys",
  "jcode-sdk",
  "jcode-session-types",
  "libc",
@@ -3825,7 +3827,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-model"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "anyhow",
  "base64",
@@ -3844,7 +3846,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-motion"
-version = "0.7.3"
+version = "0.7.4"
 
 [[package]]
 name = "jcode-desktop-openrig"
@@ -3859,8 +3861,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "jcode-desktop-sys"
+version = "0.1.0"
+dependencies = [
+ "jcode-sys",
+ "libc",
+ "tempfile",
+]
+
+[[package]]
 name = "jcode-desktop-ui"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3886,6 +3897,7 @@ dependencies = [
  "jcode-desktop-model",
  "jcode-desktop-motion",
  "jcode-desktop-openrig",
+ "jcode-desktop-sys",
  "jcode-desktop-ui-core",
  "jcode-desktop-updater",
  "jcode-desktop-voice",
@@ -3922,7 +3934,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-ui-core"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "gpui",
  "image",
@@ -3942,7 +3954,7 @@ version = "0.7.0"
 dependencies = [
  "anyhow",
  "flate2",
- "libc",
+ "jcode-desktop-sys",
  "reqwest 0.12.28",
  "semver",
  "serde",
@@ -3955,12 +3967,13 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-voice"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "anyhow",
  "async-io",
  "gpui",
  "jcode-desktop-model",
+ "jcode-desktop-sys",
  "jcode-desktop-ui-core",
  "libc",
  "zbus",
@@ -4305,6 +4318,14 @@ dependencies = [
  "rand 0.9.5",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "jcode-sys"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

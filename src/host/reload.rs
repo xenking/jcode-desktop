@@ -227,6 +227,7 @@ impl ReloadManager {
         self.host.clear_snapshot();
         let api = self.generations[self.active].api;
         let host_api = self.host.api();
+        // SAFETY: the generation's library is still loaded, and the Window, App and HostApi pointers are live and exclusive for the duration of the call.
         let result = unsafe {
             (api.snapshot)(
                 window as *mut Window as *mut _,
@@ -266,6 +267,7 @@ impl ReloadManager {
             .unwrap_or((0, &[]));
         let result = window
             .update(cx, |_, window, cx| {
+                // SAFETY: the generation's library is still loaded, and the Window, App and HostApi pointers are live and exclusive for the duration of the call.
                 let result = unsafe {
                     (api.activate)(
                         window as *mut Window as *mut _,
@@ -378,11 +380,14 @@ impl ReloadManager {
             staged_bytes as f64 / (1024.0 * 1024.0),
             staged_path.display()
         );
+        // SAFETY: loading the staged UI plugin runs its initialisers; it is built from this workspace with the same toolchain, and ABI checks run before any entry is used.
         let library = unsafe { Library::new(&staged_path) }
             .with_context(|| format!("load {}", staged_path.display()))?;
         let api = {
+            // SAFETY: ENTRY_POINT has the declared signature in the plugin crate, and the symbol is not used after `library` is dropped.
             let entry: Symbol<EntryPoint> =
                 unsafe { library.get(ENTRY_POINT) }.context("resolve jcode_desktop_ui_plugin")?;
+            // SAFETY: the entry point takes no arguments and returns a plain PluginApi table, validated before use.
             unsafe { entry() }
         };
         Ok((library, staged_path, api))
@@ -450,12 +455,10 @@ fn staging_owner_pid(name: &str) -> Option<u32> {
 
 #[cfg(unix)]
 fn process_alive(pid: u32) -> bool {
-    let Ok(pid) = libc::pid_t::try_from(pid) else {
+    let Ok(pid) = i32::try_from(pid) else {
         return false;
     };
-    // Signal 0 performs only the existence and permission check.
-    let alive = unsafe { libc::kill(pid, 0) } == 0;
-    alive || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    jcode_desktop_sys::pid_exists(pid)
 }
 
 #[cfg(not(unix))]
@@ -552,7 +555,9 @@ mod tests {
         _: usize,
         _: u32,
     ) -> i32 {
+        // SAFETY: the host passes exclusive pointers to its live Window and App for the duration of this callback, per the plugin ABI.
         let window = unsafe { &mut *window.cast::<Window>() };
+        // SAFETY: the host passes exclusive pointers to its live Window and App for the duration of this callback, per the plugin ABI.
         let app = unsafe { &mut *app.cast::<App>() };
         window.replace_root(app, |_, _| StableRoot);
         ACTIVATE_OK
@@ -566,7 +571,9 @@ mod tests {
         _: usize,
         _: u32,
     ) -> i32 {
+        // SAFETY: the host passes exclusive pointers to its live Window and App for the duration of this callback, per the plugin ABI.
         let window = unsafe { &mut *window.cast::<Window>() };
+        // SAFETY: the host passes exclusive pointers to its live Window and App for the duration of this callback, per the plugin ABI.
         let app = unsafe { &mut *app.cast::<App>() };
         window.replace_root(app, |_, _| FailedRoot);
         ACTIVATE_FAILED
@@ -580,7 +587,9 @@ mod tests {
         _: usize,
         _: u32,
     ) -> i32 {
+        // SAFETY: the host passes exclusive pointers to its live Window and App for the duration of this callback, per the plugin ABI.
         let window = unsafe { &mut *window.cast::<Window>() };
+        // SAFETY: the host passes exclusive pointers to its live Window and App for the duration of this callback, per the plugin ABI.
         let app = unsafe { &mut *app.cast::<App>() };
         window.replace_root(app, |_, _| ReloadedRoot);
         ACTIVATE_OK
@@ -602,12 +611,16 @@ mod tests {
         snapshot_len: usize,
         snapshot_schema: u32,
     ) -> i32 {
-        if snapshot_schema != STATE_SCHEMA_VERSION
-            || snapshot_len != b"workspace".len()
-            || unsafe { std::slice::from_raw_parts(snapshot, snapshot_len) } != b"workspace"
-        {
+        if snapshot_schema != STATE_SCHEMA_VERSION || snapshot_len != b"workspace".len() {
             return ACTIVATE_FAILED;
         }
+        // SAFETY: the host passes a readable snapshot buffer of `snapshot_len`
+        // bytes that stays alive for this call.
+        let bytes = unsafe { std::slice::from_raw_parts(snapshot, snapshot_len) };
+        if bytes != b"workspace" {
+            return ACTIVATE_FAILED;
+        }
+        // SAFETY: forwards the caller's pointers unchanged, so the same callback contract holds.
         unsafe { stable_activate(window, app, host, snapshot, snapshot_len, snapshot_schema) }
     }
 
@@ -836,10 +849,12 @@ mod tests {
                 calls.get()
             });
             if call == 3 {
+                // SAFETY: forwards the caller's pointers unchanged, so the same callback contract holds.
                 return unsafe {
                     failed_after_replacing_root(window, app, host, snapshot, len, schema)
                 };
             }
+            // SAFETY: forwards the caller's pointers unchanged, so the same callback contract holds.
             unsafe { stable_activate(window, app, host, snapshot, len, schema) }
         }
         manager.generations.push(Generation {

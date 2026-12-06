@@ -8,6 +8,8 @@
 //! the modules stay flat, so paths such as `jcode_desktop_model::diff_model`
 //! do not change when a file moves.
 
+#![deny(unsafe_code)]
+
 #[path = "prompt/command_workflows.rs"]
 pub mod command_workflows;
 #[path = "search/context_files.rs"]

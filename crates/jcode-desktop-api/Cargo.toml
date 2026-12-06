@@ -1,6 +1,6 @@
 [package]
 name = "jcode-desktop-api"
-version = "0.7.3"
+version = "0.7.4"
 edition.workspace = true
 license.workspace = true
 
@@ -9,3 +9,6 @@ path = "src/lib.rs"
 
 [dependencies]
 gpui.workspace = true
+
+[lints]
+workspace = true
