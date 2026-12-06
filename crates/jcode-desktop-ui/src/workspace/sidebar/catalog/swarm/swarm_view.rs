@@ -435,19 +435,6 @@ impl Worker {
         self.spawn_grant.is_some()
     }
 
-    pub fn location_text(&self) -> Option<String> {
-        let isolation = self.meta.isolation?;
-        let directory = self
-            .meta
-            .working_dir
-            .as_deref()
-            .and_then(|path| path.rsplit(['/', '\\']).find(|part| !part.is_empty()));
-        Some(match directory {
-            Some(directory) => format!("{isolation} · {directory}"),
-            None => isolation.to_string(),
-        })
-    }
-
     /// Everything the row had to leave out, for the hover tooltip.
     pub fn tooltip(&self) -> String {
         let mut parts = vec![self.name.clone()];
@@ -1231,7 +1218,7 @@ mod tests {
         let mut session = session("worker", Some("lead"), Some("running"));
         session.working_dir = Some("/repo/catalog-path".into());
         let legacy = Worker::from_session(&session, None, 0);
-        assert!(legacy.location_text().is_none());
+        assert!(crate::worker_isolation::tooltip(&legacy).is_none());
         assert!(
             legacy
                 .tooltip()
@@ -1245,7 +1232,9 @@ mod tests {
             ..Default::default()
         };
         let row = Worker::from_session(&session, Some(&live), 0);
-        assert_eq!(row.location_text().as_deref(), Some("worktree · repo-api"));
+        let hover = crate::worker_isolation::tooltip(&row).unwrap();
+        assert_eq!(hover.title, "Isolation: worktree");
+        assert_eq!(hover.rows, ["/jcode/wt/repo-api"]);
         assert!(
             row.tooltip()
                 .contains("Working directory: /jcode/wt/repo-api")

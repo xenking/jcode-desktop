@@ -4,6 +4,7 @@
 use super::*;
 
 /// Compact structured hover for multi-fact sidebar and composer controls.
+#[derive(Clone)]
 pub(crate) struct RowsTooltip {
     pub(crate) title: String,
     pub(crate) rows: Vec<String>,
