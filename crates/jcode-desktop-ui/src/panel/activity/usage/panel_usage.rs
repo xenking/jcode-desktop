@@ -1439,7 +1439,8 @@ mod tests {
             vcx.debug_bounds("context-usage-provider-side-note")
                 .is_none()
         );
-        assert!(vcx.debug_bounds("context-usage-value-41K / 65K").is_some());
+        assert!(vcx.debug_bounds("context-usage-value-41K / 200K").is_some());
+        assert!(vcx.debug_bounds("context-usage-threshold-label").is_some());
         let percent = vcx.debug_bounds("context-pill-value-63%").unwrap();
         let ring = vcx.debug_bounds("panel-context-ring").unwrap();
         assert_eq!(ring.size, gpui::size(px(13.), px(13.)));
@@ -1458,18 +1459,22 @@ mod tests {
             .debug_bounds("context-usage-segment-Snapcompact checkpoint")
             .unwrap();
         assert!((1. ..=3.).contains(&f32::from(checkpoint.left() - chat.right())));
-        let occupied_width = f32::from(bar.size.width) * (41. / 65.);
+        let occupied_width = f32::from(bar.size.width) * (41. / 200.);
         assert!((f32::from(checkpoint.right() - bar.left()) - occupied_width + 2.).abs() <= 1.);
         let marker = vcx.debug_bounds("context-usage-billing-marker").unwrap();
-        let marker_offset = f32::from(bar.size.width) * (30. / 65.);
+        let marker_offset = f32::from(bar.size.width) * (30. / 200.);
         assert!((f32::from(marker.left() - bar.left()) - marker_offset).abs() <= 1.);
         assert!(vcx.debug_bounds("context-usage-billing-label").is_some());
         let compact = vcx.debug_bounds("context-usage-compact").unwrap();
         let shake = vcx.debug_bounds("context-usage-shake").unwrap();
         let status = vcx.debug_bounds("context-usage-compact-savings").unwrap();
         assert!(compact.contains(&status.center()));
-        assert_eq!(compact.top(), shake.top());
-        assert!(shake.bottom() < bar.top());
+        assert!(compact.bottom() <= shake.top());
+        assert_eq!(compact.left(), shake.left());
+        assert!(bar.bottom() < compact.top());
+        let threshold = vcx.debug_bounds("context-usage-threshold-marker").unwrap();
+        let threshold_offset = f32::from(bar.size.width) * (65. / 200.);
+        assert!((f32::from(threshold.left() - bar.left()) - threshold_offset).abs() <= 1.);
         let tool_row = vcx
             .debug_bounds("context-usage-row-Tool definitions")
             .unwrap();

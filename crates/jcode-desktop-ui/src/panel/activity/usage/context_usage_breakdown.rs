@@ -92,10 +92,15 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// Appends this node's legend row, then its children when expanded.
+    ///
+    /// `share_of` is the token total each row's percentage is measured
+    /// against; `None` omits the percentage column.
     pub fn push_rows(
         &self,
         depth: usize,
         opened: &[Branch],
+        share_of: Option<u64>,
         out: &mut Vec<gpui::AnyElement>,
         decorate: &mut impl FnMut(gpui::Div, Branch, &str, bool) -> gpui::AnyElement,
     ) {
@@ -104,6 +109,10 @@ impl<'a> Node<'a> {
         let count = self
             .tokens
             .map_or_else(|| "—".into(), format_context_tokens);
+        let share = self
+            .tokens
+            .zip(share_of.filter(|&total| total > 0))
+            .map(|(tokens, total)| percent_of(tokens, total));
         let row_selector = format!("context-usage-row-{label}");
         let count_selector = format!("context-usage-count-{label}-{count}");
         let expanded = self.is_expanded(opened);
@@ -113,32 +122,63 @@ impl<'a> Node<'a> {
             .flex_none()
             .items_center()
             .gap_2()
-            .min_h(px(21.))
-            .pl(px(6. + 16. * depth as f32))
+            .min_h(px(22.))
+            .pl(px(6. + 14. * depth as f32))
             .pr(px(6.))
-            .child(div().flex_none().size(px(9.)).bg(self.color))
-            .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+            .when(depth > 0, |row| row.text_color(theme.composer_secondary()))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(3.))
+                    .h(px(12.))
+                    .rounded_full()
+                    .bg(self.color),
+            )
+            .child(
+                div()
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .truncate()
+                    .child(label.clone()),
+            )
             .children(self.expandable().map(|_| {
                 div()
                     .flex_none()
+                    .text_size(px(10.))
                     .text_color(theme.TEXT_DIM)
                     .child(if expanded { "▾" } else { "▸" })
             }))
             .child(
                 div()
+                    .flex_1()
+                    .min_w(px(8.))
+                    .h(px(1.))
+                    .bg(theme.wash(Ink::Text, 0.12)),
+            )
+            .child(
+                div()
                     .debug_selector(move || count_selector.clone())
                     .flex_none()
                     .font_family(theme.FONT_MONO)
-                    .text_color(theme.composer_secondary())
                     .child(count),
-            );
+            )
+            .children(share.map(|share| {
+                div()
+                    .flex_none()
+                    .w(px(44.))
+                    .flex()
+                    .justify_end()
+                    .font_family(theme.FONT_MONO)
+                    .text_color(theme.TEXT_FAINT)
+                    .child(share)
+            }));
         out.push(match self.expandable() {
             Some(branch) => decorate(row, branch, &label, expanded),
             None => row.into_any_element(),
         });
         if expanded {
             for child in &self.children {
-                child.push_rows(depth + 1, opened, out, decorate);
+                child.push_rows(depth + 1, opened, share_of, out, decorate);
             }
         }
     }
@@ -305,6 +345,18 @@ fn shade(color: gpui::Rgba, index: usize, total: usize) -> gpui::Rgba {
         g: mix(color.g),
         b: mix(color.b),
         a: color.a,
+    }
+}
+
+/// Formats `tokens` as a share of `total`, keeping tiny shares visible.
+pub(super) fn percent_of(tokens: u64, total: u64) -> String {
+    let percent = 100. * tokens as f64 / total as f64;
+    if tokens == 0 {
+        "0%".into()
+    } else if percent < 0.1 {
+        "<0.1%".into()
+    } else {
+        format!("{percent:.1}%")
     }
 }
 
