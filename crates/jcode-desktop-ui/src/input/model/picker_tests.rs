@@ -813,3 +813,138 @@ fn a_grouped_cursor_row_is_one_row_with_its_own_effort_icons(cx: &mut gpui::Test
         assert_eq!(input.row_effort(&spec), Some("low"));
     });
 }
+
+fn two_provider_routes() -> Vec<jcode_sdk::ModelRouteInfo> {
+    let mut routes = routes(2);
+    let template = routes[0].clone();
+    routes.extend((0..2).map(|index| jcode_sdk::ModelRouteInfo {
+        model: format!("claude-{index}"),
+        provider: "Anthropic".into(),
+        api_method: "anthropic-api-key".into(),
+        ..template.clone()
+    }));
+    routes
+}
+
+#[gpui::test]
+fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    let input = cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {}));
+    input.update(cx, |input, cx| {
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+        assert!(input.model_two_pane());
+        let all = input.command_suggestions();
+        assert!(all.iter().any(|row| row.header.is_some()));
+
+        // Tab hands the keyboard to Sources, starting on `All`.
+        assert!(input.toggle_source_focus(cx));
+        let sources: Vec<_> = input
+            .model_source_items()
+            .into_iter()
+            .map(|item| item.label)
+            .collect();
+        assert_eq!(sources.first().map(String::as_str), Some("All"));
+        assert_eq!(
+            sources.len(),
+            3,
+            "All plus one source per provider: {sources:?}"
+        );
+
+        // Down, Enter: the list narrows to that source, headerless (its
+        // header is pinned), and the keyboard returns to the models.
+        assert!(input.step_source_selection(1, cx));
+        assert!(input.accept_source_row(cx));
+        assert!(input.model_sources.group().is_some());
+        let narrowed = input.command_suggestions();
+        let models: Vec<_> = narrowed
+            .iter()
+            .filter_map(|row| row.value.strip_prefix("/model "))
+            .collect();
+        assert_eq!(models.len(), 2, "{models:?}");
+        let prefix = models[0].split(':').next().unwrap().to_owned();
+        assert!(models.iter().all(|model| model.starts_with(&prefix)));
+        assert!(narrowed.iter().all(|row| row.header.is_none()));
+        assert_eq!(
+            narrowed.last().map(|row| row.value.as_str()),
+            Some("Manage models")
+        );
+        // Arrows drive the model list again.
+        assert!(!input.step_source_selection(1, cx));
+
+        // Typing while Sources has the keyboard filters sources only.
+        assert!(input.toggle_source_focus(cx));
+        let content = input.content.clone();
+        assert!(input.type_into_sources("anthro", cx));
+        assert_eq!(input.content, content);
+        let filtered = input.model_source_items();
+        assert_eq!(filtered.len(), 1);
+        assert!(filtered[0].label.to_ascii_lowercase().contains("anthropic"));
+        assert!(input.type_into_sources("", cx));
+        assert_eq!(input.model_sources.query_for_test(), "anthr");
+    });
+}
+
+#[gpui::test]
+fn inline_model_menu_keeps_the_single_list(cx: &mut gpui::TestAppContext) {
+    let input = cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {}));
+    input.update(cx, |input, cx| {
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.set_content("/model ".into(), cx);
+        assert!(!input.model_two_pane());
+        assert!(!input.toggle_source_focus(cx));
+    });
+}
+
+#[gpui::test]
+fn two_pane_picker_renders_sources_beside_models_and_pins_the_chosen_header(
+    cx: &mut gpui::TestAppContext,
+) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    cx.update(crate::input::bind_keys);
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+    let sources = vcx
+        .debug_bounds("model-picker-sources-pane")
+        .expect("Sources column");
+    let models = vcx
+        .debug_bounds("model-picker-models-pane")
+        .expect("Models column");
+    assert!(sources.right() <= models.left(), "{sources:?} {models:?}");
+    assert!(vcx.debug_bounds("model-source-filter").is_some());
+    assert!(vcx.debug_bounds("model-picker-pinned-header").is_none());
+
+    let row = vcx
+        .debug_bounds("model-source-row-1")
+        .expect("a source row");
+    vcx.simulate_click(row.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("model-picker-pinned-header").is_some(),
+        "the chosen source's header is pinned above the list"
+    );
+    assert!(input.read_with(vcx, |input, _| input.model_sources.group().is_some()));
+
+    vcx.simulate_keystrokes("tab");
+    vcx.run_until_parked();
+    assert!(input.read_with(vcx, |input, _| input.model_sources.focused_for_test()));
+    // Typing goes to the Sources filter, Enter picks, focus returns.
+    vcx.simulate_keystrokes("a l l enter");
+    vcx.run_until_parked();
+    input.read_with(vcx, |input, _| {
+        assert!(!input.model_sources.focused_for_test());
+        assert!(input.model_sources.group().is_none(), "All chosen");
+        assert!(input.content.is_empty(), "model query untouched");
+    });
+    assert!(vcx.debug_bounds("model-picker-pinned-header").is_none());
+}

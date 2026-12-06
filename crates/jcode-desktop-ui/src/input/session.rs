@@ -902,6 +902,7 @@ impl PromptInput {
         self.picker_prefix = Some(prefix);
         self.command_scroll = model_picker::picker_list();
         self.model_stage = Default::default();
+        self.model_sources = Default::default();
         self.picker_effort = None;
         self.suggestions_revision += 1;
         self.set_content(String::new(), cx);

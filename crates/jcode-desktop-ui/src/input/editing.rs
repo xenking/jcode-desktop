@@ -73,6 +73,9 @@ impl PromptInput {
     }
 
     pub(super) fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
+        if self.type_into_sources("", cx) {
+            return;
+        }
         if self.sel.range.is_empty() {
             let prev = self.previous_boundary(self.sel.cursor());
             if self.sel.cursor() == prev {

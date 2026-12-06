@@ -36,7 +36,7 @@ impl Panel {
         let draft = self.input.downgrade();
         let search = cx.new(|cx| {
             let placeholder = match kind {
-                PickerKind::Model => "Search models…",
+                PickerKind::Model => "Select a model...",
                 PickerKind::Effort => "Search effort…",
                 PickerKind::Mode => "Search modes and skills • Tab toggles • Enter closes",
                 PickerKind::Context => "Search skills and context…",

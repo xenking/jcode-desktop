@@ -8,6 +8,9 @@ impl PromptInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.toggle_source_focus(cx) {
+            return;
+        }
         if self.attachments.is_empty()
             && let Some(name) = self.selected_mode_name()
         {
@@ -35,6 +38,9 @@ impl PromptInput {
     }
 
     pub(super) fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
+        if self.accept_source_row(cx) {
+            return;
+        }
         if self.accept_context_row(false, window, cx) {
             return;
         }
@@ -137,6 +143,9 @@ impl PromptInput {
     }
 
     pub(super) fn history_prev(&mut self, _: &HistoryPrev, _: &mut Window, cx: &mut Context<Self>) {
+        if self.step_source_selection(-1, cx) {
+            return;
+        }
         let suggestions = self.command_suggestions();
         if !suggestions.is_empty() {
             self.command_selection =
@@ -175,6 +184,9 @@ impl PromptInput {
     }
 
     pub(super) fn history_next(&mut self, _: &HistoryNext, _: &mut Window, cx: &mut Context<Self>) {
+        if self.step_source_selection(1, cx) {
+            return;
+        }
         let suggestions = self.command_suggestions();
         if !suggestions.is_empty() {
             self.command_selection =

@@ -224,6 +224,12 @@ impl Divider {
         self.length = Some(length);
         self
     }
+
+    /// Spans the parent's full height (vertical) or width (horizontal).
+    pub fn full(mut self) -> Self {
+        self.length = None;
+        self
+    }
 }
 
 impl RenderOnce for Divider {

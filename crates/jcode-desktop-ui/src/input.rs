@@ -49,6 +49,8 @@ pub(crate) mod model_menu;
 mod model_picker;
 #[path = "input/model/search.rs"]
 mod model_search;
+#[path = "input/model/sources.rs"]
+mod model_sources;
 #[path = "input/model/stage.rs"]
 mod model_stage;
 pub(crate) use model_stage::parse_model_pick;
@@ -182,6 +184,8 @@ pub struct PromptInput {
     suggestions_revision: u64,
     control_revision: u64,
     suggestions_cache: RefCell<Option<model_picker::SuggestionsCache>>,
+    /// Sources column of the two-pane model picker.
+    model_sources: model_sources::SourcePane,
     command_layout_key: Option<(SharedString, usize, gpui::Size<Pixels>)>,
     command_entrance: jcode_desktop_motion::MenuEntrance,
     editor_scroll: gpui::ScrollHandle,
@@ -786,6 +790,9 @@ impl EntityInputHandler for PromptInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !new_text.is_empty() && self.type_into_sources(new_text, cx) {
+            return;
+        }
         let range = self.replacement_range(range_utf16);
         // The platform also sends unmarked bulk insertions through insertText.
         // A marked IME candidate remains editable text even when it is long.
@@ -1427,7 +1434,8 @@ impl Render for PromptInput {
         }
         // The standalone context picker keeps its search field at the top of
         // the menu panel, not in a box of its own under it.
-        let search_hosted = self.standalone_context();
+        let two_pane = self.model_two_pane();
+        let search_hosted = self.standalone_context() || two_pane;
         let mut editor_row = Some(
             div()
                 .w_full()
@@ -1584,10 +1592,91 @@ impl Render for PromptInput {
                 .size_full()
             })
             .when(command_visible, |el| {
-                let detail = search_hosted
+                let detail = self
+                    .standalone_context()
                     .then(|| suggestions.get(self.command_selection))
                     .flatten()
                     .and_then(|row| self.render_context_detail(row));
+                let search_field = search_hosted
+                    .then(|| editor_row.take())
+                    .flatten()
+                    .map(|row| {
+                        div()
+                            .debug_selector(|| "picker-search-field".into())
+                            .flex_none()
+                            .w_full()
+                            .cursor(CursorStyle::IBeam)
+                            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+                            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
+                            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
+                            .on_mouse_move(cx.listener(Self::on_mouse_move))
+                            .child(row)
+                    });
+                let list_body = div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .min_h_0()
+                    .p_1()
+                    .child(
+                        div()
+                            .id("slash-command-scroll")
+                            .debug_selector(|| "slash-command-scroll".into())
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .max_h(popup::scroll_height(
+                                window.viewport_size().height,
+                                context_menu
+                                    || self.picker_prefix == Some("/model")
+                                    || self.content.trim_start().starts_with("/model"),
+                            ))
+                            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+                                cx.stop_propagation();
+                                cx.notify();
+                            }))
+                            .pr(px(crate::scrollbar::GUTTER - 4.0))
+                            .when(suggestions.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .px_3()
+                                        .py_2()
+                                        .text_size(px(12.0))
+                                        .text_color(Theme::global().composer_secondary())
+                                        .child(match self.picker_prefix {
+                                            _ if context_menu => self.context_empty_label(),
+                                            Some("/effort") => "No effort levels match",
+                                            Some("/mode") => "No modes or skills match",
+                                            _ => "No models match",
+                                        }),
+                                )
+                            })
+                            .when(!suggestions.is_empty(), |el| {
+                                let input = cx.entity();
+                                el.child(
+                                    gpui::list(
+                                        self.command_scroll.clone(),
+                                        move |index, window, cx| {
+                                            input.update(cx, |input, cx| {
+                                                input.render_command_row(
+                                                    index,
+                                                    suggestions[index].clone(),
+                                                    window,
+                                                    cx,
+                                                )
+                                            })
+                                        },
+                                    )
+                                    .with_sizing_behavior(gpui::ListSizingBehavior::Infer)
+                                    .min_h_0()
+                                    .w_full(),
+                                )
+                            }),
+                    )
+                    .child(crate::scrollbar::vertical_list(
+                        &self.command_scroll,
+                        "slash-command-scrollbar",
+                    ));
                 el.child(
                     gpui::deferred(
                         popup::Popup::new(
@@ -1603,116 +1692,26 @@ impl Render for PromptInput {
                                 })
                                 .flex()
                                 .flex_col()
-                                .rounded_lg()
-                                .border_1()
-                                .border_color(Theme::global().PANEL_BORDER_FOCUS)
-                                .bg(Theme::global().HEADER_BG)
-                                .shadow_lg()
+                                .when(!two_pane, |overlay| {
+                                    overlay
+                                        .rounded_lg()
+                                        .border_1()
+                                        .border_color(Theme::global().PANEL_BORDER_FOCUS)
+                                        .bg(Theme::global().HEADER_BG)
+                                        .shadow_lg()
+                                })
                                 .occlude()
-                                .children(search_hosted.then(|| editor_row.take()).flatten().map(
-                                    |row| {
-                                        div()
-                                            .debug_selector(|| "picker-search-field".into())
-                                            .flex_none()
-                                            .w_full()
-                                            .cursor(CursorStyle::IBeam)
-                                            .on_mouse_down(
-                                                MouseButton::Left,
-                                                cx.listener(Self::on_mouse_down),
-                                            )
-                                            .on_mouse_up(
-                                                MouseButton::Left,
-                                                cx.listener(Self::on_mouse_up),
-                                            )
-                                            .on_mouse_up_out(
-                                                MouseButton::Left,
-                                                cx.listener(Self::on_mouse_up),
-                                            )
-                                            .on_mouse_move(cx.listener(Self::on_mouse_move))
-                                            .child(row)
-                                    },
-                                ))
-                                .child(
-                                    div()
-                                        .relative()
-                                        .flex()
-                                        .flex_col()
-                                        .min_h_0()
-                                        .p_1()
-                                        .child(
-                                            div()
-                                                .id("slash-command-scroll")
-                                                .debug_selector(|| "slash-command-scroll".into())
-                                                .min_h_0()
-                                                .flex()
-                                                .flex_col()
-                                                .max_h(popup::scroll_height(
-                                                    window.viewport_size().height,
-                                                    context_menu
-                                                        || self.picker_prefix == Some("/model")
-                                                        || self
-                                                            .content
-                                                            .trim_start()
-                                                            .starts_with("/model"),
-                                                ))
-                                                .on_scroll_wheel(cx.listener(|_, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    cx.notify();
-                                                }))
-                                                .pr(px(crate::scrollbar::GUTTER - 4.0))
-                                                .when(suggestions.is_empty(), |el| {
-                                                    el.child(
-                                                        div()
-                                                            .px_3()
-                                                            .py_2()
-                                                            .text_size(px(12.0))
-                                                            .text_color(
-                                                                Theme::global()
-                                                                    .composer_secondary(),
-                                                            )
-                                                            .child(match self.picker_prefix {
-                                                                _ if context_menu => {
-                                                                    self.context_empty_label()
-                                                                }
-                                                                Some("/effort") => {
-                                                                    "No effort levels match"
-                                                                }
-                                                                Some("/mode") => {
-                                                                    "No modes or skills match"
-                                                                }
-                                                                _ => "No models match",
-                                                            }),
-                                                    )
-                                                })
-                                                .when(!suggestions.is_empty(), |el| {
-                                                    let input = cx.entity();
-                                                    el.child(
-                                                        gpui::list(
-                                                            self.command_scroll.clone(),
-                                                            move |index, window, cx| {
-                                                                input.update(cx, |input, cx| {
-                                                                    input.render_command_row(
-                                                                        index,
-                                                                        suggestions[index].clone(),
-                                                                        window,
-                                                                        cx,
-                                                                    )
-                                                                })
-                                                            },
-                                                        )
-                                                        .with_sizing_behavior(
-                                                            gpui::ListSizingBehavior::Infer,
-                                                        )
-                                                        .min_h_0()
-                                                        .w_full(),
-                                                    )
-                                                }),
-                                        )
-                                        .child(crate::scrollbar::vertical_list(
-                                            &self.command_scroll,
-                                            "slash-command-scrollbar",
-                                        )),
-                                ),
+                                .map(|overlay| {
+                                    if two_pane {
+                                        overlay.child(self.render_model_panes(
+                                            search_field,
+                                            list_body.into_any_element(),
+                                            cx,
+                                        ))
+                                    } else {
+                                        overlay.children(search_field).child(list_body)
+                                    }
+                                }),
                             px(4.0 + 6.0 * (1.0 - menu_progress)),
                         )
                         .dismiss_outside(self.on_picker_outside.clone())

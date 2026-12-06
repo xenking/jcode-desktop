@@ -326,7 +326,7 @@ impl PromptInput {
     }
 
     /// The route the active session is on, which stays listed even if hidden.
-    fn current_route(&self) -> Option<&str> {
+    pub(super) fn current_route(&self) -> Option<&str> {
         model_menu::current_spec(
             self.current_model_spec()
                 .as_deref()
@@ -348,16 +348,38 @@ impl PromptInput {
             .filter(|hidden| Some(hidden.as_str()) != current)
             .collect();
         let models = model_stage::visible_models(&self.command_models, &hidden);
+        // A source picked in the Sources pane narrows the list to its group,
+        // fully expanded. Its header is pinned above the list instead.
+        let source = self
+            .model_two_pane()
+            .then(|| self.model_sources.group())
+            .flatten();
+        let (models, expanded) = match source {
+            Some(key) => {
+                let models: Vec<String> = models
+                    .into_iter()
+                    .filter(|model| model_menu::group_key(model, &self.model_details) == key)
+                    .collect();
+                let mut expanded = self.expanded_model_groups.clone();
+                expanded.insert(key.to_owned());
+                (models, std::borrow::Cow::Owned(expanded))
+            }
+            None => (
+                models,
+                std::borrow::Cow::Borrowed(&self.expanded_model_groups),
+            ),
+        };
         let searching = !query.trim().is_empty();
         let mut rows: Vec<CommandSuggestion> = model_menu::grouped_rows(
             &models,
             &self.model_details,
             serving.as_deref(),
             self.current_account.as_deref(),
-            &self.expanded_model_groups,
+            &expanded,
             query,
         )
         .into_iter()
+        .filter(|row| source.is_none() || row.toggle.is_none())
         .map(|row| {
             let active_choice = row
                 .value
@@ -378,7 +400,7 @@ impl PromptInput {
                 help: String::new(),
                 active_choice,
                 detail: None,
-                header: row.header,
+                header: row.header.filter(|_| source.is_none()),
                 toggle: row.toggle,
                 action,
                 context_action: None,
@@ -822,26 +844,7 @@ impl PromptInput {
                 Action::Skill(_) => None,
             });
         let mode_target = mode.map(str::to_owned);
-        let logo_svg = |provider: &str, fallback: &str, size: f32, color: gpui::Rgba| {
-            match crate::accounts::logo(provider) {
-                Some(bytes) => gpui::svg()
-                    .data(bytes)
-                    .size(px(size))
-                    .flex_none()
-                    .text_color(color)
-                    .into_any_element(),
-                None => div()
-                    .size(px(size))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(size * 0.6))
-                    .text_color(color)
-                    .child(crate::accounts::lettermark(fallback))
-                    .into_any_element(),
-            }
-        };
+        let logo_svg = provider_logo;
         // The row logo names the model's maker (OpenAI, Anthropic), never the
         // service it is routed through. The group header names that service.
         let logo = model.map(|model| {
@@ -855,101 +858,10 @@ impl PromptInput {
                     ink,
                 ))
         });
-        let header = suggestion.header.clone().map(|header| {
-            if header.is_empty() {
-                // A bare divider between groups, no label.
-                return div()
-                    .debug_selector(move || format!("picker-separator-{index}"))
-                    .h(px(1.0))
-                    .mx_3()
-                    .my_1p5()
-                    .bg(Theme::global().PANEL_BORDER);
-            }
-            let faint = Theme::global().TEXT_FAINT;
-            let base = div()
-                .debug_selector(move || format!("model-picker-group-{index}"))
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .pt_3()
-                .pb_1()
-                .text_size(px(11.0))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(faint);
-            let Some(model) = model else {
-                return base.child(header);
-            };
-            let parts = model_menu::header_parts(model, &self.model_details);
-            // Show the credential's live quota instead of how it signs in:
-            // one bar per window with what is left and when it resets.
-            let quota =
-                self.model_details
-                    .get(model)
-                    .and_then(|detail| {
-                        let host = crate::harness::remote_host(&self.account_session_id);
-                        let draft = self
-                            .account_session_id
-                            .strip_prefix("startup://draft/remote/");
-                        let draft_host = draft.and_then(|rest| rest.split_once('/')).and_then(
-                            |(host, request)| {
-                                (!request.is_empty()
-                                    && crate::remote_targets::validate_destination(host).is_ok())
-                                .then_some(host)
-                            },
-                        );
-                        if host.is_none()
-                            && draft_host.is_none()
-                            && (draft.is_some()
-                                || crate::harness::is_remote_session(&self.account_session_id))
-                        {
-                            return None;
-                        }
-                        crate::account_status::accounts_for_host(cx, host.as_deref().or(draft_host))
-                            .map(|accounts| {
-                                model_menu::route_quota_for_account(
-                                    accounts,
-                                    &detail.provider,
-                                    &detail.api_method,
-                                    detail.account.as_deref(),
-                                )
-                            })
-                    })
-                    .filter(|quota| !quota.is_empty());
-            let label = header.clone();
-            let detail = self.model_details.get(model);
-            // The account's icon leads its group, and the group the session
-            // runs on says so in words.
-            let icon = detail.and_then(model_menu::ModelDetails::account_icon);
-            let in_use = detail.is_some_and(|detail| {
-                detail.account.is_some() && detail.account == self.current_account
-            });
-            base.flex_wrap()
-                .children(icon.map(|icon| {
-                    div()
-                        .debug_selector(move || format!("model-picker-account-icon-{index}"))
-                        .flex_none()
-                        .text_size(px(12.0))
-                        .child(icon)
-                }))
-                .child(logo_svg(parts.logo, &parts.provider, 13.0, faint))
-                .child(
-                    div()
-                        .debug_selector(move || format!("model-picker-group-label-{index}"))
-                        .min_w_0()
-                        .truncate()
-                        .text_color(Theme::global().TEXT_DIM)
-                        .child(label),
-                )
-                .children(in_use.then(|| {
-                    div()
-                        .debug_selector(move || format!("model-picker-account-active-{index}"))
-                        .flex_none()
-                        .text_color(Theme::global().ACCENT)
-                        .child("active")
-                }))
-                .children(quota.map(|quota| header_quota(index, &quota)))
-        });
+        let header = suggestion
+            .header
+            .clone()
+            .map(|header| self.render_group_header(index, header, model, cx));
         // Effort rows lead with the drawn level mark (never a text glyph),
         // the same shape the composer pill paints.
         let effort_mark = suggestion
@@ -1266,6 +1178,118 @@ impl PromptInput {
             .into_any_element()
     }
 
+    /// A provider/account group header: logo, label, `active`, and the
+    /// credential's live quota bars. Shared by list rows and the pinned
+    /// header of a filtered source.
+    pub(super) fn render_group_header(
+        &self,
+        index: usize,
+        header: String,
+        model: Option<&str>,
+        cx: &App,
+    ) -> gpui::Div {
+        let logo_svg = provider_logo;
+        if header.is_empty() {
+            // A bare divider between groups, no label.
+            return div()
+                .debug_selector(move || format!("picker-separator-{index}"))
+                .h(px(1.0))
+                .mx_3()
+                .my_1p5()
+                .bg(Theme::global().PANEL_BORDER);
+        }
+        let faint = Theme::global().TEXT_FAINT;
+        let base = div()
+            .debug_selector(move || format!("model-picker-group-{index}"))
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .pt_3()
+            .pb_1()
+            .text_size(px(11.0))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(faint);
+        let Some(model) = model else {
+            return base.child(header);
+        };
+        let parts = model_menu::header_parts(model, &self.model_details);
+        // Show the credential's live quota instead of how it signs in:
+        // one bar per window with what is left and when it resets.
+        let quota = self.route_quota(model, cx);
+        let label = header.clone();
+        let detail = self.model_details.get(model);
+        // The account's icon leads its group, and the group the session
+        // runs on says so in words.
+        let icon = detail.and_then(model_menu::ModelDetails::account_icon);
+        let in_use = detail.is_some_and(|detail| {
+            detail.account.is_some() && detail.account == self.current_account
+        });
+        base.flex_wrap()
+            .children(icon.map(|icon| {
+                div()
+                    .debug_selector(move || format!("model-picker-account-icon-{index}"))
+                    .flex_none()
+                    .text_size(px(12.0))
+                    .child(icon)
+            }))
+            .child(logo_svg(parts.logo, &parts.provider, 13.0, faint))
+            .child(
+                div()
+                    .debug_selector(move || format!("model-picker-group-label-{index}"))
+                    .min_w_0()
+                    .truncate()
+                    .text_color(Theme::global().TEXT_DIM)
+                    .child(label),
+            )
+            .children(in_use.then(|| {
+                div()
+                    .debug_selector(move || format!("model-picker-account-active-{index}"))
+                    .flex_none()
+                    .text_color(Theme::global().ACCENT)
+                    .child("active")
+            }))
+            .children(quota.map(|quota| header_quota(index, &quota)))
+    }
+
+    /// The live quota of the credential serving `model`, if any is known.
+    pub(super) fn route_quota(&self, model: &str, cx: &App) -> Option<model_menu::RouteQuota> {
+        self.model_details
+            .get(model)
+            .and_then(|detail| {
+                let host = crate::harness::remote_host(&self.account_session_id);
+                let draft = self
+                    .account_session_id
+                    .strip_prefix("startup://draft/remote/");
+                let draft_host =
+                    draft
+                        .and_then(|rest| rest.split_once('/'))
+                        .and_then(|(host, request)| {
+                            (!request.is_empty()
+                                && crate::remote_targets::validate_destination(host).is_ok())
+                            .then_some(host)
+                        });
+                if host.is_none()
+                    && draft_host.is_none()
+                    && (draft.is_some()
+                        || crate::harness::is_remote_session(&self.account_session_id))
+                {
+                    return None;
+                }
+                crate::account_status::accounts_for_host(cx, host.as_deref().or(draft_host)).map(
+                    |accounts| {
+                        model_menu::route_quota_for_account(
+                            accounts,
+                            &detail.provider,
+                            &detail.api_method,
+                            detail.account.as_deref(),
+                        )
+                    },
+                )
+            })
+            .filter(|quota| !quota.is_empty())
+    }
+
     fn render_row_speeds(
         &self,
         spec: &str,
@@ -1413,6 +1437,33 @@ impl PromptInput {
                 .children(marks)
                 .into_any_element(),
         )
+    }
+}
+
+/// A provider's logo, or its lettermark when no logo is bundled.
+pub(super) fn provider_logo(
+    provider: &str,
+    fallback: &str,
+    size: f32,
+    color: gpui::Rgba,
+) -> gpui::AnyElement {
+    match crate::accounts::logo(provider) {
+        Some(bytes) => gpui::svg()
+            .data(bytes)
+            .size(px(size))
+            .flex_none()
+            .text_color(color)
+            .into_any_element(),
+        None => div()
+            .size(px(size))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(size * 0.6))
+            .text_color(color)
+            .child(crate::accounts::lettermark(fallback))
+            .into_any_element(),
     }
 }
 

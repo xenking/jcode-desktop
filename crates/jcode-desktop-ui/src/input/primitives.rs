@@ -396,6 +396,7 @@ impl PromptInput {
             applied_model_routes: None,
             expanded_model_groups: HashSet::new(),
             model_stage: Default::default(),
+            model_sources: Default::default(),
             current_model: None,
             current_account: None,
             account_session_id: String::new(),
