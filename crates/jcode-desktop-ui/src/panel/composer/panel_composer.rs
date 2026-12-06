@@ -309,6 +309,8 @@ impl Panel {
             .flatten()
             .collect();
         let send = self.render_send_button(cx);
+        // Modes stand apart from the model, which keeps its effort beside it.
+        let modes = self.render_mode_control(cx);
         let right = div()
             .debug_selector(|| "composer-trailing".into())
             .flex_shrink_1()
@@ -322,8 +324,15 @@ impl Panel {
             .when(!usage.is_empty(), |el| el.child(bar_divider()))
             .children(usage)
             .child(bar_divider())
+            .children(modes.map(|modes| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(BAR_GAP))
+                    .child(modes)
+                    .child(bar_divider())
+            }))
             .children(routing_chip)
-            .children(self.render_mode_control(cx))
             .child(self.render_model_control(model_label, effort, account_icon, cx))
             .children(self.render_pending_model_chip(cx))
             .when(send.is_some(), |el| el.child(bar_divider()))
