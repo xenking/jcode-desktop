@@ -457,3 +457,83 @@ fn running_tool_row_pulses_do_not_rebuild_the_panel(cx: &mut gpui::TestAppContex
         "a running tool row rebuilt Workspace {workspace} and Panel {panel} times in one second"
     );
 }
+
+/// Opening the composer's model picker over transcripts of growing size.
+/// Real GPUI dispatch and frames with the test platform's text system, so
+/// text shaping and GPU work are excluded: what remains is the Rust work an
+/// open does on the UI thread.
+#[gpui::test]
+#[ignore = "manual model picker open profile"]
+fn model_picker_open_profile(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
+        workspace.push_test_panel("picker-open", cx);
+        workspace
+    });
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, gpui::size(px(1000.), px(900.)));
+    let panel = workspace.read_with(vcx, |w, _| w.test_panel(0).unwrap());
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &crate::harness::routing_fixture_runtime("picker-open", true),
+            cx,
+        );
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let body = "## Findings\n\nThe report covers **three** areas and a `code span`, with a longer paragraph that wraps across several lines in a normal panel width so layout has real work to do.\n\n- first point with [a link](https://example.com)\n- second point\n- third point\n\n```rust\nfn main() { println!(\"hi\"); }\n```\n";
+    for items in [0usize, 200, 1000, 3000] {
+        panel.update(vcx, |panel, cx| {
+            panel.items.clear();
+            panel
+                .items
+                .extend((0..items).map(|n| crate::panel::Item::Assistant(format!("{n}. {body}"))));
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        let chip = vcx
+            .debug_bounds("panel-model")
+            .expect("model chip")
+            .center();
+        let mut open = Vec::new();
+        let mut close = Vec::new();
+        let mut idle = Vec::new();
+        for round in 0..16 {
+            let start = Instant::now();
+            panel.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            let idle_ms = start.elapsed().as_secs_f64() * 1e3;
+            let start = Instant::now();
+            vcx.simulate_click(chip, gpui::Modifiers::default());
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            let open_ms = start.elapsed().as_secs_f64() * 1e3;
+            assert!(
+                vcx.debug_bounds("slash-command-overlay").is_some(),
+                "picker opened"
+            );
+            let start = Instant::now();
+            vcx.simulate_click(chip, gpui::Modifiers::default());
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            let close_ms = start.elapsed().as_secs_f64() * 1e3;
+            if round >= 4 {
+                idle.push(idle_ms);
+                open.push(open_ms);
+                close.push(close_ms);
+            }
+        }
+        let p = |samples: &mut Vec<f64>| {
+            samples.sort_by(f64::total_cmp);
+            (samples[samples.len() / 2], samples[samples.len() - 1])
+        };
+        println!(
+            "PICKER_OPEN items={items} idle p50/max={:?} open p50/max={:?} close p50/max={:?}",
+            p(&mut idle),
+            p(&mut open),
+            p(&mut close)
+        );
+    }
+}
