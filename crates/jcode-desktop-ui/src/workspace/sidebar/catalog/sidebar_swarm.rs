@@ -146,6 +146,47 @@ pub(super) fn finished_key(session_id: &str) -> String {
     format!("sidebar-finished:{session_id}")
 }
 
+pub(super) fn grant_pill<T: 'static>(
+    target: super::spawn_grant_editor::GrantTarget,
+    editable: bool,
+    indent: f32,
+    cx: &mut Context<T>,
+    on_edit: fn(&mut T, super::spawn_grant_editor::GrantTarget, &mut Window, &mut Context<T>),
+) -> impl IntoElement {
+    let theme = Theme::global();
+    let key = format!("spawn-grant:{}", target.session);
+    let label = jcode_desktop_harness::swarm_grants::authority_summary(&target.grant);
+    div()
+        .ml(px(indent))
+        .mr(px(crate::scrollbar::GUTTER + 8.0))
+        .min_w_0()
+        .child(
+            div()
+                .id(gpui::SharedString::from(key.clone()))
+                .relative()
+                .children(crate::fixture_control_targets::marker(|| key, || None))
+                .min_w_0()
+                .text_size(px(9.5))
+                .text_color(theme.TEXT_DIM)
+                .truncate()
+                .rounded_full()
+                .px_2()
+                .py(px(1.0))
+                .child(label)
+                .when(editable, |el| {
+                    crate::keyboard::button(el)
+                        .cursor_pointer()
+                        .bg(theme.TOOL_BG)
+                        .hover(|el| el.text_color(theme.TEXT))
+                        .tooltip(crate::components::Tooltip::text("Edit spawn grant").builder())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            on_edit(this, target.clone(), window, cx);
+                        }))
+                }),
+        )
+}
+
 pub(super) struct WorkerRowsLayout<'a> {
     pub sidebar_index: usize,
     pub session_id: &'a str,
@@ -164,6 +205,7 @@ pub(super) fn render_workers<T: 'static>(
     cx: &mut Context<T>,
     open: fn(&mut T, &str, &mut Window, &mut Context<T>),
     toggle: fn(&mut T, &str, &mut Context<T>),
+    on_edit: fn(&mut T, super::spawn_grant_editor::GrantTarget, &mut Window, &mut Context<T>),
 ) -> gpui::AnyElement {
     let WorkerRowsLayout {
         sidebar_index,
@@ -330,24 +372,30 @@ pub(super) fn render_workers<T: 'static>(
                         .text_color(theme.TEXT_FAINT)
                         .child(spend)
                 }));
-            let details = [worker.location_text(), worker.grant_text()];
-            if details.iter().any(Option::is_some) {
-                div()
-                    .min_w_0()
-                    .child(row)
-                    .children(details.into_iter().flatten().map(|detail| {
-                        div()
-                            .ml(px(indent + 18.0))
-                            .mr(px(crate::scrollbar::GUTTER + 8.0))
-                            .text_size(px(9.5))
-                            .text_color(theme.TEXT_DIM)
-                            .truncate()
-                            .child(detail)
-                    }))
-                    .into_any_element()
-            } else {
-                row.into_any_element()
-            }
+            div()
+                .min_w_0()
+                .child(row)
+                .children(worker.location_text().map(|detail| {
+                    div()
+                        .ml(px(indent + 18.0))
+                        .mr(px(crate::scrollbar::GUTTER + 8.0))
+                        .text_size(px(9.5))
+                        .text_color(theme.TEXT_DIM)
+                        .truncate()
+                        .child(detail)
+                }))
+                .child(grant_pill(
+                    super::spawn_grant_editor::GrantTarget {
+                        owner: session_id.to_owned(),
+                        session: worker.session_id.clone(),
+                        name: worker.name.clone(),
+                        grant: worker.spawn_grant().cloned().unwrap_or_default(),
+                    },
+                    worker.can_edit_spawn_grant(),
+                    indent + 10.0,
+                    cx,
+                    on_edit,
+                ))
         }))
         .when(folded > 0, |el| {
             el.child(
