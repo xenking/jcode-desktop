@@ -1515,6 +1515,27 @@ pub(in crate::harness) fn session_worker_with_connector(
                             });
                             continue;
                         }
+                        if let SessionOperation::SetSpawnGrant {
+                            target_session_id,
+                            grant,
+                            reply,
+                        } = &operation
+                        {
+                            let result = remote::SessionAddress::parse(target_session_id).and_then(
+                                |target| {
+                                    if target.host != address.host {
+                                        return Err(
+                                            "The target is not on the attached runtime.".into()
+                                        );
+                                    }
+                                    client
+                                        .set_spawn_grant(real_id, &target.session_id, grant.clone())
+                                        .map_err(|error| error.to_string())
+                                },
+                            );
+                            let _ = reply.try_send(result);
+                            continue;
+                        }
                         if let SessionOperation::SetSaved(saved, label) = &operation {
                             match client.set_session_saved(real_id, *saved, label.clone()) {
                                 Ok(()) => {
@@ -1567,7 +1588,8 @@ pub(in crate::harness) fn session_worker_with_connector(
                             SessionOperation::SetEffort(_)
                             | SessionOperation::SetSpeed { .. }
                             | SessionOperation::SetModelWithSpeed { .. }
-                            | SessionOperation::SetSaved(..) => Ok(()),
+                            | SessionOperation::SetSaved(..)
+                            | SessionOperation::SetSpawnGrant { .. } => Ok(()),
                             SessionOperation::AppletAction {
                                 instance,
                                 action,

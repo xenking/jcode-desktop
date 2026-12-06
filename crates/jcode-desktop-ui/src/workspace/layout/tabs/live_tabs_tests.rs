@@ -597,11 +597,15 @@ fn popped_tab_owns_its_body_and_its_close_sits_at_the_body_edge(cx: &mut gpui::T
         vcx.simulate_mouse_move(away, None, gpui::Modifiers::default());
         settle(vcx);
         vcx.simulate_mouse_move(rest[i], None, gpui::Modifiers::default());
-        settle(vcx);
+        vcx.run_until_parked();
         workspace.read_with(vcx, |w, _| {
             let key = w.slots[i].panel.entity_id().as_u64();
             assert_eq!(w.live_tabs.hovered, Some(key), "pointer over slot {i}");
             assert_eq!(w.active, 3, "hover never changes focus");
+            assert!(
+                !w.live_tabs.is_animating(),
+                "hover must not schedule layout frames"
+            );
         });
         let body = vcx
             .debug_bounds(format!("live-session-tab-{i}").leak())

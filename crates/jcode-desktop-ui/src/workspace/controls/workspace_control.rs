@@ -184,7 +184,9 @@ fn handle_window_request(
         if let Some(key) = key.strip_prefix("type-field-character:") {
             // Typing into a focused native field other than the composer, such
             // as an applet input focused by a pointer click.
-            if !(key.len() == 1 && key.as_bytes()[0].is_ascii_lowercase()) {
+            if !(key.len() == 1
+                && (key.as_bytes()[0].is_ascii_lowercase() || key.as_bytes()[0].is_ascii_digit()))
+            {
                 return error(
                     "unsupported_key",
                     "fixture typing requires one unmodified character",

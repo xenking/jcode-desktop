@@ -4284,6 +4284,7 @@ dependencies = [
  "jcode-gateway-types",
  "jcode-harness-api",
  "jcode-provider-metadata",
+ "jcode-session-types",
  "jcode-sys",
  "jcode-todo-policy",
  "jcode-transport",

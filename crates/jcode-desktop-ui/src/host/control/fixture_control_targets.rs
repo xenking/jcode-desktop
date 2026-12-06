@@ -152,6 +152,7 @@ pub(crate) fn marker(
 
 pub(crate) fn is_selector(selector: &str) -> bool {
     selector == "swarm-status"
+        || selector.starts_with("spawn-grant:")
         || selector == "hover:swarm-status"
         || matches!(
             selector,

@@ -873,6 +873,13 @@ impl Workspace {
                             let context_id = session.session_id.clone();
                             let menu_open = this.collection_menu.is_open_for(&session.session_id);
                             let menu_session = session.session_id.clone();
+                            let coordinator_grant = session.spawn_grant.clone().map(|grant| super::spawn_grant_editor::GrantTarget {
+                                owner: menu_session.clone(),
+                                session: menu_session.clone(),
+                                name: title.clone(),
+                                grant,
+                            });
+                            let grant_editable = crate::swarm_view::can_edit_spawn_grant(session);
                             let selection_order = selection_order.clone();
                             let hovered = this.sidebar_hovered_session.as_deref() == Some(session.session_id.as_str());
                             let working = activity.is_some();
@@ -1162,6 +1169,13 @@ impl Workspace {
                                         )
                                     }),
                             );
+                            if let Some(target) = coordinator_grant {
+                                list = list.child(sidebar_swarm::grant_pill(
+                                    target, grant_editable,
+                                    if under_checkout { 34.0 } else { 26.0 },
+                                    cx, Self::open_spawn_grant,
+                                ));
+                            }
                             if let Some(workers) = nested_workers.get(&menu_session) {
                                 let folded = folded_workers.get(&menu_session).copied().unwrap_or(0);
                                 let expanded_lines = this.expanded_lines.clone();
@@ -1182,6 +1196,7 @@ impl Workspace {
                                         this.focus_active(window, cx);
                                     },
                                     |this, key, _| { crate::panel::expandable::Regions::flip(&mut this.expanded_lines, key); },
+                                    Self::open_spawn_grant,
                                 ));
                             }
                             if menu_open {
