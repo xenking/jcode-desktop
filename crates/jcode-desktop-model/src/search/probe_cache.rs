@@ -70,6 +70,20 @@ impl<K: Hash + Eq + Clone, V: PartialEq> ProbeCache<K, V> {
         self.entries.get(key).map(|(value, _)| value)
     }
 
+    /// Forget selected answers without disturbing queued or running probes.
+    pub fn retain_answers(&mut self, keep: impl Fn(&V) -> bool) {
+        self.entries.retain(|_, (value, _)| keep(value));
+    }
+
+    /// Release a probe already taken from the queue without storing an answer.
+    pub fn cancel<Q>(&mut self, key: &Q)
+    where
+        K: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.in_flight.remove(key);
+    }
+
     /// Whether a render pass queued more probes.
     pub fn has_queued(&self) -> bool {
         !self.queued.is_empty()

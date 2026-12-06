@@ -18,11 +18,23 @@ type Answer = Result<FileReferenceResolution, String>;
 #[derive(Default)]
 pub(crate) struct TranscriptReferenceCache(RefCell<Option<Rc<Queue>>>);
 
+impl TranscriptReferenceCache {
+    pub(crate) fn retry_failed_on_reconnect(&self) {
+        if let Some(queue) = self.0.borrow().as_ref() {
+            queue
+                .connection_epoch
+                .set(queue.connection_epoch.get().wrapping_add(1));
+            queue.answers.borrow_mut().retain_answers(Result::is_ok);
+        }
+    }
+}
+
 struct Queue {
     session_id: String,
     base: PathBuf,
     answers: RefCell<ProbeCache<String, Answer>>,
     flushing: Cell<bool>,
+    connection_epoch: Cell<u64>,
 }
 
 #[derive(Default)]
@@ -71,6 +83,7 @@ impl TranscriptFileLinks {
                 base: base.clone(),
                 answers: RefCell::new(ProbeCache::once_per_key()),
                 flushing: Cell::new(false),
+                connection_epoch: Cell::new(0),
             }));
         }
         let queue = saved.as_ref().expect("queue initialized").clone();
@@ -100,6 +113,7 @@ impl TranscriptFileLinks {
                     }
                     let mut changed = false;
                     for batch in pending.chunks(MAX_FILE_REFERENCES) {
+                        let epoch = queue.connection_epoch.get();
                         let replies = bridge
                             .resolve_file_references(session_id.clone(), batch.to_vec())
                             .await;
@@ -110,10 +124,16 @@ impl TranscriptFileLinks {
                                     changed |= answers.fill(reference.clone(), Ok(answer));
                                 }
                             }
-                            Err(error) => {
+                            Err(error) if epoch == queue.connection_epoch.get() => {
                                 for reference in batch {
                                     changed |= answers.fill(reference.clone(), Err(error.clone()));
                                 }
+                            }
+                            Err(_) => {
+                                for reference in batch {
+                                    answers.cancel(reference);
+                                }
+                                changed = true;
                             }
                         }
                     }
@@ -220,6 +240,33 @@ mod tests {
         assert!(answers.take_queued().is_empty());
         assert_eq!(answers.get("new.md"), None);
         assert_eq!(answers.take_queued(), ["new.md"]);
+    }
+
+    #[test]
+    fn reconnect_retries_transport_errors_but_keeps_resolved_references() {
+        let cache = TranscriptReferenceCache::default();
+        let links = TranscriptFileLinks::new(
+            "session_fixture".into(),
+            crate::harness::spawn_inert(),
+            PathBuf::from("/workspace"),
+            &cache,
+        );
+        {
+            let mut answers = links.queue.answers.borrow_mut();
+            answers.fill("retry.md".into(), Err("disconnected".into()));
+            answers.fill("missing.md".into(), Ok(FileReferenceResolution::Missing));
+            jcode_desktop_model::fs_probe::advance_clock(std::time::Duration::from_secs(60));
+            assert!(matches!(answers.get("retry.md"), Some(Err(_))));
+            assert!(answers.take_queued().is_empty());
+        }
+        cache.retry_failed_on_reconnect();
+        let mut answers = links.queue.answers.borrow_mut();
+        assert_eq!(answers.get("retry.md"), None);
+        assert_eq!(
+            answers.get("missing.md"),
+            Some(&Ok(FileReferenceResolution::Missing))
+        );
+        assert_eq!(answers.take_queued(), ["retry.md"]);
     }
 
     impl Render for Transcript {
