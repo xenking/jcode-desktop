@@ -12,6 +12,7 @@ fn swarm_status_namespaces_members_and_preserves_daemon_order() {
             members: vec![jcode_sdk::SwarmMemberInfo {
                 spawn_grant: None,
                 model: None,
+                pending_model: None,
                 provider: None,
                 effort: None,
                 session_id: "worker".into(),

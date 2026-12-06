@@ -191,6 +191,7 @@ mod tests {
             parent_session_id: Some("lead".into()),
             agent_label: Some("task".into()),
             model: None,
+            pending_model: None,
             provider: None,
             effort: None,
         }
