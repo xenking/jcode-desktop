@@ -57,7 +57,7 @@ jobs:
           path: jcode
           submodules: recursive
       - name: Verify runtime source compatibility
-        run: python3 jcode-desktop/scripts/verify-runtime-source.py --runtime jcode --expected-commit a4e9338ec2405d03b387b91e1379cf1c4d465a3b
+        run: python3 jcode-desktop/scripts/verify-runtime-source.py --runtime jcode --expected-commit 51620f375f7090e520372b2805039e8bc9533d89
       - name: Test FreeBSD graphical gate contracts
         run: |
           python3 -m unittest discover -s jcode-desktop/tests -p test_freebsd_regular_smoke.py -v
