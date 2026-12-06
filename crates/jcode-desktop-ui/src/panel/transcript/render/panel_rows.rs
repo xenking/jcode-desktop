@@ -1,6 +1,12 @@
 //! The transcript as rows: deriving them from items and drawing each one.
 use super::*;
 
+fn is_timed_text(item: &Item, display: &crate::config::DisplayConfig) -> bool {
+    matches!(item, Item::Assistant(_) | Item::AssistantOutput { .. })
+        || matches!(item, Item::Reasoning(_))
+            && display.thinking_display == crate::config::ThinkingDisplay::Full
+}
+
 impl Panel {
     /// Refresh transcript applet placement from the shared runtime. Cards
     /// anchored to a tool call render in that call's row. Everything else
@@ -436,7 +442,12 @@ impl Panel {
             {
                 continue;
             }
-            if display.screenshot_mode && matches!(item, Item::ResponseStats(_)) {
+            if matches!(item, Item::ResponseStats(_))
+                && (display.screenshot_mode
+                    || index
+                        .checked_sub(1)
+                        .is_some_and(|previous| is_timed_text(&self.items[previous], display)))
+            {
                 continue;
             }
             if matches!(item, Item::Todos(_))
@@ -543,6 +554,56 @@ impl Panel {
         }
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "transcript text and its render context"
+    )]
+    fn render_timed_text(
+        &self,
+        text: &str,
+        index: usize,
+        display: &crate::config::DisplayConfig,
+        reasoning: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let on_preview = self.media_preview_handler(cx);
+        if !display.screenshot_mode
+            && !self.clean_chat_with_display(display)
+            && let Some(stats_index) = index.checked_add(1)
+            && let Some(Item::ResponseStats(stats)) = self.items.get(stats_index)
+        {
+            let time = stats
+                .at_ms
+                .and_then(|ms| self.transcript_clock_label(ms, stats_index));
+            let width =
+                response_stats::transcript_time_width(time.as_deref().unwrap_or("Details"), window);
+            return markdown::render_timed_transcript(
+                text,
+                index,
+                &self.transcript_selection,
+                window,
+                cx,
+                reasoning,
+                on_preview,
+                markdown::TrailingLabel::new(
+                    width,
+                    stats.label(stats_index, time).into_any_element(),
+                ),
+            );
+        }
+        markdown::render_interactive(
+            text,
+            index,
+            &self.transcript_selection,
+            window,
+            cx,
+            reasoning,
+            on_preview,
+        )
+        .into_any_element()
+    }
+
     pub(super) fn draw_item(
         &self,
         index: usize,
@@ -637,7 +698,14 @@ impl Panel {
             Item::ClientDecision(record) => {
                 self.render_client_decision(index, record, display.screenshot_mode, window, cx)
             }
-            Item::ResponseStats(stats) => stats.render(index).into_any_element(),
+            Item::ResponseStats(stats) => stats
+                .render(
+                    index,
+                    stats
+                        .at_ms
+                        .and_then(|ms| self.transcript_clock_label(ms, index)),
+                )
+                .into_any_element(),
             Item::User(text) if jcode_sdk::todo::is_auto_poke_message(text) => {
                 self.render_auto_poke_notice(index, text, window, cx)
             }
@@ -729,18 +797,7 @@ impl Panel {
                     } else {
                         markdown::StreamFade::default()
                     },
-                    || {
-                        markdown::render_interactive(
-                            text,
-                            index,
-                            &self.transcript_selection,
-                            window,
-                            cx,
-                            false,
-                            self.media_preview_handler(cx),
-                        )
-                        .into_any_element()
-                    },
+                    || self.render_timed_text(text, index, display, false, window, cx),
                 ))
                 .into_any_element(),
             Item::AgentMessage {
@@ -777,18 +834,7 @@ impl Panel {
                     } else {
                         markdown::StreamFade::default()
                     },
-                    || {
-                        markdown::render_interactive(
-                            text,
-                            index,
-                            &self.transcript_selection,
-                            window,
-                            cx,
-                            true,
-                            self.media_preview_handler(cx),
-                        )
-                        .into_any_element()
-                    },
+                    || self.render_timed_text(text, index, display, true, window, cx),
                 ))
                 .into_any_element(),
             Item::Todos(payload) => render_todo_card_with_style(
@@ -914,6 +960,7 @@ impl Panel {
                                     ),
                                 ),
                                 self.background_row_clock(
+                                    index,
                                     &key,
                                     task_id,
                                     "",
@@ -1123,7 +1170,9 @@ impl Panel {
                 let detail_visible = expanded || self.tool_detail_motion.contains_key(call_id);
                 let linked_job = background_task::linked_job(name, input, output);
                 let clock = match &linked_job {
-                    Some(task_id) => self.background_row_clock(call_id, task_id, output, None, cx),
+                    Some(task_id) => {
+                        self.background_row_clock(index, call_id, task_id, output, None, cx)
+                    }
                     None => self.tool_clock(index, call_id, *done || failed, cx),
                 };
                 let timing_detail = if linked_job.is_some() {

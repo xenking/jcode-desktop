@@ -5,6 +5,9 @@
 //! mathematical notation, links, and the common inline spans. Deliberately
 //! self-contained, but shaped so a half-finished response still reads well.
 
+mod trailing;
+pub(crate) use trailing::TrailingLabel;
+
 use gpui::{
     FontWeight, HighlightStyle, InteractiveText, SharedString, StrikethroughStyle, StyledText,
     UnderlineStyle, div, prelude::*, px, relative,
@@ -118,6 +121,38 @@ impl FileLinkHandler {
         }
     }
 
+    fn project_transcript(
+        &self,
+        inline: &mut Inline,
+        infer: bool,
+        cx: &gpui::App,
+    ) -> Option<transcript_files::ProjectedLinks> {
+        self.transcript
+            .as_ref()
+            .map(|links| links.project(inline, infer, cx))
+    }
+
+    fn open_inline(
+        &self,
+        destination: &InlineDestination,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) {
+        match destination {
+            InlineDestination::Markdown(url) => self.open_markdown(url, window, cx),
+            InlineDestination::Reference {
+                path,
+                kind,
+                line,
+                fragment,
+            } => {
+                if let Some(host) = &self.transcript {
+                    host.open(path, *kind, *line, fragment.clone(), window, cx);
+                }
+            }
+        }
+    }
+
     fn open_markdown(&self, destination: &str, window: &mut gpui::Window, cx: &mut gpui::App) {
         if let Some(target) = markdown_file::resolve(&self.base, destination) {
             self.open(target, window, cx);
@@ -167,6 +202,7 @@ pub(crate) fn render_file(
         false,
         None,
         false,
+        None,
         None,
     );
     FILE_OPTIONS.with(|slot| {
@@ -659,7 +695,15 @@ fn styled_line_layout(
     cx: &gpui::App,
     avatar: bool,
 ) -> (gpui::AnyElement, gpui::TextLayout) {
-    styled_inline_layout(inline_spans(source), selection, key, window, cx, avatar)
+    styled_inline_layout(
+        inline_spans(source),
+        selection,
+        key,
+        window,
+        cx,
+        avatar,
+        None,
+    )
 }
 
 fn styled_inline_layout(
@@ -669,16 +713,12 @@ fn styled_inline_layout(
     window: &gpui::Window,
     cx: &gpui::App,
     avatar: bool,
+    trailing: Option<TrailingLabel>,
 ) -> (gpui::AnyElement, gpui::TextLayout) {
     let transcript_links = TRANSCRIPT_LINKS.with_borrow(Clone::clone);
-    let projected = transcript_links.as_ref().and_then(|(handler, infer)| {
-        Some(
-            handler
-                .transcript
-                .as_ref()?
-                .project(&mut inline, *infer, cx),
-        )
-    });
+    let projected = transcript_links
+        .as_ref()
+        .and_then(|(handler, infer)| handler.project_transcript(&mut inline, *infer, cx));
     let images = prompt_images::current();
     let markers = images.as_ref().map_or_else(Vec::new, |images| {
         crate::image_chip::image_marker_ranges(&inline.plain)
@@ -747,21 +787,29 @@ fn styled_inline_layout(
     // narrower than the icon when the user changes the assistant font.
     let prefix_highlight = avatar.then(|| (0..prefix.len(), HighlightStyle::default()));
     let prefix_font = avatar.then(|| (0..prefix.len(), Theme::global().mono_family()));
-    let text = StyledText::new(display)
-        .with_highlights(
-            prefix_highlight
-                .into_iter()
-                .chain(flatten_highlights(&highlights)),
+    let highlights = prefix_highlight
+        .into_iter()
+        .chain(flatten_highlights(&highlights));
+    let fonts = prefix_font.into_iter().chain(
+        inline
+            .code_ranges
+            .iter()
+            .cloned()
+            .map(|range| (shift(range), Theme::global().mono_family())),
+    );
+    let tail = trailing.map(|label| {
+        (
+            trailing::InlineShape {
+                text: display.clone(),
+                highlights: highlights.clone().collect(),
+                fonts: fonts.clone().collect(),
+            },
+            label,
         )
-        .with_font_family_overrides(
-            prefix_font.into_iter().chain(
-                inline
-                    .code_ranges
-                    .iter()
-                    .cloned()
-                    .map(|range| (shift(range), Theme::global().mono_family())),
-            ),
-        );
+    });
+    let text = StyledText::new(display)
+        .with_highlights(highlights)
+        .with_font_family_overrides(fonts);
     let layout = text.layout().clone();
     let (links, unavailable) = projected.map_or_else(
         || {
@@ -804,22 +852,7 @@ fn styled_inline_layout(
         let interactive =
             InteractiveText::new(id, text).on_click(ranges, move |index, window, cx| {
                 match (&handler, &destinations[index]) {
-                    (Some(handler), InlineDestination::Markdown(url)) => {
-                        handler.open_markdown(url, window, cx);
-                    }
-                    (
-                        Some(handler),
-                        InlineDestination::Reference {
-                            path,
-                            kind,
-                            line,
-                            fragment,
-                        },
-                    ) => {
-                        if let Some(host) = &handler.transcript {
-                            host.open(path, *kind, *line, fragment.clone(), window, cx);
-                        }
-                    }
+                    (Some(handler), destination) => handler.open_inline(destination, window, cx),
                     (None, InlineDestination::Markdown(url)) => {
                         if let Some(url) = openable_url(url) {
                             cx.open_url(url);
@@ -926,6 +959,10 @@ fn styled_inline_layout(
     } else {
         element
     };
+    let element = match tail {
+        Some((shape, label)) => shape.with_label(element, label),
+        None => element,
+    };
     (element, layout)
 }
 
@@ -1030,6 +1067,7 @@ impl PinnedPromptPreview {
             window,
             cx,
             false,
+            None,
         );
         div()
             .font_family(Theme::global().FONT_UI)
@@ -1194,6 +1232,7 @@ pub(crate) fn render_prompt_with_prefix(
         Some(on_preview),
         false,
         Some(background),
+        None,
     )
 }
 
@@ -1209,6 +1248,35 @@ pub(crate) fn render_interactive(
 ) -> impl IntoElement {
     render_interactive_with_avatar(
         source, row, selection, window, cx, reasoning, on_preview, false,
+    )
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "transcript text and its inline metadata"
+)]
+pub(crate) fn render_timed_transcript(
+    source: &str,
+    row: usize,
+    selection: &gpui::Entity<TextSelection>,
+    window: &gpui::Window,
+    cx: &gpui::App,
+    reasoning: bool,
+    on_preview: MediaPreviewHandler,
+    trailing: TrailingLabel,
+) -> gpui::AnyElement {
+    render_document_with_prompt_background(
+        source,
+        row,
+        &row.to_string(),
+        selection,
+        window,
+        cx,
+        reasoning,
+        Some(on_preview),
+        false,
+        None,
+        Some(trailing),
     )
 }
 
@@ -1299,7 +1367,7 @@ fn render_document(
     avatar: bool,
 ) -> gpui::AnyElement {
     render_document_with_prompt_background(
-        source, row, key_prefix, selection, window, cx, reasoning, on_preview, avatar, None,
+        source, row, key_prefix, selection, window, cx, reasoning, on_preview, avatar, None, None,
     )
 }
 
@@ -1318,6 +1386,7 @@ fn render_document_with_prompt_background(
     on_preview: Option<MediaPreviewHandler>,
     avatar: bool,
     prompt_background: Option<gpui::Rgba>,
+    trailing: Option<TrailingLabel>,
 ) -> gpui::AnyElement {
     let document = cached_parse(source, prompt_background.is_some());
     render_blocks(
@@ -1331,6 +1400,7 @@ fn render_document_with_prompt_background(
         on_preview,
         avatar,
         prompt_background,
+        trailing,
     )
 }
 
@@ -1349,6 +1419,7 @@ fn render_blocks(
     on_preview: Option<MediaPreviewHandler>,
     avatar: bool,
     prompt_background: Option<gpui::Rgba>,
+    mut trailing: Option<TrailingLabel>,
 ) -> gpui::AnyElement {
     let mut children: Vec<gpui::AnyElement> = Vec::with_capacity(blocks.len());
     let mut previous_was_list = false;
@@ -1372,9 +1443,19 @@ fn render_blocks(
             &block,
             Block::Heading(..) | Block::Paragraph(..) | Block::Reasoning(..)
         );
-        let inline_text = |text: &str| {
-            let (child, layout) =
-                styled_line_layout(text, selection, text_key(), window, cx, first_line_avatar);
+        let mut inline_text = |text: &str| {
+            let label = (block_index + 1 == blocks.len())
+                .then(|| trailing.take())
+                .flatten();
+            let (child, layout) = styled_inline_layout(
+                inline_spans(text),
+                selection,
+                text_key(),
+                window,
+                cx,
+                first_line_avatar,
+                label,
+            );
             match prompt_background {
                 Some(color) => crate::prompt_background::wrap(child, layout, color),
                 None => child,
@@ -1448,6 +1529,9 @@ fn render_blocks(
                     on_preview.clone(),
                     first_line_avatar,
                     prompt_background,
+                    (block_index + 1 == blocks.len())
+                        .then(|| trailing.take())
+                        .flatten(),
                 ))
                 .into_any_element(),
             Block::Paragraph(text) => {
@@ -1498,6 +1582,9 @@ fn render_blocks(
                     tight,
                     *task,
                     first_line_avatar,
+                    (block_index + 1 == blocks.len())
+                        .then(|| trailing.take())
+                        .flatten(),
                 )
             }
             Block::Numbered {
@@ -1520,6 +1607,9 @@ fn render_blocks(
                 tight,
                 None,
                 first_line_avatar,
+                (block_index + 1 == blocks.len())
+                    .then(|| trailing.take())
+                    .flatten(),
             ),
             Block::Quote(lines) => div()
                 .debug_selector(|| "md-quote".into())
@@ -1549,6 +1639,13 @@ fn render_blocks(
                                 .filter(|line| !line.trim().is_empty())
                                 .collect();
                             let last_line = lines.len().saturating_sub(1);
+                            let mut label = (!lines.is_empty() && block_index + 1 == blocks.len())
+                                .then(|| {
+                                    trailing
+                                        .take()
+                                        .map(|label| label.past_inset(window.rem_size() * 0.625))
+                                })
+                                .flatten();
                             lines
                                 .into_iter()
                                 .enumerate()
@@ -1558,14 +1655,23 @@ fn render_blocks(
                                     } else {
                                         StreamFade::default()
                                     });
-                                    div().child(styled_line_with_avatar(
-                                        line,
-                                        selection,
-                                        format!("{key_prefix}-{block_index}-{line_index}").into(),
-                                        window,
-                                        cx,
-                                        first_line_avatar && line_index == 0,
-                                    ))
+                                    div().child(
+                                        styled_inline_layout(
+                                            inline_spans(line),
+                                            selection,
+                                            format!("{key_prefix}-{block_index}-{line_index}")
+                                                .into(),
+                                            window,
+                                            cx,
+                                            first_line_avatar && line_index == 0,
+                                            if line_index == last_line {
+                                                label.take()
+                                            } else {
+                                                None
+                                            },
+                                        )
+                                        .0,
+                                    )
                                 })
                         }),
                 )
@@ -1645,7 +1751,9 @@ fn render_blocks(
             )
             .into_any_element()
     } else {
-        root.children(children).into_any_element()
+        root.children(children)
+            .children(trailing.map(|label| div().flex().justify_end().child(label.element)))
+            .into_any_element()
     }
 }
 
@@ -1665,6 +1773,7 @@ fn list_row(
     _tight: bool,
     task: Option<bool>,
     avatar: bool,
+    trailing: Option<TrailingLabel>,
 ) -> gpui::AnyElement {
     div()
         .flex()
@@ -1688,9 +1797,18 @@ fn list_row(
                 .when(task == Some(true), |el| {
                     el.text_color(Theme::global().TEXT_DIM)
                 })
-                .child(styled_line_with_avatar(
-                    text, selection, key, window, cx, avatar,
-                )),
+                .child(
+                    styled_inline_layout(
+                        inline_spans(text),
+                        selection,
+                        key,
+                        window,
+                        cx,
+                        avatar,
+                        trailing,
+                    )
+                    .0,
+                ),
         )
         .into_any_element()
 }
