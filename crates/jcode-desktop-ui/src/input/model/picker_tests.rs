@@ -1040,6 +1040,60 @@ fn pasting_while_sources_has_focus_filters_sources_not_models(cx: &mut gpui::Tes
     });
 }
 
+#[gpui::test]
+fn deleting_while_sources_has_focus_edits_sources_not_models(cx: &mut gpui::TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    cx.update(crate::input::bind_keys);
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.simulate_keystrokes("c l a");
+    vcx.simulate_keystrokes("tab");
+    vcx.simulate_keystrokes("a n t h r o p i c space p i c");
+    vcx.run_until_parked();
+    input.read_with(vcx, |input, _| {
+        assert_eq!(input.model_sources.query_for_test(), "anthropic pic");
+        assert_eq!(input.content, "cla");
+    });
+
+    // Word deletion trims the Sources filter, never the model query.
+    vcx.dispatch_action(DeleteWordBack);
+    input.read_with(vcx, |input, _| {
+        assert_eq!(input.model_sources.query_for_test(), "anthropic ");
+        assert_eq!(input.content, "cla");
+    });
+
+    // The Sources filter has no selection and no text after its cursor, so
+    // forward deletion and cut leave both queries alone.
+    vcx.dispatch_action(Delete);
+    vcx.dispatch_action(DeleteWordForward);
+    vcx.dispatch_action(Cut);
+    vcx.dispatch_action(KillToEnd);
+    vcx.run_until_parked();
+    input.read_with(vcx, |input, _| {
+        assert!(input.model_sources.focused_for_test());
+        assert_eq!(input.model_sources.query_for_test(), "anthropic ");
+        assert_eq!(input.content, "cla");
+    });
+
+    // Kill-to-start empties the Sources filter and leaves the model query.
+    vcx.dispatch_action(KillToStart);
+    input.read_with(vcx, |input, _| {
+        assert_eq!(input.model_sources.query_for_test(), "");
+        assert_eq!(input.content, "cla");
+    });
+}
+
 /// Routes on two OAuth logins, and two API keys whose routes share one
 /// `provider · api_method` group. `busy` is the API-key model usage favours.
 fn multi_account_routes(busy: usize) -> Vec<jcode_sdk::ModelRouteInfo> {

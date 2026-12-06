@@ -208,6 +208,40 @@ impl PromptInput {
         true
     }
 
+    /// Word deletion while the Sources column has the keyboard trims the
+    /// Sources filter, never the model query.
+    pub(super) fn delete_word_back_in_sources(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.sources_keyboard() {
+            return false;
+        }
+        let query = &mut self.model_sources.query;
+        query.truncate(previous_word_boundary(query, query.len()));
+        self.model_sources.selection = 0;
+        self.model_sources.scroll.scroll_to_item(0);
+        cx.notify();
+        true
+    }
+
+    /// Kill-to-start while the Sources column has the keyboard empties the
+    /// Sources filter.
+    pub(super) fn clear_sources_query(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.sources_keyboard() {
+            return false;
+        }
+        self.model_sources.query.clear();
+        self.model_sources.selection = 0;
+        self.model_sources.scroll.scroll_to_item(0);
+        cx.notify();
+        true
+    }
+
+    /// The Sources filter is a single line edited at its end. Forward
+    /// deletion and cut have nothing to act on there, and must not fall
+    /// through to the model query behind it.
+    pub(super) fn sources_swallow_edit(&self) -> bool {
+        self.sources_keyboard()
+    }
+
     /// Pasting while the Sources column has the keyboard filters sources,
     /// like typing. Unlike typing, empty text pastes nothing rather than
     /// deleting a character.

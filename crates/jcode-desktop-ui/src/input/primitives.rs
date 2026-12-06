@@ -804,6 +804,9 @@ impl PromptInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.clear_sources_query(cx) {
+            return;
+        }
         self.select_to(0, cx);
         self.replace_text_in_range(None, "", window, cx);
     }
@@ -814,6 +817,9 @@ impl PromptInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.sources_swallow_edit() {
+            return;
+        }
         self.select_to(self.content.len(), cx);
         self.replace_text_in_range(None, "", window, cx);
     }
