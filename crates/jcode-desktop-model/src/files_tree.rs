@@ -44,9 +44,7 @@ impl FileIcon {
             "py" | "pyi" => Self::Python,
             "sh" | "bash" | "zsh" | "fish" => Self::Shell,
             "c" | "h" | "cc" | "cpp" | "hpp" | "go" | "js" | "jsx" | "ts" | "tsx" | "swift"
-            | "java" | "kt" | "rb" | "lua" | "html" | "css" | "scss" | "sql" | "zig" => {
-                Self::Code
-            }
+            | "java" | "kt" | "rb" | "lua" | "html" | "css" | "scss" | "sql" | "zig" => Self::Code,
             _ => Self::File,
         }
     }
@@ -134,7 +132,10 @@ mod tests {
     #[test]
     fn compact_chain_folds_single_directory_runs() {
         let listings = HashMap::from([
-            (PathBuf::from("/r/a"), (PathBuf::from("/r/a/b"), "b".to_owned())),
+            (
+                PathBuf::from("/r/a"),
+                (PathBuf::from("/r/a/b"), "b".to_owned()),
+            ),
             (
                 PathBuf::from("/r/a/b"),
                 (PathBuf::from("/r/a/b/c"), "c".to_owned()),

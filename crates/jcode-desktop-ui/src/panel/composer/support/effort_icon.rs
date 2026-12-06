@@ -106,12 +106,24 @@ macro_rules! swarm {
     };
 }
 
-const OFF: &[u8] = concat!(open!(), glass!("none"), r#"<path d="M4.5 3.5 19.5 20.5"/>"#, close!()).as_bytes();
+const OFF: &[u8] = concat!(
+    open!(),
+    glass!("none"),
+    r#"<path d="M4.5 3.5 19.5 20.5"/>"#,
+    close!()
+)
+.as_bytes();
 const BULB_0: &[u8] = concat!(open!(), glass!("none"), close!()).as_bytes();
 const BULB_1: &[u8] = concat!(open!(), glass!("none"), ray_up!(), close!()).as_bytes();
 const BULB_2: &[u8] = concat!(open!(), glass!("none"), rays_diagonal!(), close!()).as_bytes();
-const BULB_3: &[u8] =
-    concat!(open!(), glass!("none"), ray_up!(), rays_diagonal!(), close!()).as_bytes();
+const BULB_3: &[u8] = concat!(
+    open!(),
+    glass!("none"),
+    ray_up!(),
+    rays_diagonal!(),
+    close!()
+)
+.as_bytes();
 const LIT_3: &[u8] = concat!(
     open!(),
     glass!("currentColor"),
@@ -316,7 +328,10 @@ mod tests {
         assert_eq!(marks.len(), LEVELS.len());
         for (index, mark) in marks.iter().enumerate() {
             let text = std::str::from_utf8(mark).unwrap();
-            assert!(text.starts_with("<svg ") && text.ends_with("</svg>"), "{text}");
+            assert!(
+                text.starts_with("<svg ") && text.ends_with("</svg>"),
+                "{text}"
+            );
             assert!(text.contains(r#"viewBox="0 0 24 24""#));
             assert!(text.contains("currentColor"));
             assert!(

@@ -1,10 +1,8 @@
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, App, ClickEvent, Pixels, Rgba, SharedString, StyleRefinement, Window, px,
-};
+use gpui::{AnyElement, App, ClickEvent, Pixels, Rgba, SharedString, StyleRefinement, Window, px};
 
-use super::button::{Button, ButtonStyle};
 use super::Tooltip;
+use super::button::{Button, ButtonStyle};
 
 /// A compact Delta-style square icon-only control for a toolbar or header.
 ///
@@ -92,4 +90,3 @@ impl RenderOnce for IconButton {
         self.button.render(window, cx)
     }
 }
-

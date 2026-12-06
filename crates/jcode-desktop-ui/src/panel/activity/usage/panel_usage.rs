@@ -796,9 +796,8 @@ impl Panel {
                 .cursor_pointer()
                 .when(open, |el| el.bg(accent_tint_bg()))
                 .when(!open, |el| {
-                    el.hover(|el| el.bg(hover_bg())).tooltip(move |_, cx| {
-                        cx.new(|_| MeterTooltip(tooltip.clone())).into()
-                    })
+                    el.hover(|el| el.bg(hover_bg()))
+                        .tooltip(move |_, cx| cx.new(|_| MeterTooltip(tooltip.clone())).into())
                 })
                 .child(context_ring(percent, label))
                 .on_click(cx.listener(|panel, _, window, cx| {

@@ -302,9 +302,7 @@ impl RenderOnce for Button {
         }
 
         if actionable {
-            el = el
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_fill));
+            el = el.cursor_pointer().hover(move |s| s.bg(hover_fill));
             if let Some(handler) = self.on_click {
                 el = el.on_click(move |event, window, cx| handler(event, window, cx));
             }
@@ -374,12 +372,7 @@ impl RenderOnce for SplitButton {
             .items_center()
             .gap(px(2.0))
             .child(self.left)
-            .child(
-                div()
-                    .w(px(1.0))
-                    .h(px(12.0))
-                    .bg(theme.wash(Ink::Text, 0.14)),
-            )
+            .child(div().w(px(1.0)).h(px(12.0)).bg(theme.wash(Ink::Text, 0.14)))
             .child(self.right);
         el.style().refine(&self.style);
         el

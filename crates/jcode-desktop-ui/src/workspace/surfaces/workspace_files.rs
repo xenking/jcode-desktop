@@ -645,33 +645,36 @@ impl Workspace {
                         cx,
                     )),
             )
-            .when_some(input.filter(|_| self.files_pane.search_open), |pane, input| {
-                pane.child(
-                    div().flex_none().px_2().pt_1p5().pb_1().child(
-                        div()
-                            .debug_selector(|| "workspace-files-search".into())
-                            .h(px(26.0))
-                            .rounded_md()
-                            .bg(Theme::global().PANEL_BG)
-                            .border_1()
-                            .border_color(Theme::global().PANEL_BORDER)
-                            .pl_2()
-                            .pr_1()
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .overflow_hidden()
-                            .child(
-                                svg()
-                                    .data(SEARCH_ICON)
-                                    .size(px(12.0))
-                                    .flex_none()
-                                    .text_color(Theme::global().TEXT_DIM),
-                            )
-                            .child(div().flex_1().min_w_0().text_size(px(12.0)).child(input)),
-                    ),
-                )
-            })
+            .when_some(
+                input.filter(|_| self.files_pane.search_open),
+                |pane, input| {
+                    pane.child(
+                        div().flex_none().px_2().pt_1p5().pb_1().child(
+                            div()
+                                .debug_selector(|| "workspace-files-search".into())
+                                .h(px(26.0))
+                                .rounded_md()
+                                .bg(Theme::global().PANEL_BG)
+                                .border_1()
+                                .border_color(Theme::global().PANEL_BORDER)
+                                .pl_2()
+                                .pr_1()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .overflow_hidden()
+                                .child(
+                                    svg()
+                                        .data(SEARCH_ICON)
+                                        .size(px(12.0))
+                                        .flex_none()
+                                        .text_color(Theme::global().TEXT_DIM),
+                                )
+                                .child(div().flex_1().min_w_0().text_size(px(12.0)).child(input)),
+                        ),
+                    )
+                },
+            )
             .when(row_count > 0, |pane| {
                 pane.child(
                     gpui::uniform_list(
@@ -740,8 +743,7 @@ impl Workspace {
         let icon = match row.folder {
             Some(open) => FileIcon::Folder { open },
             None => FileIcon::for_file(
-                &row
-                    .path
+                &row.path
                     .file_name()
                     .map(|name| name.to_string_lossy())
                     .unwrap_or_else(|| row.label.as_ref().into()),

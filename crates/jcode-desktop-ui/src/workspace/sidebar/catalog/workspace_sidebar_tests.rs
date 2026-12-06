@@ -466,7 +466,11 @@ fn right_files_panel_browses_the_active_session_without_covering_canvas(
     std::fs::write(project.path().join(".env.example"), "example\n").unwrap();
     std::fs::create_dir(project.path().join(".git")).unwrap();
     std::fs::create_dir_all(project.path().join(".github/workflows")).unwrap();
-    std::fs::write(project.path().join(".github/workflows/ci.yml"), "on: push\n").unwrap();
+    std::fs::write(
+        project.path().join(".github/workflows/ci.yml"),
+        "on: push\n",
+    )
+    .unwrap();
     cx.update(crate::input::bind_keys);
     let (workspace, vcx) = focused_workspace(cx);
     vcx.simulate_resize(gpui::size(px(1440.0), px(900.0)));
@@ -506,7 +510,10 @@ fn right_files_panel_browses_the_active_session_without_covering_canvas(
     vcx.simulate_click(github.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("right-file-tree-.github").is_none());
-    assert!(vcx.debug_bounds("right-file-tree-.github/workflows").is_some());
+    assert!(
+        vcx.debug_bounds("right-file-tree-.github/workflows")
+            .is_some()
+    );
     assert!(vcx.debug_bounds("right-file-tree-ci.yml").is_some());
     assert!(vcx.debug_bounds("workspace-files-search").is_none());
     let toggle = vcx.debug_bounds("workspace-files-search-toggle").unwrap();

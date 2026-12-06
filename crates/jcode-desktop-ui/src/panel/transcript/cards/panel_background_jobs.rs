@@ -283,13 +283,7 @@ impl Panel {
         .text_size(TextSize::XSmall.px())
         .text_color(theme.TEXT_DIM)
         .when(selected, |el| el.bg(selected_bg()))
-        .hover(move |el| {
-            el.bg(if selected {
-                selected_bg()
-            } else {
-                hover_bg()
-            })
-        })
+        .hover(move |el| el.bg(if selected { selected_bg() } else { hover_bg() }))
         .tooltip(move |_, cx| {
             cx.new(|_| super::meter::RowsTooltip {
                 title: tooltip_title.clone(),

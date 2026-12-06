@@ -72,10 +72,10 @@ use tool_summary::*;
 mod items;
 #[path = "panel/transcript/render/panel_render.rs"]
 mod render;
-#[path = "panel/transcript/render/user_message_rail.rs"]
-mod user_message_rail;
 #[path = "panel/transcript/cards/integrations/panel_todoist.rs"]
 mod todoist;
+#[path = "panel/transcript/render/user_message_rail.rs"]
+mod user_message_rail;
 use items::*;
 pub use items::{AssistantOutputPhase, Item, TodoCardPayload, Transcript, TranscriptImage};
 #[path = "panel/activity/session/panel_construct.rs"]

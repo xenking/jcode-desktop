@@ -139,9 +139,7 @@ impl CachePillValue {
         } else if facts.expiring_soon() {
             Some(TICK.min(Duration::from_secs(facts.remaining_secs)))
         } else {
-            let until = facts
-                .secs_until_warning()
-                .unwrap_or(facts.remaining_secs);
+            let until = facts.secs_until_warning().unwrap_or(facts.remaining_secs);
             Some(Duration::from_secs(until))
         }
     }
@@ -451,12 +449,8 @@ impl Render for CachePill {
                             })
                             .flex_none()
                             .child(
-                                crate::swarm_glyph::Mark::still(
-                                    icon,
-                                    ink,
-                                    super::chrome::BAR_ICON,
-                                )
-                                .render(None),
+                                crate::swarm_glyph::Mark::still(icon, ink, super::chrome::BAR_ICON)
+                                    .render(None),
                             ),
                     ),
             )

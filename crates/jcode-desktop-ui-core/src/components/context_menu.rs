@@ -197,7 +197,9 @@ impl ContextMenu {
         if self.items.is_empty() {
             return;
         }
-        let start = self.selected_index.map_or(0, |i| (i + 1) % self.items.len());
+        let start = self
+            .selected_index
+            .map_or(0, |i| (i + 1) % self.items.len());
         for offset in 0..self.items.len() {
             let idx = (start + offset) % self.items.len();
             if self.is_selectable(idx) {
@@ -213,9 +215,7 @@ impl ContextMenu {
             return;
         }
         let len = self.items.len();
-        let start = self
-            .selected_index
-            .map_or(len - 1, |i| (i + len - 1) % len);
+        let start = self.selected_index.map_or(len - 1, |i| (i + len - 1) % len);
         for offset in 0..len {
             let idx = (start + len - offset) % len;
             if self.is_selectable(idx) {
@@ -298,10 +298,7 @@ impl ContextMenu {
 impl Render for ContextMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::global();
-        let mut content = Popover::new()
-            .min_w(self.min_width)
-            .p(px(4.0))
-            .gap(px(1.0));
+        let mut content = Popover::new().min_w(self.min_width).p(px(4.0)).gap(px(1.0));
 
         for (idx, item) in self.items.iter().enumerate() {
             match item {

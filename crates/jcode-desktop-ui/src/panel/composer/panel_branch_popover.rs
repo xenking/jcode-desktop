@@ -312,9 +312,7 @@ impl Panel {
                             .child(
                                 branch_name
                                     .clone()
-                                    .or_else(|| {
-                                        working_dir.as_deref().map(location_label)
-                                    })
+                                    .or_else(|| working_dir.as_deref().map(location_label))
                                     .unwrap_or_else(|| "No folder selected".to_owned()),
                             ),
                     ),

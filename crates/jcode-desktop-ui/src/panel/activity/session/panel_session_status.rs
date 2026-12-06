@@ -5,7 +5,6 @@ use crate::components::styles::Radius;
 use crate::swarm_glyph::{Icon, Mark, Motion};
 use gpui::Rgba;
 
-
 struct FooterStatus {
     selector: &'static str,
     label: String,

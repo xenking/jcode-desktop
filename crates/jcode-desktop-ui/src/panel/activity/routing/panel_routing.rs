@@ -796,10 +796,7 @@ impl Panel {
         let account = chip.account_text();
         Some(
             crate::keyboard::popover_trigger(
-                super::chrome::bar_button(
-                    "composer-routing-chip",
-                    self.routing_popover.is_some(),
-                ),
+                super::chrome::bar_button("composer-routing-chip", self.routing_popover.is_some()),
                 &self.routing_trigger_focus,
             )
             .relative()

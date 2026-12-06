@@ -1073,16 +1073,13 @@ impl Panel {
                         .justify_center()
                         .when(editable, |grab| {
                             grab.cursor(gpui::CursorStyle::ResizeLeftRight)
-                                .on_mouse_down(
-                                    gpui::MouseButton::Left,
-                                    move |_, window, cx| {
-                                        let _ = owner.update(cx, |panel, cx| {
-                                            panel.begin_threshold_drag(cx);
-                                        });
-                                        window.refresh();
-                                        cx.stop_propagation();
-                                    },
-                                )
+                                .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                                    let _ = owner.update(cx, |panel, cx| {
+                                        panel.begin_threshold_drag(cx);
+                                    });
+                                    window.refresh();
+                                    cx.stop_propagation();
+                                })
                         })
                         .child(
                             div()
@@ -1140,27 +1137,29 @@ impl Panel {
                             return;
                         }
                         let moved = owner_for_drag.clone();
-                        window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, _window, cx| {
-                            if !phase.capture() {
-                                return;
-                            }
-                            let limit = threshold::from_pointer(
-                                f32::from(event.position.x),
-                                f32::from(bounds.left()),
-                                f32::from(bounds.size.width),
-                                window_tokens,
-                            );
-                            let released = !event.dragging();
-                            let _ = moved.update(cx, |panel, cx| {
-                                if released {
-                                    panel.finish_threshold_drag(cx);
-                                } else {
-                                    panel.context_usage.drag = Some(limit);
-                                    cx.notify();
+                        window.on_mouse_event(
+                            move |event: &gpui::MouseMoveEvent, phase, _window, cx| {
+                                if !phase.capture() {
+                                    return;
                                 }
-                            });
-                            cx.stop_propagation();
-                        });
+                                let limit = threshold::from_pointer(
+                                    f32::from(event.position.x),
+                                    f32::from(bounds.left()),
+                                    f32::from(bounds.size.width),
+                                    window_tokens,
+                                );
+                                let released = !event.dragging();
+                                let _ = moved.update(cx, |panel, cx| {
+                                    if released {
+                                        panel.finish_threshold_drag(cx);
+                                    } else {
+                                        panel.context_usage.drag = Some(limit);
+                                        cx.notify();
+                                    }
+                                });
+                                cx.stop_propagation();
+                            },
+                        );
                         let released = owner_for_drag.clone();
                         window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, _, cx| {
                             if phase.capture() && event.button == gpui::MouseButton::Left {

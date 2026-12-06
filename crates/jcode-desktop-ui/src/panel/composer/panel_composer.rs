@@ -11,8 +11,7 @@
 //! prompt cache | Mode & Skills, Thinking Effort, model, speed | Send / Stop.
 use super::branch_popover::{BRANCH_ICON, FOLDER_ICON, location_label};
 use super::chrome::{
-    BAR_ICON, EffortTooltip, OVERLAY_GAP, TAB_HEIGHT, bar_button,
-    pretty_model_label,
+    BAR_ICON, EffortTooltip, OVERLAY_GAP, TAB_HEIGHT, bar_button, pretty_model_label,
 };
 use super::*;
 use crate::components::styles::{IconSize, Radius, TextSize};
@@ -614,7 +613,11 @@ impl Panel {
                             format!("speed-mode-{}", crate::speed_icon::label(speed))
                         })
                         .flex_none()
-                        .child(crate::speed_icon::render(speed, BAR_ICON - 2., theme.ACCENT))
+                        .child(crate::speed_icon::render(
+                            speed,
+                            BAR_ICON - 2.,
+                            theme.ACCENT,
+                        ))
                 })
             });
         div()
