@@ -314,7 +314,9 @@ fn remote_session_file_mentions_open_host_previews(cx: &mut gpui::TestAppContext
         let source = workspace.read_with(vcx, |w, _| w.slots[0].panel.clone());
         source.update(vcx, |panel, cx| {
             panel.working_dir = Some(base.display().to_string());
-            panel.items.push(crate::panel::Item::Assistant(mention.into()));
+            panel
+                .items
+                .push(crate::panel::Item::Assistant(mention.into()));
             cx.notify();
         });
         settle(vcx, &host);

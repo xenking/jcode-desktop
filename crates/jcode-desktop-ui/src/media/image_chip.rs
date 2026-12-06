@@ -119,7 +119,10 @@ mod tests {
             "Before [#image 12](caption)\nAfter [#img_0123456789abcdef0123456789abcdef]",
             3,
         );
-        assert_eq!(text, "Before [#image 1](caption)\nAfter [#image 2] [#image 3]");
+        assert_eq!(
+            text,
+            "Before [#image 1](caption)\nAfter [#image 2] [#image 3]"
+        );
         assert_eq!(markers, ["[#image 1]", "[#image 2]", "[#image 3]"]);
         assert_eq!(super::numbered_text("[image]", 1).0, "[#image 1]");
         assert_eq!(super::numbered_text("[image]", 0).0, "[image]");

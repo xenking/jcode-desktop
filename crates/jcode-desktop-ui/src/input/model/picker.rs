@@ -883,35 +883,39 @@ impl PromptInput {
             let parts = model_menu::header_parts(model, &self.model_details);
             // Show the credential's live quota instead of how it signs in:
             // one bar per window with what is left and when it resets.
-            let quota = self
-                .model_details
-                .get(model)
-                .and_then(|detail| {
-                    let host = crate::harness::remote_host(&self.account_session_id);
-                    let draft = self
-                        .account_session_id
-                        .strip_prefix("startup://draft/remote/");
-                    let draft_host =
-                        draft
-                            .and_then(|rest| rest.split_once('/'))
-                            .and_then(|(host, request)| {
+            let quota =
+                self.model_details
+                    .get(model)
+                    .and_then(|detail| {
+                        let host = crate::harness::remote_host(&self.account_session_id);
+                        let draft = self
+                            .account_session_id
+                            .strip_prefix("startup://draft/remote/");
+                        let draft_host = draft.and_then(|rest| rest.split_once('/')).and_then(
+                            |(host, request)| {
                                 (!request.is_empty()
                                     && crate::remote_targets::validate_destination(host).is_ok())
                                 .then_some(host)
-                            });
-                    if host.is_none()
-                        && draft_host.is_none()
-                        && (draft.is_some()
-                            || crate::harness::is_remote_session(&self.account_session_id))
-                    {
-                        return None;
-                    }
-                    crate::account_status::accounts_for_host(cx, host.as_deref().or(draft_host))
-                        .map(|accounts| {
-                            model_menu::route_quota_for_account(accounts, &detail.provider, &detail.api_method, detail.account.as_deref())
-                        })
-                })
-                .filter(|quota| !quota.is_empty());
+                            },
+                        );
+                        if host.is_none()
+                            && draft_host.is_none()
+                            && (draft.is_some()
+                                || crate::harness::is_remote_session(&self.account_session_id))
+                        {
+                            return None;
+                        }
+                        crate::account_status::accounts_for_host(cx, host.as_deref().or(draft_host))
+                            .map(|accounts| {
+                                model_menu::route_quota_for_account(
+                                    accounts,
+                                    &detail.provider,
+                                    &detail.api_method,
+                                    detail.account.as_deref(),
+                                )
+                            })
+                    })
+                    .filter(|quota| !quota.is_empty());
             let label = header.clone();
             let detail = self.model_details.get(model);
             // The account's icon leads its group, and the group the session
@@ -1480,7 +1484,12 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
                 format!("↻ {count} resets")
             })
         }))
-        .children(quota.credit.as_ref().map(|credit| header_credit(index, credit, theme)))
+        .children(
+            quota
+                .credit
+                .as_ref()
+                .map(|credit| header_credit(index, credit, theme)),
+        )
         .children(
             quota
                 .money
@@ -1503,7 +1512,11 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
 
 /// A credit or budget account beside its provider header, drawn like a quota
 /// window: the amount spent of the allowance, a thin bar, and the reset.
-fn header_credit(index: usize, credit: &crate::accounts::CreditMeter, theme: &crate::theme::Palette) -> gpui::Div {
+fn header_credit(
+    index: usize,
+    credit: &crate::accounts::CreditMeter,
+    theme: &crate::theme::Palette,
+) -> gpui::Div {
     let color = crate::panel::meter::credit_color(credit, theme);
     div()
         .debug_selector(move || format!("model-picker-credit-{index}"))

@@ -45,11 +45,8 @@ impl Panel {
         let serving_key = self
             .serving_api_key_provider()
             .map(|provider| (provider, self.account_label.as_deref()));
-        let rows = super::accounts::picker_rows(
-            state.account_rows(&state.providers),
-            &query,
-            serving_key,
-        );
+        let rows =
+            super::accounts::picker_rows(state.account_rows(&state.providers), &query, serving_key);
         let visible = Rc::new(Vec::new());
         let remote = self.login_is_remote();
         let mut body = div().flex().flex_col().gap_1();

@@ -173,8 +173,8 @@ impl TranscriptFileLinks {
         // A local session opens its own files in the native panel, which can edit
         // them. Only a remote host, or a kind the viewer cannot read, goes through
         // the host preview.
-        let on_host = crate::harness::is_remote_session(&self.session_id)
-            || kind != FileReferenceKind::Text;
+        let on_host =
+            crate::harness::is_remote_session(&self.session_id) || kind != FileReferenceKind::Text;
         window.dispatch_action(
             Box::new(OpenDocumentFile {
                 path: PathBuf::from(path),

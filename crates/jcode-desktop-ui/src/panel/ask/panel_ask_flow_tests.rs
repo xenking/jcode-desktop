@@ -979,7 +979,9 @@ fn a_question_answered_on_another_client_closes_here_and_says_where(cx: &mut gpu
 mod descendant;
 
 #[gpui::test]
-fn a_client_opened_card_shows_its_opener_and_its_answer_lands_as_a_decision_row(cx: &mut gpui::TestAppContext) {
+fn a_client_opened_card_shows_its_opener_and_its_answer_lands_as_a_decision_row(
+    cx: &mut gpui::TestAppContext,
+) {
     cx.update(crate::bind_workspace_keys);
     let (bridge, _commands) = crate::harness::spawn_recording();
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
@@ -1002,7 +1004,10 @@ fn a_client_opened_card_shows_its_opener_and_its_answer_lands_as_a_decision_row(
         assert_eq!(card.requester_label.as_deref(), Some("Review hub"));
     });
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("ask-requester").is_some(), "the card names its opener");
+    assert!(
+        vcx.debug_bounds("ask-requester").is_some(),
+        "the card names its opener"
+    );
     panel.update(vcx, |panel, cx| {
         panel.ask_closed(
             "client-ask:session-a:merge:1",

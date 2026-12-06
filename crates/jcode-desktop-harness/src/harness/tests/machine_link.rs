@@ -492,10 +492,13 @@ fn machine_discovery_delivers_namespaced_worker_facts_and_checklists() {
     };
     assert_eq!(host, PAIRED);
     assert_eq!(workers[id].model.as_deref(), Some("remote-model"));
-    let Update::RemoteCatalogTodo { session_id, rows, unfinished } =
-        next(&updates, "remote checklist", |update| {
-            matches!(update, Update::RemoteCatalogTodo { .. }).then_some(update)
-        })
+    let Update::RemoteCatalogTodo {
+        session_id,
+        rows,
+        unfinished,
+    } = next(&updates, "remote checklist", |update| {
+        matches!(update, Update::RemoteCatalogTodo { .. }).then_some(update)
+    })
     else {
         unreachable!()
     };

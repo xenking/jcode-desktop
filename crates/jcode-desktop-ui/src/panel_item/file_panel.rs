@@ -537,7 +537,10 @@ impl Focusable for FilePanel {
 fn local_image(path: &Path) -> Option<Arc<gpui::Image>> {
     let media_type = crate::input::file_drop::image_media_type(path)?;
     let format = gpui::ImageFormat::from_mime_type(media_type)?;
-    Some(crate::image_cache::encoded(format, std::fs::read(path).ok()?))
+    Some(crate::image_cache::encoded(
+        format,
+        std::fs::read(path).ok()?,
+    ))
 }
 
 impl Render for FilePanel {

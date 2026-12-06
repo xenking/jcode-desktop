@@ -276,10 +276,8 @@ impl Panel {
                     }
                 }
                 ContinuousEvent::Recovering { error, delay } => {
-                    session.error = Some(format!(
-                        "{error}. Retrying in {}s.",
-                        delay.as_secs().max(1)
-                    ));
+                    session.error =
+                        Some(format!("{error}. Retrying in {}s.", delay.as_secs().max(1)));
                 }
                 ContinuousEvent::Error(error) => session.error = Some(error.to_string()),
                 ContinuousEvent::Stopped => stopped = true,
@@ -435,8 +433,14 @@ mod tests {
     #[test]
     fn speakable_drops_code_and_markup() {
         let text = "## Result\nThe **build** passed. See [docs](https://x.y).\n```rust\nfn main() {}\n```\n- `cargo` ok";
-        assert_eq!(speakable(text), "Result The build passed. See docs. cargo ok");
-        assert_eq!(speakable("```\ncode\n```"), "Done. The details are on screen.");
+        assert_eq!(
+            speakable(text),
+            "Result The build passed. See docs. cargo ok"
+        );
+        assert_eq!(
+            speakable("```\ncode\n```"),
+            "Done. The details are on screen."
+        );
     }
 
     #[test]

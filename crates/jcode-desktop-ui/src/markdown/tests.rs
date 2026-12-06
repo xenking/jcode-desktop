@@ -423,9 +423,7 @@ fn unclosed_restored_reasoning_fence_does_not_consume_the_next_part() {
         jcode_render_core::REASONING_PART_BOUNDARY,
     ));
     source.push('\n');
-    source.push_str(&jcode_render_core::reasoning_line_markup(
-        "Next thought.",
-    ));
+    source.push_str(&jcode_render_core::reasoning_line_markup("Next thought."));
     let blocks = parse(&source);
     assert!(
         matches!(blocks.as_slice(), [Block::Reasoning(first), Block::Reasoning(next)]

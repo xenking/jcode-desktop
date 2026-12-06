@@ -8,9 +8,9 @@ mod live_file_references;
 #[cfg(all(test, unix))]
 mod machine_link;
 #[cfg(all(test, target_os = "macos"))]
-mod paired_gateway;
-#[cfg(all(test, target_os = "macos"))]
 mod paired_capacity;
+#[cfg(all(test, target_os = "macos"))]
+mod paired_gateway;
 #[cfg(all(test, unix))]
 mod paired_status;
 #[cfg(all(test, unix))]

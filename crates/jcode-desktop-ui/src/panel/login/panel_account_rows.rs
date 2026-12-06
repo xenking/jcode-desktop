@@ -458,17 +458,19 @@ impl AccountRowView<'_> {
             );
         }
         element = element
-            .child(leading.child(
-                div()
-                    .flex_none()
-                    .size(px(if connected { 28. } else { 26. }))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(theme.PANEL_BG)
-                    .child(login_logo(&provider)),
-            ))
+            .child(
+                leading.child(
+                    div()
+                        .flex_none()
+                        .size(px(if connected { 28. } else { 26. }))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(theme.PANEL_BG)
+                        .child(login_logo(&provider)),
+                ),
+            )
             .child(text);
         if connected || status != ConnectionStatus::NotConnected {
             let tip = if !row.has_labelled_keys {
@@ -669,7 +671,11 @@ impl Panel {
                                     .child(format!(
                                         "{} {}",
                                         rows.len(),
-                                        if rows.len() == 1 { "account" } else { "accounts" }
+                                        if rows.len() == 1 {
+                                            "account"
+                                        } else {
+                                            "accounts"
+                                        }
                                     )),
                             ),
                     )
