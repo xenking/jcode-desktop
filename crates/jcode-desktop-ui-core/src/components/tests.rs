@@ -3,11 +3,11 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    Context, Entity, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Role, TestAppContext,
-    Window, div, px,
+    Context, Entity, FocusHandle, Focusable, KeyDownEvent, KeyUpEvent, Keystroke, Role,
+    TestAppContext, Window, div, px,
 };
 
-use super::{Pill, PillVariant, Tooltip};
+use super::{Button, ContextMenu, ContextMenuEntry, Pill, PillVariant, Tooltip};
 
 /// Renders one pill with a click counter and an optional focus handle.
 struct Harness {
@@ -195,4 +195,77 @@ fn the_builder_makes_a_view_per_hover(cx: &mut TestAppContext) {
         let _first = build(window, cx);
         let _second = build(window, cx);
     });
+}
+
+#[test]
+fn button_accessible_label_falls_back_to_visible_label() {
+    let btn = Button::new("b", "Submit");
+    assert_eq!(btn.accessible_label().as_ref(), "Submit");
+    let explicit = Button::new("b", "×").aria_label("Close");
+    assert_eq!(explicit.accessible_label().as_ref(), "Close");
+}
+
+#[gpui::test]
+fn context_menu_navigates_entries_and_activates_on_enter(cx: &mut TestAppContext) {
+    let picked = Rc::new(Cell::new(0usize));
+    let dismissed = Rc::new(Cell::new(false));
+    let p1 = picked.clone();
+    let p2 = picked.clone();
+
+    let (menu, vcx) = cx.add_window_view(|_, cx| {
+        ContextMenu::new(cx)
+            .header("Thinking Effort")
+            .entry(ContextMenuEntry::new("Low", move |_, _| p1.set(1)))
+            .entry(ContextMenuEntry::new("Disabled", |_, _| {}).disabled(true))
+            .separator()
+            .entry(
+                ContextMenuEntry::new("High", move |_, _| p2.set(2))
+                    .detail("(default)")
+                    .checked(true),
+            )
+    });
+    let mut vcx = vcx.clone();
+    let dismissed_flag = dismissed.clone();
+    let _sub = vcx.update(|_, cx| {
+        cx.subscribe(&menu, move |_, _: &gpui::DismissEvent, _| {
+            dismissed_flag.set(true);
+        })
+    });
+    let focus = menu.read_with(&vcx, |m, cx| m.focus_handle(cx));
+    vcx.update(|window, cx| focus.focus(window, cx));
+    let _ = vcx.refresh();
+
+    // First Down skips Header(0) and lands on Low(1).
+    press(&mut vcx, "down");
+    assert_eq!(menu.read_with(&vcx, |m, _| m.selected_index()), Some(1));
+
+    // Second Down skips Disabled(2) and Separator(3), landing on High(4).
+    press(&mut vcx, "down");
+    assert_eq!(menu.read_with(&vcx, |m, _| m.selected_index()), Some(4));
+
+    // Enter invokes High and emits DismissEvent.
+    press(&mut vcx, "enter");
+    assert_eq!(picked.get(), 2);
+    assert!(dismissed.get());
+}
+
+#[gpui::test]
+fn context_menu_escape_emits_dismiss(cx: &mut TestAppContext) {
+    let dismissed = Rc::new(Cell::new(false));
+    let (menu, vcx) = cx.add_window_view(|_, cx| {
+        ContextMenu::new(cx).entry(ContextMenuEntry::new("One", |_, _| {}))
+    });
+    let mut vcx = vcx.clone();
+    let dismissed_flag = dismissed.clone();
+    let _sub = vcx.update(|_, cx| {
+        cx.subscribe(&menu, move |_, _: &gpui::DismissEvent, _| {
+            dismissed_flag.set(true);
+        })
+    });
+    let focus = menu.read_with(&vcx, |m, cx| m.focus_handle(cx));
+    vcx.update(|window, cx| focus.focus(window, cx));
+    let _ = vcx.refresh();
+
+    press(&mut vcx, "escape");
+    assert!(dismissed.get());
 }
