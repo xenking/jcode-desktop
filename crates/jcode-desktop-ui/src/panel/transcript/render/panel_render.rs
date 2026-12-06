@@ -886,9 +886,6 @@ impl Render for Panel {
                     .when(!has_pinned_todo, |body| body.mt_2())
                     .child(wheel_root)
                     .child(transcript)
-                    // Above the rows it marks, below every overlay and the
-                    // scrollbar, so their controls keep the pointer.
-                    .children(user_message_rail)
                     .children(self.render_pinned_prompt(cx))
                     // Pace both wheel and touchpad movement on display frames.
                     // Precise deltas use a much shorter smoothing window so
@@ -1011,6 +1008,10 @@ impl Render for Panel {
                             },
                         ))
                     })
+                    // Above the scrollbar's wide invisible hit target, so the
+                    // stack keeps the pointer over its dashes; it stays clear of
+                    // the painted thumb, and the strip is only as tall as the stack.
+                    .children(user_message_rail)
                     // Float catch-up activity above the composer, centered in the
                     // transcript rather than tucked into the scrollbar corner.
                     .when(show_jump_chip, |el| {

@@ -1,21 +1,17 @@
 //! Delta-style User Message Rail along the right edge of the transcript.
 //!
-//! Every user turn is a short dash on a thin rail that spans the transcript
-//! viewport just inside the scrollbar. A dash sits where its message sits in
-//! the whole conversation, like a mark on a minimap, and a fainter end dash
-//! marks the end of the thread. Hovering anywhere on the rail picks the
-//! nearest dash, grows it, and shows a preview card to its left. Click jumps to
-//! the turn, Cmd/Ctrl+Click bookmarks it and Alt/Option+Scroll steps between
-//! markers.
-//!
-//! The transcript is a variable-height `List`, which reports item bounds only
-//! for rows at or below its scroll top. [`MarkerLocations`] remembers every
-//! row height the list has measured, so markers keep their place after their
-//! rows scroll away. Rows never measured take the average known height.
+//! Every user turn is a short dash in a compact stack, evenly spaced and
+//! vertically centered in the transcript viewport, in the gutter beside the
+//! scrollbar. The dash for the turn in view is longer and brighter, and an
+//! accent dash closes the stack as the end of the thread. Hovering anywhere on
+//! the stack picks the nearest dash, grows it leftwards, and shows a preview
+//! card (or, for the end dash, a "Jump to End" tooltip) to its left. Click
+//! jumps to the turn, Cmd/Ctrl+Click bookmarks it, and Alt/Option+Scroll steps
+//! between markers. When the stack would be too tall, a window of dashes around
+//! the turn in view is shown between overflow chevrons.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -30,46 +26,53 @@ use crate::transition::{AnimatedValue, Transition};
 
 use super::*;
 
-/// The scrollbar track's inset. Sharing it keeps markers aligned with the thumb.
-const TRACK_INSET: f32 = 4.0;
-/// Distance from the transcript's right edge to the rail strip: the width of
-/// the scrollbar's hit target, so the rail sits just left of it and neither
-/// steals the other's pointer.
-const RAIL_RIGHT: f32 = 20.0;
-const RAIL_WIDTH: f32 = 14.0;
-/// Inner right padding of the strip; dashes grow leftwards from here.
-const DASH_RIGHT: f32 = 2.0;
+/// Distance from the transcript's right edge to the strip. It clears the
+/// scrollbar thumb (4px inset, 3px wide); the strip is mounted above the
+/// scrollbar's wider invisible hit target so it keeps the pointer over dashes.
+const STRIP_RIGHT: f32 = 8.0;
+/// Inner right padding of the strip; dashes grow leftwards from here, so their
+/// right ends sit 12px from the transcript edge.
+const DASH_RIGHT: f32 = 4.0;
 const DASH_HEIGHT: f32 = 2.0;
 const DASH_IDLE_WIDTH: f32 = 8.0;
 const DASH_ACTIVE_WIDTH: f32 = 12.0;
-const DASH_HOVER_WIDTH: f32 = 18.0;
-const END_DASH_WIDTH: f32 = 4.0;
-/// Closest two dash centers may be before they are pushed apart.
-const MIN_MARKER_GAP: f32 = 5.0;
-/// Height of an overflow chevron band when markers do not all fit.
+const DASH_HOVER_WIDTH: f32 = 16.0;
+const STRIP_WIDTH: f32 = DASH_RIGHT + DASH_HOVER_WIDTH + 4.0;
+/// Center-to-center distance between dashes. Each dash owns one pitch of the
+/// strip's height, so the strip is exactly as tall as the stack.
+const DASH_PITCH: f32 = 10.0;
+/// Tallest the stack may grow, as a share of the visible transcript.
+const MAX_STACK_FRACTION: f32 = 0.7;
+/// Height of an overflow chevron band when dashes do not all fit.
 const OVERFLOW_CONTROL: f32 = 14.0;
-const MIN_TRACK: f32 = 48.0;
-/// Height assumed for a row before anything in the transcript was measured.
-const DEFAULT_ROW_HEIGHT: f32 = 56.0;
-/// Rows probed below the scroll top per frame. The list measures roughly one
-/// overdraw past the viewport, so this is a bound, not a target.
-const MEASURE_LOOKAHEAD: usize = 256;
+/// Shortest visible transcript that still shows the rail.
+const MIN_VIEWPORT: f32 = 48.0;
 const CARD_WIDTH: f32 = 300.0;
 const CARD_GAP: f32 = 8.0;
+/// Space kept between a card and the transcript viewport's edges.
+const CARD_MARGIN: f32 = 4.0;
+const HINT_TEXT_SIZE: f32 = 11.0;
 const PROMPT_PREVIEW_MAX_CHARS: usize = 280;
 const SUMMARY_MAX_CHARS: usize = 220;
 /// Touchpad pixels per Alt+scroll marker step.
 const PRECISE_STEP_DISTANCE: f32 = 28.0;
 
+/// One dash on the rail: a user turn (by its index among the rail's turns) or
+/// the end of the thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Slot {
+    Turn(usize),
+    End,
+}
+
 /// Per-panel transient state for the rail.
 #[derive(Debug, Default)]
 pub(super) struct RailState {
-    hovered_item: Option<usize>,
+    hovered: Option<Slot>,
     bookmarked_items: HashSet<usize>,
-    /// Hover growth per dash, keyed by the user item index.
-    motion: HashMap<usize, AnimatedValue>,
-    locations: MarkerLocations,
-    /// Window bounds of the rail strip as last painted, for pointer math.
+    /// Hover growth per dash.
+    motion: HashMap<Slot, AnimatedValue>,
+    /// Window bounds of the strip as last painted, for pointer math.
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     step_accumulator: f32,
     preview: Option<CachedPreview>,
@@ -89,22 +92,22 @@ impl RailState {
         self.bookmarked_items.contains(&item_index)
     }
 
-    pub(super) fn hovered(&self) -> Option<usize> {
-        self.hovered_item
+    pub(super) fn hovered(&self) -> Option<Slot> {
+        self.hovered
     }
 
-    /// Move hover to `item_index`, easing the old dash back and the new one
-    /// out over `duration`. Returns whether anything changed.
+    /// Move hover to `slot`, easing the old dash back and the new one out
+    /// over `duration`. Returns whether anything changed.
     pub(super) fn set_hovered(
         &mut self,
-        item_index: Option<usize>,
+        slot: Option<Slot>,
         now: Instant,
         duration: Duration,
     ) -> bool {
-        if self.hovered_item == item_index {
+        if self.hovered == slot {
             return false;
         }
-        let previous = std::mem::replace(&mut self.hovered_item, item_index);
+        let previous = std::mem::replace(&mut self.hovered, slot);
         if duration.is_zero() {
             // Reduced motion: dashes snap, so nothing is left in flight.
             self.motion.clear();
@@ -116,7 +119,7 @@ impl RailState {
                 .or_insert_with(|| AnimatedValue::new(1.0, duration))
                 .set(0.0, now);
         }
-        if let Some(new) = item_index {
+        if let Some(new) = slot {
             self.motion
                 .entry(new)
                 .or_insert_with(|| AnimatedValue::new(0.0, duration))
@@ -131,23 +134,9 @@ impl RailState {
         self.set_hovered(None, now, duration)
     }
 
-    /// Shared cell the rail's paint fills with its window bounds.
+    /// Shared cell the strip's paint fills with its window bounds.
     fn bounds_handle(&self) -> Rc<Cell<Option<Bounds<Pixels>>>> {
         self.bounds.clone()
-    }
-
-    fn sync_locations(
-        &mut self,
-        width: f32,
-        fingerprint: u64,
-        row_count: usize,
-        measured: impl IntoIterator<Item = (usize, f32)>,
-    ) {
-        self.locations.sync(width, fingerprint, row_count, measured);
-    }
-
-    fn row_tops(&self) -> (Vec<f32>, f32) {
-        self.locations.row_tops()
     }
 
     /// The hovered turn's card contents, rebuilt only when `key` changes.
@@ -166,24 +155,17 @@ impl RailState {
     }
 
     /// Hover growth of one dash in `0.0..=1.0`, and whether it is still moving.
-    fn hover_progress(&mut self, item_index: usize, now: Instant) -> (f32, bool) {
-        match self.motion.get_mut(&item_index) {
+    fn hover_progress(&mut self, slot: Slot, now: Instant) -> (f32, bool) {
+        match self.motion.get_mut(&slot) {
             Some(value) => (value.sample(now).clamp(0.0, 1.0), value.is_animating()),
-            None => (
-                if self.hovered_item == Some(item_index) {
-                    1.0
-                } else {
-                    0.0
-                },
-                false,
-            ),
+            None => (if self.hovered == Some(slot) { 1.0 } else { 0.0 }, false),
         }
     }
 
     fn prune_motion(&mut self) {
-        let hovered = self.hovered_item;
+        let hovered = self.hovered;
         self.motion
-            .retain(|item, value| value.is_animating() || Some(*item) == hovered);
+            .retain(|slot, value| value.is_animating() || Some(*slot) == hovered);
     }
 
     /// Alt+wheel input in marker steps: one per notch, or one per
@@ -207,212 +189,152 @@ impl RailState {
     }
 }
 
-/// Remembered row heights, in transcript content pixels.
-#[derive(Debug, Default)]
-struct MarkerLocations {
-    width: f32,
-    fingerprint: u64,
-    heights: Vec<Option<f32>>,
-}
-
-impl MarkerLocations {
-    /// Record freshly measured `(row, height)` pairs. A new viewport width, a
-    /// different first row (history paged in above) or fewer rows invalidate
-    /// every remembered height, since rows no longer line up with them.
-    fn sync(
-        &mut self,
-        width: f32,
-        fingerprint: u64,
-        row_count: usize,
-        measured: impl IntoIterator<Item = (usize, f32)>,
-    ) {
-        if (self.width - width).abs() > 0.5
-            || self.fingerprint != fingerprint
-            || row_count < self.heights.len()
-        {
-            self.heights.clear();
-        }
-        self.width = width;
-        self.fingerprint = fingerprint;
-        self.heights.resize(row_count, None);
-        for (row, height) in measured {
-            if let Some(slot) = self.heights.get_mut(row) {
-                *slot = Some(height.max(0.0));
-            }
-        }
-    }
-
-    fn row_tops(&self) -> (Vec<f32>, f32) {
-        row_tops(&self.heights)
-    }
-}
-
-/// Top offset of every row and the total content height. Unknown rows take
-/// the mean of the known ones.
-fn row_tops(heights: &[Option<f32>]) -> (Vec<f32>, f32) {
-    let (sum, known) = heights
-        .iter()
-        .flatten()
-        .fold((0.0, 0usize), |(sum, known), height| {
-            (sum + height, known + 1)
-        });
-    let fallback = if known > 0 {
-        sum / known as f32
-    } else {
-        DEFAULT_ROW_HEIGHT
-    };
-    let mut tops = Vec::with_capacity(heights.len());
-    let mut y = 0.0;
-    for height in heights {
-        tops.push(y);
-        y += height.unwrap_or(fallback);
-    }
-    (tops, y)
-}
-
-/// Map content offsets onto a `track`-tall rail, returning the marker
-/// positions and the end-of-thread position. Content shorter than the track
-/// keeps its own scale, so each dash lines up with its message.
-fn track_positions(offsets: &[f32], total: f32, track: f32) -> (Vec<f32>, f32) {
-    let scale = if total > track && total > 0.0 {
-        track / total
-    } else {
-        1.0
-    };
-    let place = |offset: f32| (offset * scale).clamp(0.0, track);
-    (offsets.iter().map(|&o| place(o)).collect(), place(total))
-}
-
-/// Placed rail markers after collision handling.
+/// The dashes shown on the strip, in strip-local coordinates.
 #[derive(Clone, Debug, PartialEq)]
 struct RailLayout {
-    /// `(turn index, y)` for each visible marker, top to bottom.
-    markers: Vec<(usize, f32)>,
-    /// The end-of-thread dash, absent while later turns overflow.
-    end: Option<f32>,
-    /// Nearest turn hidden above or below the visible window.
+    /// `(slot, center y)` for each shown dash, top to bottom.
+    slots: Vec<(Slot, f32)>,
+    /// Nearest turn hidden above the shown window.
     hidden_above: Option<usize>,
-    hidden_below: Option<usize>,
+    /// Nearest dash hidden below the shown window.
+    hidden_below: Option<Slot>,
+    /// Height of the strip: the stack plus any overflow chevrons.
+    height: f32,
 }
 
 impl RailLayout {
-    /// The y band that hit-tests against markers, excluding overflow controls.
-    fn hover_band(&self, track: f32) -> (f32, f32) {
+    /// The y band that hit-tests against dashes, excluding overflow chevrons.
+    fn hover_band(&self) -> (f32, f32) {
         let top = if self.hidden_above.is_some() {
             OVERFLOW_CONTROL
         } else {
-            f32::NEG_INFINITY
+            0.0
         };
         let bottom = if self.hidden_below.is_some() {
-            track - OVERFLOW_CONTROL
+            self.height - OVERFLOW_CONTROL
         } else {
-            f32::INFINITY
+            self.height
         };
         (top, bottom)
     }
-}
 
-fn fits(count: usize, lo: f32, hi: f32, gap: f32) -> bool {
-    count <= 1 || (count - 1) as f32 * gap <= hi - lo + f32::EPSILON
-}
-
-/// Push ordered points apart to at least `gap`, inside `lo..=hi`, moving each
-/// as little as possible. Requires that they [`fits`].
-fn spread(points: &mut [f32], lo: f32, hi: f32, gap: f32) {
-    let n = points.len();
-    for i in 0..n {
-        let min = if i == 0 { lo } else { points[i - 1] + gap };
-        points[i] = points[i].max(min);
-    }
-    for i in (0..n).rev() {
-        let max = if i + 1 == n { hi } else { points[i + 1] - gap };
-        points[i] = points[i].min(max);
-    }
-}
-
-/// Resolve marker collisions. When every marker (and the end dash) fits with
-/// `gap` spacing they keep their proportional places, nudged apart. Otherwise
-/// a window of markers around `active` fills the space between two overflow
-/// chevrons.
-fn layout_markers(ys: &[f32], end_y: f32, track: f32, gap: f32, active: usize) -> RailLayout {
-    let turns = ys.len();
-    if turns == 0 {
-        return RailLayout {
-            markers: Vec::new(),
-            end: Some(end_y),
-            hidden_above: None,
-            hidden_below: None,
-        };
-    }
-    if fits(turns + 1, 0.0, track, gap) {
-        let mut points = ys.to_vec();
-        points.push(end_y);
-        spread(&mut points, 0.0, track, gap);
-        let end = points.pop();
-        return RailLayout {
-            markers: points.into_iter().enumerate().collect(),
-            end,
-            hidden_above: None,
-            hidden_below: None,
-        };
-    }
-    let lo = OVERFLOW_CONTROL;
-    let hi = (track - OVERFLOW_CONTROL).max(lo);
-    let capacity = (((hi - lo) / gap).floor() as usize + 1).clamp(1, turns);
-    let start = active
-        .min(turns - 1)
-        .saturating_sub(capacity / 2)
-        .min(turns - capacity);
-    let end = start + capacity;
-    let window = &ys[start..end];
-    let (first, last) = (window[0], window[capacity - 1]);
-    let mut placed: Vec<f32> = if last - first > f32::EPSILON {
-        window
+    fn y_of(&self, slot: Slot) -> Option<f32> {
+        self.slots
             .iter()
-            .map(|y| lo + (y - first) / (last - first) * (hi - lo))
-            .collect()
-    } else if capacity == 1 {
-        vec![(lo + hi) / 2.0]
-    } else {
-        (0..capacity)
-            .map(|i| lo + i as f32 * (hi - lo) / (capacity - 1) as f32)
-            .collect()
-    };
-    spread(&mut placed, lo, hi, gap);
-    RailLayout {
-        markers: (start..end).zip(placed).collect(),
-        end: None,
-        hidden_above: start.checked_sub(1),
-        hidden_below: (end < turns).then_some(end),
+            .find(|&&(shown, _)| shown == slot)
+            .map(|&(_, y)| y)
     }
 }
 
-/// Whether a rail-local `y` lies on the rail, with a little slack at the ends
-/// so the first and last dashes stay easy to reach.
-fn rail_contains(track: f32, y: f32) -> bool {
-    (-TRACK_INSET..=track + TRACK_INSET).contains(&y)
+/// Stack `turns` dashes plus the end dash at a fixed pitch. When they would
+/// be taller than `max_height`, show a window around `active` between
+/// overflow chevrons instead.
+fn layout_stack(turns: usize, active: usize, max_height: f32) -> RailLayout {
+    let entries = turns + 1;
+    let slot = |index: usize| {
+        if index < turns {
+            Slot::Turn(index)
+        } else {
+            Slot::End
+        }
+    };
+    let capacity = if entries as f32 * DASH_PITCH <= max_height {
+        entries
+    } else {
+        let room = (max_height - 2.0 * OVERFLOW_CONTROL) / DASH_PITCH;
+        (room.floor().max(1.0) as usize).min(entries)
+    };
+    let start = active
+        .min(turns.saturating_sub(1))
+        .saturating_sub(capacity / 2)
+        .min(entries - capacity);
+    let end = start + capacity;
+    let hidden_above = start.checked_sub(1);
+    let hidden_below = (end < entries).then(|| slot(end));
+    let top = if hidden_above.is_some() {
+        OVERFLOW_CONTROL
+    } else {
+        0.0
+    };
+    let bottom = if hidden_below.is_some() {
+        OVERFLOW_CONTROL
+    } else {
+        0.0
+    };
+    RailLayout {
+        slots: (start..end)
+            .map(|index| {
+                let y = top + ((index - start) as f32 + 0.5) * DASH_PITCH;
+                (slot(index), y)
+            })
+            .collect(),
+        hidden_above,
+        hidden_below,
+        height: top + capacity as f32 * DASH_PITCH + bottom,
+    }
 }
 
-/// The turn whose marker is closest to `y`, anywhere along the rail.
-fn nearest_marker(markers: &[(usize, f32)], y: f32) -> Option<usize> {
-    markers
+/// Top of a `height`-tall strip centered in an `available`-tall viewport.
+fn stack_top(available: f32, height: f32) -> f32 {
+    ((available - height) / 2.0).max(0.0)
+}
+
+/// The dash closest to `y`.
+fn nearest_slot(slots: &[(Slot, f32)], y: f32) -> Option<Slot> {
+    slots
         .iter()
         .min_by(|a, b| (a.1 - y).abs().total_cmp(&(b.1 - y).abs()))
-        .map(|&(turn, _)| turn)
+        .map(|&(slot, _)| slot)
 }
 
-/// The marker under a window-space pointer, if the pointer is on the rail.
-fn marker_at(
+/// The dash under a window-space pointer, if the pointer is on the stack.
+fn slot_at(
     bounds: Option<Bounds<Pixels>>,
     position: gpui::Point<Pixels>,
     layout: &RailLayout,
-    track: f32,
-) -> Option<usize> {
+) -> Option<Slot> {
     let y = f32::from(position.y - bounds?.top());
-    let (top, bottom) = layout.hover_band(track);
-    (rail_contains(track, y) && (top..=bottom).contains(&y))
-        .then(|| nearest_marker(&layout.markers, y))
+    let (top, bottom) = layout.hover_band();
+    (top..=bottom)
+        .contains(&y)
+        .then(|| nearest_slot(&layout.slots, y))
         .flatten()
+}
+
+/// How a dash looks at rest: its ink, opacity and width. Hover eases each
+/// toward full opacity and [`DASH_HOVER_WIDTH`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct DashLook {
+    ink: Ink,
+    alpha: f32,
+    width: f32,
+}
+
+impl DashLook {
+    fn of(slot: Slot, active: bool, bookmarked: bool) -> Self {
+        match slot {
+            Slot::End => Self {
+                ink: Ink::Accent,
+                alpha: 0.9,
+                width: DASH_IDLE_WIDTH,
+            },
+            Slot::Turn(_) => Self {
+                ink: if bookmarked { Ink::Accent } else { Ink::Text },
+                alpha: if bookmarked {
+                    0.85
+                } else if active {
+                    0.75
+                } else {
+                    0.3
+                },
+                width: if active {
+                    DASH_ACTIVE_WIDTH
+                } else {
+                    DASH_IDLE_WIDTH
+                },
+            },
+        }
+    }
 }
 
 /// A user turn anchored on the rail.
@@ -440,26 +362,6 @@ pub(super) fn turn_anchors(rows: &[TranscriptRenderRow], items: &[Item]) -> Vec<
             _ => None,
         })
         .collect()
-}
-
-/// Identity of the first transcript row, which changes when older history is
-/// paged in above everything the rail has measured.
-fn rows_fingerprint(rows: &[TranscriptRenderRow], items: &[Item]) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    let first = rows.first().and_then(|row| match &row.source {
-        TranscriptRowSource::Settled(index) => items.get(*index),
-        TranscriptRowSource::Owned(item) => Some(item.as_ref()),
-        TranscriptRowSource::Group(group) => items.get(group.header()),
-    });
-    if let Some(item) = first {
-        std::mem::discriminant(item).hash(&mut hasher);
-        let text = match item {
-            Item::User(prompt) => prompt.as_str(),
-            _ => item.assistant_text().unwrap_or_default(),
-        };
-        text.chars().take(64).for_each(|ch| ch.hash(&mut hasher));
-    }
-    hasher.finish()
 }
 
 /// Everything the hover card says about one turn.
@@ -724,6 +626,19 @@ fn step_hint_key() -> &'static str {
     }
 }
 
+/// The chat panel's real jump-to-latest binding (`shift-space`, see
+/// `panel_shortcuts.rs`); ⌘↓ is taken by pane focus.
+fn jump_to_end_key() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "⇧Space"
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "Shift+Space"
+    }
+}
+
 impl Panel {
     pub(super) fn scroll_to_user_turn(&mut self, row_index: usize, cx: &mut Context<Self>) {
         if row_index >= self.transcript_list.item_count() {
@@ -747,33 +662,6 @@ impl Panel {
         }
     }
 
-    /// Remember the heights of rows the list has measured from its scroll
-    /// top downwards. Rows above the top keep the heights last seen.
-    fn sync_marker_locations(&mut self, rows: &[TranscriptRenderRow]) {
-        let list = &self.transcript_list;
-        let viewport = list.viewport_bounds();
-        let count = list.item_count();
-        let top = list.logical_scroll_top().item_ix;
-        let limit = viewport.bottom() + viewport.size.height;
-        let mut measured = Vec::new();
-        for row in top..count.min(top.saturating_add(MEASURE_LOOKAHEAD)) {
-            let Some(bounds) = list.bounds_for_item(row) else {
-                break;
-            };
-            measured.push((row, f32::from(bounds.size.height)));
-            if bounds.top() > limit {
-                break;
-            }
-        }
-        let fingerprint = rows_fingerprint(rows, &self.items);
-        self.user_message_rail.sync_locations(
-            f32::from(viewport.size.width),
-            fingerprint,
-            count,
-            measured,
-        );
-    }
-
     fn rail_preview(&mut self, turns: &[RailTurn], turn: usize) -> Rc<TurnPreview> {
         let item_index = turns[turn].item_index;
         let next_item = turns
@@ -791,6 +679,14 @@ impl Panel {
         })
     }
 
+    /// Scroll to a turn's row, or to the end of the thread for `None`.
+    fn jump_to_rail_row(&mut self, row_index: Option<usize>, cx: &mut Context<Self>) {
+        match row_index {
+            Some(row_index) => self.scroll_to_user_turn(row_index, cx),
+            None => self.jump_to_latest(cx),
+        }
+    }
+
     pub(super) fn render_user_message_rail(
         &mut self,
         rows: &[TranscriptRenderRow],
@@ -802,76 +698,85 @@ impl Panel {
         let duration = self.rail_motion_duration(cx);
         let turns = turn_anchors(rows, &self.items);
         let viewport = self.transcript_list.viewport_bounds();
-        let track = f32::from(viewport.size.height) - bottom_inset - TRACK_INSET * 2.0;
-        if turns.is_empty() || track < MIN_TRACK {
+        let available = f32::from(viewport.size.height) - bottom_inset;
+        if turns.is_empty() || available < MIN_VIEWPORT {
             self.user_message_rail
                 .set_hovered(None, now, Duration::ZERO);
             self.user_message_rail.prune_motion();
             return None;
         }
 
-        self.sync_marker_locations(rows);
-        let (tops, total) = self.user_message_rail.row_tops();
-        let offsets: Vec<f32> = turns
-            .iter()
-            .map(|turn| tops.get(turn.row_index).copied().unwrap_or(total))
-            .collect();
-        let (ys, end_y) = track_positions(&offsets, total, track);
         let scroll_top = self.transcript_list.logical_scroll_top();
         let active =
             active_turn_index(&turns, scroll_top.item_ix, self.stick_to_bottom).unwrap_or(0);
         let at_active_start = !self.stick_to_bottom
             && scroll_top.item_ix == turns[active].row_index
             && scroll_top.offset_in_item <= px(0.5);
-        let layout = Rc::new(layout_markers(&ys, end_y, track, MIN_MARKER_GAP, active));
+        let layout = Rc::new(layout_stack(
+            turns.len(),
+            active,
+            available * MAX_STACK_FRACTION,
+        ));
+        let strip_top = stack_top(available, layout.height);
 
-        let hovered = self.user_message_rail.hovered().and_then(|item| {
-            layout
-                .markers
-                .iter()
-                .copied()
-                .find(|&(turn, _)| turns[turn].item_index == item)
-        });
+        let hovered = self
+            .user_message_rail
+            .hovered()
+            .and_then(|slot| layout.y_of(slot).map(|y| (slot, y)));
         if hovered.is_none() {
             self.user_message_rail.set_hovered(None, now, duration);
         }
 
         let turns = Rc::new(turns);
         let mut animating = false;
-        let mut dashes = Vec::with_capacity(layout.markers.len());
-        for &(turn, y) in &layout.markers {
-            let item_index = turns[turn].item_index;
-            let (progress, moving) = self.user_message_rail.hover_progress(item_index, now);
+        let mut dashes = Vec::with_capacity(layout.slots.len());
+        for &(slot, y) in &layout.slots {
+            let bookmarked = match slot {
+                Slot::Turn(turn) => self.user_message_rail.is_bookmarked(turns[turn].item_index),
+                Slot::End => false,
+            };
+            let (progress, moving) = self.user_message_rail.hover_progress(slot, now);
             animating |= moving;
-            dashes.push(render_message_dash(
-                turn,
-                y,
-                progress,
-                turn == active,
-                self.user_message_rail.is_bookmarked(item_index),
-            ));
+            let look = DashLook::of(slot, slot == Slot::Turn(active), bookmarked);
+            dashes.push(render_dash(slot, y, progress, look));
         }
         self.user_message_rail.prune_motion();
         if animating {
             window.request_animation_frame();
         }
 
-        let card = hovered.map(|(turn, y)| {
-            let item_index = turns[turn].item_index;
-            let preview = self.rail_preview(&turns, turn);
-            let bookmarked = self.user_message_rail.is_bookmarked(item_index);
+        let card = hovered.map(|(slot, y)| {
+            let card = match slot {
+                Slot::Turn(turn) => {
+                    let preview = self.rail_preview(&turns, turn);
+                    let bookmarked = self.user_message_rail.is_bookmarked(turns[turn].item_index);
+                    self.render_rail_card(&preview, bookmarked, cx)
+                }
+                Slot::End => render_end_tooltip(),
+            };
             RailCard {
-                card: self.render_rail_card(&preview, bookmarked, cx),
+                card,
                 anchor_y: y,
+                viewport: CardViewport {
+                    top: -strip_top,
+                    bottom: available - strip_top,
+                    left: STRIP_WIDTH + STRIP_RIGHT - f32::from(viewport.size.width),
+                },
             }
         });
 
+        let row_of = {
+            let turns = turns.clone();
+            move |slot: Slot| match slot {
+                Slot::Turn(turn) => Some(turns[turn].row_index),
+                Slot::End => None,
+            }
+        };
         let bounds_cell = self.user_message_rail.bounds_handle();
         let move_bounds = bounds_cell.clone();
         let click_bounds = bounds_cell.clone();
         let move_layout = layout.clone();
         let click_layout = layout.clone();
-        let move_turns = turns.clone();
         let click_turns = turns.clone();
         let wheel_turns = turns.clone();
 
@@ -879,10 +784,10 @@ impl Panel {
             .id("user-message-rail")
             .debug_selector(|| "user-message-rail".into())
             .absolute()
-            .top(px(TRACK_INSET))
-            .right(px(RAIL_RIGHT))
-            .w(px(RAIL_WIDTH))
-            .h(px(track))
+            .top(px(strip_top))
+            .right(px(STRIP_RIGHT))
+            .w(px(STRIP_WIDTH))
+            .h(px(layout.height))
             .cursor_pointer()
             .occlude()
             .child(
@@ -894,22 +799,20 @@ impl Panel {
                 .size_full(),
             )
             .children(dashes)
-            .children(layout.end.map(render_end_dash))
             .children(
-                layout
-                    .hidden_above
-                    .map(|turn| self.render_overflow_control(true, turns[turn].row_index, cx)),
+                layout.hidden_above.map(|turn| {
+                    self.render_overflow_control(true, Some(turns[turn].row_index), cx)
+                }),
             )
             .children(
                 layout
                     .hidden_below
-                    .map(|turn| self.render_overflow_control(false, turns[turn].row_index, cx)),
+                    .map(|slot| self.render_overflow_control(false, row_of(slot), cx)),
             )
-            // The rail sits below transcript overlays; the card floats above them.
+            // The strip sits below transcript overlays; the card floats above them.
             .children(card.map(|card| gpui::deferred(card).with_priority(1)))
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                let target = marker_at(move_bounds.get(), event.position, &move_layout, track)
-                    .map(|turn| move_turns[turn].item_index);
+                let target = slot_at(move_bounds.get(), event.position, &move_layout);
                 let duration = this.rail_motion_duration(cx);
                 if this
                     .user_message_rail
@@ -928,20 +831,20 @@ impl Panel {
                 }
             }))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                let Some(turn) =
-                    marker_at(click_bounds.get(), event.position(), &click_layout, track)
+                let Some(slot) = slot_at(click_bounds.get(), event.position(), &click_layout)
                 else {
                     return;
                 };
-                let RailTurn {
-                    row_index,
-                    item_index,
-                } = click_turns[turn];
-                if is_bookmark_modifier(event.modifiers()) {
-                    this.user_message_rail.toggle_bookmark(item_index);
-                    cx.notify();
-                } else {
-                    this.scroll_to_user_turn(row_index, cx);
+                match slot {
+                    Slot::Turn(turn) if is_bookmark_modifier(event.modifiers()) => {
+                        this.user_message_rail
+                            .toggle_bookmark(click_turns[turn].item_index);
+                        cx.notify();
+                    }
+                    Slot::Turn(turn) => {
+                        this.scroll_to_user_turn(click_turns[turn].row_index, cx);
+                    }
+                    Slot::End => this.jump_to_latest(cx),
                 }
                 cx.stop_propagation();
             }))
@@ -963,7 +866,7 @@ impl Panel {
                         cx.stop_propagation();
                         return;
                     }
-                    // The rail occludes the transcript's own wheel capture, so
+                    // The strip occludes the transcript's own wheel capture, so
                     // ordinary scrolling over it is forwarded to the transcript.
                     if this.transcript_list.is_scrollbar_dragging() || this.diff_review.is_some() {
                         return;
@@ -979,12 +882,12 @@ impl Panel {
         Some(rail.into_any_element())
     }
 
-    /// A chevron at one end of an overflowing rail that jumps to the nearest
-    /// hidden turn beyond it.
+    /// A chevron at one end of an overflowing stack that jumps to the nearest
+    /// hidden dash beyond it: a turn's row, or the end of the thread for `None`.
     fn render_overflow_control(
         &self,
         above: bool,
-        row_index: usize,
+        row_index: Option<usize>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::global();
@@ -1012,7 +915,7 @@ impl Panel {
             .hover(|el| el.text_color(theme.TEXT))
             .child(if above { "▲" } else { "▼" })
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.scroll_to_user_turn(row_index, cx);
+                this.jump_to_rail_row(row_index, cx);
                 cx.stop_propagation();
             }))
             .into_any_element()
@@ -1034,6 +937,7 @@ impl Panel {
 
         let mut card = Popover::new()
             .w(px(CARD_WIDTH))
+            .overflow_hidden()
             .px(px(12.0))
             .py(px(10.0))
             .gap(px(8.0))
@@ -1041,6 +945,7 @@ impl Panel {
                 div()
                     .debug_selector(|| "user-message-rail-card-prompt".into())
                     .w_full()
+                    .min_w_0()
                     .text_size(TextSize::Small.px())
                     .line_height(px(16.0))
                     .font_weight(FontWeight::MEDIUM)
@@ -1055,6 +960,7 @@ impl Panel {
                 div()
                     .debug_selector(|| "user-message-rail-card-summary".into())
                     .w_full()
+                    .min_w_0()
                     .mt(px(-4.0))
                     .text_size(TextSize::Small.px())
                     .line_height(px(16.0))
@@ -1069,6 +975,9 @@ impl Panel {
             card = card.child(
                 div()
                     .debug_selector(|| "user-message-rail-card-stats".into())
+                    .w_full()
+                    .min_w_0()
+                    .overflow_hidden()
                     .flex()
                     .items_center()
                     .gap(px(6.0))
@@ -1078,22 +987,27 @@ impl Panel {
                     .children(preview.diff.map(|(added, removed)| {
                         div()
                             .flex()
+                            .flex_none()
                             .gap(px(4.0))
                             .font_family(theme.mono_family())
                             .child(div().text_color(theme.OK).child(format!("+{added}")))
                             .child(div().text_color(theme.ERROR).child(format!("−{removed}")))
                     }))
                     .when(preview.diff.is_some() && preview.tool_calls > 0, |el| {
-                        el.child(div().text_color(theme.TEXT_FAINT).child("·"))
+                        el.child(div().flex_none().text_color(theme.TEXT_FAINT).child("·"))
                     })
                     .when(preview.tool_calls > 0, |el| {
-                        el.child(div().text_color(theme.TEXT_FAINT).child(
-                            if preview.tool_calls == 1 {
-                                "1 tool call".to_owned()
-                            } else {
-                                format!("{} tool calls", preview.tool_calls)
-                            },
-                        ))
+                        el.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(theme.TEXT_FAINT)
+                                .child(if preview.tool_calls == 1 {
+                                    "1 tool call".to_owned()
+                                } else {
+                                    format!("{} tool calls", preview.tool_calls)
+                                }),
+                        )
                     }),
             );
         }
@@ -1101,6 +1015,8 @@ impl Panel {
         let meta = div()
             .debug_selector(|| "user-message-rail-card-meta".into())
             .w_full()
+            .min_w_0()
+            .overflow_hidden()
             .flex()
             .items_center()
             .gap(px(6.0))
@@ -1113,6 +1029,7 @@ impl Panel {
                     .flex()
                     .flex_1()
                     .min_w_0()
+                    .overflow_hidden()
                     .items_center()
                     .gap(px(5.0))
                     .children(account_icon.map(|icon| {
@@ -1122,46 +1039,58 @@ impl Panel {
                             .child(icon)
                     }))
                     .when(model.is_some(), |el| {
-                        el.child(crate::provider_mark::render(
+                        el.child(div().flex_none().child(crate::provider_mark::render(
                             self.provider.as_deref(),
                             model,
                             12.0,
                             theme.TEXT_DIM,
-                        ))
+                        )))
                     })
                     .child(div().min_w_0().truncate().child(model_label))
-                    .children(effort.and_then(|effort| crate::effort_icon::icon(&effort, 12.0))),
+                    .children(
+                        effort
+                            .and_then(|effort| crate::effort_icon::icon(&effort, 12.0))
+                            .map(|icon| div().flex_none().child(icon)),
+                    ),
             )
             .children(time.map(|time| div().flex_none().text_color(theme.TEXT_FAINT).child(time)));
 
-        let hint = |keys: &'static str, label: &'static str| {
+        // One hint per row, so the pair never runs past the card's edge.
+        let hint = |selector: &'static str, keys: &'static str, label: &'static str| {
             div()
+                .debug_selector(move || selector.into())
+                .w_full()
+                .min_w_0()
                 .flex()
-                .flex_none()
                 .items_center()
-                .gap(px(4.0))
+                .gap(px(6.0))
                 .child(KeybindingBadge::new(keys))
-                .child(label)
+                .child(div().min_w_0().truncate().child(label))
         };
         let hints = div()
             .debug_selector(|| "user-message-rail-card-hints".into())
             .w_full()
+            .min_w_0()
             .flex()
-            .items_center()
-            .gap(px(12.0))
-            .text_size(TextSize::XSmall.px())
-            .line_height(px(14.0))
+            .flex_col()
+            .gap(px(4.0))
+            .text_size(px(HINT_TEXT_SIZE))
+            .line_height(px(16.0))
             .text_color(theme.TEXT_FAINT)
-            .whitespace_nowrap()
             .child(hint(
+                "user-message-rail-card-hint-bookmark",
                 bookmark_hint_key(),
                 if bookmarked {
-                    "click to remove"
+                    "click to remove bookmark"
                 } else {
                     "click to bookmark"
                 },
             ))
-            .child(hint(step_hint_key(), "scroll by markers"));
+            .child(hint(
+                "user-message-rail-card-hint-step",
+                step_hint_key(),
+                "scroll by markers",
+            ));
 
         div()
             .debug_selector(|| "user-message-rail-card".into())
@@ -1175,60 +1104,61 @@ impl Panel {
     }
 }
 
-/// One user turn's dash. Hover `progress` grows it leftwards and brightens it.
-fn render_message_dash(
-    turn: usize,
-    y: f32,
-    progress: f32,
-    active: bool,
-    bookmarked: bool,
-) -> AnyElement {
+/// One dash. Hover `progress` grows it leftwards and brightens it.
+fn render_dash(slot: Slot, y: f32, progress: f32, look: DashLook) -> AnyElement {
+    div()
+        .debug_selector(move || match slot {
+            Slot::Turn(turn) => format!("user-message-rail-marker-{turn}"),
+            Slot::End => "user-message-rail-end".into(),
+        })
+        .absolute()
+        .right(px(DASH_RIGHT))
+        .top(px(y - DASH_HEIGHT / 2.0))
+        .w(px(look.width + (DASH_HOVER_WIDTH - look.width) * progress))
+        .h(px(DASH_HEIGHT))
+        .rounded(px(DASH_HEIGHT / 2.0))
+        .bg(Theme::global().wash(look.ink, look.alpha + (1.0 - look.alpha) * progress))
+        .into_any_element()
+}
+
+/// The end dash's single-row tooltip.
+fn render_end_tooltip() -> AnyElement {
     let theme = Theme::global();
-    let base_width = if active {
-        DASH_ACTIVE_WIDTH
-    } else {
-        DASH_IDLE_WIDTH
-    };
-    let base_alpha = if bookmarked {
-        0.8
-    } else if active {
-        0.7
-    } else {
-        0.3
-    };
-    let ink = if bookmarked { Ink::Accent } else { Ink::Text };
     div()
-        .debug_selector(move || format!("user-message-rail-marker-{turn}"))
-        .absolute()
-        .right(px(DASH_RIGHT))
-        .top(px(y - DASH_HEIGHT / 2.0))
-        .w(px(base_width + (DASH_HOVER_WIDTH - base_width) * progress))
-        .h(px(DASH_HEIGHT))
-        .rounded(px(DASH_HEIGHT / 2.0))
-        .bg(theme.wash(ink, base_alpha + (1.0 - base_alpha) * progress))
+        .debug_selector(|| "user-message-rail-end-tooltip".into())
+        .child(
+            Popover::new().px(px(8.0)).py(px(4.0)).child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .whitespace_nowrap()
+                    .text_size(TextSize::Small.px())
+                    .line_height(px(16.0))
+                    .text_color(theme.TEXT)
+                    .child("Jump to End")
+                    .child(KeybindingBadge::new(jump_to_end_key())),
+            ),
+        )
         .into_any_element()
 }
 
-/// The faint short dash that marks the end of the thread.
-fn render_end_dash(y: f32) -> AnyElement {
-    div()
-        .debug_selector(|| "user-message-rail-end".into())
-        .absolute()
-        .right(px(DASH_RIGHT))
-        .top(px(y - DASH_HEIGHT / 2.0))
-        .w(px(END_DASH_WIDTH))
-        .h(px(DASH_HEIGHT))
-        .rounded(px(DASH_HEIGHT / 2.0))
-        .bg(Theme::global().wash(Ink::Text, 0.18))
-        .into_any_element()
+/// Edges of the transcript viewport relative to the strip's origin, which a
+/// card must stay inside.
+#[derive(Clone, Copy, Debug)]
+struct CardViewport {
+    top: f32,
+    bottom: f32,
+    left: f32,
 }
 
-/// Places the hover card left of the rail, centered on its dash and clamped
-/// inside the rail's height, which is the visible transcript. The card is laid
-/// out at prepaint, so clamping uses its real height.
+/// Places a card left of the strip, centered on its dash and clamped inside
+/// the transcript viewport. The card is laid out at prepaint, so clamping
+/// uses its real size.
 struct RailCard {
     card: AnyElement,
     anchor_y: f32,
+    viewport: CardViewport,
 }
 
 impl IntoElement for RailCard {
@@ -1280,14 +1210,16 @@ impl gpui::Element for RailCard {
             window,
             cx,
         );
+        let (origin_x, origin_y) = (f32::from(bounds.left()), f32::from(bounds.top()));
         let top = card_top(
-            f32::from(bounds.top()),
-            f32::from(bounds.size.height),
-            self.anchor_y,
+            origin_y + self.anchor_y,
             f32::from(card.height),
+            origin_y + self.viewport.top + CARD_MARGIN,
+            origin_y + self.viewport.bottom - CARD_MARGIN,
         );
-        let left = bounds.left() - px(CARD_GAP) - card.width;
-        self.card.prepaint_at(point(left, px(top)), window, cx);
+        let left = (origin_x - CARD_GAP - f32::from(card.width))
+            .max(origin_x + self.viewport.left + CARD_MARGIN);
+        self.card.prepaint_at(point(px(left), px(top)), window, cx);
     }
 
     fn paint(
@@ -1304,12 +1236,10 @@ impl gpui::Element for RailCard {
     }
 }
 
-/// Window-space top of a `height`-tall card centered on `anchor_y` within a
-/// rail starting at `rail_top`, kept inside the rail when it fits.
-fn card_top(rail_top: f32, rail_height: f32, anchor_y: f32, height: f32) -> f32 {
-    let centered = rail_top + anchor_y - height / 2.0;
-    let max = rail_top + (rail_height - height).max(0.0);
-    centered.clamp(rail_top, max)
+/// Top of a `height`-tall card centered on `anchor`, kept inside `lo..hi`
+/// when it fits and pinned to `lo` when it does not. All in window space.
+fn card_top(anchor: f32, height: f32, lo: f32, hi: f32) -> f32 {
+    (anchor - height / 2.0).clamp(lo, (hi - height).max(lo))
 }
 
 #[cfg(test)]
@@ -1329,22 +1259,24 @@ mod tests {
             .collect()
     }
 
-    fn assert_close(actual: &[f32], expected: &[f32]) {
-        assert_eq!(actual.len(), expected.len(), "{actual:?} vs {expected:?}");
-        for (a, e) in actual.iter().zip(expected) {
-            assert!((a - e).abs() < 0.01, "{actual:?} vs {expected:?}");
-        }
+    fn leak(selector: String) -> &'static str {
+        Box::leak(selector.into_boxed_str())
     }
 
     fn marker_bounds(vcx: &mut gpui::VisualTestContext, turn: usize) -> Bounds<Pixels> {
-        let selector: &'static str =
-            Box::leak(format!("user-message-rail-marker-{turn}").into_boxed_str());
-        vcx.debug_bounds(selector)
+        vcx.debug_bounds(leak(format!("user-message-rail-marker-{turn}")))
             .unwrap_or_else(|| panic!("marker {turn}"))
     }
 
-    #[gpui::test]
-    fn rail_places_markers_by_offset_and_previews_the_hovered_turn(cx: &mut gpui::TestAppContext) {
+    /// A panel in a `width`x`height` window holding `turns` user turns, each
+    /// followed by `replies` assistant rows.
+    fn rail_panel(
+        cx: &mut gpui::TestAppContext,
+        width: f32,
+        height: f32,
+        turns: usize,
+        replies: usize,
+    ) -> (gpui::Entity<Panel>, &mut gpui::VisualTestContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| {
             Panel::new(
                 "user-message-rail".into(),
@@ -1355,13 +1287,17 @@ mod tests {
             )
         });
         let handle = vcx.update(|window, _| window.window_handle());
-        vcx.simulate_window_resize(handle, size(px(700.), px(520.)));
+        vcx.simulate_window_resize(handle, size(px(width), px(height)));
         panel.update(vcx, |panel, cx| {
-            for turn in 0..3 {
-                panel
-                    .items
-                    .push(Item::User(format!("Prompt {turn}").into()));
-                for line in 0..40 {
+            for turn in 0..turns {
+                panel.items.push(Item::User(
+                    format!(
+                        "Prompt {turn}: {}",
+                        "a long prompt that wraps past the card width ".repeat(8)
+                    )
+                    .into(),
+                ));
+                for line in 0..replies {
                     panel
                         .items
                         .push(Item::Assistant(format!("Turn {turn} response {line}")));
@@ -1370,73 +1306,315 @@ mod tests {
             cx.notify();
         });
         vcx.run_until_parked();
+        (panel, vcx)
+    }
+
+    fn assert_inside(inner: Bounds<Pixels>, outer: Bounds<Pixels>, what: &str) {
+        let slack = px(0.5);
+        assert!(
+            inner.left() >= outer.left() - slack
+                && inner.right() <= outer.right() + slack
+                && inner.top() >= outer.top() - slack
+                && inner.bottom() <= outer.bottom() + slack,
+            "{what}: {inner:?} not inside {outer:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn rail_stacks_evenly_spaced_dashes_and_previews_the_hovered_turn(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (panel, vcx) = rail_panel(cx, 700., 520., 3, 40);
 
         let rail = vcx.debug_bounds("user-message-rail").expect("rail");
-        let ys: Vec<f32> = (0..3)
-            .map(|turn| f32::from(marker_bounds(vcx, turn).center().y - rail.top()))
-            .collect();
-        let track = f32::from(rail.size.height);
-        // Equal turns sit about a third of the rail apart, not in a stack.
-        assert!(ys[0] < 4.0, "{ys:?}");
-        assert!(
-            (ys[1] - track / 3.0).abs() < track * 0.1,
-            "{ys:?} / {track}"
-        );
-        assert!(
-            (ys[2] - track * 2.0 / 3.0).abs() < track * 0.1,
-            "{ys:?} / {track}"
-        );
+        let dashes: Vec<Bounds<Pixels>> = (0..3).map(|turn| marker_bounds(vcx, turn)).collect();
         let end = vcx.debug_bounds("user-message-rail-end").expect("end dash");
-        assert!((f32::from(end.center().y - rail.bottom())).abs() < 2.0);
-        // The rail sits just inside the scrollbar, clear of the painted thumb.
+        let centers: Vec<f32> = dashes
+            .iter()
+            .chain([&end])
+            .map(|dash| f32::from(dash.center().y))
+            .collect();
+        // A compact stack at a constant pitch, not spread over the viewport.
+        for pair in centers.windows(2) {
+            assert!((pair[1] - pair[0] - DASH_PITCH).abs() < 0.01, "{centers:?}");
+        }
+        assert!((f32::from(rail.size.height) - 4.0 * DASH_PITCH).abs() < 0.01);
+        // Right-aligned 12px inside the transcript edge, beside the scrollbar.
         let thumb = vcx.debug_bounds("transcript-scrollbar").expect("scrollbar");
         assert!(rail.right() <= thumb.left(), "{rail:?} {thumb:?}");
+        for dash in dashes.iter().chain([&end]) {
+            assert!((f32::from(rail.right() - dash.right()) - DASH_RIGHT).abs() < 0.01);
+            assert!((f32::from(dash.size.height) - DASH_HEIGHT).abs() < 0.01);
+        }
+        // Exactly one dash, the turn in view, is the longer active one.
+        let widths: Vec<f32> = dashes.iter().map(|d| f32::from(d.size.width)).collect();
+        assert_eq!(
+            widths
+                .iter()
+                .filter(|&&w| (w - DASH_ACTIVE_WIDTH).abs() < 0.01)
+                .count(),
+            1,
+            "{widths:?}"
+        );
+        assert!(
+            widths
+                .iter()
+                .all(|&w| w == DASH_IDLE_WIDTH || w == DASH_ACTIVE_WIDTH)
+        );
+        assert!((f32::from(end.size.width) - DASH_IDLE_WIDTH).abs() < 0.01);
+        // Vertically centered in the visible transcript.
+        let viewport = panel.read_with(vcx, |panel, _| panel.transcript_list.viewport_bounds());
+        assert!(rail.top() > viewport.top() + viewport.size.height * 0.15);
+        assert!(rail.bottom() < viewport.bottom());
 
         // Hovering between dashes picks the nearest one and shows its card to
         // the left, inside the visible transcript.
         let x = rail.center().x;
         vcx.simulate_mouse_move(
-            point(x, rail.top() + px(ys[1] + 12.0)),
+            point(x, dashes[1].center().y + px(3.0)),
             None,
             Modifiers::none(),
         );
         vcx.run_until_parked();
-        let rows = panel.read_with(vcx, |panel, _| panel.transcript_render_rows());
-        let turns = panel.read_with(vcx, |panel, _| turn_anchors(&rows, &panel.items));
         panel.read_with(vcx, |panel, _| {
-            assert_eq!(panel.user_message_rail.hovered(), Some(turns[1].item_index))
+            assert_eq!(panel.user_message_rail.hovered(), Some(Slot::Turn(1)))
         });
         let card = vcx.debug_bounds("user-message-rail-card").expect("card");
         assert!(card.right() <= rail.left(), "{card:?} {rail:?}");
-        assert!(card.top() >= rail.top() - px(0.5), "{card:?} {rail:?}");
         assert!(
-            card.bottom() <= rail.bottom() + px(0.5),
-            "{card:?} {rail:?}"
+            (f32::from(card.size.width) - CARD_WIDTH).abs() < 0.5,
+            "{card:?}"
         );
-        assert!(vcx.debug_bounds("user-message-rail-card-hints").is_some());
+        assert_inside(card, viewport, "card in viewport");
+        // Every row, the two hint rows included, truncates inside the card's
+        // padding, and the hints stack instead of sharing one line.
+        let content = Bounds::new(
+            point(card.left() + px(12.0), card.top()),
+            size(card.size.width - px(24.0), card.size.height),
+        );
+        for selector in [
+            "user-message-rail-card-prompt",
+            "user-message-rail-card-meta",
+            "user-message-rail-card-hints",
+            "user-message-rail-card-hint-bookmark",
+            "user-message-rail-card-hint-step",
+        ] {
+            let row = vcx
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("{selector}"));
+            assert_inside(row, content, selector);
+        }
+        let bookmark = vcx
+            .debug_bounds("user-message-rail-card-hint-bookmark")
+            .unwrap();
+        let step = vcx
+            .debug_bounds("user-message-rail-card-hint-step")
+            .unwrap();
+        assert!(step.top() >= bookmark.bottom(), "{bookmark:?} {step:?}");
+
+        // The end dash offers a one-row "Jump to End" tooltip centered on it.
+        vcx.simulate_mouse_move(point(x, end.center().y), None, Modifiers::none());
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| {
+            assert_eq!(panel.user_message_rail.hovered(), Some(Slot::End))
+        });
+        assert!(vcx.debug_bounds("user-message-rail-card").is_none());
+        let tip = vcx
+            .debug_bounds("user-message-rail-end-tooltip")
+            .expect("end tooltip");
+        assert!(tip.right() <= rail.left(), "{tip:?} {rail:?}");
+        assert!(f32::from(tip.size.height) < 32.0, "{tip:?}");
+        assert!(f32::from((tip.center().y - end.center().y).abs()) < 1.0);
 
         // Click jumps to the turn; the bookmark modifier marks it instead.
-        vcx.simulate_click(point(x, rail.top() + px(ys[2])), Modifiers::none());
+        let rows = panel.read_with(vcx, |panel, _| panel.transcript_render_rows());
+        let turns = panel.read_with(vcx, |panel, _| turn_anchors(&rows, &panel.items));
+        vcx.simulate_click(point(x, dashes[0].center().y), Modifiers::none());
         vcx.run_until_parked();
         panel.read_with(vcx, |panel, _| {
             assert!(!panel.stick_to_bottom);
             assert_eq!(
                 panel.transcript_list.logical_scroll_top().item_ix,
-                turns[2].row_index
+                turns[0].row_index
             );
         });
-        let ys: Vec<f32> = (0..3)
-            .map(|turn| f32::from(marker_bounds(vcx, turn).center().y - rail.top()))
-            .collect();
-        vcx.simulate_click(point(x, rail.top() + px(ys[0])), Modifiers::secondary_key());
+        // Fixed pitch: scrolling only moves the active highlight, not the dashes.
+        let moved = marker_bounds(vcx, 0);
+        assert_eq!(moved.center().y, dashes[0].center().y);
+        assert_eq!(moved.right(), dashes[0].right());
+        assert!((f32::from(moved.size.width) - DASH_ACTIVE_WIDTH).abs() < 0.01);
+        vcx.simulate_click(point(x, dashes[2].center().y), Modifiers::secondary_key());
         vcx.run_until_parked();
         panel.read_with(vcx, |panel, _| {
-            assert!(panel.user_message_rail.is_bookmarked(turns[0].item_index));
+            assert!(panel.user_message_rail.is_bookmarked(turns[2].item_index));
             assert_eq!(
                 panel.transcript_list.logical_scroll_top().item_ix,
-                turns[2].row_index
+                turns[0].row_index
             );
         });
+
+        // The end dash jumps back to the live end.
+        vcx.simulate_click(point(x, end.center().y), Modifiers::none());
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| assert!(panel.stick_to_bottom));
+    }
+
+    #[gpui::test]
+    fn rail_strip_is_only_as_tall_as_the_stack_and_clear_of_transcript_rows(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (_panel, vcx) = rail_panel(cx, 1500., 700., 4, 6);
+        let rail = vcx.debug_bounds("user-message-rail").expect("rail");
+        assert!((f32::from(rail.size.height) - 5.0 * DASH_PITCH).abs() < 0.01);
+        let mut checked = 0;
+        for row in 0..40 {
+            let Some(bounds) = vcx.debug_bounds(leak(format!("transcript-row-{row}"))) else {
+                continue;
+            };
+            checked += 1;
+            assert!(!bounds.intersects(&rail), "row {row}: {bounds:?} {rail:?}");
+        }
+        assert!(checked > 0);
+    }
+
+    #[test]
+    fn stack_places_every_dash_at_a_fixed_pitch_when_it_fits() {
+        let layout = layout_stack(3, 1, 100.0);
+        assert_eq!(
+            layout.slots,
+            vec![
+                (Slot::Turn(0), 5.0),
+                (Slot::Turn(1), 15.0),
+                (Slot::Turn(2), 25.0),
+                (Slot::End, 35.0),
+            ]
+        );
+        assert_eq!(layout.height, 40.0);
+        assert_eq!(layout.hidden_above, None);
+        assert_eq!(layout.hidden_below, None);
+        // Centered in the viewport.
+        assert_eq!(stack_top(400.0, layout.height), 180.0);
+        assert_eq!(stack_top(30.0, layout.height), 0.0);
+    }
+
+    #[test]
+    fn too_many_dashes_show_a_window_around_the_active_turn() {
+        // 100px: 72px between the chevrons holds 7 dashes.
+        let layout = layout_stack(40, 20, 100.0);
+        let shown: Vec<Slot> = layout.slots.iter().map(|s| s.0).collect();
+        assert_eq!(shown, (17..24).map(Slot::Turn).collect::<Vec<_>>());
+        assert_eq!(layout.hidden_above, Some(16));
+        assert_eq!(layout.hidden_below, Some(Slot::Turn(24)));
+        assert_eq!(layout.slots[0].1, OVERFLOW_CONTROL + DASH_PITCH / 2.0);
+        assert!(layout.height <= 100.0);
+        assert!(
+            layout
+                .slots
+                .windows(2)
+                .all(|pair| (pair[1].1 - pair[0].1 - DASH_PITCH).abs() < 0.01)
+        );
+
+        // At the start the window is pinned to the first turn.
+        let layout = layout_stack(40, 0, 100.0);
+        assert_eq!(layout.slots[0], (Slot::Turn(0), DASH_PITCH / 2.0));
+        assert_eq!(layout.hidden_above, None);
+        assert_eq!(layout.hidden_below, Some(Slot::Turn(7)));
+
+        // At the end the window closes with the end dash.
+        let layout = layout_stack(40, 39, 100.0);
+        assert_eq!(layout.slots.last().map(|s| s.0), Some(Slot::End));
+        assert_eq!(layout.hidden_above, Some(33));
+        assert_eq!(layout.hidden_below, None);
+
+        // Just short of it, the bottom chevron leads to the end.
+        let layout = layout_stack(40, 36, 100.0);
+        assert_eq!(layout.hidden_below, Some(Slot::End));
+    }
+
+    #[test]
+    fn end_dash_is_accent_and_the_active_turn_is_longer_and_brighter() {
+        let end = DashLook::of(Slot::End, false, false);
+        assert_eq!(end.ink, Ink::Accent);
+        let idle = DashLook::of(Slot::Turn(0), false, false);
+        let active = DashLook::of(Slot::Turn(0), true, false);
+        assert_eq!(idle.ink, Ink::Text);
+        assert!(active.width > idle.width && active.alpha > idle.alpha);
+        assert_eq!(active.width, DASH_ACTIVE_WIDTH);
+        assert_eq!(
+            DashLook::of(Slot::Turn(0), false, true).ink,
+            Ink::Accent,
+            "bookmarks use the accent"
+        );
+    }
+
+    #[test]
+    fn hover_picks_the_nearest_dash_on_the_stack() {
+        let layout = layout_stack(3, 0, 100.0);
+        assert_eq!(nearest_slot(&layout.slots, 0.0), Some(Slot::Turn(0)));
+        assert_eq!(nearest_slot(&layout.slots, 9.0), Some(Slot::Turn(0)));
+        assert_eq!(nearest_slot(&layout.slots, 11.0), Some(Slot::Turn(1)));
+        assert_eq!(nearest_slot(&layout.slots, 39.0), Some(Slot::End));
+        assert_eq!(nearest_slot(&[], 10.0), None);
+
+        let bounds = Some(Bounds::new(point(px(0.), px(100.)), size(px(24.), px(40.))));
+        assert_eq!(
+            slot_at(bounds, point(px(5.), px(116.)), &layout),
+            Some(Slot::Turn(1))
+        );
+        assert_eq!(slot_at(bounds, point(px(5.), px(150.)), &layout), None);
+        assert_eq!(slot_at(None, point(px(5.), px(116.)), &layout), None);
+    }
+
+    #[test]
+    fn overflow_chevrons_do_not_hover_dashes() {
+        let layout = layout_stack(40, 20, 100.0);
+        let bounds = Some(Bounds::new(
+            point(px(0.), px(0.)),
+            size(px(24.), px(layout.height)),
+        ));
+        assert_eq!(slot_at(bounds, point(px(5.), px(5.)), &layout), None);
+        assert_eq!(
+            slot_at(bounds, point(px(5.), px(layout.height - 5.0)), &layout),
+            None
+        );
+        assert_eq!(
+            slot_at(bounds, point(px(5.), px(20.)), &layout),
+            Some(Slot::Turn(17))
+        );
+    }
+
+    #[test]
+    fn hover_card_centers_on_its_dash_and_stays_in_the_viewport() {
+        assert_eq!(card_top(300.0, 100.0, 100.0, 500.0), 250.0);
+        assert_eq!(card_top(110.0, 100.0, 100.0, 500.0), 100.0);
+        assert_eq!(card_top(495.0, 100.0, 100.0, 500.0), 400.0);
+        // Taller than the viewport: pinned to its top.
+        assert_eq!(card_top(140.0, 100.0, 100.0, 180.0), 100.0);
+    }
+
+    #[test]
+    fn hover_eases_between_dashes() {
+        let mut state = RailState::default();
+        let start = Instant::now();
+        let duration = Duration::from_millis(100);
+        let (three, seven) = (Slot::Turn(3), Slot::Turn(7));
+        assert!(state.set_hovered(Some(three), start, duration));
+        assert!(!state.set_hovered(Some(three), start, duration));
+        let (progress, moving) = state.hover_progress(three, start + Duration::from_millis(50));
+        assert!(progress > 0.0 && progress < 1.0 && moving);
+        assert!(state.set_hovered(Some(seven), start + Duration::from_millis(50), duration));
+        let end = start + Duration::from_millis(200);
+        assert_eq!(state.hover_progress(three, end), (0.0, false));
+        assert_eq!(state.hover_progress(seven, end), (1.0, false));
+        state.prune_motion();
+        assert!(!state.motion.contains_key(&three));
+        assert!(state.motion.contains_key(&seven));
+
+        // Reduced motion snaps.
+        assert!(state.set_hovered(Some(Slot::End), end, Duration::ZERO));
+        assert_eq!(state.hover_progress(seven, end), (0.0, false));
+        assert_eq!(state.hover_progress(Slot::End, end), (1.0, false));
+        assert!(state.motion.is_empty());
     }
 
     #[test]
@@ -1556,184 +1734,6 @@ mod tests {
             "Only a title"
         );
         assert_eq!(clip_chars("abcdef", 4), "abc…");
-    }
-
-    #[test]
-    fn row_tops_fill_unknown_rows_with_the_mean_known_height() {
-        let (tops, total) = row_tops(&[Some(10.0), None, Some(30.0), None]);
-        assert_close(&tops, &[0.0, 10.0, 30.0, 60.0]);
-        assert!((total - 80.0).abs() < 0.01);
-
-        let (tops, total) = row_tops(&[None, None]);
-        assert_close(&tops, &[0.0, DEFAULT_ROW_HEIGHT]);
-        assert!((total - 2.0 * DEFAULT_ROW_HEIGHT).abs() < 0.01);
-    }
-
-    #[test]
-    fn marker_locations_survive_appends_and_reset_on_reflow_or_prepend() {
-        let mut locations = MarkerLocations::default();
-        locations.sync(400.0, 1, 3, [(0, 20.0), (1, 40.0)]);
-        // Rows scrolled away keep their heights; new rows append unknown.
-        locations.sync(400.0, 1, 5, [(3, 10.0)]);
-        assert_eq!(
-            locations.heights,
-            vec![Some(20.0), Some(40.0), None, Some(10.0), None]
-        );
-        // A new width reflows every row.
-        locations.sync(300.0, 1, 5, [(4, 5.0)]);
-        assert_eq!(locations.heights, vec![None, None, None, None, Some(5.0)]);
-        locations.sync(300.0, 1, 5, [(0, 5.0)]);
-        // History paged in above changes the first row.
-        locations.sync(300.0, 2, 6, []);
-        assert!(locations.heights.iter().all(Option::is_none));
-    }
-
-    #[test]
-    fn track_positions_scale_long_content_and_keep_short_content_in_place() {
-        let (ys, end) = track_positions(&[0.0, 500.0, 1500.0], 2000.0, 400.0);
-        assert_close(&ys, &[0.0, 100.0, 300.0]);
-        assert!((end - 400.0).abs() < 0.01);
-
-        // Content shorter than the track is not stretched.
-        let (ys, end) = track_positions(&[0.0, 120.0], 200.0, 400.0);
-        assert_close(&ys, &[0.0, 120.0]);
-        assert!((end - 200.0).abs() < 0.01);
-    }
-
-    #[test]
-    fn colliding_markers_are_pushed_apart_inside_the_track() {
-        let layout = layout_markers(&[10.0, 11.0, 12.0], 100.0, 100.0, 5.0, 0);
-        let ys: Vec<f32> = layout.markers.iter().map(|m| m.1).collect();
-        assert_close(&ys, &[10.0, 15.0, 20.0]);
-        assert_eq!(layout.end, Some(100.0));
-        assert_eq!(layout.hidden_above, None);
-        assert_eq!(layout.hidden_below, None);
-
-        // Markers crowding the end dash are pushed back up from the bottom.
-        let layout = layout_markers(&[98.0, 99.0], 100.0, 100.0, 5.0, 0);
-        let ys: Vec<f32> = layout.markers.iter().map(|m| m.1).collect();
-        assert_close(&ys, &[90.0, 95.0]);
-        assert_eq!(layout.end, Some(100.0));
-    }
-
-    #[test]
-    fn too_many_markers_show_a_window_around_the_active_turn() {
-        let ys: Vec<f32> = (0..40).map(|i| i as f32).collect();
-        // 60px track, 5px gap: 32px between the chevrons holds 7 markers.
-        let layout = layout_markers(&ys, 60.0, 60.0, 5.0, 20);
-        let turns: Vec<usize> = layout.markers.iter().map(|m| m.0).collect();
-        assert_eq!(turns, (17..24).collect::<Vec<_>>());
-        assert_eq!(layout.hidden_above, Some(16));
-        assert_eq!(layout.hidden_below, Some(24));
-        assert_eq!(layout.end, None);
-        let ys: Vec<f32> = layout.markers.iter().map(|m| m.1).collect();
-        assert!((ys[0] - OVERFLOW_CONTROL).abs() < 0.01);
-        assert!((ys[6] - (60.0 - OVERFLOW_CONTROL)).abs() < 0.01);
-        assert!(ys.windows(2).all(|pair| pair[1] - pair[0] >= 5.0 - 0.01));
-
-        // At the start the window is pinned to the first turn.
-        let layout = layout_markers(&ys_of(40), 60.0, 60.0, 5.0, 0);
-        assert_eq!(layout.markers.first().map(|m| m.0), Some(0));
-        assert_eq!(layout.hidden_above, None);
-        assert_eq!(layout.hidden_below, Some(7));
-    }
-
-    fn ys_of(count: usize) -> Vec<f32> {
-        (0..count).map(|i| i as f32).collect()
-    }
-
-    #[test]
-    fn hover_picks_the_nearest_marker_anywhere_on_the_rail() {
-        let markers = vec![(0, 10.0), (1, 50.0), (2, 90.0)];
-        assert_eq!(nearest_marker(&markers, 0.0), Some(0));
-        assert_eq!(nearest_marker(&markers, 29.0), Some(0));
-        assert_eq!(nearest_marker(&markers, 31.0), Some(1));
-        assert_eq!(nearest_marker(&markers, 200.0), Some(2));
-        assert_eq!(nearest_marker(&[], 10.0), None);
-
-        assert!(rail_contains(100.0, 0.0));
-        assert!(rail_contains(100.0, 103.0));
-        assert!(!rail_contains(100.0, 110.0));
-        assert!(!rail_contains(100.0, -10.0));
-
-        let layout = RailLayout {
-            markers,
-            end: Some(100.0),
-            hidden_above: None,
-            hidden_below: None,
-        };
-        let bounds = Some(Bounds::new(
-            point(px(0.), px(100.)),
-            size(px(22.), px(100.)),
-        ));
-        assert_eq!(
-            marker_at(bounds, point(px(5.), px(148.)), &layout, 100.0),
-            Some(1)
-        );
-        assert_eq!(
-            marker_at(bounds, point(px(5.), px(250.)), &layout, 100.0),
-            None
-        );
-        assert_eq!(
-            marker_at(None, point(px(5.), px(148.)), &layout, 100.0),
-            None
-        );
-    }
-
-    #[test]
-    fn overflow_controls_do_not_hover_markers() {
-        let layout = RailLayout {
-            markers: vec![(3, 20.0), (4, 40.0)],
-            end: None,
-            hidden_above: Some(2),
-            hidden_below: Some(5),
-        };
-        let bounds = Some(Bounds::new(point(px(0.), px(0.)), size(px(22.), px(60.))));
-        assert_eq!(
-            marker_at(bounds, point(px(5.), px(5.)), &layout, 60.0),
-            None
-        );
-        assert_eq!(
-            marker_at(bounds, point(px(5.), px(55.)), &layout, 60.0),
-            None
-        );
-        assert_eq!(
-            marker_at(bounds, point(px(5.), px(25.)), &layout, 60.0),
-            Some(3)
-        );
-    }
-
-    #[test]
-    fn hover_card_centers_on_its_dash_and_stays_in_the_viewport() {
-        assert!((card_top(100.0, 400.0, 200.0, 100.0) - 250.0).abs() < 0.01);
-        assert!((card_top(100.0, 400.0, 10.0, 100.0) - 100.0).abs() < 0.01);
-        assert!((card_top(100.0, 400.0, 395.0, 100.0) - 400.0).abs() < 0.01);
-        // Taller than the rail: pinned to its top.
-        assert!((card_top(100.0, 80.0, 40.0, 100.0) - 100.0).abs() < 0.01);
-    }
-
-    #[test]
-    fn hover_eases_between_dashes() {
-        let mut state = RailState::default();
-        let start = Instant::now();
-        let duration = Duration::from_millis(100);
-        assert!(state.set_hovered(Some(3), start, duration));
-        assert!(!state.set_hovered(Some(3), start, duration));
-        let (progress, moving) = state.hover_progress(3, start + Duration::from_millis(50));
-        assert!(progress > 0.0 && progress < 1.0 && moving);
-        assert!(state.set_hovered(Some(7), start + Duration::from_millis(50), duration));
-        let end = start + Duration::from_millis(200);
-        assert_eq!(state.hover_progress(3, end), (0.0, false));
-        assert_eq!(state.hover_progress(7, end), (1.0, false));
-        state.prune_motion();
-        assert!(!state.motion.contains_key(&3));
-        assert!(state.motion.contains_key(&7));
-
-        // Reduced motion snaps.
-        assert!(state.set_hovered(Some(9), end, Duration::ZERO));
-        assert_eq!(state.hover_progress(7, end), (0.0, false));
-        assert_eq!(state.hover_progress(9, end), (1.0, false));
-        assert!(state.motion.is_empty());
     }
 
     #[test]
