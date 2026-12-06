@@ -3728,6 +3728,7 @@ dependencies = [
  "core-foundation 0.9.4",
  "core-graphics 0.23.2",
  "jcode-base",
+ "jcode-env",
  "jcode-tool-types",
  "libc",
  "objc2 0.6.4",
@@ -4021,9 +4022,9 @@ dependencies = [
  "jcode-selfdev-types",
  "jcode-session-types",
  "jcode-side-panel-types",
+ "jcode-sys",
  "jcode-todo-policy",
  "jcode-usage-types",
- "libc",
  "serde",
  "serde_json",
 ]
