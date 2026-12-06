@@ -230,6 +230,11 @@ impl Panel {
                     },
                 );
                 entry = entry.debug_selector(format!("effort-menu-{level}"));
+                if let Some(mark) = crate::effort_icon::svg_data(level) {
+                    entry = entry
+                        .icon(mark)
+                        .icon_color(crate::effort_icon::ink(level, Theme::global()));
+                }
                 if default_level == Some(level) {
                     entry = entry.detail("(default)");
                 }

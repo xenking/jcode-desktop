@@ -78,7 +78,7 @@ impl CacheTelemetry {
         self.usage.last
     }
 
-    fn request_count(&self) -> usize {
+    pub(in crate::panel) fn request_count(&self) -> usize {
         self.usage.count()
     }
 

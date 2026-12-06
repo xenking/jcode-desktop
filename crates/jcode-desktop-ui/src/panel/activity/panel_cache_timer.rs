@@ -1,66 +1,148 @@
-//! Prompt-cache status for the composer bar: a short retention countdown or
-//! the latest completed request's cache hit rate.
+//! Prompt-cache status for the composer bar: a quiet icon while the cache is
+//! warm and hitting well, a short countdown when it is about to lapse, and a
+//! short figure when something went wrong.
 use super::live::Live;
 use super::*;
 
 #[path = "panel_cache_card.rs"]
 pub(super) mod card;
 
-use jcode_desktop_model::prompt_cache::{CacheFacts, SHORT_COUNTDOWN_MAX_SECS};
+use crate::components::styles::{TextSize, hover_bg};
+use jcode_desktop_model::prompt_cache::CacheFacts;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Once the countdown is visible, only the leaf view repaints.
 const TICK: Duration = Duration::from_secs(15);
+/// Below this share of the last prompt read from cache, the rate is poor: the
+/// hover card's red band.
+const POOR_HIT_RATE: f32 = 25.;
+/// Below this the rate is fair, not healthy: the hover card's amber band.
+const FAIR_HIT_RATE: f32 = 60.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CachePillValue {
-    short_countdown: bool,
     retention: Option<CacheFacts>,
     hit_rate: Option<f32>,
     /// The rate is carried over: the latest request was an expected rewrite.
     rewritten: bool,
+    /// At most one request seen: its rate is the first write, not a miss.
+    warming: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum CacheMetric {
-    Countdown(Option<CacheFacts>),
-    HitRate(Option<f32>),
+/// How loudly the bar speaks about the cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Level {
+    /// Warm and hitting well (or nothing measured yet): the icon alone.
+    Quiet,
+    /// The window closes soon, or the rate is only fair: amber figure.
+    Warn,
+    /// The latest request rewrote the cache by design: the rate before it, in
+    /// the accent.
+    Rewritten,
+    /// Expired or poorly hit: red figure.
+    Alarm,
+}
+
+impl Level {
+    fn ink(self, theme: &Palette) -> gpui::Rgba {
+        match self {
+            Self::Quiet => theme.composer_secondary(),
+            Self::Warn => theme.WARN,
+            Self::Rewritten => theme.ACCENT,
+            Self::Alarm => theme.ERROR,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Quiet => "quiet",
+            Self::Warn => "warn",
+            Self::Rewritten => "rewritten",
+            Self::Alarm => "alarm",
+        }
+    }
+}
+
+/// What the bar shows: a level, and a short figure unless it is quiet.
+#[derive(Clone, Debug, PartialEq)]
+struct Reading {
+    level: Level,
+    text: Option<String>,
+    caption: &'static str,
+    cold: bool,
+}
+
+impl Reading {
+    fn quiet() -> Self {
+        Self {
+            level: Level::Quiet,
+            text: None,
+            caption: "Footer: icon only while the cache is warm and hitting well",
+            cold: false,
+        }
+    }
+
+    fn rate(level: Level, rate: f32, caption: &'static str) -> Self {
+        Self {
+            level,
+            text: Some(format!("{rate:.0}%")),
+            caption,
+            cold: false,
+        }
+    }
 }
 
 impl CachePillValue {
-    fn metric(self) -> CacheMetric {
-        if self.short_countdown || self.retention.is_some_and(|facts| facts.expiring_soon()) {
-            CacheMetric::Countdown(self.retention)
-        } else {
-            CacheMetric::HitRate(self.hit_rate)
+    /// Retention wins over the rate: an expired or lapsing window is what the
+    /// next prompt pays for. Otherwise the last request's rate speaks only when
+    /// it is not healthy.
+    fn reading(self) -> Reading {
+        if let Some(facts) = self.retention {
+            if facts.is_cold() {
+                return Reading {
+                    level: Level::Alarm,
+                    text: Some(label(0)),
+                    caption: "Footer: cache expired, the next prompt writes it again",
+                    cold: true,
+                };
+            }
+            if facts.expiring_soon() {
+                return Reading {
+                    level: Level::Warn,
+                    text: Some(label(facts.remaining_secs)),
+                    caption: "Footer: time left before cache expiry",
+                    cold: false,
+                };
+            }
+        }
+        const RATE: &str = "Footer: % of last prompt read from cache";
+        match self.hit_rate {
+            Some(rate) if self.rewritten => Reading::rate(
+                Level::Rewritten,
+                rate,
+                "Footer: % read before the latest rewrite",
+            ),
+            Some(_) if self.warming => Reading::quiet(),
+            Some(rate) if rate.round() < POOR_HIT_RATE => Reading::rate(Level::Alarm, rate, RATE),
+            Some(rate) if rate.round() < FAIR_HIT_RATE => Reading::rate(Level::Warn, rate, RATE),
+            _ => Reading::quiet(),
         }
     }
 
+    /// When the reading can next change on its own. A visible countdown ticks;
+    /// a quiet icon sleeps until the warning boundary (or expiry, for
+    /// estimated windows that never warn); an expired window never wakes.
     fn next_refresh(self) -> Option<Duration> {
         let facts = self.retention?;
-        match self.metric() {
-            CacheMetric::Countdown(_) if !facts.is_cold() => {
-                let until_change = facts
-                    .secs_until_warning()
-                    .filter(|&secs| secs != 0)
-                    .unwrap_or(facts.remaining_secs);
-                Some(TICK.min(Duration::from_secs(until_change)))
-            }
-            CacheMetric::Countdown(_) => None,
-            CacheMetric::HitRate(_) => facts.secs_until_warning().map(Duration::from_secs),
-        }
-    }
-}
-
-impl CacheMetric {
-    fn label(self) -> String {
-        match self {
-            Self::Countdown(Some(facts)) if facts.expiring_soon() => {
-                format!("{} left", label(facts.remaining_secs))
-            }
-            Self::Countdown(Some(facts)) => label(facts.remaining_secs),
-            Self::HitRate(Some(percent)) => format!("{percent:.0}%"),
-            Self::Countdown(None) | Self::HitRate(None) => "–".into(),
+        if facts.is_cold() {
+            None
+        } else if facts.expiring_soon() {
+            Some(TICK.min(Duration::from_secs(facts.remaining_secs)))
+        } else {
+            let until = facts
+                .secs_until_warning()
+                .unwrap_or(facts.remaining_secs);
+            Some(Duration::from_secs(until))
         }
     }
 }
@@ -158,13 +240,12 @@ impl Panel {
 
     fn cache_pill_value(&self) -> Option<CachePillValue> {
         let retention = self.cache_facts();
-        let ttl = retention.map(|facts| facts.ttl_secs);
-        let known_ttl = ttl.or_else(|| self.cache_retention().map(|(_, ttl)| ttl));
-        (known_ttl.is_some() || self.cache_telemetry.has_requests()).then(|| CachePillValue {
-            short_countdown: known_ttl.is_some_and(|ttl| ttl <= SHORT_COUNTDOWN_MAX_SECS),
+        let known_ttl = retention.is_some() || self.cache_retention().is_some();
+        (known_ttl || self.cache_telemetry.has_requests()).then(|| CachePillValue {
             retention,
             hit_rate: self.cache_telemetry.last_hit_rate(),
             rewritten: self.cache_telemetry.last_was_rewrite(),
+            warming: self.cache_telemetry.request_count() <= 1,
         })
     }
 
@@ -244,18 +325,6 @@ impl Panel {
     }
 }
 
-/// Tone for the countdown: quiet while the window is open, warm when it is
-/// nearly over, faint once it has lapsed.
-pub(super) fn tone(facts: &CacheFacts, theme: &Palette) -> gpui::Rgba {
-    if facts.is_cold() {
-        theme.TEXT_FAINT
-    } else if facts.expiring_soon() {
-        theme.WARN
-    } else {
-        theme.TEXT_DIM
-    }
-}
-
 /// What the pill and its hover card read of the panel that owns them.
 #[derive(Clone)]
 pub(crate) struct CacheSource {
@@ -298,14 +367,7 @@ impl CachePill {
     }
 
     pub(super) fn caption(&self, now: Instant) -> &'static str {
-        let value = self.live(now);
-        match value.metric() {
-            CacheMetric::Countdown(_) => "Footer: time left before cache expiry",
-            CacheMetric::HitRate(_) if value.rewritten => {
-                "Footer: % read before the latest rewrite"
-            }
-            CacheMetric::HitRate(_) => "Footer: % of last prompt read from cache",
-        }
+        self.live(now).reading().caption
     }
 
     pub(super) fn retention(&self, now: Instant) -> Option<CacheFacts> {
@@ -336,10 +398,10 @@ impl Render for CachePill {
                 });
             }));
         }
-        let metric = value.metric();
+        let reading = value.reading();
         let theme = Theme::global();
         let source = self.source.clone();
-        let reading = Live::of(&cx.entity(), |pill: &CachePill, cx| {
+        let card_reading = Live::of(&cx.entity(), |pill: &CachePill, cx| {
             let now = cx.background_executor().now();
             card::PillReading {
                 caption: pill.caption(now),
@@ -347,42 +409,62 @@ impl Render for CachePill {
             }
         });
         use crate::swarm_glyph::Icon;
-        let (icon, ink) = match metric {
-            CacheMetric::Countdown(Some(facts)) => (
-                if facts.is_cold() {
-                    Icon::Snowflake
-                } else {
-                    Icon::Timer
-                },
-                tone(&facts, theme),
-            ),
-            // A carried-over rate (the latest request was an expected rewrite)
-            // wears the faint ink of the other readings that are not measurements.
-            CacheMetric::HitRate(Some(_)) if value.rewritten => (Icon::Timer, theme.TEXT_FAINT),
-            CacheMetric::HitRate(Some(_)) => (Icon::Timer, theme.TEXT_DIM),
-            _ => (Icon::Timer, theme.TEXT_FAINT),
+        let icon = if reading.cold {
+            Icon::Snowflake
+        } else {
+            Icon::Timer
         };
-        let label = metric.label();
-        super::chrome::composer_pill("panel-cache")
+        let ink = reading.level.ink(theme);
+        let level = reading.level.key();
+        let has_text = reading.text.is_some();
+        // A bare bar mark, no pill: square while it is the icon alone, and
+        // only as wide as its figure otherwise.
+        div()
+            .id("panel-cache")
+            .debug_selector(|| "panel-cache".into())
             .relative()
             .flex_none()
-            .px_2()
-            .gap_1()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(4.))
+            .h(px(super::chrome::TAB_HEIGHT))
+            .min_w(px(super::chrome::TAB_HEIGHT))
+            .when(has_text, |el| el.px(px(5.)))
+            .rounded(crate::components::styles::Radius::MD)
+            .hover(|el| el.bg(hover_bg()))
+            .text_size(TextSize::XSmall.px())
+            .font_family(theme.FONT_MONO)
+            .whitespace_nowrap()
             .text_color(ink)
             .child(
                 div()
-                    .debug_selector(move || format!("panel-cache-icon-{icon:?}").to_lowercase())
+                    .debug_selector(move || format!("panel-cache-level-{level}"))
                     .flex_none()
                     .child(
-                        crate::swarm_glyph::Mark::still(icon, ink, super::chrome::BAR_ICON)
-                            .render(None),
+                        div()
+                            .debug_selector(move || {
+                                format!("panel-cache-icon-{icon:?}").to_lowercase()
+                            })
+                            .flex_none()
+                            .child(
+                                crate::swarm_glyph::Mark::still(
+                                    icon,
+                                    ink,
+                                    super::chrome::BAR_ICON,
+                                )
+                                .render(None),
+                            ),
                     ),
             )
-            .child(
+            .children(reading.text.map(|text| {
                 div()
-                    .debug_selector(|| format!("panel-cache-label-{label}"))
-                    .child(label),
-            )
+                    .debug_selector({
+                        let text = text.clone();
+                        move || format!("panel-cache-label-{text}")
+                    })
+                    .child(text)
+            }))
             .children(crate::fixture_control_targets::marker(
                 || "hover:panel-cache".into(),
                 || source.session.get(cx),
@@ -390,10 +472,10 @@ impl Render for CachePill {
             .tooltip(move |_, cx| {
                 cx.new(|cx| {
                     source.card.follow(cx);
-                    reading.follow(cx);
+                    card_reading.follow(cx);
                     card::CacheTooltip {
                         view: source.card.clone(),
-                        pill: reading.clone(),
+                        pill: card_reading.clone(),
                     }
                 })
                 .into()
@@ -475,38 +557,27 @@ mod tests {
                 now_ms() - 48 * 60_000,
             );
             assert_eq!(panel.cache_telemetry.last_hit_rate(), Some(98.0));
-            assert_eq!(
-                panel.cache_pill_value().unwrap().metric().label(),
-                "12m left"
-            );
+            let reading = panel.cache_pill_value().unwrap().reading();
+            assert_eq!(reading.text.as_deref(), Some("12m"));
+            assert_eq!(reading.level, Level::Warn);
+            assert_eq!(reading.level.ink(Theme::global()), Theme::global().WARN);
             let facts = panel.cache_facts().unwrap();
             assert_eq!(facts.written_ago_secs, 48 * 60);
-            assert_eq!(tone(&facts, Theme::global()), Theme::global().WARN);
         });
     }
 
+    /// Warm and healthy is the icon alone; the countdown appears in amber at
+    /// the warning boundary and turns into a red "cold" at expiry, all without
+    /// input.
     #[gpui::test]
     fn cache_pill_repaints_at_warning_and_expiry_without_input(cx: &mut gpui::TestAppContext) {
-        for (ttl, remaining, before, warning, after) in [
-            (
-                3600,
-                1200,
-                "panel-cache-label-98%",
-                "panel-cache-label-20m left",
-                "panel-cache-label-98%",
-            ),
-            (
-                300,
-                61,
-                "panel-cache-label-2m",
-                "panel-cache-label-1m left",
-                "panel-cache-label-cold",
-            ),
+        for (ttl, remaining, warning) in [
+            (3600, 1200, "panel-cache-label-20m"),
+            (300, 61, "panel-cache-label-1m"),
         ] {
             let (_, vcx) = cx.add_window_view(|_, cx| {
                 let panel = cx.new(|cx| Panel::new_preview(PreviewState::Empty, cx));
                 let value = CachePillValue {
-                    short_countdown: ttl == 300,
                     retention: Some(CacheFacts::new(
                         ttl,
                         false,
@@ -516,18 +587,84 @@ mod tests {
                     )),
                     hit_rate: Some(98.0),
                     rewritten: false,
+                    warming: false,
                 };
                 CachePill::new(value, Panel::cache_source(&panel), cx)
             });
             vcx.run_until_parked();
-            assert!(vcx.debug_bounds(before).is_some(), "missing {before}");
+            assert!(vcx.debug_bounds("panel-cache-level-quiet").is_some());
+            assert!(vcx.debug_bounds("panel-cache-icon-timer").is_some());
+            assert!(
+                vcx.debug_bounds("panel-cache-label-98%").is_none(),
+                "a healthy rate stays out of the bar"
+            );
             vcx.executor().advance_clock(Duration::from_secs(1));
             vcx.run_until_parked();
             assert!(vcx.debug_bounds(warning).is_some(), "missing {warning}");
+            assert!(vcx.debug_bounds("panel-cache-level-warn").is_some());
             vcx.executor().advance_clock(Duration::from_secs(remaining));
             vcx.run_until_parked();
-            assert!(vcx.debug_bounds(after).is_some(), "missing {after}");
+            assert!(vcx.debug_bounds("panel-cache-label-cold").is_some());
+            assert!(vcx.debug_bounds("panel-cache-level-alarm").is_some());
+            assert!(vcx.debug_bounds("panel-cache-icon-snowflake").is_some());
         }
+    }
+
+    /// A healthy reading never ticks: it sleeps until the warning boundary.
+    /// Only a visible countdown repaints every few seconds.
+    #[test]
+    fn only_a_visible_countdown_ticks() {
+        let value = |remaining: u64| CachePillValue {
+            retention: Some(CacheFacts::new(
+                3600,
+                false,
+                0,
+                (3600 - remaining) as i64 * 1000,
+                None,
+            )),
+            hit_rate: Some(98.0),
+            rewritten: false,
+            warming: false,
+        };
+        assert_eq!(value(3000).next_refresh(), Some(Duration::from_secs(1801)));
+        assert_eq!(value(600).next_refresh(), Some(TICK));
+        assert_eq!(value(5).next_refresh(), Some(Duration::from_secs(5)));
+        assert_eq!(value(0).next_refresh(), None);
+    }
+
+    /// Poor rates are red, fair ones amber, a carried-over rate after an
+    /// expected rewrite is in the accent, and the first write is no miss.
+    #[test]
+    fn the_rate_speaks_only_when_it_is_not_healthy() {
+        let value = |hit_rate, rewritten, warming| CachePillValue {
+            retention: None,
+            hit_rate,
+            rewritten,
+            warming,
+        };
+        let shown = |value: CachePillValue| {
+            let reading = value.reading();
+            (reading.level, reading.text)
+        };
+        assert_eq!(shown(value(Some(92.), false, false)), (Level::Quiet, None));
+        assert_eq!(shown(value(None, false, false)), (Level::Quiet, None));
+        assert_eq!(
+            shown(value(Some(40.), false, false)),
+            (Level::Warn, Some("40%".into()))
+        );
+        assert_eq!(
+            shown(value(Some(3.), false, false)),
+            (Level::Alarm, Some("3%".into()))
+        );
+        assert_eq!(shown(value(Some(0.), false, true)), (Level::Quiet, None));
+        assert_eq!(
+            shown(value(Some(83.), true, false)),
+            (Level::Rewritten, Some("83%".into()))
+        );
+        let theme = Theme::global();
+        assert_eq!(Level::Quiet.ink(theme), theme.composer_secondary());
+        assert_eq!(Level::Alarm.ink(theme), theme.ERROR);
+        assert_eq!(Level::Rewritten.ink(theme), theme.ACCENT);
     }
 
     #[gpui::test]
@@ -537,19 +674,20 @@ mod tests {
         let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
         panel.update(vcx, |panel, cx| {
             panel.apply_bar_fixture("high", cx);
-            assert_eq!(
-                panel.cache_pill_value().map(CachePillValue::metric),
-                Some(CacheMetric::HitRate(None))
-            );
+            let value = panel.cache_pill_value().unwrap();
+            assert_eq!(value.hit_rate, None);
+            assert_eq!(value.reading(), Reading::quiet());
             panel.apply_cache_card_fixture(false, cx);
-            assert_eq!(panel.cache_pill_value().unwrap().metric().label(), "83%");
+            let rate = |panel: &Panel| panel.cache_pill_value().unwrap().hit_rate.map(f32::round);
+            assert_eq!(rate(panel), Some(83.0));
+            assert_eq!(panel.cache_pill_value().unwrap().reading().text, None);
 
             panel.provider = Some("openai".into());
-            assert_eq!(panel.cache_pill_value().unwrap().metric().label(), "83%");
-            for (request_id, read, expected) in [
-                ("openai-warm", Some(60), "60%"),
-                ("openai-cold", Some(0), "0%"),
-                ("openai-unreported", None, "–"),
+            assert_eq!(rate(panel), Some(83.0));
+            for (request_id, read, rate, expected) in [
+                ("openai-warm", Some(60), Some(60.0), None),
+                ("openai-cold", Some(0), Some(0.0), Some("0%")),
+                ("openai-unreported", None, None, None),
             ] {
                 panel.apply(
                     &ApiEvent::RequestUsage {
@@ -564,7 +702,9 @@ mod tests {
                     },
                     cx,
                 );
-                assert_eq!(panel.cache_pill_value().unwrap().metric().label(), expected);
+                let value = panel.cache_pill_value().unwrap();
+                assert_eq!(value.hit_rate.map(f32::round), rate, "{request_id}");
+                assert_eq!(value.reading().text.as_deref(), expected, "{request_id}");
             }
         });
     }
@@ -630,23 +770,26 @@ mod tests {
             cx.notify();
         });
         vcx.run_until_parked();
-        assert!(
-            vcx.debug_bounds("panel-cache-label-3m").is_some(),
-            "a known retention with a cache touch earns a countdown"
-        );
-        // The word "cache" is a drawn timer, the same size as the other bar
-        // marks, in front of a bare `3m`.
+        // A warm window three minutes from expiry is fine: the bar shows the
+        // drawn timer alone, the size of the other bar marks, centered on a
+        // square bar button with no pill fill.
+        assert!(vcx.debug_bounds("panel-cache-level-quiet").is_some());
+        assert!(vcx.debug_bounds("panel-cache-label-3m").is_none());
         let pill = vcx.debug_bounds("panel-cache").expect("pill");
         let icon = vcx
             .debug_bounds("panel-cache-icon-timer")
             .expect("timer icon");
-        let text = vcx.debug_bounds("panel-cache-label-3m").unwrap();
-        assert!(icon.left() >= pill.left() && icon.right() <= text.left());
         assert_eq!(icon.size.width, px(super::super::chrome::BAR_ICON));
-        let shown = panel.read_with(vcx, |panel, _| {
-            panel.cache_pill_value().unwrap().metric().label()
-        });
-        assert_eq!(shown, "3m");
+        assert_eq!(
+            pill.size,
+            gpui::size(
+                px(super::super::chrome::TAB_HEIGHT),
+                px(super::super::chrome::TAB_HEIGHT)
+            )
+        );
+        assert_eq!(icon.center(), pill.center());
+        let reading = panel.read_with(vcx, |panel, _| panel.cache_pill_value().unwrap().reading());
+        assert_eq!(reading, Reading::quiet());
         let facts = panel
             .read_with(vcx, |panel, _| panel.cache_facts())
             .expect("facts");
