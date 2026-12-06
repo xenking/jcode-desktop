@@ -1565,11 +1565,7 @@ impl Workspace {
                     .left(px(slot_left))
                     .bottom(px(TAB_FLOAT_GAP))
                     .w(px(slot_width))
-                    .h(px(if hot {
-                        targets[position].1.height
-                    } else {
-                        TAB_HEIGHT
-                    }))
+                    .h(px(if hot { current.height } else { TAB_HEIGHT }))
                     .occlude()
                     .cursor_pointer()
                     // The hit layer keeps actions reachable while the tab pops
