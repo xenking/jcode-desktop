@@ -948,3 +948,58 @@ fn two_pane_picker_renders_sources_beside_models_and_pins_the_chosen_header(
     });
     assert!(vcx.debug_bounds("model-picker-pinned-header").is_none());
 }
+
+#[gpui::test]
+fn clicking_model_search_returns_keyboard_focus_from_sources_to_models(
+    cx: &mut gpui::TestAppContext,
+) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    cx.update(crate::input::bind_keys);
+    let submitted = std::rc::Rc::new(RefCell::new(Vec::<String>::new()));
+    let sink = submitted.clone();
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| {
+            PromptInput::new(cx, "test", move |text, _, _, _| {
+                sink.borrow_mut().push(text)
+            })
+        }))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+
+    // Move focus to the Sources column with Tab.
+    vcx.simulate_keystrokes("tab");
+    vcx.run_until_parked();
+    assert!(input.read_with(vcx, |input, _| input.model_sources.focused_for_test()));
+
+    // Clicking the right-hand model search field clears Sources focus.
+    let search = vcx
+        .debug_bounds("picker-search-field")
+        .expect("model search field");
+    vcx.simulate_click(search.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(!input.read_with(vcx, |input, _| input.model_sources.focused_for_test()));
+
+    // Subsequent typing, Backspace, and Enter route to Models instead of Sources.
+    vcx.simulate_keystrokes("c l a u d e - x backspace 1");
+    vcx.run_until_parked();
+    input.read_with(vcx, |input, _| {
+        assert!(!input.model_sources.focused_for_test());
+        assert_eq!(input.model_sources.query_for_test(), "");
+        assert_eq!(input.content, "claude-1");
+    });
+
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(
+        submitted.borrow().as_slice(),
+        ["/model claude-api:claude-1"]
+    );
+}

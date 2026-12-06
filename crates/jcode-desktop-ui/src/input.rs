@@ -1606,7 +1606,13 @@ impl Render for PromptInput {
                             .flex_none()
                             .w_full()
                             .cursor(CursorStyle::IBeam)
-                            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, event, window, cx| {
+                                    this.focus_models_pane(cx);
+                                    this.on_mouse_down(event, window, cx);
+                                }),
+                            )
                             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
                             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
                             .on_mouse_move(cx.listener(Self::on_mouse_move))

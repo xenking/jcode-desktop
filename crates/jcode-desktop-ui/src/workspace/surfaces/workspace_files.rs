@@ -2,13 +2,13 @@ use super::*;
 use crate::components::{GradientFade, IconButton, Tooltip};
 use gpui::{AnyElement, Div, SharedString, Task, UniformListScrollHandle, svg};
 use jcode_desktop_model::context_files::FileIndex;
+use jcode_desktop_model::files_tree::{FileIcon, Listing, compact_chain};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::SystemTime;
 
 #[path = "workspace_files_tree.rs"]
 mod tree;
-use tree::{FileIcon, Listing, compact_chain};
 
 const DEFAULT_WIDTH: f32 = 280.0;
 /// Left padding of a depth-0 row.
@@ -747,10 +747,7 @@ impl Workspace {
                     .unwrap_or_else(|| row.label.as_ref().into()),
             ),
         };
-        let icon_color: gpui::Hsla = icon
-            .hue()
-            .map(|hue| gpui::hsla(hue / 360.0, 0.55, 0.58, 1.0))
-            .unwrap_or_else(|| theme.TEXT_DIM.into());
+        let icon_color = tree::icon_color(icon, &theme);
         let chevron = row.folder.map(|open| {
             if open {
                 include_bytes!("../../../../../assets/icons/files/chevron-down.svg").as_slice()
@@ -821,7 +818,7 @@ impl Workspace {
             )
             .child(
                 svg()
-                    .data(icon.svg())
+                    .data(tree::icon_svg(icon))
                     .size(px(14.0))
                     .flex_none()
                     .text_color(icon_color),

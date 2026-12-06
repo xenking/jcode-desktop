@@ -16,6 +16,7 @@ pub mod context_files;
 pub mod diff;
 #[path = "diff/model.rs"]
 pub mod diff_model;
+pub mod files_tree;
 pub mod friendly_error;
 #[path = "search/fs_probe.rs"]
 pub mod fs_probe;

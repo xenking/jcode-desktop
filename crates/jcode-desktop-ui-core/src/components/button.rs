@@ -290,10 +290,12 @@ impl RenderOnce for Button {
             });
         }
 
-        if let Some(handle) = self.focus
-            && !self.disabled
-        {
-            el = el.track_focus(&handle).focus_visible(focus_ring);
+        if !self.disabled {
+            el = match &self.focus {
+                Some(handle) => el.track_focus(&handle.clone().tab_index(0).tab_stop(true)),
+                None => el.tab_index(0),
+            }
+            .focus_visible(focus_ring);
         }
 
         if actionable {

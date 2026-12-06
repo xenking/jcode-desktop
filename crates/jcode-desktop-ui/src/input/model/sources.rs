@@ -67,6 +67,14 @@ impl PromptInput {
         self.sources_open() && self.model_sources.focused
     }
 
+    /// Returns keyboard focus from the Sources column to the Models column.
+    pub(super) fn focus_models_pane(&mut self, cx: &mut Context<Self>) {
+        if self.model_sources.focused {
+            self.model_sources.focused = false;
+            cx.notify();
+        }
+    }
+
     /// Sources over the routes the picker lists, filtered by the Sources
     /// column's own query.
     pub(super) fn model_source_items(&self) -> Vec<SourceItem> {

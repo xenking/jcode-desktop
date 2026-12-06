@@ -7,7 +7,7 @@ use gpui::{
     TestAppContext, Window, div, px,
 };
 
-use super::{Button, ContextMenu, ContextMenuEntry, Pill, PillVariant, Tooltip};
+use super::{Button, ContextMenu, ContextMenuEntry, IconButton, Pill, PillVariant, Tooltip};
 
 /// Renders one pill with a click counter and an optional focus handle.
 struct Harness {
@@ -203,6 +203,101 @@ fn button_accessible_label_falls_back_to_visible_label() {
     assert_eq!(btn.accessible_label().as_ref(), "Submit");
     let explicit = Button::new("b", "×").aria_label("Close");
     assert_eq!(explicit.accessible_label().as_ref(), "Close");
+}
+
+struct ButtonFocusHarness {
+    button_clicks: Rc<Cell<usize>>,
+    icon_clicks: Rc<Cell<usize>>,
+    explicit_clicks: Rc<Cell<usize>>,
+    disabled_clicks: Rc<Cell<usize>>,
+    explicit_focus: FocusHandle,
+}
+
+impl ButtonFocusHarness {
+    fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            button_clicks: Rc::new(Cell::new(0)),
+            icon_clicks: Rc::new(Cell::new(0)),
+            explicit_clicks: Rc::new(Cell::new(0)),
+            disabled_clicks: Rc::new(Cell::new(0)),
+            explicit_focus: cx.focus_handle(),
+        }
+    }
+}
+
+impl Render for ButtonFocusHarness {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let button_clicks = self.button_clicks.clone();
+        let icon_clicks = self.icon_clicks.clone();
+        let explicit_clicks = self.explicit_clicks.clone();
+        let disabled_clicks = self.disabled_clicks.clone();
+        div()
+            .size(px(400.))
+            .child(
+                Button::new("default-btn", "Run")
+                    .debug_selector("default-btn")
+                    .on_click(move |_, _, _| button_clicks.set(button_clicks.get() + 1)),
+            )
+            .child(
+                IconButton::new("icon-btn", "Refresh")
+                    .on_click(move |_, _, _| icon_clicks.set(icon_clicks.get() + 1)),
+            )
+            .child(
+                Button::new("explicit-btn", "Save")
+                    .debug_selector("explicit-btn")
+                    .track_focus(&self.explicit_focus)
+                    .on_click(move |_, _, _| explicit_clicks.set(explicit_clicks.get() + 1)),
+            )
+            .child(
+                Button::new("disabled-btn", "Disabled")
+                    .debug_selector("disabled-btn")
+                    .disabled(true)
+                    .on_click(move |_, _, _| disabled_clicks.set(disabled_clicks.get() + 1)),
+            )
+    }
+}
+
+#[gpui::test]
+fn button_and_icon_button_are_tab_focusable_and_keyboard_activatable(cx: &mut TestAppContext) {
+    let (view, vcx) = cx.add_window_view(|_, cx| ButtonFocusHarness::new(cx));
+    let mut vcx = vcx.clone();
+    let _ = vcx.refresh();
+
+    // Tab 1: default Button without explicit FocusHandle.
+    vcx.update(|window, cx| window.focus_next(cx));
+    press(&mut vcx, "enter");
+    press(&mut vcx, "space");
+    assert_eq!(
+        view.read_with(&vcx, |h, _| h.button_clicks.get()),
+        2,
+        "default Button receives tab focus and activates on Enter/Space"
+    );
+
+    // Tab 2: IconButton without explicit FocusHandle.
+    vcx.update(|window, cx| window.focus_next(cx));
+    press(&mut vcx, "enter");
+    assert_eq!(
+        view.read_with(&vcx, |h, _| h.icon_clicks.get()),
+        1,
+        "IconButton receives tab focus and activates on Enter"
+    );
+
+    // Tab 3: Button with explicit FocusHandle keeps tab stop semantics.
+    vcx.update(|window, cx| window.focus_next(cx));
+    let explicit_handle = view.read_with(&vcx, |h, _| h.explicit_focus.clone());
+    assert!(vcx.update(|window, _| explicit_handle.is_focused(window)));
+    press(&mut vcx, "space");
+    assert_eq!(
+        view.read_with(&vcx, |h, _| h.explicit_clicks.get()),
+        1,
+        "Button with explicit FocusHandle receives tab focus and activates on Space"
+    );
+
+    // Tab 4 wraps back to default Button, skipping the disabled Button.
+    vcx.update(|window, cx| window.focus_next(cx));
+    press(&mut vcx, "enter");
+    assert_eq!(view.read_with(&vcx, |h, _| h.disabled_clicks.get()), 0);
+    assert_eq!(view.read_with(&vcx, |h, _| h.button_clicks.get()), 3);
 }
 
 #[gpui::test]
