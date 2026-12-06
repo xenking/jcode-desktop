@@ -685,6 +685,18 @@ pub(in crate::harness) fn session_worker_with_connector(
                             result,
                         });
                     }
+                    SessionCommand::ResolveFileReferences { references, reply } => {
+                        let result = super::file_reference_request(&client, || {
+                            client.resolve_file_references(real_id, references)
+                        });
+                        let _ = reply.try_send(result);
+                    }
+                    SessionCommand::OpenFileReference { path, reply } => {
+                        let result = super::file_reference_request(&client, || {
+                            client.open_file_reference(real_id, path)
+                        });
+                        let _ = reply.try_send(result);
+                    }
                     SessionCommand::ListSessionImages => {
                         let result = client
                             .request(jcode_sdk::ApiRequest::ListSessionImages {
