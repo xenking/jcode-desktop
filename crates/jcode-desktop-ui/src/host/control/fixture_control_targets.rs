@@ -260,6 +260,8 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || (enabled()
             && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref() == Ok("operation-groups")
             && selector.starts_with("operation-group:"))
+        || selector.starts_with("wake-divider:")
+        || selector.starts_with("hover:response-time:")
         || (context_overlay_fixture() && selector == "scroll:transcript")
         || (gallery_preload()
             && (matches!(selector, "composer:images" | "gallery:wheel")
@@ -321,7 +323,8 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
             | "hover:swarm-status"
             | "hover:clean-chat-on"
             | "hover:clean-chat-off"
-    ) {
+    ) || selector.starts_with("hover:response-time:")
+    {
         selector.strip_prefix("hover:").unwrap()
     } else if matches!(selector, "composer:resize-drag" | "composer:resize-reset") {
         "composer:resize"

@@ -153,6 +153,7 @@ impl Panel {
         self.continuing_after_reload = false;
         // A reconnect is not evidence that the turn stopped. Keep streaming
         // state and tool rows intact until the runtime confirms an outcome.
+        self.remember_disconnected_output();
         self.status = format!("lost: {}", crate::friendly_error::summarize(reason));
         cx.notify();
     }

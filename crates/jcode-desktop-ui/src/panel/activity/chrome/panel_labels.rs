@@ -34,6 +34,7 @@ pub(super) fn role_of(item: &Item) -> Option<&'static str> {
         | Item::ProviderGuardrailRetry { .. }
         | Item::Compaction(_)
         | Item::Memory(_)
+        | Item::Wake(_)
         | Item::CacheMiss(_)
         | Item::ClientDecision(_)
         | Item::Applet(_)

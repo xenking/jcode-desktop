@@ -274,6 +274,10 @@ fn fingerprint(
             row.content.hash(&mut state);
             row.state.hash(&mut state);
         }
+        Item::Wake(row) => {
+            row.divider.content.hash(&mut state);
+            row.divider.state.hash(&mut state);
+        }
         Item::Image(_) | Item::ResponseStats(_) | Item::Todos(_) => {}
         Item::Applet(instance) => instance.hash(&mut state),
     }
@@ -608,6 +612,17 @@ fn segments_with_regions(
                 memory.row.state.is_expanded(display.screenshot_mode),
                 display.screenshot_mode,
             );
+        }
+        Item::Wake(row) => {
+            push(
+                format!("{index}-wake-label"),
+                row.divider.label().to_owned(),
+            );
+            if row.divider.state.is_expanded(false)
+                && let Some(detail) = row.divider.detail()
+            {
+                push(format!("{index}-wake-detail"), detail.to_owned());
+            }
         }
         // Pinned todos and non-text chrome are outside the transcript document.
         Item::Todos(_) | Item::Image(_) | Item::ResponseStats(_) | Item::Applet(_) => {}

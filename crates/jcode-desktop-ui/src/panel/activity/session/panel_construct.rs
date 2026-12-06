@@ -664,6 +664,7 @@ impl Panel {
             history_loaded: false,
             history_paging: None,
             reconnect_response: None,
+            disconnected_output: None,
             restored_transcript: false,
             provisional_items: 0,
             provisional_task: None,

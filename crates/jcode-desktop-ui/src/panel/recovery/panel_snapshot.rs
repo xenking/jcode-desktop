@@ -100,6 +100,8 @@ impl Panel {
         self.streaming_text = snapshot.streaming_text;
         self.live_assistant_output = snapshot.live_assistant_output;
         self.streaming_reasoning = snapshot.streaming_reasoning;
+        self.disconnected_output = None;
+        self.remember_disconnected_output();
         // Restored text was already read. Do not replay its reveal.
         self.text_reveal.snap(self.streaming_text.len());
         self.reasoning_reveal.snap(self.streaming_reasoning.len());
@@ -153,33 +155,7 @@ impl Panel {
                     .rposition(|m| m.role == "user")
                     .map_or(0, |index| index + 1)
             });
-        let mut prefix = Vec::new();
-        let mut prefix_times = HashMap::new();
-        for message in &messages[..end] {
-            match message.role.as_str() {
-                "user" => {
-                    let item = agent_message::history_user_item_with_attachments(
-                        message.content.clone(),
-                        message.attachments.clone(),
-                        false,
-                        message.timestamp_ms,
-                    );
-                    if let Some(at) = message.timestamp_ms
-                        && matches!(item, Item::User(_))
-                    {
-                        prefix_times.insert(prefix.len(), at);
-                    }
-                    prefix.push(item);
-                }
-                "assistant" if !message.content.trim().is_empty() => {
-                    prefix.push(Item::history_assistant(
-                        message.content.clone(),
-                        message.response_stats.is_some(),
-                    ))
-                }
-                _ => {}
-            }
-        }
+        let (mut prefix, prefix_times) = history_items::build(messages[..end].to_vec(), vec![]);
         let offset = prefix.len();
         self.offscreen_prompt = self.offscreen_prompt.map(|index| index + offset);
         self.expanded_pinned_prompt = self.expanded_pinned_prompt.map(|index| index + offset);
@@ -224,60 +200,129 @@ impl Panel {
         if local_users.is_empty() || !history_users.starts_with(&local_users) {
             return;
         }
-        if history_users.len() > local_users.len() {
-            let next_user = messages
-                .iter()
-                .enumerate()
-                .filter(|(_, m)| m.role == "user")
-                .nth(local_users.len())
-                .map(|(index, _)| index)
-                .unwrap();
-            let latest_user = messages.iter().rposition(|m| m.role == "user").unwrap();
-            // A newer user boundary proves the preceding turn is historical.
-            // Preserve its rich tools/images, then hydrate intervening settled
-            // turns without copying the newest assistant over queued deltas.
-            if let Some(response) = messages[..next_user]
+        // Restore closed turns in history order. Output started after the
+        // disconnect belongs to the live tail, not the turns before it.
+        let after_local = messages
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.role == "user")
+            .nth(local_users.len() - 1)
+            .map_or(0, |(index, _)| index + 1);
+        let settled = after_local + self.restore_closed_turns(&messages[after_local..]);
+        self.reconnect_response = last_reply(&messages[settled..]).cloned();
+        self.disconnected_output = None;
+    }
+
+    /// Wakes already shown anchor all preceding missed turns, whether those
+    /// turns started with a prompt or a wake. The remaining tail stays live.
+    fn restore_closed_turns(&mut self, messages: &[jcode_sdk::HistoryMessage]) -> usize {
+        let boundaries: Vec<_> = messages
+            .iter()
+            .enumerate()
+            .filter_map(|(index, message)| {
+                let item = if message.role == "user" {
+                    agent_message::history_user_item_with_attachments(
+                        message.content.clone(),
+                        message.attachments.clone(),
+                        false,
+                        message.timestamp_ms,
+                    )
+                } else {
+                    Item::Wake(compaction::WakeRow::new(
+                        &message.role,
+                        &message.content,
+                        message.timestamp_ms,
+                    )?)
+                };
+                Some((index, item))
+            })
+            .collect();
+        let mut anchors: VecDeque<_> = boundaries
+            .iter()
+            .filter_map(|(index, item)| {
+                let Item::Wake(row) = item else { return None };
+                Item::wake_position(&self.items, row).map(|position| (*index, position))
+            })
+            .collect();
+        let mut turn = 0;
+        let mut added = 0;
+        let mut whole_turn_missing = false;
+        let mut after_boundary = 0;
+        for (index, boundary) in boundaries {
+            let existing = anchors.front().is_some_and(|(seen, _)| *seen == index);
+            let limit = anchors
+                .front()
+                .map_or(self.items.len(), |(_, position)| position + added);
+            let old_len = self.items.len();
+            let span = &messages[turn..index];
+            let reply = last_reply(span);
+            let before = if existing {
+                limit
+            } else {
+                self.reconnect_live_row(after_boundary)
+                    .filter(|&row| row < limit)
+                    .filter(|&row| !self.live_reply_completes_turn(after_boundary, row, reply))
+                    .unwrap_or(limit)
+            };
+            let insertion = if whole_turn_missing {
+                let (items, times) = history_items::build(span.to_vec(), vec![]);
+                let mut cursor = before;
+                let mut items = items.into_iter().enumerate().rev().peekable();
+                while let Some((index, item)) = items.next() {
+                    let range = after_boundary..cursor;
+                    if let Item::ResponseStats(stored) = &item
+                        && let Some((_, reply)) = items.peek()
+                        && let Some(row) = self.merge_reconnect_footer(range.clone(), reply, stored)
+                    {
+                        cursor = row;
+                    } else if let Some(row) = self.merge_reconnect_assistant(range, &item) {
+                        cursor = row;
+                    } else {
+                        self.insert_transcript_item(cursor, item);
+                        if let Some(&at) = times.get(&index) {
+                            self.user_times.insert(cursor, at);
+                        }
+                    }
+                }
+                before + self.items.len() - old_len
+            } else {
+                self.recover_settled_history_assistant(reply, before)
+            };
+            if existing {
+                anchors.pop_front();
+                whole_turn_missing = false;
+            } else {
+                let timestamp = messages[index]
+                    .timestamp_ms
+                    .filter(|_| matches!(boundary, Item::User(_)));
+                self.insert_transcript_item(insertion, boundary);
+                if let Some(at) = timestamp {
+                    self.user_times.insert(insertion, at);
+                }
+                whole_turn_missing = true;
+            }
+            after_boundary = insertion + 1;
+            added += self.items.len() - old_len;
+            turn = index + 1;
+        }
+        turn
+    }
+
+    fn live_reply_completes_turn(
+        &self,
+        start: usize,
+        live_row: usize,
+        reply: Option<&jcode_sdk::HistoryMessage>,
+    ) -> bool {
+        let Some((reply, live)) = reply.zip(self.items[live_row].assistant_text()) else {
+            return false;
+        };
+        reply.content.starts_with(live)
+            && !self.items[start..live_row]
                 .iter()
                 .rev()
-                .take_while(|m| m.role != "user")
-                .find(|m| m.role == "assistant" && !m.content.trim().is_empty())
-            {
-                self.recover_history_assistant(response);
-            }
-            self.flush_reasoning();
-            self.flush_streaming();
-            for message in &messages[next_user..=latest_user] {
-                match message.role.as_str() {
-                    "user" => {
-                        let item = agent_message::history_user_item_with_attachments(
-                            message.content.clone(),
-                            message.attachments.clone(),
-                            false,
-                            message.timestamp_ms,
-                        );
-                        if let Some(at) = message.timestamp_ms
-                            && matches!(item, Item::User(_))
-                        {
-                            self.user_times.insert(self.items.len(), at);
-                        }
-                        self.items.push(item);
-                    }
-                    "assistant" if !message.content.trim().is_empty() => {
-                        self.items.push(Item::history_assistant(
-                            message.content.clone(),
-                            message.response_stats.is_some(),
-                        ))
-                    }
-                    _ => {}
-                }
-            }
-        }
-        self.reconnect_response = messages
-            .iter()
-            .rev()
-            .take_while(|message| message.role != "user")
-            .find(|message| message.role == "assistant" && !message.content.trim().is_empty())
-            .cloned();
+                .take_while(|item| !matches!(item, Item::User(_) | Item::Wake(_)))
+                .any(|item| item.assistant_text() == Some(reply.content.as_str()))
     }
 
     pub(super) fn reconcile_reconnect_response(&mut self) {
@@ -292,10 +337,7 @@ impl Panel {
                     let mut restored: response_stats::ResponseStats = stats.into();
                     restored.at_ms = response.timestamp_ms;
                     if let Some(Item::ResponseStats(existing)) = self.items.last_mut() {
-                        restored.duration_secs = restored.duration_secs.or(existing.duration_secs);
-                        restored.at_ms = restored.at_ms.or(existing.at_ms);
-                        restored.tool_calls = existing.tool_calls;
-                        *existing = restored;
+                        existing.merge_history(restored);
                     } else if !restored.is_empty() {
                         self.items.push(Item::ResponseStats(restored));
                     }
@@ -303,6 +345,14 @@ impl Panel {
             }
         }
     }
+}
+
+/// The last non-empty assistant reply in a span with no prompts.
+fn last_reply(messages: &[jcode_sdk::HistoryMessage]) -> Option<&jcode_sdk::HistoryMessage> {
+    messages
+        .iter()
+        .rev()
+        .find(|m| m.role == "assistant" && !m.content.trim().is_empty())
 }
 
 #[cfg(test)]

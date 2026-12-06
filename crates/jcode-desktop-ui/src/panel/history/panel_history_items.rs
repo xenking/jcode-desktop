@@ -78,6 +78,13 @@ pub(super) fn build(
                     .map(|image| Item::Image(TranscriptImage::from_rendered(image))),
             );
         }
+        if let Some(row) =
+            compaction::WakeRow::new(&message.role, &message.content, message.timestamp_ms)
+        {
+            items.push(Item::Wake(row));
+            assistant_before_tool = None;
+            continue;
+        }
         match message.role.as_str() {
             "user" => {
                 assistant_before_tool = None;
@@ -116,8 +123,11 @@ pub(super) fn build(
                         message.response_stats.is_some(),
                     ));
                 }
-                if let Some(stats) = message.response_stats {
-                    let mut stats: response_stats::ResponseStats = stats.into();
+                if message.response_stats.is_some() || message.timestamp_ms.is_some() {
+                    let mut stats = message
+                        .response_stats
+                        .map(response_stats::ResponseStats::from)
+                        .unwrap_or_default();
                     stats.at_ms = message.timestamp_ms;
                     if !stats.is_empty() {
                         items.push(Item::ResponseStats(stats));

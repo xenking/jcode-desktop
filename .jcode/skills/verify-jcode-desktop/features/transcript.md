@@ -46,6 +46,14 @@ least one visible tool and no earlier `tools-*` artifacts.
   `python3 scripts/accept-diff.py target/diff-proof.png`.
   Also needs Tesseract. It clicks both Review entries, selects a file, verifies
   the chat remains, and closes by Escape/Close.
+- **Automatic wake rows:** launch with `--fixture wake-rows`, then drive
+  `--journey wake-rows`. It clicks one `wake-divider:<index>` and requires only
+  that row to expand with its full input, then hovers `hover:response-time:<index>`
+  and requires the reply-details tooltip in the captured PNG.
+- **Wake rows after restart:** launch with `--fixture background-jobs` plus
+  `--jcode-bin` and `--bridge-bin`, then drive `--journey wake-restore`. A real
+  background task finishes and wakes the session. The daemon, bridge and Desktop
+  restart, and the restored wake row and reply time must match the live ones.
 
 ## Gotchas
 
