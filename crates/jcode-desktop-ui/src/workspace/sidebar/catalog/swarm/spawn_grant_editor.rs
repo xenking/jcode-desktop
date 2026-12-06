@@ -1,15 +1,7 @@
 use super::*;
 use gpui::DismissEvent;
-use jcode_session_types::{SpawnGrant, SpawnGrantEdit, SpawnRights};
-
-const LABELS: [&str; 6] = [
-    "Max agents",
-    "Depth",
-    "Tool calls",
-    "Runtime (seconds)",
-    "Allowed models",
-    "Allowed profiles",
-];
+use jcode_desktop_harness::swarm_grants::{GRANT_FIELD_LABELS as LABELS, parse_grant};
+use jcode_session_types::SpawnGrant;
 
 #[derive(Clone)]
 pub(super) struct GrantTarget {
@@ -25,42 +17,6 @@ struct SpawnGrantEditor {
     inputs: [Entity<PromptInput>; 6],
     saving: bool,
     error: Option<String>,
-}
-
-fn parse_grant(
-    [agents, depth, calls, runtime, models, profiles]: [&str; 6],
-) -> Result<SpawnGrantEdit, String> {
-    fn number<T: std::str::FromStr>(value: &str, label: &str) -> Result<T, String> {
-        value
-            .trim()
-            .parse()
-            .map_err(|_| format!("{label} must be a non-negative whole number."))
-    }
-    fn limit(value: &str, label: &str) -> Result<Option<u64>, String> {
-        if value.trim().is_empty() {
-            Ok(None)
-        } else {
-            number(value, label).map(Some)
-        }
-    }
-    fn allowlist(value: &str) -> Vec<String> {
-        value
-            .split(',')
-            .map(str::trim)
-            .filter(|item| !item.is_empty())
-            .map(str::to_owned)
-            .collect()
-    }
-    Ok(SpawnGrantEdit {
-        rights: SpawnRights {
-            max_agents: number(agents, LABELS[0])?,
-            depth: number(depth, LABELS[1])?,
-            models: allowlist(models),
-            profiles: allowlist(profiles),
-        },
-        tool_calls: limit(calls, LABELS[2])?,
-        runtime_secs: limit(runtime, LABELS[3])?,
-    })
 }
 
 impl SpawnGrantEditor {
@@ -83,6 +39,7 @@ impl SpawnGrantEditor {
             let modal = cx.weak_entity();
             cx.new(|cx| {
                 let mut input = PromptInput::new(cx, LABELS[index], |_, _, _, _| {})
+                    .text_only()
                     .without_command_completion()
                     .with_on_overlay_cancel(move |cx| {
                         let _ = modal.update(cx, |_, cx| cx.emit(DismissEvent));
@@ -314,20 +271,5 @@ impl Workspace {
                 SpawnGrantEditor::new(bridge, target, cx)
             })
         });
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn preserves_zero_and_distinguishes_blank_limits() {
-        let grant = parse_grant(["2", "0", "0", " ", "openai:a, claude:b ", "research"]).unwrap();
-        assert_eq!(grant.rights.depth, 0);
-        assert_eq!(grant.rights.models, ["openai:a", "claude:b"]);
-        assert_eq!(grant.tool_calls, Some(0));
-        assert_eq!(grant.runtime_secs, None);
-        assert!(parse_grant(["2", "-1", "", "", "", ""]).is_err());
     }
 }
