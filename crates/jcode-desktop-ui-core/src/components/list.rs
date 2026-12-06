@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, Pixels, Rgba, SharedString, StyleRefinement, Window,
-    div, linear_color_stop, linear_gradient, px,
+    AnyElement, App, ClickEvent, ElementId, FocusHandle, Pixels, Rgba, SharedString,
+    StyleRefinement, Window, div, linear_color_stop, linear_gradient, px,
 };
 
 use super::styles::{Radius, TextSize, hover_bg, selected_bg};
@@ -24,6 +24,7 @@ pub struct ListItem {
     start_slot: Option<AnyElement>,
     end_slot: Option<AnyElement>,
     on_click: Option<ClickHandler>,
+    focus: Option<FocusHandle>,
     style: StyleRefinement,
     children: Vec<AnyElement>,
 }
@@ -38,6 +39,7 @@ impl ListItem {
             start_slot: None,
             end_slot: None,
             on_click: None,
+            focus: None,
             style: StyleRefinement::default(),
             children: Vec::new(),
         }
@@ -65,6 +67,12 @@ impl ListItem {
 
     pub fn end_slot(mut self, slot: impl IntoElement) -> Self {
         self.end_slot = Some(slot.into_any_element());
+        self
+    }
+
+    /// Makes an actionable row a keyboard tab stop that Enter and Space click.
+    pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
+        self.focus = Some(handle.clone());
         self
     }
 
@@ -131,6 +139,11 @@ impl RenderOnce for ListItem {
 
         if !self.disabled && self.on_click.is_some() {
             el = el.cursor_pointer().hover(move |s| s.bg(hover));
+            if let Some(handle) = &self.focus {
+                el = el
+                    .track_focus(&handle.clone().tab_index(0).tab_stop(true))
+                    .focus_visible(super::focus_ring);
+            }
             if let Some(handler) = self.on_click {
                 el = el.on_click(move |event, window, cx| handler(event, window, cx));
             }

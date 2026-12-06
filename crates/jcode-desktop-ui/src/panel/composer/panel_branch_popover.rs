@@ -23,6 +23,9 @@ pub(super) struct BranchPopoverState {
     pub open: bool,
     pub focus_handle: FocusHandle,
     pub trigger_focus: FocusHandle,
+    /// One tab stop per action row: View Files, Copy path, Copy branch,
+    /// Switch folder. Rows the popover does not show stay unused.
+    action_focus: [FocusHandle; 4],
     loaded_dir: Option<String>,
     pub head: Option<GitHeadInfo>,
     refresh_task: Option<gpui::Task<()>>,
@@ -34,6 +37,7 @@ impl BranchPopoverState {
             open: false,
             focus_handle: cx.focus_handle(),
             trigger_focus: cx.focus_handle().tab_stop(true),
+            action_focus: std::array::from_fn(|_| cx.focus_handle()),
             loaded_dir: None,
             head: None,
             refresh_task: None,
@@ -255,6 +259,7 @@ impl Panel {
         // View Files action
         popover = popover.child(
             ListItem::new("branch-popover-view-files")
+                .track_focus(&self.branch_popover.action_focus[0])
                 .start_slot(
                     svg()
                         .data(FILES_ICON)
@@ -279,6 +284,7 @@ impl Panel {
         if let Some(path) = working_dir.clone() {
             popover = popover.child(
                 ListItem::new("branch-popover-copy-path")
+                    .track_focus(&self.branch_popover.action_focus[1])
                     .start_slot(
                         svg()
                             .data(COPY_ICON)
@@ -301,9 +307,11 @@ impl Panel {
         }
 
         // Copy branch action
+        let has_branch = branch_name.is_some();
         if let Some(branch) = branch_name {
             popover = popover.child(
                 ListItem::new("branch-popover-copy-branch")
+                    .track_focus(&self.branch_popover.action_focus[2])
                     .start_slot(
                         svg()
                             .data(BRANCH_ICON)
@@ -336,6 +344,7 @@ impl Panel {
                 .child(div().py(px(3.0)).child(Divider::horizontal()))
                 .child(
                     ListItem::new("branch-popover-switch-folder")
+                        .track_focus(&self.branch_popover.action_focus[3])
                         .start_slot(
                             svg()
                                 .data(FOLDER_ICON)
@@ -361,13 +370,28 @@ impl Panel {
                 );
         }
 
+        let mut shown_rows = vec![self.branch_popover.action_focus[0].clone()];
+        if working_dir.is_some() {
+            shown_rows.push(self.branch_popover.action_focus[1].clone());
+        }
+        if has_branch {
+            shown_rows.push(self.branch_popover.action_focus[2].clone());
+        }
+        if can_switch_location {
+            shown_rows.push(self.branch_popover.action_focus[3].clone());
+        }
         let overlay = div()
             .debug_selector(|| "composer-branch-popover".into())
             .key_context("menu")
             .track_focus(&self.branch_popover.focus_handle)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     this.close_branch_popover(true, window, cx);
+                    cx.stop_propagation();
+                } else if let Some(next) =
+                    crate::keyboard::arrow_peer(event, &shown_rows, window, cx)
+                {
+                    window.focus(&next, cx);
                     cx.stop_propagation();
                 }
             }))
@@ -381,6 +405,54 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// GPUI clicks a focused row on the Enter key up, which the keystroke
+    /// helpers do not send.
+    fn press_enter(vcx: &mut gpui::VisualTestContext) {
+        vcx.simulate_keystrokes("enter");
+        vcx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+        });
+        vcx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn branch_popover_actions_work_from_the_keyboard(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
+        panel.update(vcx, |panel, cx| {
+            panel.working_dir = Some("/srv/projects/jcode-desktop".into());
+            panel.branch_popover.head = Some(GitHeadInfo {
+                branch: Some("feat/delta-bar".into()),
+                ..GitHeadInfo::default()
+            });
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let location = vcx
+            .debug_bounds("composer-location")
+            .expect("project/branch trigger visible");
+        vcx.simulate_click(location.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("composer-branch-popover").is_some());
+
+        // Down walks View Files, Copy path, then Enter runs the focused row.
+        vcx.simulate_keystrokes("down down");
+        vcx.run_until_parked();
+        press_enter(vcx);
+        assert!(vcx.debug_bounds("composer-branch-popover").is_none());
+        let clipboard = vcx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(clipboard.as_deref(), Some("/srv/projects/jcode-desktop"));
+
+        // The third row copies the branch.
+        let location = vcx.debug_bounds("composer-location").unwrap();
+        vcx.simulate_click(location.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("down down down");
+        vcx.run_until_parked();
+        press_enter(vcx);
+        let clipboard = vcx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(clipboard.as_deref(), Some("feat/delta-bar"));
+    }
 
     #[gpui::test]
     fn branch_popover_opens_and_supports_copy_actions(cx: &mut gpui::TestAppContext) {
