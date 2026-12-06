@@ -399,6 +399,12 @@ impl Panel {
                     .effort_level()
                     .and_then(|effort| crate::effort_icon::icon(&effort, 11.0));
                 let provider = worker.provider_mark(11.0, theme.composer_secondary());
+                let isolation = crate::worker_isolation::mark(
+                    worker,
+                    format!("swarm-list-isolation-{index}"),
+                    11.0,
+                    theme.composer_secondary(),
+                );
                 let tokens = worker.tokens_text();
                 let cost = worker.cost_text();
                 let indent = (worker.depth() - 1) as f32 * 12.0;
@@ -465,6 +471,7 @@ impl Panel {
                         .text_color(theme.TEXT)
                         .child(label),
                 )
+                .children(isolation)
                 .children(model.map(|model| {
                     div()
                         .debug_selector(move || format!("swarm-list-model-{index}"))
@@ -504,13 +511,12 @@ impl Panel {
                         .truncate()
                         .child(worker.status_text()),
                 );
-                let details = [worker.location_text(), worker.grant_text()];
-                if details.iter().any(Option::is_some) {
+                if let Some(grant) = worker.grant_text() {
                     div()
                         .flex_none()
                         .min_w_0()
                         .child(row)
-                        .children(details.into_iter().flatten().map(|detail| {
+                        .child(
                             div()
                                 .ml(px(24.0 + indent))
                                 .mr_2()
@@ -518,8 +524,8 @@ impl Panel {
                                 .truncate()
                                 .text_size(px(10.0))
                                 .text_color(theme.composer_secondary())
-                                .child(detail)
-                        }))
+                                .child(grant),
+                        )
                         .into_any_element()
                 } else {
                     row.into_any_element()
