@@ -137,6 +137,10 @@ impl Workspace {
         .text_color(Theme::global().TEXT_DIM)
         .occlude()
         .tooltip(Tooltip::text("Show sidebar").key_hint("Ctrl+B").builder())
+        .children(crate::fixture_control_targets::marker(
+            || "compact-sidebar-toggle".into(),
+            || None,
+        ))
         .hover(|el| {
             el.bg(Theme::global().PANEL_BG)
                 .text_color(Theme::global().TEXT)

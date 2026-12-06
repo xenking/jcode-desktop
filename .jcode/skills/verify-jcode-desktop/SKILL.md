@@ -76,7 +76,7 @@ Start with a mapped deterministic journey:
 
 ```sh
 python3 scripts/verify-jcode-desktop.py drive --run "$RUN" --journey tools
-# Alternatives on a fresh run: --journey composer or --journey search
+# Alternatives: --journey composer, or launch with --fixture resume-preview and use --journey search.
 ```
 
 Journeys first seed a fixed private draft so rotating composer suggestions cannot

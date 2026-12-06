@@ -183,6 +183,7 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || matches!(
             selector,
             "sidebar-grouping"
+                | "compact-sidebar-toggle"
                 | "focused-worker-root-tab"
                 | "sidebar-search-icon"
                 | "sidebar-waiting-on-me"

@@ -27,9 +27,11 @@ and Escape/Back cancels.
 Preconditions: fresh healthy helper run with offline session catalog. It is not
 the user's real history.
 
-- **Search:** `python3 scripts/verify-jcode-desktop.py drive --run "$RUN" --journey search`.
-  Require `search_open: true`, exact query `fixture`, and visibly open browser in
-  the after PNG. This proves query entry, not a matching result or resume.
+- **Search:** launch with `--fixture resume-preview`, then drive `--journey search`.
+  It opens search from the sidebar, types `beta` into the focused GPUI field,
+  checks that the seeded Beta session is selected and that its transcript anchor
+  is visible in the preview, and saves before/after frames. It does not exercise
+  the live search index or OS input.
 - **Preview and open:** launch with `--fixture resume-preview`, then drive
   `--journey resume-preview`. The private GPUI window exercises row and button
   clicks, Tab, keyboard and wheel scrolling, Escape, Enter, and focus reuse.
