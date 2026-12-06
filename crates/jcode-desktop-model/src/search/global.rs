@@ -346,16 +346,22 @@ impl Search {
             )),
             Status::Ready => {
                 let results = self.results.as_ref()?;
-                let count = results.messages.len();
-                let more = if results.truncated { "+" } else { "" };
-                let elapsed = self
-                    .elapsed_ms
-                    .map(|ms| format!(" · {ms:.0}ms"))
-                    .unwrap_or_default();
-                Some(format!(
-                    "{count}{more} matching message{}{elapsed}",
-                    plural(count)
-                ))
+                let titles = results.titles.len();
+                let messages = results.messages.len();
+                let mut parts = Vec::with_capacity(4);
+                if titles > 0 {
+                    parts.push(format!("{titles} matching title{}", plural(titles)));
+                }
+                if messages > 0 || titles == 0 {
+                    parts.push(format!("{messages} matching message{}", plural(messages)));
+                }
+                if results.truncated {
+                    parts.push("results limited".into());
+                }
+                if let Some(ms) = self.elapsed_ms {
+                    parts.push(format!("{ms:.0}ms"));
+                }
+                Some(parts.join(" · "))
             }
         }
     }

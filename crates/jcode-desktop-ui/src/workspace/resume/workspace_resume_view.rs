@@ -552,6 +552,7 @@ impl Workspace {
                 div()
                     .flex()
                     .flex_none()
+                    .when(stacked, |el| el.flex_wrap())
                     .items_center()
                     .gap_1()
                     .overflow_hidden()
@@ -560,6 +561,7 @@ impl Workspace {
                             .debug_selector(|| "resume-search".into())
                             .flex_1()
                             .min_w_0()
+                            .when(stacked, |el| el.flex_none().w_full())
                             .overflow_hidden()
                             .child(search),
                     )
@@ -589,20 +591,28 @@ impl Workspace {
                                 }))
                                 .child(label)
                         }),
-                    )
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x_3()
+                    .gap_y_1()
+                    .child(self.session_catalog_controls(cx))
                     .child(
                         div()
                             .debug_selector(|| "resume-status".into())
+                            .flex_1()
                             .min_w_0()
-                            .max_w(relative(0.25))
+                            .when(stacked, |el| el.flex_none().w_full())
                             .text_size(px(12.))
-                            .whitespace_nowrap()
-                                            .text_ellipsis()
                             .text_color(secondary)
                             .child(status),
                     ),
             )
-            .child(self.session_catalog_controls(cx))
             .child(
                 div()
                     .flex()

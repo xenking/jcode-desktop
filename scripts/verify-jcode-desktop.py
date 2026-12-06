@@ -229,6 +229,7 @@ class Instance:
         if self.manifest["fixture"] == "resume-preview":
             env.update(JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT="expandable",
                        JCODE_DESKTOP_SCREENSHOT_RESUME_FIXTURE="1")
+            modes = []
         if self.manifest["fixture"] == "draft-session":
             (self.profile / "00-sample-project").mkdir()
             pinned = self.profile / "99-pinned-project"
@@ -503,8 +504,15 @@ class Instance:
             self.drive("set_composer", {"text": "Verification draft, no provider request"})
             expected = lambda s: s["panel"]["composer"] == "Verification draft, no provider request"
         elif name == "search":
-            self.drive("search", {"query": "fixture"})
-            expected = lambda s: s["search_open"] and s["search"]["query"] == "fixture"
+            if self.manifest["fixture"] != "resume-preview":
+                raise RuntimeError("relaunch with --fixture resume-preview")
+            self.drive("click", {"selector": "compact-sidebar-toggle"})
+            self.drive("click", {"selector": "sidebar-search-icon"})
+            for char in "beta":
+                self.drive("press_key", {"key": f"fixture:type-field-character:{char}"})
+            expected = lambda s: (s["search_open"] and s["search"]["query"] == "beta"
+                                  and s["search"]["selected"] == "resume-fixture-beta"
+                                  and "Beta search anchor" in json.dumps(s["search"]["fixture_preview"]))
         else:
             raise ValueError("unknown journey")
         deadline = time.monotonic() + 5
