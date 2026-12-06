@@ -1272,33 +1272,27 @@ impl Workspace {
             .hovered_position(&keys)
             .filter(|&position| entries[position].0 != TabTarget::Empty);
         let focused_width = layout.get(selected).map_or(0.0, |tab| tab.width);
-        let targets: Vec<_> = keys
-            .iter()
-            .enumerate()
-            .map(|(position, key)| {
-                let tab = layout[position];
-                let tab = if Some(position) == hovered {
-                    let mut tab = if position == selected {
-                        tab
-                    } else {
-                        TabLayout::pop_out(tab, focused_width, available)
-                    };
-                    tab.height += TAB_HOVER_LIFT;
-                    tab
-                } else {
-                    tab
-                };
-                (*key, tab)
-            })
-            .collect();
+        let targets: Vec<_> = keys.iter().copied().zip(layout.iter().copied()).collect();
         // Never chase camera coordinates or clipped-panel widths. Focus only
         // nudges tab geometry, with its own short, continuously retargeted tween.
-        let geometry = self.live_tabs.sample(
+        let mut geometry = self.live_tabs.sample(
             &targets,
             available,
             transition::policy(Transition::Focus).duration,
             Instant::now(),
         );
+        // Show the pop-out and its hit area in the same frame. Hover is not
+        // a layout transition and must not keep the Workspace animation ticking.
+        if let Some(position) = hovered {
+            let tab = layout[position];
+            let mut popped = if position == selected {
+                tab
+            } else {
+                TabLayout::pop_out(tab, focused_width, available)
+            };
+            popped.height += TAB_HOVER_LIFT;
+            geometry[position] = popped;
+        }
         // Never reserve width or squeeze the tabs for a hint. Check both the
         // current and destination geometry so an incoming tab cannot cross it.
         let coach_left = coach_chip_left(available, &geometry, &layout);
@@ -1346,13 +1340,11 @@ impl Workspace {
             let current = geometry[position];
             let (exposed_left, visible) = visible_slots[position];
             // The pointer target is the tab's resting slot, except while it is
-            // popped: then it is the whole popped body (its final geometry,
-            // not the animating one), so the actions at the body's right edge
-            // stay reachable and what you see is what you click. The popped
-            // body always covers the resting slot, so it cannot flicker.
+            // popped: then it is the whole popped body, so the actions at its
+            // right edge stay reachable. It always covers the resting slot.
             let (rest_left, rest_width) = resting_slots[position];
             let (slot_left, slot_width) = if hot {
-                (targets[position].1.left, targets[position].1.width)
+                (current.left, current.width)
             } else {
                 (rest_left, rest_width)
             };
