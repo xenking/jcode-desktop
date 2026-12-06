@@ -42,6 +42,22 @@ fn swarm_status_namespaces_members_and_preserves_daemon_order() {
 }
 
 #[test]
+fn receipt_review_routes_to_the_owning_remote_session() {
+    let address = remote::SessionAddress::parse("ssh://example/owner").unwrap();
+    let event: ApiEvent = serde_json::from_value(serde_json::json!({
+        "ev": "tool_receipts", "session_id": "owner", "call_id": "shared-call",
+        "codemode_status": "success", "codemode_calls": []
+    }))
+    .unwrap();
+    assert_eq!(event_session_id(&event), Some("owner"));
+    let namespaced = namespace_event(event, &address);
+    assert_eq!(event_session_id(&namespaced), Some("ssh://example/owner"));
+    assert!(
+        matches!(namespaced, ApiEvent::ToolReceipts { call_id, .. } if call_id == "shared-call")
+    );
+}
+
+#[test]
 fn swarm_dm_keeps_both_sessions_in_the_remote_namespace() {
     let address = remote::SessionAddress::parse("ssh://example/recipient").unwrap();
     let event = namespace_event(
