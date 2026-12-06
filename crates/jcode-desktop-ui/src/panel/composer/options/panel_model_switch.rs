@@ -209,13 +209,21 @@ mod tests {
     }
 
     #[gpui::test]
-    fn an_applied_switch_renames_the_chip_without_a_separate_identity(cx: &mut gpui::TestAppContext) {
+    fn an_applied_switch_renames_the_chip_without_a_separate_identity(
+        cx: &mut gpui::TestAppContext,
+    ) {
         let (bridge, _commands) = crate::harness::spawn_recording();
         let panel = cx.new(|cx| Panel::new("s".into(), None, None, bridge, cx));
         panel.update(cx, |panel, cx| {
             panel.model = Some("gpt-6.2-astra".into());
-            panel.apply(&switch(ModelSwitchState::Queued, Some("claude-opus-5-5")), cx);
-            panel.apply(&switch(ModelSwitchState::Applied, Some("claude-opus-5-5")), cx);
+            panel.apply(
+                &switch(ModelSwitchState::Queued, Some("claude-opus-5-5")),
+                cx,
+            );
+            panel.apply(
+                &switch(ModelSwitchState::Applied, Some("claude-opus-5-5")),
+                cx,
+            );
             assert_eq!(panel.model.as_deref(), Some("claude-opus-5-5"));
         });
     }

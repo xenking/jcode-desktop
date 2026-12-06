@@ -283,7 +283,10 @@ fn keyboard_steps_clamp_and_recover_a_lost_selection() {
 
 #[test]
 fn truncated_title_search_does_not_claim_more_messages() {
-    let mut payload = results(vec![hit("s", "Cobalt calendar", Role::Title, "Cobalt")], vec![]);
+    let mut payload = results(
+        vec![hit("s", "Cobalt calendar", Role::Title, "Cobalt")],
+        vec![],
+    );
     payload.truncated = true;
     assert_eq!(
         searched("cobalt", payload).status_line().as_deref(),

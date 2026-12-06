@@ -122,8 +122,7 @@ pub fn account() -> Result<Account, String> {
     let api_base = jcode_base::subscription_catalog::configured_api_base()
         .filter(|base| base.starts_with("https://"))
         .ok_or_else(|| {
-            "Jcode Cloud is not configured. Set JCODE_API_BASE to your Jcode backend."
-                .to_string()
+            "Jcode Cloud is not configured. Set JCODE_API_BASE to your Jcode backend.".to_string()
         })?;
     Ok(Account {
         api_key: api_key.trim().to_owned(),

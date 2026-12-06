@@ -413,7 +413,9 @@ mod tests {
     }
 
     #[gpui::test]
-    fn work_catalog_draws_its_worker_and_todo_without_opening_the_session(cx: &mut gpui::TestAppContext) {
+    fn work_catalog_draws_its_worker_and_todo_without_opening_the_session(
+        cx: &mut gpui::TestAppContext,
+    ) {
         let (workspace, vcx) = sectioned_workspace(cx, &["WORK"]);
         let target = bounds(vcx, format!("space-workspace-{ROWS_PER_SPACE}")).unwrap();
         vcx.simulate_click(target.center(), Default::default());
@@ -430,9 +432,15 @@ mod tests {
             root
         });
         vcx.run_until_parked();
-        let index = workspace.read_with(vcx, |w,_| w.sidebar_session_layout.iter().position(|row| row.session_id == root)).expect("coordinator row");
-        assert!(bounds(vcx,format!("sidebar-worker-{index}-0")).is_some());
-        assert!(bounds(vcx,format!("sidebar-todos-{index}")).is_some());
+        let index = workspace
+            .read_with(vcx, |w, _| {
+                w.sidebar_session_layout
+                    .iter()
+                    .position(|row| row.session_id == root)
+            })
+            .expect("coordinator row");
+        assert!(bounds(vcx, format!("sidebar-worker-{index}-0")).is_some());
+        assert!(bounds(vcx, format!("sidebar-todos-{index}")).is_some());
         assert!(vcx.debug_bounds("remote-quota-no-report").is_some());
     }
 
@@ -442,11 +450,20 @@ mod tests {
     ) {
         let (workspace, vcx) = sectioned_workspace(cx, &["WORK"]);
         workspace.update(vcx, |w, cx| {
-            let account = |id: &str| crate::accounts::parse(&format!(
-                r#"{{"providers":[{{"id":"{id}","status":"available"}}]}}"#
-            )).unwrap();
+            let account = |id: &str| {
+                crate::accounts::parse(&format!(
+                    r#"{{"providers":[{{"id":"{id}","status":"available"}}]}}"#
+                ))
+                .unwrap()
+            };
             cx.set_global(crate::account_status::StatusAccounts(account("claude")));
-            w.apply(Update::MachineAccounts { host: w.remotes.paired[0].host(), accounts: Some(account("cursor")) }, cx);
+            w.apply(
+                Update::MachineAccounts {
+                    host: w.remotes.paired[0].host(),
+                    accounts: Some(account("cursor")),
+                },
+                cx,
+            );
             cx.notify();
         });
         vcx.run_until_parked();

@@ -283,9 +283,10 @@ fn focus_ring_hidden_when_only_one_panel_is_shown(cx: &mut gpui::TestAppContext)
 
     workspace.update(vcx, |w, cx| {
         w.slots[0].width_fraction = 1.0;
-        w.slots[0]
-            .animated_width
-            .set(1.0, std::time::Instant::now() - std::time::Duration::from_secs(5));
+        w.slots[0].animated_width.set(
+            1.0,
+            std::time::Instant::now() - std::time::Duration::from_secs(5),
+        );
         w.camera_x[0] = 0.0;
         w.camera_target[0] = 0.0;
         cx.notify();

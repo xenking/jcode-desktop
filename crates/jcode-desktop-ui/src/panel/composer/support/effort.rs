@@ -367,7 +367,8 @@ mod tests {
             available: true,
             detail: String::new(),
             speed_options: Vec::new(),
-            reasoning_efforts: efforts.map(|efforts| efforts.iter().map(|e| e.to_string()).collect()),
+            reasoning_efforts: efforts
+                .map(|efforts| efforts.iter().map(|e| e.to_string()).collect()),
             usage: None,
             account: None,
             icon: None,
@@ -380,7 +381,10 @@ mod tests {
     #[test]
     fn a_route_that_lists_its_levels_sets_the_ladder() {
         note_route_efforts(&[
-            listed_route("deepseek-v4.1-flash-1017", Some(&["none", "low", "high", "max"])),
+            listed_route(
+                "deepseek-v4.1-flash-1017",
+                Some(&["none", "low", "high", "max"]),
+            ),
             listed_route("cursor-grok-4.6-fast", Some(&["low", "high"])),
             listed_route("composer-2.5", None),
         ]);

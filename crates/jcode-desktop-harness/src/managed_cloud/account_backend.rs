@@ -132,9 +132,7 @@ fn map_account(reply: MeReply) -> AccountAccess {
     AccountAccess::Verified(VerifiedAccount {
         email: email.to_owned(),
         features,
-        manage_url: reply
-            .manage_url
-            .filter(|url| url.starts_with("https://")),
+        manage_url: reply.manage_url.filter(|url| url.starts_with("https://")),
     })
 }
 
@@ -216,8 +214,8 @@ async fn probe(base: &str, key: Option<&str>) -> Snapshot {
 }
 
 pub async fn load() -> Snapshot {
-    let Some(base) = subscription_catalog::configured_api_base()
-        .filter(|base| !base.trim().is_empty())
+    let Some(base) =
+        subscription_catalog::configured_api_base().filter(|base| !base.trim().is_empty())
     else {
         return Snapshot {
             origin: None,
@@ -227,12 +225,12 @@ pub async fn load() -> Snapshot {
     };
     let key = subscription_catalog::configured_api_key();
     crate::network::run(async move { probe(&base, key.as_deref()).await })
-    .await
-    .unwrap_or(Snapshot {
-        origin: None,
-        health: BackendHealth::Unavailable,
-        account: AccountAccess::Unavailable,
-    })
+        .await
+        .unwrap_or(Snapshot {
+            origin: None,
+            health: BackendHealth::Unavailable,
+            account: AccountAccess::Unavailable,
+        })
 }
 
 pub fn screenshot_fixture() -> Snapshot {

@@ -84,7 +84,10 @@ pub(crate) fn from_unfinished(sessions: &[UnfinishedSession]) -> Vec<ExampleProm
     let mut prompts: Vec<ExamplePrompt> = Vec::new();
     // Prompt suggestions are keyed only by directory, not by machine. Keep
     // remote tasks out until suggestions can distinguish hosts.
-    for session in sessions.iter().filter(|session| !crate::harness::is_remote_session(&session.session_id)) {
+    for session in sessions
+        .iter()
+        .filter(|session| !crate::harness::is_remote_session(&session.session_id))
+    {
         let mut todos: Vec<_> = session
             .todos
             .iter()

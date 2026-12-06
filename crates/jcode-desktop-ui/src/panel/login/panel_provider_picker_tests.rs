@@ -336,7 +336,8 @@ fn picker_switches_there_and_back_and_marks_row_states(cx: &mut gpui::TestAppCon
 fn provider_picker_tracks_the_serving_labelled_key(cx: &mut gpui::TestAppContext) {
     cx.update(crate::input::bind_keys);
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
-        let mut workspace = crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
         workspace.push_test_panel("session-a", cx);
         workspace
     });
@@ -348,9 +349,14 @@ fn provider_picker_tracks_the_serving_labelled_key(cx: &mut gpui::TestAppContext
                 cx,
             );
             panel.toggle_provider_picker(window, cx);
-            panel.login.as_ref().unwrap().search.update(cx, |input, cx| {
-                input.set_content("opencode".into(), cx);
-            });
+            panel
+                .login
+                .as_ref()
+                .unwrap()
+                .search
+                .update(cx, |input, cx| {
+                    input.set_content("opencode".into(), cx);
+                });
         });
     });
     vcx.run_until_parked();
@@ -371,7 +377,8 @@ fn provider_picker_tracks_the_serving_labelled_key(cx: &mut gpui::TestAppContext
     });
     vcx.run_until_parked();
     assert!(
-        vcx.debug_bounds("login-provider-opencode-go-oliviadilan").is_some(),
+        vcx.debug_bounds("login-provider-opencode-go-oliviadilan")
+            .is_some(),
         "the picker must show the session's serving key, not the global default"
     );
     assert!(vcx.debug_bounds("login-provider-opencode-go").is_none());

@@ -16,7 +16,9 @@ use jcode_sdk::api::DesktopStateChange;
 use jcode_sdk::desktop_state::{DesktopStateSync, DesktopStateWriter, SyncEvent, SyncOptions};
 use jcode_sdk::{ErrorKind, JcodeClient};
 
-use crate::harness::protocol::{LinkStatus, MachineStateEvent, UnfinishedSession, UnfinishedTodo, Update};
+use crate::harness::protocol::{
+    LinkStatus, MachineStateEvent, UnfinishedSession, UnfinishedTodo, Update,
+};
 use crate::harness::updates::UpdateSender;
 
 /// The one space every Desktop of a machine shares in that machine's daemon.
@@ -420,17 +422,27 @@ impl Discover {
                     }
                     if let Ok(snapshot) = client.todo_state(&session.session_id) {
                         let session_id = address.ui_id(&session.session_id);
-                        let unfinished_todos = snapshot.todos.iter()
+                        let unfinished_todos = snapshot
+                            .todos
+                            .iter()
                             .filter(|todo| !todo.status.eq_ignore_ascii_case("completed"))
                             .map(|todo| UnfinishedTodo {
-                                content: todo.content.clone(), status: todo.status.clone(), group: todo.group.clone(),
-                            }).collect::<Vec<_>>();
-                        let unfinished = (!active && !unfinished_todos.is_empty()).then(|| UnfinishedSession {
-                            session_id: session_id.clone(),
-                            title: session.title.clone().filter(|title| !title.trim().is_empty()).unwrap_or_else(|| session.session_id.clone()),
-                            working_dir: session.working_dir.clone(),
-                            todos: unfinished_todos,
-                        });
+                                content: todo.content.clone(),
+                                status: todo.status.clone(),
+                                group: todo.group.clone(),
+                            })
+                            .collect::<Vec<_>>();
+                        let unfinished =
+                            (!active && !unfinished_todos.is_empty()).then(|| UnfinishedSession {
+                                session_id: session_id.clone(),
+                                title: session
+                                    .title
+                                    .clone()
+                                    .filter(|title| !title.trim().is_empty())
+                                    .unwrap_or_else(|| session.session_id.clone()),
+                                working_dir: session.working_dir.clone(),
+                                todos: unfinished_todos,
+                            });
                         let rows = snapshot
                             .todos
                             .into_iter()

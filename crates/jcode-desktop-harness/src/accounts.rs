@@ -214,17 +214,21 @@ impl Credits {
 
     pub fn cycle_summary(&self) -> Option<String> {
         let (used, limit) = self.used.zip(self.limit)?;
-        if !self.known || !used.is_finite() || !limit.is_finite() || limit <= 0.0 { return None; }
+        if !self.known || !used.is_finite() || !limit.is_finite() || limit <= 0.0 {
+            return None;
+        }
         Some(match self.unit? {
             jcode_base::usage::CreditUnit::Usd => format!("${used:.2} of ${limit:.2} used"),
-            jcode_base::usage::CreditUnit::Credits => format!("{used:.2} of {limit:.2} credits used"),
+            jcode_base::usage::CreditUnit::Credits => {
+                format!("{used:.2} of {limit:.2} credits used")
+            }
         })
     }
 
     fn parse(value: &serde_json::Value) -> Option<Self> {
         let summary = value.get("summary")?.as_str()?.to_owned();
-        let known = value.get("state").and_then(|v| v.as_str()) == Some("known")
-            && summary != "unknown";
+        let known =
+            value.get("state").and_then(|v| v.as_str()) == Some("known") && summary != "unknown";
         let number = |key: &str| value.get(key).and_then(|v| v.as_f64());
         let used_fraction = number("used")
             .zip(number("limit"))
@@ -1366,7 +1370,8 @@ mod tests {
 
     #[test]
     fn unreadable_credit_summary_is_unknown_even_if_provider_marks_it_known() {
-        let value = serde_json::json!({"state":"known", "summary":"unknown", "used":0, "limit":100});
+        let value =
+            serde_json::json!({"state":"known", "summary":"unknown", "used":0, "limit":100});
         let credits = Credits::parse(&value).unwrap();
         assert!(!credits.known);
         assert_eq!(credits.used_fraction, None);
@@ -1374,12 +1379,21 @@ mod tests {
 
     #[test]
     fn cursor_team_report_keeps_windows_and_credit_summary() {
-        let mut accounts = parse(r#"{"providers":[{"id":"cursor","display_name":"Cursor","status":"available"}]}"#).unwrap();
-        merge_usage(&mut accounts, r#"{"providers":[{"provider_name":"Cursor Team","limits":[{"name":"Included","usage_percent":38.0,"reset_in":"20d"}],"credits":{"state":"known","summary":"$12.00 of $50.00 used","used":12.0,"limit":50.0}}]}"#);
+        let mut accounts = parse(
+            r#"{"providers":[{"id":"cursor","display_name":"Cursor","status":"available"}]}"#,
+        )
+        .unwrap();
+        merge_usage(
+            &mut accounts,
+            r#"{"providers":[{"provider_name":"Cursor Team","limits":[{"name":"Included","usage_percent":38.0,"reset_in":"20d"}],"credits":{"state":"known","summary":"$12.00 of $50.00 used","used":12.0,"limit":50.0}}]}"#,
+        );
         let report = accounts[0].active_report().unwrap();
         assert_eq!(report.limits[0].usage_percent, 38.0);
         assert_eq!(report.limits[0].reset_in.as_deref(), Some("20d"));
-        assert_eq!(report.credits.as_ref().unwrap().summary, "$12.00 of $50.00 used");
+        assert_eq!(
+            report.credits.as_ref().unwrap().summary,
+            "$12.00 of $50.00 used"
+        );
     }
 
     #[test]
@@ -1504,7 +1518,12 @@ mod tests {
         );
     }
 
-    fn credits(used: Option<f64>, limit: Option<f64>, resets_at: Option<&str>, estimated: bool) -> Credits {
+    fn credits(
+        used: Option<f64>,
+        limit: Option<f64>,
+        resets_at: Option<&str>,
+        estimated: bool,
+    ) -> Credits {
         let json = serde_json::json!({
             "state": "known", "unit": "usd", "summary": "x",
             "used": used, "limit": limit, "resets_at": resets_at, "resets_estimated": estimated,
@@ -1514,13 +1533,21 @@ mod tests {
 
     #[test]
     fn a_credit_account_with_spend_and_allowance_has_a_bar_and_a_reset() {
-        let meter = credits(Some(59.78), Some(700.0), Some("2999-01-01T00:00:00Z"), false)
-            .meter()
-            .expect("meter");
+        let meter = credits(
+            Some(59.78),
+            Some(700.0),
+            Some("2999-01-01T00:00:00Z"),
+            false,
+        )
+        .meter()
+        .expect("meter");
         assert!((meter.fraction - 59.78 / 700.0).abs() < 1e-4);
         assert_eq!(meter.reading, "$59.78 of $700.00 used");
         let reset = meter.reset.expect("reset");
-        assert!(reset.starts_with("resets in ") && !reset.contains('~'), "{reset}");
+        assert!(
+            reset.starts_with("resets in ") && !reset.contains('~'),
+            "{reset}"
+        );
     }
 
     #[test]
@@ -1530,7 +1557,10 @@ mod tests {
             "limit": 50000, "resets_at": "2999-01-01T00:00:00Z", "resets_estimated": true,
             "summary": "48031.65 credits left · 1968.35 of 50000 credits used",
         });
-        let meter = Credits::parse(&json).expect("credits").meter().expect("meter");
+        let meter = Credits::parse(&json)
+            .expect("credits")
+            .meter()
+            .expect("meter");
         assert_eq!(
             meter.reading,
             "48031.65 credits left · 1968.35 of 50000.00 credits used"
@@ -1544,7 +1574,10 @@ mod tests {
             "state": "known", "unit": "usd", "balance": 130.05, "used": 19.95, "limit": 150,
             "summary": "$130.05 left · $19.95 of $150.00 used",
         });
-        let meter = Credits::parse(&json).expect("credits").meter().expect("meter");
+        let meter = Credits::parse(&json)
+            .expect("credits")
+            .meter()
+            .expect("meter");
         assert_eq!(meter.reading, "$130.05 left · $19.95 of $150.00 used");
     }
 
@@ -1580,7 +1613,9 @@ mod tests {
     fn spend_without_an_allowance_or_an_unreadable_reset_has_no_bar_or_countdown() {
         assert_eq!(credits(Some(5.0), None, None, false).meter(), None);
         assert_eq!(credits(None, Some(10.0), None, false).meter(), None);
-        let no_reset = credits(Some(5.0), Some(10.0), Some("soon"), false).meter().unwrap();
+        let no_reset = credits(Some(5.0), Some(10.0), Some("soon"), false)
+            .meter()
+            .unwrap();
         assert_eq!(no_reset.reset, None);
         let passed = credits(Some(5.0), Some(10.0), Some("2020-01-01T00:00:00Z"), false)
             .meter()

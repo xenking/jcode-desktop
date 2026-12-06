@@ -93,7 +93,10 @@ fn live_file_references_resolve_and_open_on_a_real_session_host() {
         root,
         bridge: None,
     };
-    let started = daemon.command(&["server", "start", "--json"]).output().unwrap();
+    let started = daemon
+        .command(&["server", "start", "--json"])
+        .output()
+        .unwrap();
     assert!(
         started.status.success(),
         "server start: {}{}",

@@ -1098,13 +1098,20 @@ fn own_unacknowledged_write_never_comes_back_over_newer_local_edits(cx: &mut gpu
     set_draft(vcx, &w, 0, "");
     state(vcx, &w, None, changed(2, entries_of(&typed[0].2, 2)));
     tick(vcx, &w);
-    assert_eq!(draft_text(vcx, &w, 0), "", "the sent text came back into the composer");
+    assert_eq!(
+        draft_text(vcx, &w, 0),
+        "",
+        "the sent text came back into the composer"
+    );
     applied(vcx, &w, None, &typed[0], 2);
     tick(vcx, &w);
     assert_eq!(draft_text(vcx, &w, 0), "");
     let cleared = writes(&commands);
     assert!(
-        cleared.iter().any(|write| write.2.iter().any(|c| c.key == "draft/session_fox_1_aa" && c.value.is_none())),
+        cleared.iter().any(|write| write
+            .2
+            .iter()
+            .any(|c| c.key == "draft/session_fox_1_aa" && c.value.is_none())),
         "the cleared draft reaches the daemon: {cleared:?}"
     );
 }

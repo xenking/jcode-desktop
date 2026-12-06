@@ -781,9 +781,7 @@ fn a_grouped_cursor_row_is_one_row_with_its_own_effort_icons(cx: &mut gpui::Test
             account: None,
             icon: None,
             speed_options: Vec::new(),
-            reasoning_efforts: Some(
-                ["low", "high", "max"].map(String::from).into(),
-            ),
+            reasoning_efforts: Some(["low", "high", "max"].map(String::from).into()),
             model: "deepseek-v41-flash-1017".into(),
             provider: "Cursor".into(),
             api_method: "cursor".into(),

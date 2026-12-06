@@ -1069,9 +1069,7 @@ fn paused_email_enter_and_escape_enter_workspace(cx: &mut gpui::TestAppContext) 
 }
 
 #[gpui::test]
-fn unconfigured_account_says_not_configured_and_offers_no_sign_in(
-    cx: &mut gpui::TestAppContext,
-) {
+fn unconfigured_account_says_not_configured_and_offers_no_sign_in(cx: &mut gpui::TestAppContext) {
     force_backend_configured_for_tests(Some(false));
     let (workspace, vcx) = setup_with_email(cx, false);
     if vcx.debug_bounds("account-sign-in-finish").is_some() {
@@ -1086,14 +1084,14 @@ fn unconfigured_account_says_not_configured_and_offers_no_sign_in(
         "settings panel is open"
     );
     assert!(
-        vcx.debug_bounds("settings-account-not-configured").is_some(),
+        vcx.debug_bounds("settings-account-not-configured")
+            .is_some(),
         "settings names the missing backend instead of offering sign-in"
     );
     assert!(vcx.debug_bounds("settings-account-sign-in").is_none());
     workspace.update(vcx, |w, cx| {
-        w.account_menu.show_for_tests(
-            jcode_desktop_harness::account_backend::not_configured_fixture(),
-        );
+        w.account_menu
+            .show_for_tests(jcode_desktop_harness::account_backend::not_configured_fixture());
         cx.notify();
     });
     vcx.run_until_parked();

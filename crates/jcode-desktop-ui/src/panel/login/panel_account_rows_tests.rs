@@ -122,7 +122,11 @@ fn credit_only_enterprise_login_and_chatgpt_have_connected_badges() {
             .iter()
             .find(|row| row.label.as_deref() == Some(label))
             .unwrap();
-        assert_eq!(row.status, super::connection::ConnectionStatus::Connected, "{label}");
+        assert_eq!(
+            row.status,
+            super::connection::ConnectionStatus::Connected,
+            "{label}"
+        );
     }
 }
 
