@@ -188,6 +188,25 @@ impl Bridge {
             .map_err(|_| "The bridge disconnected. Shake outcome unknown.".to_owned())?
     }
 
+    /// Sets the session's auto-compaction limit; `None` restores the
+    /// configured one. Resolves to the limit now in effect.
+    pub async fn set_compaction_threshold(
+        &self,
+        session_id: String,
+        threshold_tokens: Option<u64>,
+    ) -> Result<Option<u64>, String> {
+        let (reply, result) = async_channel::bounded(1);
+        self.send(Command::SetCompactionThreshold {
+            session_id,
+            threshold_tokens,
+            reply,
+        });
+        result
+            .recv()
+            .await
+            .map_err(|_| "The bridge disconnected. Limit outcome unknown.".to_owned())?
+    }
+
     /// Drain every pending update without blocking (test helpers only).
     #[cfg(any(test, feature = "test-support"))]
     pub fn drain(&self) -> Vec<Update> {

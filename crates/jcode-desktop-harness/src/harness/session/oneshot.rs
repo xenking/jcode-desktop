@@ -113,6 +113,27 @@ pub(in crate::harness) fn shake_tools(
     }
 }
 
+/// Sets the session's auto-compaction limit and returns the limit in effect.
+pub(in crate::harness) fn set_compaction_threshold(
+    session_id: &str,
+    threshold_tokens: Option<u64>,
+    transports: &transport::RemoteTransports,
+) -> Result<Option<u64>, String> {
+    let address = remote::SessionAddress::parse(session_id).map_err(|error| error.to_string())?;
+    let client = match &address.host {
+        Some(host) => transports.connect(host),
+        None => connect("compaction-threshold"),
+    }
+    .map_err(|error| error.to_string())?;
+    client
+        .set_compaction_threshold(
+            &address.session_id,
+            threshold_tokens.map(|tokens| tokens as usize),
+        )
+        .map(|effective| effective.map(|tokens| tokens as u64))
+        .map_err(|error| error.to_string())
+}
+
 /// Pin or unpin a session that has no live panel. The daemon applies saves to
 /// the connection's attached session, so attach briefly, save, and detach
 /// again: pinning history must not leave it resident or owned by Desktop.

@@ -1,4 +1,5 @@
 use super::*;
+use crate::components::styles::Radius;
 use jcode_sdk::api::{
     ContextBreakdown, ContextBreakdownKind, ContextMeter, ContextMeterState,
     ContextOccupancySource, ConversationPart,
@@ -93,14 +94,10 @@ impl<'a> Node<'a> {
     }
 
     /// Appends this node's legend row, then its children when expanded.
-    ///
-    /// `share_of` is the token total each row's percentage is measured
-    /// against; `None` omits the percentage column.
     pub fn push_rows(
         &self,
         depth: usize,
         opened: &[Branch],
-        share_of: Option<u64>,
         out: &mut Vec<gpui::AnyElement>,
         decorate: &mut impl FnMut(gpui::Div, Branch, &str, bool) -> gpui::AnyElement,
     ) {
@@ -109,10 +106,6 @@ impl<'a> Node<'a> {
         let count = self
             .tokens
             .map_or_else(|| "—".into(), format_context_tokens);
-        let share = self
-            .tokens
-            .zip(share_of.filter(|&total| total > 0))
-            .map(|(tokens, total)| percent_of(tokens, total));
         let row_selector = format!("context-usage-row-{label}");
         let count_selector = format!("context-usage-count-{label}-{count}");
         let expanded = self.is_expanded(opened);
@@ -121,17 +114,21 @@ impl<'a> Node<'a> {
             .flex()
             .flex_none()
             .items_center()
-            .gap_2()
-            .min_h(px(22.))
-            .pl(px(6. + 14. * depth as f32))
-            .pr(px(6.))
-            .when(depth > 0, |row| row.text_color(theme.composer_secondary()))
+            .gap(px(8.))
+            .h(px(ROW_HEIGHT))
+            .pl(px(8. + 14. * depth as f32))
+            .pr(px(8.))
+            .rounded(Radius::SM)
+            .text_color(if depth > 0 {
+                theme.composer_secondary()
+            } else {
+                theme.TEXT
+            })
             .child(
                 div()
                     .flex_none()
-                    .w(px(3.))
-                    .h(px(12.))
-                    .rounded_full()
+                    .size(px(10.))
+                    .rounded(px(3.))
                     .bg(self.color),
             )
             .child(
@@ -148,41 +145,29 @@ impl<'a> Node<'a> {
                     .text_color(theme.TEXT_DIM)
                     .child(if expanded { "▾" } else { "▸" })
             }))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(8.))
-                    .h(px(1.))
-                    .bg(theme.wash(Ink::Text, 0.12)),
-            )
+            .child(div().flex_1().min_w(px(8.)))
             .child(
                 div()
                     .debug_selector(move || count_selector.clone())
                     .flex_none()
                     .font_family(theme.FONT_MONO)
+                    .text_color(theme.TEXT_DIM)
                     .child(count),
-            )
-            .children(share.map(|share| {
-                div()
-                    .flex_none()
-                    .w(px(44.))
-                    .flex()
-                    .justify_end()
-                    .font_family(theme.FONT_MONO)
-                    .text_color(theme.TEXT_FAINT)
-                    .child(share)
-            }));
+            );
         out.push(match self.expandable() {
             Some(branch) => decorate(row, branch, &label, expanded),
             None => row.into_any_element(),
         });
         if expanded {
             for child in &self.children {
-                child.push_rows(depth + 1, opened, share_of, out, decorate);
+                child.push_rows(depth + 1, opened, out, decorate);
             }
         }
     }
 }
+
+/// Height of one breakdown row.
+const ROW_HEIGHT: f32 = 24.;
 
 pub(super) struct Segment<'a> {
     pub label: &'a str,
@@ -191,20 +176,72 @@ pub(super) struct Segment<'a> {
 }
 
 impl Segment<'_> {
-    pub fn render(self) -> gpui::Div {
+    /// A flat rectangle. `first` rounds the track's leading edge, which the
+    /// track itself cannot clip.
+    pub fn render(self, first: bool) -> gpui::Div {
         let label = self.label.to_owned();
         div()
             .flex_none()
             .w(relative(self.fraction))
+            .min_w(px(MIN_SEGMENT_WIDTH + SEGMENT_GAP))
             .h_full()
-            .pr(px(2.))
+            .pr(px(SEGMENT_GAP))
             .child(
                 div()
                     .debug_selector(move || format!("context-usage-segment-{label}"))
                     .size_full()
-                    .rounded_full()
+                    .when(first, |segment| segment.rounded_l(px(TRACK_RADIUS)))
                     .bg(self.color),
             )
+    }
+}
+
+/// Narrowest a used segment is drawn, so a sliver stays visible.
+const MIN_SEGMENT_WIDTH: f32 = 3.;
+/// Gap between neighbouring used segments.
+const SEGMENT_GAP: f32 = 2.;
+/// Corner radius of the track (half its 6px height).
+pub(super) const TRACK_RADIUS: f32 = 3.;
+
+/// Auto-compaction limit chosen by dragging the handle on the bar.
+pub(super) mod threshold {
+    /// The handle never goes below this share of the context window.
+    const MIN_SHARE: f64 = 0.10;
+    /// The handle never goes above this share of the context window.
+    const MAX_SHARE: f64 = 0.95;
+
+    /// Granularity the limit snaps to.
+    pub fn step(window: u64) -> u64 {
+        match window {
+            100_000.. => 10_000,
+            10_000.. => 1_000,
+            _ => 100,
+        }
+    }
+
+    /// The limit for a handle at `share` (0 to 1) of `window`, snapped to the
+    /// step and kept inside 10%-95% of the window.
+    pub fn from_share(share: f64, window: u64) -> u64 {
+        let step = step(window);
+        let snapped = ((share.clamp(0., 1.) * window as f64 / step as f64).round() as u64) * step;
+        let low = ((window as f64 * MIN_SHARE / step as f64).ceil() as u64).max(1) * step;
+        let high = (window as f64 * MAX_SHARE / step as f64).floor() as u64 * step;
+        snapped.clamp(low, high.max(low))
+    }
+
+    /// The limit for a pointer at `x` over a track spanning `left`..`left + width`.
+    pub fn from_pointer(x: f32, left: f32, width: f32, window: u64) -> u64 {
+        let share = if width > 0. {
+            f64::from((x - left) / width)
+        } else {
+            0.
+        };
+        from_share(share, window)
+    }
+
+    /// `limit` as a share of `window`, for placing the handle.
+    pub fn share(limit: u64, window: u64) -> f32 {
+        (limit as f64 / window.max(1) as f64).clamp(0., 1.) as f32
     }
 }
 
@@ -370,5 +407,49 @@ fn conversation_part_label(kind: ConversationPart) -> &'static str {
         ConversationPart::Reminders => "Injected reminders",
         ConversationPart::Images => "Images",
         ConversationPart::ProviderNative => "Provider-side items",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::threshold::*;
+
+    #[test]
+    fn pointer_maps_to_a_snapped_limit() {
+        // Half way over a 1M window is 500k.
+        assert_eq!(from_pointer(250., 50., 400., 1_000_000), 500_000);
+        // 33.3% snaps to the nearest 10k.
+        assert_eq!(from_pointer(133.4, 0., 400., 1_000_000), 330_000);
+        assert_eq!(from_pointer(133.9, 0., 400., 1_000_000), 330_000);
+    }
+
+    #[test]
+    fn limit_is_clamped_to_ten_through_ninety_five_percent() {
+        assert_eq!(from_pointer(-40., 0., 400., 1_000_000), 100_000);
+        assert_eq!(from_pointer(10., 0., 400., 1_000_000), 100_000);
+        assert_eq!(from_pointer(900., 0., 400., 1_000_000), 950_000);
+        assert_eq!(from_pointer(399., 0., 400., 983_000), 930_000);
+        assert_eq!(from_pointer(0., 0., 400., 983_000), 100_000);
+    }
+
+    #[test]
+    fn small_windows_use_finer_steps() {
+        assert_eq!(step(200_000), 10_000);
+        assert_eq!(step(65_000), 1_000);
+        assert_eq!(from_share(0.5, 65_000), 33_000);
+        assert_eq!(step(4_000), 100);
+    }
+
+    #[test]
+    fn degenerate_track_does_not_panic() {
+        assert_eq!(from_pointer(5., 0., 0., 200_000), 20_000);
+        assert_eq!(from_share(f64::NAN.max(0.), 0), 100);
+    }
+
+    #[test]
+    fn handle_share_is_bounded() {
+        assert_eq!(share(500_000, 1_000_000), 0.5);
+        assert_eq!(share(2, 1), 1.);
+        assert_eq!(share(1, 0), 1.);
     }
 }
