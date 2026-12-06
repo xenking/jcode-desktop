@@ -23,7 +23,7 @@ const DOCK_FADE: f32 = 28.;
 /// the controls is a quiet hint, never competing with the draft.
 const DOCK_VEIL_ALPHA: f32 = 0.86;
 /// Sliders icon for the composer's Mode & Skills trigger.
-const SLIDERS_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M1 14h6m2-6h6m2 8h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
+const PLUS_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>"#;
 /// Up-arrow send icon for the compact Send button.
 const SEND_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
 /// Stop square icon for the compact Stop button.
@@ -440,7 +440,8 @@ impl Panel {
             .max_w(px(160.))
             .overflow_hidden()
             .when(names.is_empty(), |el| {
-                el.child(
+                // No active mode: a square plus, like the effort trigger.
+                el.w(px(TAB_HEIGHT + 2.)).px_0().justify_center().child(
                     div()
                         .debug_selector(|| "composer-context-plus".into())
                         .flex()
@@ -449,12 +450,11 @@ impl Panel {
                         .min_w_0()
                         .child(
                             svg()
-                                .data(SLIDERS_ICON)
-                                .size(IconSize::XSmall.px())
+                                .data(PLUS_ICON)
+                                .size(px(BAR_ICON))
                                 .flex_none()
                                 .text_color(icon_color),
-                        )
-                        .child(div().min_w_0().truncate().child("Auto")),
+                        ),
                 )
             })
             .children(icons)

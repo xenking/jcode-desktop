@@ -177,7 +177,10 @@ impl Element for Popup {
             viewport,
             self.gap,
         );
-        self.child.prepaint_at(origin, window, cx);
+        // The detail card sits on the list's left, so it never runs off the
+        // window's right edge beside the right-hand composer controls.
+        let main_origin = point(origin.x + reserve, origin.y);
+        self.child.prepaint_at(main_origin, window, cx);
         let side = self.sidecar.as_mut().and_then(|sidecar| {
             let detail = sidecar.0.as_mut()?;
             let height = (viewport.height - px(2. * EDGE)).clamp(px(0.), px(300.));
@@ -190,7 +193,7 @@ impl Element for Popup {
                 cx,
             );
             let corner = point(
-                origin.x + measured.width + px(SIDE_GAP),
+                origin.x + (side_width - measured_side.width).max(px(0.)),
                 origin
                     .y
                     .min(viewport.height - measured_side.height - px(EDGE))
@@ -200,7 +203,7 @@ impl Element for Popup {
             Some(Bounds::new(corner, measured_side))
         });
         Placement {
-            main: Bounds::new(origin, measured),
+            main: Bounds::new(main_origin, measured),
             side,
         }
     }
