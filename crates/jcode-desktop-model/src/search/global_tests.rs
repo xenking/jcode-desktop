@@ -282,12 +282,30 @@ fn keyboard_steps_clamp_and_recover_a_lost_selection() {
 }
 
 #[test]
+fn truncated_title_search_does_not_claim_more_messages() {
+    let mut payload = results(vec![hit("s", "Cobalt calendar", Role::Title, "Cobalt")], vec![]);
+    payload.truncated = true;
+    assert_eq!(
+        searched("cobalt", payload).status_line().as_deref(),
+        Some("1 matching title · results limited · 12ms")
+    );
+    let mixed = results(
+        vec![hit("s", "Cobalt calendar", Role::Title, "Cobalt")],
+        vec![hit("s", "Cobalt calendar", Role::User, "Cobalt plans")],
+    );
+    assert_eq!(
+        searched("cobalt", mixed).status_line().as_deref(),
+        Some("1 matching title · 1 matching message · 12ms")
+    );
+}
+
+#[test]
 fn status_line_reports_progress_counts_and_failures() {
     let mut payload = results(vec![], vec![hit("s", "t", Role::User, "x")]);
     payload.truncated = true;
     assert_eq!(
         searched("xy", payload).status_line().as_deref(),
-        Some("1+ matching message · 12ms")
+        Some("1 matching message · results limited · 12ms")
     );
     let mut search = Search::new();
     let Effect::Debounce(generation) = search.set_query("boom") else {

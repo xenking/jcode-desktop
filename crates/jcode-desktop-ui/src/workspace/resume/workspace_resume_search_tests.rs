@@ -318,17 +318,40 @@ fn session_browser_fits_back_search_and_catalog_chrome_into_three_rows(
     if cfg!(target_os = "macos") {
         assert!(back.center().y < screen.top() + px(content_top_inset(false, false)));
     }
-    assert!((search.center().y - status.center().y).abs() <= px(1.));
-    assert!(search.right() <= status.left());
-    // Sort and origin controls sit in their own row between search and the
-    // list. The Back row is a window drag region, so they cannot live there.
+    // Sort, origin, and status share the row between search and the list.
+    // The Back row is a window drag region, so they cannot live there.
     let controls = vcx
         .debug_bounds("resume-sort-agent-activity")
         .expect("sort control is visible");
     assert!(controls.top() >= search.bottom());
+    assert!((controls.center().y - status.center().y).abs() <= px(2.));
+    assert!(controls.right() <= status.left());
     assert!(controls.top() <= search.bottom() + px(8.));
     assert!(results.top() <= controls.bottom() + px(8.));
     assert!(vcx.debug_bounds("resume-title").is_none());
+}
+
+#[gpui::test]
+fn compact_session_search_keeps_the_query_and_status_full_width(cx: &mut gpui::TestAppContext) {
+    let (workspace, mut vcx) = cx.add_window_view(|_, cx| {
+        let mut w = Workspace::for_test(learning::Coach::new(), cx);
+        w.push_test_panel("chat", cx);
+        w
+    });
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, gpui::size(px(420.), px(700.)));
+    vcx.run_until_parked();
+    open_search(&workspace, &mut vcx);
+
+    let screen = vcx.debug_bounds("resume-panel").expect("search screen");
+    let search = vcx.debug_bounds("resume-search").expect("query field");
+    let status = vcx.debug_bounds("resume-status").expect("result status");
+    assert!(
+        search.size.width >= screen.size.width - px(32.),
+        "query field: {search:?}"
+    );
+    assert_eq!(status.size.width, search.size.width);
+    assert!(status.top() >= search.bottom());
 }
 
 fn hit(
