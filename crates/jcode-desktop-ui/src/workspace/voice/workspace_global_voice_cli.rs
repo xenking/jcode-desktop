@@ -77,7 +77,7 @@ fn failure_label(error: &VoiceError) -> String {
             format!("{}: no API key", jcode_voice::configured_label())
         }
         VoiceError::Timeout => "Transcription timed out".into(),
-        other => crate::panel::voice::short_voice_status(&other.to_string()),
+        other => jcode_desktop_voice::chrome::short_voice_status(&other.to_string()),
     }
 }
 
@@ -192,7 +192,7 @@ impl Workspace {
         }
         let mut finished = None;
         if let Some(recording) = capture.recording.as_ref() {
-            let mut drain = || {
+            let drain = || {
                 while let Some(event) = recording.try_event() {
                     if let NariEvent::Finished(result) = event {
                         return Some(result);

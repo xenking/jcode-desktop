@@ -41,11 +41,10 @@ fn startup_tall_prompt_scrolls_in_transcript_and_preserves_position(cx: &mut gpu
     for discrete in [false, true] {
         let (panel, vcx) = focused_startup_panel(cx);
         panel.update(vcx, |panel, cx| panel.load_history(vec![], vec![], cx));
-        // About scrolling, not typing: commit the 1300-char prompt at once.
-        crate::test_input::commit_text(
-            vcx,
-            &format!("FIRST LINE\n\n{}LAST LINE", "middle line\n\n".repeat(100)),
-        );
+        // Seed inline text: one large input event would turn it into a paste attachment.
+        let text = format!("FIRST LINE\n\n{}LAST LINE", "middle line\n\n".repeat(100));
+        let input = panel.read_with(vcx, |panel, _| panel.input.clone());
+        input.update(vcx, |input, cx| input.set_content(text, cx));
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();
         panel.read_with(vcx, |panel, _| {

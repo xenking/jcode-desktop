@@ -383,10 +383,13 @@ pub fn paired_configured() -> bool {
 
 /// On local macOS packages, all update controls enter the same review dialog.
 pub fn request_paired(cx: &mut gpui::App) -> bool {
+    #[cfg(target_os = "macos")]
     if paired_configured() {
         paired::request(cx);
         return true;
     }
+    #[cfg(not(target_os = "macos"))]
+    let _ = cx;
     false
 }
 
