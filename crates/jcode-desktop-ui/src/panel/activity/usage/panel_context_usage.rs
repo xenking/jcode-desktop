@@ -1,9 +1,10 @@
 use super::*;
 
 use super::context_usage_breakdown as breakdown_view;
+use crate::context_bar::ContextBar;
 use crate::fixture_control_targets::marker;
 use crate::harness::ContextBreakdownTarget;
-use breakdown_view::{Branch, Node, Segment, TRACK_RADIUS, percent_of, threshold};
+use breakdown_view::{Branch, Node, Segment, TRACK_RADIUS, percent_of};
 use jcode_sdk::api::{
     ContextActionForecast, ContextActionMeasurement, ContextActionSavings, ContextActionStatus,
     ContextBreakdown, ContextMeter, ContextMeterState, ContextOccupancySource, ShakeToolsAction,
@@ -875,26 +876,21 @@ impl Panel {
         let percent = used
             .zip(threshold.or(display.scale()))
             .map(|(used, scale)| (used as f64 / scale as f64 * 100.) as f32);
-        let occupied = used
-            .zip(window)
-            .map(|(used, window)| (used as f64 / window as f64).min(1.) as f32);
+        let geometry = window.and_then(ContextBar::new);
+        let occupied = used.zip(geometry).map(|(used, bar)| bar.occupied(used));
         // Remaining is measured to the point the runtime compacts, which is
         // what the owner can act on before the window fills.
         let remaining = used
             .zip(threshold.or(display.scale()))
             .map(|(used, scale)| scale.saturating_sub(used));
         let free_color = gpui::rgba(0x8c8c8c55);
-        let fraction_of_window = |tokens: u64| {
-            window.and_then(|window| {
-                (tokens < window).then(|| (tokens as f64 / window as f64) as f32)
-            })
-        };
-        let threshold_fraction = threshold.and_then(fraction_of_window);
+        let position = |tokens: u64| geometry.and_then(|bar| bar.marker(tokens));
+        let threshold_fraction = threshold.and_then(position);
         let cutoff = display
             .meter
             .long_context_pricing_above_input_tokens
             .filter(|&n| n > 0);
-        let billing_fraction = cutoff.and_then(fraction_of_window);
+        let billing_fraction = cutoff.and_then(position);
         let sum = categories
             .iter()
             .map(Node::bar_weight)
@@ -1005,14 +1001,13 @@ impl Panel {
                     })
             }));
         let accent = theme.ACCENT;
-        let headroom = occupied
-            .zip(threshold_fraction)
-            .map(|(occupied, limit)| limit - occupied)
-            .filter(|share| *share > 0.);
+        let headroom = geometry
+            .zip(used)
+            .zip(threshold)
+            .and_then(|((bar, used), limit)| bar.headroom(used, limit));
         let owner_for_drag = cx.weak_entity();
         let bar_bounds = self.context_usage.bar_bounds.clone();
         let dragging = drag.is_some();
-        let window_tokens = window.unwrap_or(0);
         let track = div()
             .debug_selector(|| "context-usage-bar".into())
             .absolute()
@@ -1142,17 +1137,21 @@ impl Panel {
                                 if !phase.capture() {
                                     return;
                                 }
-                                let limit = threshold::from_pointer(
-                                    f32::from(event.position.x),
-                                    f32::from(bounds.left()),
-                                    f32::from(bounds.size.width),
-                                    window_tokens,
-                                );
+                                let limit = geometry.map(|bar| {
+                                    bar.limit_at_pointer(
+                                        f32::from(event.position.x),
+                                        f32::from(bounds.left()),
+                                        f32::from(bounds.size.width),
+                                    )
+                                });
                                 let released = !event.dragging();
                                 let _ = moved.update(cx, |panel, cx| {
                                     if released {
                                         panel.finish_threshold_drag(cx);
-                                    } else {
+                                    } else if let Some(limit) = limit
+                                        && panel.context_usage.drag != Some(limit)
+                                    {
+                                        // Repaint only when the snapped limit moves.
                                         panel.context_usage.drag = Some(limit);
                                         cx.notify();
                                     }

@@ -218,6 +218,8 @@ mod tests {
         Receiver<Command>,
     ) {
         cx.update(crate::input::bind_keys);
+        // The effort menu takes the shared `menu` actions, as in the app.
+        cx.update(crate::menu::bind_keys);
         let (bridge, commands) = crate::harness::spawn_recording();
         let (workspace, vcx) = cx.add_window_view(|_, cx| {
             let mut workspace =

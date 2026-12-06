@@ -3,6 +3,8 @@ use gpui::{Bounds, ListOffset, MouseButton, Pixels, VisualTestContext};
 
 fn chat(cx: &mut gpui::TestAppContext) -> (Entity<Panel>, &mut VisualTestContext) {
     cx.update(crate::input::bind_keys);
+    // The effort menu takes the shared `menu` actions, as in the app.
+    cx.update(crate::menu::bind_keys);
     let (panel, vcx) = cx.add_window_view(|_, cx| {
         let mut panel = Panel::new(
             "overlay-parent".into(),

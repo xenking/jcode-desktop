@@ -788,6 +788,10 @@ impl Panel {
 
 /// Icon size inside the workers and background-task buttons.
 const WORK_ICON: f32 = 14.;
+/// Tabular figures, so a ticking count never shifts the icon beside it.
+/// Built once: the bar re-renders on every streamed token.
+static TABULAR_NUMBERS: std::sync::LazyLock<gpui::FontFeatures> =
+    std::sync::LazyLock::new(|| gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])));
 
 /// One kind of live work in the bar, Delta's Background Terminals button: a
 /// small icon and its count on a subtle fill, accent-tinted while the list is
@@ -803,10 +807,7 @@ fn work_count_button(selector: &'static str, open: bool, ink: gpui::Rgba) -> gpu
         .px(px(4.0))
         .rounded(Radius::MD)
         .text_size(px(11.0))
-        .font_features(gpui::FontFeatures(std::sync::Arc::new(vec![(
-            "tnum".into(),
-            1,
-        )])))
+        .font_features(TABULAR_NUMBERS.clone())
         .text_color(if open { Theme::global().ACCENT } else { ink })
         .bg(if open { accent_tint_bg() } else { hover_bg() })
         .when(!open, |el| el.hover(|el| el.bg(selected_bg())))

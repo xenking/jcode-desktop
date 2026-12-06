@@ -310,6 +310,7 @@ fn context_menu_navigates_entries_and_activates_on_enter(cx: &mut TestAppContext
     let p1 = picked.clone();
     let p2 = picked.clone();
 
+    cx.update(super::menu::bind_keys);
     let (menu, vcx) = cx.add_window_view(|_, cx| {
         ContextMenu::new(cx)
             .header("Thinking Effort")
@@ -350,6 +351,7 @@ fn context_menu_navigates_entries_and_activates_on_enter(cx: &mut TestAppContext
 #[gpui::test]
 fn context_menu_escape_emits_dismiss(cx: &mut TestAppContext) {
     let dismissed = Rc::new(Cell::new(false));
+    cx.update(super::menu::bind_keys);
     let (menu, vcx) = cx.add_window_view(|_, cx| {
         ContextMenu::new(cx).entry(ContextMenuEntry::new("One", |_, _| {}))
     });

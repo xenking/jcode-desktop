@@ -4,12 +4,14 @@
 //! keeps addressing them as `crate::diff_model`, `crate::learning`, and so on.
 //! Test a change here with `justrust test -p jcode-desktop-model`.
 //!
-//! The files sit in directories by subject (diffs, search, prompts, text,
-//! transcript) while the modules stay flat, so paths such as
+//! The files sit in directories by subject (diffs, platform, search, prompts,
+//! text, transcript, usage) while the modules stay flat, so paths such as
 //! `jcode_desktop_model::diff_model` do not change when a file moves.
 
 #[path = "prompt/command_workflows.rs"]
 pub mod command_workflows;
+#[path = "usage/context_bar.rs"]
+pub mod context_bar;
 #[path = "search/context_files.rs"]
 pub mod context_files;
 #[path = "diff/patch.rs"]
@@ -31,6 +33,7 @@ pub mod memory_card;
 #[path = "transcript/message_rail.rs"]
 pub mod message_rail;
 pub mod pdf_render;
+#[path = "platform/dirs.rs"]
 pub mod platform_dirs;
 #[path = "search/probe_cache.rs"]
 pub mod probe_cache;
@@ -42,6 +45,7 @@ pub mod text_buffer;
 pub mod text_field;
 pub mod todoist;
 pub mod tool_approval;
+#[path = "platform/window_placement.rs"]
 pub mod window_placement;
 
 #[cfg(test)]

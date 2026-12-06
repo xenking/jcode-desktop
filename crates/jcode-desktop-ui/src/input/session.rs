@@ -619,6 +619,11 @@ impl PromptInput {
         self.submit_prompt(false, window, cx);
     }
 
+    /// Queue the current draft behind the running turn, as Ctrl+Enter does.
+    pub(crate) fn submit_queued(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit_prompt(true, window, cx);
+    }
+
     pub(super) fn submit_prompt(
         &mut self,
         queued: bool,

@@ -841,8 +841,8 @@ fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAp
         assert!(input.toggle_source_focus(cx));
         let sources: Vec<_> = input
             .model_source_items()
-            .into_iter()
-            .map(|item| item.label)
+            .iter()
+            .map(|item| item.label.clone())
             .collect();
         assert_eq!(sources.first().map(String::as_str), Some("All"));
         assert_eq!(
@@ -1002,4 +1002,203 @@ fn clicking_model_search_returns_keyboard_focus_from_sources_to_models(
         submitted.borrow().as_slice(),
         ["/model claude-api:claude-1"]
     );
+}
+
+#[gpui::test]
+fn pasting_while_sources_has_focus_filters_sources_not_models(cx: &mut gpui::TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    cx.update(crate::input::bind_keys);
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.simulate_keystrokes("c l a");
+    vcx.simulate_keystrokes("tab");
+    vcx.run_until_parked();
+    assert!(input.read_with(vcx, |input, _| input.model_sources.focused_for_test()));
+
+    // Paste and plain-text paste both reach the focused Sources filter.
+    vcx.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("Anthro".into())));
+    vcx.dispatch_action(Paste);
+    vcx.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("pic\n".into())));
+    vcx.dispatch_action(PastePlainText);
+    vcx.run_until_parked();
+    input.read_with(vcx, |input, _| {
+        assert!(input.model_sources.focused_for_test());
+        assert_eq!(input.model_sources.query_for_test(), "Anthropic");
+        assert_eq!(input.content, "cla");
+        assert!(input.attachments.is_empty());
+    });
+}
+
+/// Routes on two OAuth logins, and two API keys whose routes share one
+/// `provider · api_method` group. `busy` is the API-key model usage favours.
+fn multi_account_routes(busy: usize) -> Vec<jcode_sdk::ModelRouteInfo> {
+    let route = |model: &str, provider: &str, api_method: &str, account: &str, detail: &str| {
+        jcode_sdk::ModelRouteInfo {
+            account: Some(account.into()),
+            icon: None,
+            speed_options: Vec::new(),
+            reasoning_efforts: None,
+            model: model.into(),
+            provider: provider.into(),
+            api_method: api_method.into(),
+            available: true,
+            detail: detail.into(),
+            usage: None,
+        }
+    };
+    let mut routes = vec![
+        route(
+            "gpt-5.5",
+            "OpenAI",
+            "openai-oauth@personal",
+            "openai:personal",
+            "account personal · m***x@example.com",
+        ),
+        route(
+            "claude-opus-4-8",
+            "Anthropic",
+            "claude-oauth@claude-fox",
+            "claude:claude-fox",
+            "account claude-fox · x***g@example.com",
+        ),
+        route("gpt-a", "OpenAI", "openai-api-key", "openai-api:work", ""),
+        route("gpt-b", "OpenAI", "openai-api-key", "openai-api:home", ""),
+    ];
+    routes[2 + busy].usage = Some(jcode_sdk::ModelUsage {
+        count: 5,
+        last_used_unix_secs: Some(100),
+        tracking_started_unix_secs: Some(10),
+        selection_count: 0,
+        last_selected_unix_secs: None,
+    });
+    routes
+}
+
+fn quota_accounts(used: Option<f32>) -> Vec<crate::accounts::Account> {
+    vec![crate::accounts::Account {
+        id: "openai".into(),
+        display_name: "OpenAI".into(),
+        status: "available".into(),
+        auth_kind: "OAuth".into(),
+        method: String::new(),
+        limits: Vec::new(),
+        usage_reports: used
+            .map(|used| crate::accounts::UsageReport {
+                identity: None,
+                credits: None,
+                provider_name: "OpenAI (ChatGPT)".into(),
+                account_label: Some("personal".into()),
+                limits: vec![crate::accounts::UsageLimit {
+                    name: "5-hour window".into(),
+                    usage_percent: used,
+                    reset_in: Some("2h".into()),
+                }],
+                extra_info: Vec::new(),
+                banked_reset: None,
+            })
+            .into_iter()
+            .collect(),
+    }]
+}
+
+/// The Sources rows the user saw flicker: a usage tick reorders a group's
+/// routes, and a quota hint coming or going re-truncated the account name.
+/// Neither may change what a row says or how wide its name is.
+#[gpui::test]
+fn source_rows_keep_their_account_and_width_across_frames_and_usage_ticks(
+    cx: &mut gpui::TestAppContext,
+) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    cx.update(|cx| {
+        cx.set_global(crate::account_status::StatusAccounts(quota_accounts(Some(
+            92.,
+        ))))
+    });
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_model_routes(
+            Vec::new(),
+            &multi_account_routes(0),
+            Some("gpt-5.5".into()),
+            cx,
+        );
+        input.set_current_account(Some("openai:personal".into()), cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+
+    let rows = |vcx: &mut gpui::VisualTestContext| {
+        input.read_with(vcx, |input, _| {
+            input
+                .model_source_items()
+                .iter()
+                .map(|item| (item.label.clone(), item.active, item.sample_spec.clone()))
+                .collect::<Vec<_>>()
+        })
+    };
+    let first = rows(vcx);
+    let labels: Vec<_> = first.iter().map(|(label, ..)| label.as_str()).collect();
+    assert!(labels.contains(&"OpenAI · m***x@example.com"), "{labels:?}");
+    assert!(
+        labels.contains(&"Anthropic · x***g@example.com"),
+        "{labels:?}"
+    );
+    assert!(
+        labels.contains(&"OpenAI · API key"),
+        "a group billed to two keys names neither: {labels:?}"
+    );
+    let oauth = first
+        .iter()
+        .position(|(label, ..)| label == "OpenAI · m***x@example.com")
+        .unwrap();
+    assert!(first[oauth].1, "the serving login is active");
+    let label_selector =
+        Box::leak(format!("model-source-label-{oauth}").into_boxed_str()) as &'static str;
+    let quota_selector =
+        Box::leak(format!("model-source-quota-{oauth}").into_boxed_str()) as &'static str;
+    assert!(vcx.debug_bounds(quota_selector).is_some(), "8% left");
+    let width = vcx.debug_bounds(label_selector).expect("label").size.width;
+
+    // Repainting with nothing changed is a no-op, and so is a usage tick that
+    // makes the other API key's route the group's busiest.
+    for busy in [0, 1, 0, 1] {
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        input.update(vcx, |input, cx| {
+            input.set_model_routes(
+                Vec::new(),
+                &multi_account_routes(busy),
+                Some("gpt-5.5".into()),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        assert_eq!(rows(vcx), first, "usage tick {busy}");
+        assert_eq!(vcx.debug_bounds(label_selector).unwrap().size.width, width);
+    }
+
+    // A quota poll that comes back without this login's report drops the
+    // hint, but the account name keeps its width.
+    vcx.update(|_, cx| cx.set_global(crate::account_status::StatusAccounts(quota_accounts(None))));
+    input.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds(quota_selector).is_none());
+    assert_eq!(rows(vcx), first);
+    assert_eq!(vcx.debug_bounds(label_selector).unwrap().size.width, width);
 }

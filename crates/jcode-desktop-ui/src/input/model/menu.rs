@@ -1379,26 +1379,38 @@ pub(super) fn group_label(
     let Some(detail) = details.get(model) else {
         return parts.provider;
     };
+    credential_label(
+        &parts,
+        &detail.api_method,
+        detail.account.as_deref().or(serving_account),
+        detail.account_name.as_deref(),
+    )
+}
+
+/// The group header text for a credential: provider, then the account the
+/// routes bill against when one is named.
+fn credential_label(
+    parts: &HeaderParts,
+    api_method: &str,
+    account: Option<&str>,
+    account_name: Option<&str>,
+) -> String {
     match parts.auth {
         AuthKind::ApiKey => {
-            let label = detail
-                .account
-                .as_deref()
-                .or(serving_account)
-                .and_then(|account| {
-                    let provider = jcode_provider_core::route_pool_key(&detail.api_method)?;
-                    let (id, label) = account.split_once(':')?;
-                    (id.eq_ignore_ascii_case(&provider) && !label.is_empty()).then_some(label)
-                });
+            let label = account.and_then(|account| {
+                let provider = jcode_provider_core::route_pool_key(api_method)?;
+                let (id, label) = account.split_once(':')?;
+                (id.eq_ignore_ascii_case(&provider) && !label.is_empty()).then_some(label)
+            });
             match label {
                 Some(label) => format!("{} · {label} · API key", parts.provider),
                 None => format!("{} · API key", parts.provider),
             }
         }
         AuthKind::CloudCredentials => format!("{} · Cloud", parts.provider),
-        _ => match detail.account_name.as_deref() {
+        _ => match account_name {
             Some(name) => format!("{} · {name}", parts.provider),
-            None => parts.provider,
+            None => parts.provider.clone(),
         },
     }
 }
@@ -1617,15 +1629,34 @@ pub(super) fn sources_for_models(
     }
 
     for (key, members) in groups {
-        let Some(sample) = members.first() else {
+        let Some(sample) = source_sample(&members, details, current.as_deref(), serving_account)
+        else {
             continue;
         };
-        let label = group_label(sample, details, serving_account);
         let parts = header_parts(sample, details);
         let detail = details.get(sample);
-        let account_icon = detail.and_then(ModelDetails::account_icon);
-        let active = detail.is_some_and(|detail| {
-            detail.account.is_some() && detail.account.as_deref() == serving_account
+        let account_of = |model: &String| {
+            details
+                .get(model)
+                .map(|detail| (detail.account.as_deref(), detail.account_name.as_deref()))
+        };
+        // `group_key` is provider and api method, so routes billed to
+        // different API keys share a group. Such a row names no single
+        // account rather than whichever one usage ranked first this tick.
+        let mixed = members
+            .iter()
+            .any(|model| account_of(model) != account_of(sample));
+        let label = match detail {
+            Some(detail) if mixed => credential_label(&parts, &detail.api_method, None, None),
+            _ => group_label(sample, details, serving_account),
+        };
+        let account_icon = detail
+            .filter(|_| !mixed)
+            .and_then(ModelDetails::account_icon);
+        let active = members.iter().any(|model| {
+            details.get(model).is_some_and(|detail| {
+                detail.account.is_some() && detail.account.as_deref() == serving_account
+            })
         }) || current
             .as_deref()
             .is_some_and(|spec| members.iter().any(|m| m == spec));
@@ -1652,6 +1683,30 @@ pub(super) fn sources_for_models(
     }
 
     items
+}
+
+/// The route a Sources row reads its account, icon and quota from. Usage
+/// ticks reorder a group's members, so the first-ranked member would change
+/// under the reader; this picks the serving route, else a route on the
+/// serving account, else the lowest spec, none of which usage moves.
+fn source_sample<'a>(
+    members: &'a [String],
+    details: &HashMap<String, ModelDetails>,
+    current: Option<&str>,
+    serving_account: Option<&str>,
+) -> Option<&'a String> {
+    members
+        .iter()
+        .find(|model| current == Some(model.as_str()))
+        .or_else(|| {
+            serving_account?;
+            members.iter().find(|model| {
+                details
+                    .get(*model)
+                    .is_some_and(|detail| detail.account.as_deref() == serving_account)
+            })
+        })
+        .or_else(|| members.iter().min())
 }
 
 #[cfg(test)]

@@ -4,6 +4,8 @@
 use super::*;
 use crate::components::{Button, ButtonStyle, Divider, IconButton, KeybindingBadge, Popover};
 use model_menu::{SourceFilter, SourceItem};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// Width of the Sources column.
 const SOURCES_WIDTH: f32 = 210.0;
@@ -11,6 +13,17 @@ const SOURCES_WIDTH: f32 = 210.0;
 const MODELS_MIN_WIDTH: f32 = 340.0;
 /// Height of one source row.
 const SOURCE_ROW: f32 = 28.0;
+/// Width kept for a row's quota hint (`100%` at 11px), drawn or not, so the
+/// account name never re-truncates when a hint comes or goes.
+const SOURCE_HINT_WIDTH: f32 = 30.0;
+
+/// Source rows derived from the catalog, kept until the catalog, the serving
+/// route or the Sources filter changes. Rendering reads them every frame.
+struct SourcesCache {
+    revision: u64,
+    query: String,
+    items: Rc<[SourceItem]>,
+}
 
 /// Keyboard and filter state of the Sources column. Lives as long as the
 /// picker's input, which the composer recreates each time the picker opens.
@@ -23,6 +36,7 @@ pub(super) struct SourcePane {
     selection: usize,
     collapsed: bool,
     scroll: gpui::ScrollHandle,
+    cache: RefCell<Option<SourcesCache>>,
 }
 
 impl SourcePane {
@@ -63,7 +77,9 @@ impl PromptInput {
         self.model_two_pane() && !self.model_sources.collapsed && wide
     }
 
-    fn sources_keyboard(&self) -> bool {
+    /// The Sources column has the keyboard, so typed and pasted text
+    /// filters sources instead of editing the model query.
+    pub(super) fn sources_keyboard(&self) -> bool {
         self.sources_open() && self.model_sources.focused
     }
 
@@ -76,8 +92,28 @@ impl PromptInput {
     }
 
     /// Sources over the routes the picker lists, filtered by the Sources
-    /// column's own query.
-    pub(super) fn model_source_items(&self) -> Vec<SourceItem> {
+    /// column's own query. Ranking and grouping the catalog is not free, so
+    /// the rows are rebuilt only when `suggestions_revision` (catalog, serving
+    /// route, hidden models) or the query moves, not on every frame.
+    pub(super) fn model_source_items(&self) -> Rc<[SourceItem]> {
+        let revision = self.suggestions_revision;
+        let query = &self.model_sources.query;
+        if let Some(cached) = self.model_sources.cache.borrow().as_ref()
+            && cached.revision == revision
+            && &cached.query == query
+        {
+            return cached.items.clone();
+        }
+        let items: Rc<[SourceItem]> = self.build_model_source_items().into();
+        *self.model_sources.cache.borrow_mut() = Some(SourcesCache {
+            revision,
+            query: query.clone(),
+            items: items.clone(),
+        });
+        items
+    }
+
+    fn build_model_source_items(&self) -> Vec<SourceItem> {
         let current = self.current_route();
         let hidden: Vec<String> = crate::config::hidden_models()
             .into_iter()
@@ -141,12 +177,12 @@ impl PromptInput {
         if !self.sources_keyboard() {
             return false;
         }
-        if let Some(item) = self
+        let chosen = self
             .model_source_items()
-            .into_iter()
-            .nth(self.model_sources.selection)
-        {
-            self.choose_source(item.filter, cx);
+            .get(self.model_sources.selection)
+            .map(|item| item.filter.clone());
+        if let Some(filter) = chosen {
+            self.choose_source(filter, cx);
         }
         self.model_sources.focused = false;
         cx.notify();
@@ -169,6 +205,19 @@ impl PromptInput {
         self.model_sources.selection = 0;
         self.model_sources.scroll.scroll_to_item(0);
         cx.notify();
+        true
+    }
+
+    /// Pasting while the Sources column has the keyboard filters sources,
+    /// like typing. Unlike typing, empty text pastes nothing rather than
+    /// deleting a character.
+    pub(super) fn paste_into_sources(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        if !self.sources_keyboard() {
+            return false;
+        }
+        if !text.is_empty() {
+            self.type_into_sources(text, cx);
+        }
         true
     }
 
@@ -204,7 +253,7 @@ impl PromptInput {
         let items = if sources_open || self.model_sources.group().is_some() {
             self.model_source_items()
         } else {
-            Vec::new()
+            Rc::from([])
         };
         let pinned = self.render_pinned_source(&items, cx);
         let models = div()
@@ -411,6 +460,7 @@ impl PromptInput {
             .child(icon)
             .child(
                 div()
+                    .debug_selector(move || format!("model-source-label-{index}"))
                     .flex_1()
                     .min_w_0()
                     .truncate()
@@ -423,14 +473,22 @@ impl PromptInput {
                     .text_color(theme.ACCENT)
                     .child("active")
             }))
-            .children(hint.map(|(text, used)| {
-                div()
-                    .debug_selector(move || format!("model-source-quota-{index}"))
-                    .flex_none()
-                    .text_size(px(11.0))
-                    .text_color(crate::account_status::usage_color(used, theme))
-                    .child(text)
-            }))
+            .when(item.sample_spec.is_some(), |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .w(px(SOURCE_HINT_WIDTH))
+                        .flex()
+                        .justify_end()
+                        .text_size(px(11.0))
+                        .children(hint.map(|(text, used)| {
+                            div()
+                                .debug_selector(move || format!("model-source-quota-{index}"))
+                                .text_color(crate::account_status::usage_color(used, theme))
+                                .child(text)
+                        })),
+                )
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {

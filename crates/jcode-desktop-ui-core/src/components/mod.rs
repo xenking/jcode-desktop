@@ -11,6 +11,7 @@ mod button;
 mod context_menu;
 mod icon_button;
 mod list;
+pub mod menu;
 mod pill;
 mod popover;
 pub mod styles;

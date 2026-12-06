@@ -3,16 +3,20 @@
 //! Supports section headers, selectable entries with optional muted detail
 //! (e.g. `(default)`), checkmark indicator, trailing keycap hint, separators,
 //! and custom embedded blocks (such as the Context Window meter).
+//!
+//! Keys arrive as the shared [`super::menu`] actions in its key context, so
+//! they follow the app's bindings rather than raw key names.
 
 use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
-    Pixels, Rgba, SharedString, Window, div, px, svg,
+    AnyElement, App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, Pixels, Rgba,
+    SharedString, Window, div, px, svg,
 };
 
 use super::list::{Divider, KeybindingBadge, ListHeader, ListItem};
+use super::menu;
 use super::popover::Popover;
 use super::styles::{IconSize, TextSize};
 use crate::theme::Theme;
@@ -258,41 +262,6 @@ impl ContextMenu {
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
         cx.emit(DismissEvent);
     }
-
-    fn handle_key_down(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match event.keystroke.key.as_str() {
-            "down" => {
-                self.select_next(cx);
-                cx.stop_propagation();
-            }
-            "up" => {
-                self.select_prev(cx);
-                cx.stop_propagation();
-            }
-            "home" => {
-                self.select_first(cx);
-                cx.stop_propagation();
-            }
-            "end" => {
-                self.select_last(cx);
-                cx.stop_propagation();
-            }
-            "enter" => {
-                self.confirm(window, cx);
-                cx.stop_propagation();
-            }
-            "escape" => {
-                self.dismiss(cx);
-                cx.stop_propagation();
-            }
-            _ => {}
-        }
-    }
 }
 
 impl Render for ContextMenu {
@@ -381,9 +350,14 @@ impl Render for ContextMenu {
         }
 
         let mut root = div()
-            .key_context("menu")
+            .key_context(menu::CONTEXT)
             .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(Self::handle_key_down))
+            .on_action(cx.listener(|this, _: &menu::SelectNext, _, cx| this.select_next(cx)))
+            .on_action(cx.listener(|this, _: &menu::SelectPrevious, _, cx| this.select_prev(cx)))
+            .on_action(cx.listener(|this, _: &menu::SelectFirst, _, cx| this.select_first(cx)))
+            .on_action(cx.listener(|this, _: &menu::SelectLast, _, cx| this.select_last(cx)))
+            .on_action(cx.listener(|this, _: &menu::Confirm, window, cx| this.confirm(window, cx)))
+            .on_action(cx.listener(|this, _: &menu::Cancel, _, cx| this.dismiss(cx)))
             .child(content);
         if let Some(selector) = self.debug_selector.clone() {
             root = root.debug_selector(move || selector.to_string());

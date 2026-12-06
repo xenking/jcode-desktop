@@ -766,7 +766,15 @@ impl Panel {
                     "Send"
                 }))
                 .on_click(move |_, window, cx| {
-                    input.update(cx, |input, cx| input.submit_now(window, cx));
+                    // While a turn runs this button promises "Queue message",
+                    // so it must queue rather than steer the draft into the turn.
+                    input.update(cx, |input, cx| {
+                        if running {
+                            input.submit_queued(window, cx);
+                        } else {
+                            input.submit_now(window, cx);
+                        }
+                    });
                 })
         });
         Some(
@@ -1200,6 +1208,8 @@ mod tests {
     #[gpui::test]
     fn the_model_trigger_opens_its_picker_and_effort_opens_a_menu(cx: &mut gpui::TestAppContext) {
         cx.update(crate::input::bind_keys);
+        // The effort menu takes the shared `menu` actions, as in the app.
+        cx.update(crate::menu::bind_keys);
         let (bridge, commands) = crate::harness::spawn_recording();
         let (panel, vcx) = cx
             .add_window_view(|_, cx| Panel::new("composer-pickers".into(), None, None, bridge, cx));
@@ -1526,6 +1536,53 @@ mod tests {
                 assert!(stop.right() <= send.left(), "Stop leads the queued Send");
             }
         }
+    }
+
+    /// The Send beside Stop says "Queue message", so clicking it queues the
+    /// draft behind the running turn instead of steering it into the turn.
+    #[gpui::test]
+    fn send_while_running_queues_the_draft(cx: &mut gpui::TestAppContext) {
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            let mut panel = Panel::new("composer-queue".into(), None, None, bridge, cx);
+            panel.history_loaded = true;
+            panel.status = "running".into();
+            panel
+        });
+        vcx.update(|_, cx| Panel::connect_input(&panel, cx));
+        panel.update(vcx, |panel, cx| {
+            // A queue snapshot marks the daemon queue as supported.
+            let queued: jcode_sdk::ApiEvent = serde_json::from_value(serde_json::json!({
+                "ev": "queued_prompts",
+                "session_id": "composer-queue",
+                "prompts": [],
+            }))
+            .unwrap();
+            panel.apply(&queued, cx);
+            panel
+                .input
+                .update(cx, |input, cx| input.set_content("Next".into(), cx));
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(
+            vcx.debug_bounds("composer-stop").is_some(),
+            "a turn is running"
+        );
+        let send = vcx.debug_bounds("composer-send").expect("queue send");
+        vcx.simulate_click(send.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        let prompt = std::iter::from_fn(|| commands.try_recv().ok())
+            .find_map(|command| match command {
+                Command::QueuePrompt { prompt, .. } => Some(prompt),
+                _ => None,
+            })
+            .expect("the draft reaches the daemon queue");
+        assert_eq!(prompt.content, "Next");
+        assert_eq!(prompt.mode, jcode_sdk::api::QueuedPromptMode::Queue);
+        panel.read_with(vcx, |panel, cx| {
+            assert!(panel.input.read(cx).content.is_empty());
+        });
     }
 
     /// Speed lives in the model picker, not the bar, even when the route

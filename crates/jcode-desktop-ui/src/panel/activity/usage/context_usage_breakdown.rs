@@ -203,48 +203,6 @@ const SEGMENT_GAP: f32 = 2.;
 /// Corner radius of the track (half its 6px height).
 pub(super) const TRACK_RADIUS: f32 = 3.;
 
-/// Auto-compaction limit chosen by dragging the handle on the bar.
-pub(super) mod threshold {
-    /// The handle never goes below this share of the context window.
-    const MIN_SHARE: f64 = 0.10;
-    /// The handle never goes above this share of the context window.
-    const MAX_SHARE: f64 = 0.95;
-
-    /// Granularity the limit snaps to.
-    pub fn step(window: u64) -> u64 {
-        match window {
-            100_000.. => 10_000,
-            10_000.. => 1_000,
-            _ => 100,
-        }
-    }
-
-    /// The limit for a handle at `share` (0 to 1) of `window`, snapped to the
-    /// step and kept inside 10%-95% of the window.
-    pub fn from_share(share: f64, window: u64) -> u64 {
-        let step = step(window);
-        let snapped = ((share.clamp(0., 1.) * window as f64 / step as f64).round() as u64) * step;
-        let low = ((window as f64 * MIN_SHARE / step as f64).ceil() as u64).max(1) * step;
-        let high = (window as f64 * MAX_SHARE / step as f64).floor() as u64 * step;
-        snapped.clamp(low, high.max(low))
-    }
-
-    /// The limit for a pointer at `x` over a track spanning `left`..`left + width`.
-    pub fn from_pointer(x: f32, left: f32, width: f32, window: u64) -> u64 {
-        let share = if width > 0. {
-            f64::from((x - left) / width)
-        } else {
-            0.
-        };
-        from_share(share, window)
-    }
-
-    /// `limit` as a share of `window`, for placing the handle.
-    pub fn share(limit: u64, window: u64) -> f32 {
-        (limit as f64 / window.max(1) as f64).clamp(0., 1.) as f32
-    }
-}
-
 pub(super) fn categories(snapshot: Option<&ContextBreakdown>) -> Vec<Node<'_>> {
     let Some(snapshot) = snapshot else {
         return Vec::new();
@@ -407,49 +365,5 @@ fn conversation_part_label(kind: ConversationPart) -> &'static str {
         ConversationPart::Reminders => "Injected reminders",
         ConversationPart::Images => "Images",
         ConversationPart::ProviderNative => "Provider-side items",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::threshold::*;
-
-    #[test]
-    fn pointer_maps_to_a_snapped_limit() {
-        // Half way over a 1M window is 500k.
-        assert_eq!(from_pointer(250., 50., 400., 1_000_000), 500_000);
-        // 33.3% snaps to the nearest 10k.
-        assert_eq!(from_pointer(133.4, 0., 400., 1_000_000), 330_000);
-        assert_eq!(from_pointer(133.9, 0., 400., 1_000_000), 330_000);
-    }
-
-    #[test]
-    fn limit_is_clamped_to_ten_through_ninety_five_percent() {
-        assert_eq!(from_pointer(-40., 0., 400., 1_000_000), 100_000);
-        assert_eq!(from_pointer(10., 0., 400., 1_000_000), 100_000);
-        assert_eq!(from_pointer(900., 0., 400., 1_000_000), 950_000);
-        assert_eq!(from_pointer(399., 0., 400., 983_000), 930_000);
-        assert_eq!(from_pointer(0., 0., 400., 983_000), 100_000);
-    }
-
-    #[test]
-    fn small_windows_use_finer_steps() {
-        assert_eq!(step(200_000), 10_000);
-        assert_eq!(step(65_000), 1_000);
-        assert_eq!(from_share(0.5, 65_000), 33_000);
-        assert_eq!(step(4_000), 100);
-    }
-
-    #[test]
-    fn degenerate_track_does_not_panic() {
-        assert_eq!(from_pointer(5., 0., 0., 200_000), 20_000);
-        assert_eq!(from_share(f64::NAN.max(0.), 0), 100);
-    }
-
-    #[test]
-    fn handle_share_is_bounded() {
-        assert_eq!(share(500_000, 1_000_000), 0.5);
-        assert_eq!(share(2, 1), 1.);
-        assert_eq!(share(1, 0), 1.);
     }
 }

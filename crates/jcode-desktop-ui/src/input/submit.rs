@@ -77,7 +77,8 @@ impl PromptInput {
             .is_some();
         #[cfg(not(target_os = "macos"))]
         let private_clipboard = false;
-        if self.paste_mode != PasteMode::Attachments {
+        // The Sources filter takes only text, never files or images.
+        if self.paste_mode != PasteMode::Attachments || self.sources_keyboard() {
             if !private_clipboard {
                 self.paste_clipboard_text(cx);
             }
@@ -125,6 +126,9 @@ impl PromptInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.paste_into_sources(text, cx) {
+            return;
+        }
         if let Some(paths) = image_paths::pasted_image_paths(text) {
             self.drop_files(&paths, window, cx);
         } else {
@@ -133,6 +137,9 @@ impl PromptInput {
     }
 
     pub(super) fn insert_pasted_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.paste_into_sources(text, cx) {
+            return;
+        }
         let range = self.replacement_range(None);
         if !self.try_attach_pasted_text(&range, text, cx) {
             self.replace_editor_text(range, text, None, cx);
