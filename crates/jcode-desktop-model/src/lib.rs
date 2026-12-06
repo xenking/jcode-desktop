@@ -22,6 +22,7 @@ pub mod files_tree;
 pub mod friendly_error;
 #[path = "search/fs_probe.rs"]
 pub mod fs_probe;
+pub mod git_head;
 #[path = "search/global.rs"]
 pub mod global_search;
 pub mod learning;

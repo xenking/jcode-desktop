@@ -4,9 +4,8 @@
 //! the UI thread, caches it per `working_dir`, and offers quick actions:
 //! `View Files`, `Copy path`, `Copy branch`, and `Switch folder`.
 
-use std::process::Stdio;
-
 use gpui::{Anchor, Context, FocusHandle, KeyDownEvent, Window, div, px, svg};
+use jcode_desktop_model::git_head::{GitHeadInfo, fetch_git_head_info, location_label};
 
 use super::*;
 use crate::components::styles::{IconSize, TextSize};
@@ -18,32 +17,6 @@ pub(super) const FOLDER_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg
 pub(super) const BRANCH_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><path d="M6 7.5v9M18 7.5c0 6-12 2-12 8"/></g></svg>"#;
 const FILES_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Zm0 0v5h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg>"#;
 const COPY_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>"#;
-
-/// Summary of the working directory's git `HEAD`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct GitHeadInfo {
-    pub branch: Option<String>,
-    pub short_sha: Option<String>,
-    pub author: Option<String>,
-    pub relative_time: Option<String>,
-}
-
-impl GitHeadInfo {
-    /// Compact metadata line: `<sha> · <author> · <relative_time>`.
-    pub(super) fn commit_summary(&self) -> Option<String> {
-        let mut parts = Vec::with_capacity(3);
-        if let Some(sha) = self.short_sha.as_deref().filter(|s| !s.is_empty()) {
-            parts.push(sha);
-        }
-        if let Some(author) = self.author.as_deref().filter(|s| !s.is_empty()) {
-            parts.push(author);
-        }
-        if let Some(rel) = self.relative_time.as_deref().filter(|s| !s.is_empty()) {
-            parts.push(rel);
-        }
-        (!parts.is_empty()).then(|| parts.join(" · "))
-    }
-}
 
 /// Per-panel state for the Project/Branch popover and cached git metadata.
 pub(super) struct BranchPopoverState {
@@ -66,70 +39,6 @@ impl BranchPopoverState {
             refresh_task: None,
         }
     }
-}
-
-/// Parse the outputs of `git rev-parse --abbrev-ref HEAD` and
-/// `git log -1 --format=%h%x1f%an%x1f%ar`.
-pub(super) fn parse_git_head_output(branch_out: &str, log_out: &str) -> Option<GitHeadInfo> {
-    let raw_branch = branch_out.trim();
-    let mut log_fields = log_out.trim().split('\x1f');
-    let short_sha = log_fields
-        .next()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let author = log_fields
-        .next()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let relative_time = log_fields
-        .next()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-
-    let branch = if raw_branch.is_empty() {
-        None
-    } else if raw_branch == "HEAD" {
-        // Detached HEAD: show short SHA when available, else "HEAD".
-        short_sha.clone().or_else(|| Some("HEAD".to_owned()))
-    } else {
-        Some(raw_branch.to_owned())
-    };
-
-    if branch.is_none() && short_sha.is_none() {
-        return None;
-    }
-
-    Some(GitHeadInfo {
-        branch,
-        short_sha,
-        author,
-        relative_time,
-    })
-}
-
-fn fetch_git_head_info(dir: &str) -> Option<GitHeadInfo> {
-    let branch_out = std::process::Command::new("git")
-        .args(["-C", dir, "rev-parse", "--abbrev-ref", "HEAD"])
-        .stdin(Stdio::null())
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
-        .unwrap_or_default();
-
-    let log_out = std::process::Command::new("git")
-        .args(["-C", dir, "log", "-1", "--format=%h%x1f%an%x1f%ar"])
-        .stdin(Stdio::null())
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
-        .unwrap_or_default();
-
-    parse_git_head_output(&branch_out, &log_out)
 }
 
 impl Panel {
@@ -469,42 +378,9 @@ impl Panel {
     }
 }
 
-/// Last path component. The full path is kept in the hover card.
-pub(super) fn location_label(path: &str) -> String {
-    let trimmed = path.trim_end_matches(['/', '\\']);
-    if trimmed.is_empty() {
-        return "/".into();
-    }
-    let name = match trimmed.rsplit_once(['/', '\\']) {
-        Some((_, name)) => name,
-        None => return trimmed.into(),
-    };
-    name.to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn parse_git_head_output_handles_normal_detached_and_empty() {
-        let info = parse_git_head_output("main\n", "a1b2c3d\x1fAlice\x1f2 hours ago\n").unwrap();
-        assert_eq!(info.branch.as_deref(), Some("main"));
-        assert_eq!(info.short_sha.as_deref(), Some("a1b2c3d"));
-        assert_eq!(info.author.as_deref(), Some("Alice"));
-        assert_eq!(info.relative_time.as_deref(), Some("2 hours ago"));
-        assert_eq!(
-            info.commit_summary().as_deref(),
-            Some("a1b2c3d · Alice · 2 hours ago")
-        );
-
-        let detached =
-            parse_git_head_output("HEAD\n", "deadbee\x1fBob\x1f5 minutes ago\n").unwrap();
-        assert_eq!(detached.branch.as_deref(), Some("deadbee"));
-        assert_eq!(detached.short_sha.as_deref(), Some("deadbee"));
-
-        assert!(parse_git_head_output("", "").is_none());
-    }
 
     #[gpui::test]
     fn branch_popover_opens_and_supports_copy_actions(cx: &mut gpui::TestAppContext) {

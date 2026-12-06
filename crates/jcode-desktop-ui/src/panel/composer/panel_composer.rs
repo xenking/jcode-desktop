@@ -9,7 +9,7 @@
 //! display modes (Full transcript / Clean chat).
 //! Right: session status, workers and background jobs | context meter and
 //! prompt cache | Mode & Skills, Thinking Effort, model, speed | Send / Stop.
-use super::branch_popover::{BRANCH_ICON, FOLDER_ICON, location_label};
+use super::branch_popover::{BRANCH_ICON, FOLDER_ICON};
 use super::chrome::{
     BAR_ICON, EffortTooltip, OVERLAY_GAP, TAB_HEIGHT, bar_button, pretty_model_label,
 };
@@ -17,6 +17,7 @@ use super::*;
 use crate::components::styles::{IconSize, Radius, TextSize};
 use crate::components::{ButtonStyle, Divider, IconButton, Tooltip, anchored_popover};
 use gpui::svg;
+use jcode_desktop_model::git_head::location_label;
 
 /// Gap between the input and the bottom bar below it.
 const PILL_GAP: f32 = 4.;
@@ -1382,18 +1383,6 @@ mod tests {
         vcx.simulate_click(manage.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
         check_query(vcx, "a space b", "a b");
-    }
-
-    #[test]
-    fn location_label_only_shows_the_last_component() {
-        let home = std::env::var("HOME").unwrap();
-        assert_eq!(location_label(&format!("{home}/jcode")), "jcode");
-        assert_eq!(location_label(&format!("{home}/src/jcode/")), "jcode");
-        assert_eq!(location_label(&home), home.rsplit('/').next().unwrap());
-        assert_eq!(location_label("/srv/app"), "app");
-        assert_eq!(location_label("/"), "/");
-        assert_eq!(location_label(r"D:\work\jcode\"), "jcode");
-        assert_eq!(location_label(r"C:\repo"), "repo");
     }
 
     #[gpui::test]
