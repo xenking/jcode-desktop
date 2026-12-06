@@ -1769,12 +1769,35 @@ impl Panel {
         }
     }
 
-    /// Arrival time of the user prompt at `index`, as `HH:MM` local time.
+    fn transcript_clock_label(&self, ms: i64, index: usize) -> Option<String> {
+        let previous = self.items[..index.min(self.items.len())]
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(index, item)| match item {
+                Item::ResponseStats(stats) => stats.at_ms,
+                Item::Tool { call_id, .. } => self
+                    .tool_wall_times
+                    .get(call_id)
+                    .and_then(|(start, finish)| start.or(*finish)),
+                Item::User(_) => self.user_times.get(&index).copied(),
+                Item::AgentMessage { timestamp_ms, .. } => *timestamp_ms,
+                _ => None,
+            });
+        response_stats::transcript_clock(
+            ms,
+            previous,
+            chrono::Local::now().date_naive(),
+            &chrono::Local,
+        )
+    }
+
+    /// Arrival time of the user prompt at `index`, in the viewer's local zone.
     pub(crate) fn user_clock(&self, index: usize) -> Option<String> {
         self.user_times
             .get(&index)
             .copied()
-            .and_then(response_stats::clock_label)
+            .and_then(|ms| self.transcript_clock_label(ms, index))
     }
 
     /// Shift index-keyed prompt times after items were inserted or removed

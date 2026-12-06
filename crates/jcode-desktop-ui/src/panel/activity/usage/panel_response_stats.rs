@@ -151,16 +151,73 @@ pub(super) fn clock_label(ms: i64) -> Option<String> {
     clock_label_in(ms, &chrono::Local)
 }
 
+const TRANSCRIPT_TIME_SIZE: f32 = 10.;
+
+pub(super) fn transcript_time() -> gpui::Div {
+    div()
+        .flex_none()
+        .whitespace_nowrap()
+        .font_family(Theme::global().FONT_MONO)
+        .font_weight(FontWeight::NORMAL)
+        .not_italic()
+        .text_size(px(TRANSCRIPT_TIME_SIZE))
+        .text_color(Theme::global().TEXT_DIM)
+        .line_height(px(15.))
+}
+
+pub(super) fn transcript_time_text(label: String) -> gpui::Div {
+    div()
+        .debug_selector({
+            let label = label.clone();
+            move || format!("transcript-time:{label}")
+        })
+        .child(label)
+}
+
+pub(super) fn transcript_time_width(label: &str, window: &Window) -> gpui::Pixels {
+    window
+        .text_system()
+        .shape_line(
+            label.to_owned().into(),
+            px(TRANSCRIPT_TIME_SIZE),
+            &[gpui::TextRun {
+                len: label.len(),
+                font: gpui::font(Theme::global().FONT_MONO),
+                ..Default::default()
+            }],
+            None,
+        )
+        .width
+        .ceil()
+}
+
+pub(super) fn transcript_clock<Tz: chrono::TimeZone>(
+    ms: i64,
+    previous: Option<i64>,
+    today: chrono::NaiveDate,
+    zone: &Tz,
+) -> Option<String>
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let at = zone.timestamp_millis_opt(ms).single()?;
+    let previous = previous.and_then(|ms| zone.timestamp_millis_opt(ms).single());
+    let date = at.date_naive();
+    let format = if date != today || previous.is_some_and(|prev| prev.date_naive() != date) {
+        "%-d %b %H:%M:%S"
+    } else {
+        "%H:%M:%S"
+    };
+    Some(at.format(format).to_string())
+}
+
+#[cfg(test)]
 fn response_clock<Tz: chrono::TimeZone>(ms: i64, zone: &Tz) -> Option<String>
 where
     Tz::Offset: std::fmt::Display,
 {
-    Some(
-        zone.timestamp_millis_opt(ms)
-            .single()?
-            .format("%H:%M:%S")
-            .to_string(),
-    )
+    let today = zone.timestamp_millis_opt(ms).single()?.date_naive();
+    transcript_clock(ms, None, today, zone)
 }
 
 fn add(total: &mut Option<u64>, value: u64) {
@@ -273,37 +330,32 @@ impl ResponseStats {
         details
     }
 
-    pub(super) fn render(&self, index: usize) -> gpui::Stateful<gpui::Div> {
+    pub(super) fn render(&self, index: usize, time: Option<String>) -> gpui::Div {
+        div()
+            .flex()
+            .justify_end()
+            .px_1()
+            .child(self.label(index, time))
+    }
+
+    pub(super) fn label(&self, index: usize, time: Option<String>) -> gpui::Stateful<gpui::Div> {
         let detail = self.detail();
-        let time = self.at_ms.and_then(|ms| response_clock(ms, &chrono::Local));
         let selector = if time.is_some() {
             "response-time"
         } else {
             "response-details"
         };
         let label = time.unwrap_or_else(|| "Details".into());
-        div()
-            .id(("response-stats", index))
-            .debug_selector(|| "response-stats".into())
-            .flex()
-            .justify_end()
-            .px_1()
-            .child(
-                div()
-                    .id(selector)
-                    .debug_selector(|| selector.into())
-                    .relative()
-                    .children(crate::fixture_control_targets::marker(
-                        || format!("response-time:{index}"),
-                        || None,
-                    ))
-                    .py_1()
-                    .font_family(Theme::global().FONT_MONO)
-                    .text_size(px(10.))
-                    .text_color(Theme::global().TEXT_DIM)
-                    .tooltip(move |_, cx| cx.new(|_| StatsTooltip(detail.clone())).into())
-                    .child(label),
-            )
+        transcript_time()
+            .id((selector, index))
+            .debug_selector(|| selector.into())
+            .relative()
+            .children(crate::fixture_control_targets::marker(
+                || format!("response-time:{index}"),
+                || None,
+            ))
+            .tooltip(move |_, cx| cx.new(|_| StatsTooltip(detail.clone())).into())
+            .child(transcript_time_text(label))
     }
 }
 
@@ -404,7 +456,12 @@ mod tests {
             );
             assert_eq!(
                 panel.user_clock(0),
-                clock_label(1_794_720_060_000),
+                transcript_clock(
+                    1_794_720_060_000,
+                    None,
+                    chrono::Local::now().date_naive(),
+                    &chrono::Local
+                ),
                 "prompt shows its stored time, not render time"
             );
             let Item::ResponseStats(stats) = &panel.items[2] else {
@@ -423,7 +480,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn response_stats_appear_only_after_completion_and_paint_below_answer(
+    fn response_stats_appear_only_after_completion_and_share_the_answer_line(
         cx: &mut gpui::TestAppContext,
     ) {
         let (workspace, vcx) = cx.add_window_view(|_, cx| {
@@ -461,7 +518,7 @@ mod tests {
             );
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("response-stats").is_none());
+        assert!(vcx.debug_bounds("response-time").is_none());
         panel.update(vcx, |panel, cx| {
             panel.apply(
                 &ApiEvent::TurnDone {
@@ -502,14 +559,127 @@ mod tests {
         });
         vcx.run_until_parked();
         let answer = vcx.debug_bounds("assistant-response").unwrap();
-        let footer = vcx.debug_bounds("response-stats").unwrap();
-        assert!(footer.size.height > px(0.));
         let time = vcx.debug_bounds("response-time").unwrap();
-        assert!(time.left() > footer.left() + footer.size.width / 2.);
-        assert!(time.right() <= footer.right());
+        assert!(time.left() > answer.left() + answer.size.width / 2.);
+        assert!(time.right() <= answer.right());
         assert!(
-            footer.top() >= answer.bottom(),
-            "footer must follow the response"
+            time.top() < answer.bottom(),
+            "time must share the answer line"
+        );
+        assert!(
+            vcx.debug_bounds("transcript-row-1").is_none(),
+            "no extra virtual row"
+        );
+    }
+
+    #[gpui::test]
+    fn transcript_time_column_renders_dates_at_local_day_changes(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut workspace =
+                crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+            workspace.push_test_panel("timestamp-column", cx);
+            workspace
+        });
+        let panel = workspace.read_with(vcx, |w, _| w.test_panel(0).unwrap());
+        let today = chrono::Local::now().date_naive();
+        let yesterday = today.pred_opt().unwrap();
+        let at = |date: chrono::NaiveDate, minute| {
+            date.and_hms_opt(13, minute, 23)
+                .unwrap()
+                .and_local_timezone(chrono::Local)
+                .single()
+                .unwrap()
+                .timestamp_millis()
+        };
+        let stamp = |ms| {
+            Item::ResponseStats(ResponseStats {
+                at_ms: Some(ms),
+                ..Default::default()
+            })
+        };
+        panel.update(vcx, |panel, cx| {
+            panel.items = vec![
+                Item::Assistant("The timestamp fits after a short last line.".into()),
+                stamp(at(yesterday, 1)),
+                Item::Tool {
+                    call_id: "timestamp-tool".into(),
+                    name: "bash".into(),
+                    input: r#"{"command":"verify"}"#.into(),
+                    output: "Done".into(),
+                    error: None,
+                    done: true,
+                    ask: None,
+                },
+                Item::Reasoning("> Locating the fixture".into()),
+                stamp(at(today, 3)),
+            ]
+            .into();
+            panel
+                .tool_wall_times
+                .insert("timestamp-tool".into(), (Some(at(yesterday, 2)), None));
+            cx.notify();
+        });
+        let selector = |date: chrono::NaiveDate, time| -> &'static str {
+            // GPUI's geometry test API accepts only static selectors.
+            format!("transcript-time:{} {time}", date.format("%-d %b")).leak()
+        };
+        let answer_selector = selector(yesterday, "13:01:23");
+        let tool_selector = selector(yesterday, "13:02:23");
+        let status_selector = selector(today, "13:03:23");
+        for width in [900., 420.] {
+            vcx.simulate_resize(gpui::size(px(width), px(800.)));
+            vcx.run_until_parked();
+            let answer_time = vcx.debug_bounds(answer_selector).unwrap();
+            let tool_time = vcx.debug_bounds(tool_selector).unwrap();
+            let status_time = vcx.debug_bounds(status_selector).unwrap();
+            let answer = vcx.debug_bounds("assistant-response").unwrap();
+            let status = vcx.debug_bounds("reasoning-inline").unwrap();
+            assert_eq!(
+                answer_time.size, tool_time.size,
+                "same timestamp font metrics"
+            );
+            assert_eq!(answer_time.right(), tool_time.right());
+            assert_eq!(status_time.right(), tool_time.right());
+            assert!(
+                status_time.top() < status.bottom(),
+                "short status shares its line"
+            );
+            if width == 900. {
+                assert!(
+                    answer_time.top() < answer.top() + px(12.),
+                    "no extra line at 900 pt"
+                );
+            } else {
+                assert!(
+                    answer_time.top() > answer.top() + px(18.),
+                    "time moves below the full line at 420 pt"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn transcript_clock_changes_date_at_viewer_midnight() {
+        let zone = chrono::FixedOffset::east_opt(11 * 3600).unwrap();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
+        let midnight = today
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_local_timezone(zone)
+            .single()
+            .unwrap()
+            .timestamp_millis();
+        assert_eq!(
+            transcript_clock(midnight - 1000, None, today, &zone).as_deref(),
+            Some("5 Dec 23:59:59")
+        );
+        assert_eq!(
+            transcript_clock(midnight, Some(midnight - 1000), today, &zone).as_deref(),
+            Some("6 Dec 00:00:00")
+        );
+        assert_eq!(
+            transcript_clock(midnight + 1000, Some(midnight), today, &zone).as_deref(),
+            Some("00:00:01")
         );
     }
 

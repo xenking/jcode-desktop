@@ -270,6 +270,39 @@ fn tool_row_items() -> Vec<Item> {
     ]
 }
 
+fn timestamp_items() -> Vec<Item> {
+    let now = response_stats::now_ms().expect("fixture clock");
+    let stamp = |ms| {
+        Item::ResponseStats(response_stats::ResponseStats {
+            at_ms: Some(ms),
+            ..Default::default()
+        })
+    };
+    let tool = |name: &str, input: serde_json::Value| Item::Tool {
+        call_id: format!("timestamp-{name}"),
+        name: name.into(),
+        input: input.to_string(),
+        output: "Done".into(),
+        error: None,
+        done: true,
+        ask: None,
+    };
+    vec![
+        Item::Assistant("The previous run completed.\n\nThe result is ready.".into()),
+        stamp(now - 86_400_000),
+        tool("bash", serde_json::json!({"command":"verify", "description":"Review the previous run and all timestamp fixtures without modifying any shared files"})),
+        Item::Reasoning("Locating the fixture".into()),
+        stamp(now),
+        tool("exec", serde_json::json!({"code":"text(await tools.swarm({action: \"summary\", to_session: \"timestamp-verification-fixture\"}))"})),
+        Item::Assistant("The timestamp fits after a short last line.".into()),
+        stamp(now),
+        Item::Assistant("A separate line for the clock is only needed if the last line has no room for it. Width determines this outcome.".into()),
+        stamp(now),
+        Item::Assistant("Read the entire transcript, compare every timestamp, and check that long tool headings truncate before their metadata.".into()),
+        stamp(now),
+    ]
+}
+
 pub(super) fn demo_tool_times(fixture: Option<&str>) -> DemoToolTimes {
     let mut durations = HashMap::new();
     let mut wall = HashMap::new();
@@ -283,6 +316,10 @@ pub(super) fn demo_tool_times(fixture: Option<&str>) -> DemoToolTimes {
         Some("expandable") => &[
             ("expandable-title", 95_000, 83_400),
             ("expandable-error", 9_000, 40),
+        ],
+        Some("transcript-timestamps") => &[
+            ("timestamp-bash", 86_400_000, 32_000),
+            ("timestamp-exec", 30_000, 80),
         ],
         Some("tool-rows") => &[
             ("row-read", 24_000, 1210),
@@ -312,6 +349,9 @@ pub(super) fn demo_tool_times(fixture: Option<&str>) -> DemoToolTimes {
 /// real session through each case.
 pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
     let fixture = fixture.map(str::to_owned);
+    if crate::harness::screenshot_mode() && fixture.as_deref() == Some("transcript-timestamps") {
+        return timestamp_items();
+    }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("wake-rows") {
         return compaction::wake_fixture();
     }

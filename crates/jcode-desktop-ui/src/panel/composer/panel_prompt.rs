@@ -285,21 +285,7 @@ impl Panel {
         let (body, toggle) = markdown::with_prompt_images(prompt_images, || {
             let preview = pinned_width.map(|width| {
                 let time_width = clock.as_ref().map_or(px(0.), |clock| {
-                    window
-                        .text_system()
-                        .shape_line(
-                            clock.clone().into(),
-                            px(10.),
-                            &[gpui::TextRun {
-                                len: clock.len(),
-                                font: gpui::font(Theme::global().FONT_MONO),
-                                ..Default::default()
-                            }],
-                            None,
-                        )
-                        .width
-                        .ceil()
-                        + px(6.)
+                    response_stats::transcript_time_width(clock, window) + px(6.)
                 });
                 let badge_width = if number.is_some() {
                     number_width + 6.
@@ -471,14 +457,18 @@ impl Panel {
                 // A quiet arrival time beside the card, from the message record.
                 row.child(
                     div()
-                        .debug_selector(move || format!("prompt-time-{index}"))
-                        .flex_none()
-                        .ml(px(6.))
-                        .mt(px(7.))
-                        .font_family(Theme::global().FONT_MONO)
-                        .text_size(px(10.))
-                        .text_color(Theme::global().TEXT_FAINT)
-                        .child(clock),
+                        .flex()
+                        .flex_1()
+                        .justify_end()
+                        .self_end()
+                        .pl(px(6.))
+                        .pr_1()
+                        .pb_1()
+                        .child(
+                            response_stats::transcript_time()
+                                .debug_selector(move || format!("prompt-time-{index}"))
+                                .child(response_stats::transcript_time_text(clock)),
+                        ),
                 )
             })
             .into_any_element()

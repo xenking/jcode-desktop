@@ -147,7 +147,7 @@ pub(super) fn history_tool_times(messages: &[jcode_sdk::HistoryMessage]) -> Hist
 impl Panel {
     pub(super) fn tool_clock(
         &self,
-        _index: usize,
+        index: usize,
         call_id: &str,
         finished: bool,
         cx: &mut Context<Self>,
@@ -156,7 +156,7 @@ impl Panel {
             .tool_wall_times
             .get(call_id)
             .and_then(|(start, finish)| start.or(*finish))
-            .and_then(tool_clock_label);
+            .and_then(|ms| self.transcript_clock_label(ms, index));
         let elapsed = if finished {
             self.tool_durations
                 .get(call_id)
@@ -172,6 +172,7 @@ impl Panel {
 
     pub(super) fn background_row_clock(
         &self,
+        index: usize,
         row_id: &str,
         task_id: &str,
         output: &str,
@@ -214,7 +215,10 @@ impl Panel {
                 .or_else(|| duration_hint.and_then(background_task::seconds))
                 .map(|duration| format_tool_elapsed(duration).into_any_element())
         };
-        row_clock(elapsed, start.and_then(tool_clock_label))
+        row_clock(
+            elapsed,
+            start.and_then(|ms| self.transcript_clock_label(ms, index)),
+        )
     }
 
     fn elapsed_clock(&self, id: &str, since: Instant, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -256,21 +260,13 @@ pub(super) fn compact_clock() -> gpui::Div {
 }
 
 pub(super) fn tool_wall_clock(label: String) -> gpui::Div {
-    div()
+    response_stats::transcript_time()
         .debug_selector(|| "tool-wall-clock".into())
-        .text_color(Theme::global().TEXT_DIM)
-        .child(label)
+        .child(response_stats::transcript_time_text(label))
 }
 
 pub(super) fn tool_clock_label(ms: i64) -> Option<String> {
-    use chrono::TimeZone;
-    Some(
-        chrono::Local
-            .timestamp_millis_opt(ms)
-            .single()?
-            .format("%H:%M:%S")
-            .to_string(),
-    )
+    response_stats::transcript_clock(ms, None, chrono::Local::now().date_naive(), &chrono::Local)
 }
 
 #[cfg(test)]
