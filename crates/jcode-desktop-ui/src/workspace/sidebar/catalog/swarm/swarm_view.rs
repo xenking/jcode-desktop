@@ -286,7 +286,10 @@ impl Worker {
     }
 
     pub fn from_session(session: &SessionInfo, meta: Option<&WorkerMeta>, now_ms: u64) -> Self {
-        let meta = meta.cloned().unwrap_or_default();
+        let mut meta = meta.cloned().unwrap_or_default();
+        if meta.working_dir.is_none() {
+            meta.working_dir.clone_from(&session.working_dir);
+        }
         // A worker's own newest message is fresher than the daemon's
         // last-active stamp, which only moves when a process starts.
         let last = meta.last_activity_ms.map(|ms| ms as u64).or(session
@@ -411,6 +414,19 @@ impl Worker {
         self.spawn_grant.is_some()
     }
 
+    pub fn location_text(&self) -> Option<String> {
+        let isolation = self.meta.isolation?;
+        let directory = self
+            .meta
+            .working_dir
+            .as_deref()
+            .and_then(|path| path.rsplit(['/', '\\']).find(|part| !part.is_empty()));
+        Some(match directory {
+            Some(directory) => format!("{isolation} · {directory}"),
+            None => isolation.to_string(),
+        })
+    }
+
     /// Everything the row had to leave out, for the hover tooltip.
     pub fn tooltip(&self) -> String {
         let mut parts = vec![self.name.clone()];
@@ -445,6 +461,12 @@ impl Worker {
             });
         }
         let mut tooltip = parts.join(" · ");
+        if let Some(isolation) = self.meta.isolation {
+            tooltip.push_str(&format!("\nIsolation: {isolation}"));
+        }
+        if let Some(path) = &self.meta.working_dir {
+            tooltip.push_str(&format!("\nWorking directory: {path}"));
+        }
         if let Some(grant) = &self.spawn_grant {
             for detail in swarm_grants::details(grant) {
                 tooltip.push('\n');
@@ -1171,6 +1193,36 @@ mod tests {
             last_activity_ms: Some(1_000_000),
             ..WorkerMeta::default()
         }
+    }
+
+    #[test]
+    fn location_uses_live_path_and_keeps_an_old_daemons_mode_unknown() {
+        use jcode_session_types::WorkerIsolation;
+
+        let mut session = session("worker", Some("lead"), Some("running"));
+        session.working_dir = Some("/repo/catalog-path".into());
+        let legacy = Worker::from_session(&session, None, 0);
+        assert!(legacy.location_text().is_none());
+        assert!(
+            legacy
+                .tooltip()
+                .contains("Working directory: /repo/catalog-path")
+        );
+        assert!(!legacy.tooltip().contains("Isolation:"));
+
+        let live = WorkerMeta {
+            isolation: Some(WorkerIsolation::Worktree),
+            working_dir: Some("/jcode/wt/repo-api".into()),
+            ..Default::default()
+        };
+        let row = Worker::from_session(&session, Some(&live), 0);
+        assert_eq!(row.location_text().as_deref(), Some("worktree · repo-api"));
+        assert!(
+            row.tooltip()
+                .contains("Working directory: /jcode/wt/repo-api")
+        );
+        assert!(!row.tooltip().contains("catalog-path"));
+        assert!(!row.same_strip_row(&legacy));
     }
 
     /// The row has to read at a glance: model, spend and what it is doing,

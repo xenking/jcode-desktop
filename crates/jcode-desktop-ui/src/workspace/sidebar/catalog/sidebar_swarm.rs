@@ -330,19 +330,20 @@ pub(super) fn render_workers<T: 'static>(
                         .text_color(theme.TEXT_FAINT)
                         .child(spend)
                 }));
-            if let Some(grant) = worker.grant_text() {
+            let details = [worker.location_text(), worker.grant_text()];
+            if details.iter().any(Option::is_some) {
                 div()
                     .min_w_0()
                     .child(row)
-                    .child(
+                    .children(details.into_iter().flatten().map(|detail| {
                         div()
                             .ml(px(indent + 18.0))
                             .mr(px(crate::scrollbar::GUTTER + 8.0))
                             .text_size(px(9.5))
                             .text_color(theme.TEXT_DIM)
                             .truncate()
-                            .child(grant),
-                    )
+                            .child(detail)
+                    }))
                     .into_any_element()
             } else {
                 row.into_any_element()
