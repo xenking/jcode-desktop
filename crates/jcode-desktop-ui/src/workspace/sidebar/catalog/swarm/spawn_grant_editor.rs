@@ -225,6 +225,11 @@ impl Render for SpawnGrantEditor {
                             .child(
                                 div()
                                     .id("spawn-grant-cancel")
+                                    .relative()
+                                    .children(crate::fixture_control_targets::marker(
+                                        || "spawn-grant:cancel".into(),
+                                        || None,
+                                    ))
                                     .px_3()
                                     .py_1()
                                     .rounded_full()

@@ -1859,7 +1859,7 @@ class Instance:
             sidebar = self.screenshot("grant-sidebar.png")
             self.drive("click", {"selector": f"spawn-grant:{self.target['session_id']}"})
             editor = self.screenshot("grant-coordinator.png")
-            self.drive("press_key", {"key": "escape"})
+            self.drive("click", {"selector": "spawn-grant:cancel"})
             self.drive("click", {"selector": f"spawn-grant:{leaf}"})
             worker = self.screenshot("grant-worker.png")
             if len({frame["sha256"] for frame in (sidebar, editor, worker)}) != 3:
