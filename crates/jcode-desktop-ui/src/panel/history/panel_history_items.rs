@@ -186,6 +186,7 @@ pub(super) fn build(
                 if !message.content.trim().is_empty() {
                     items.push(Item::Memory(compaction::CompactionRow::auto_recalled(
                         message.content,
+                        message.memory,
                     )));
                 }
             }
@@ -220,6 +221,7 @@ mod client_decision_tests {
 
     fn system_row(ask: Option<Box<jcode_session_types::AskRecord>>) -> jcode_sdk::HistoryMessage {
         jcode_sdk::HistoryMessage {
+            memory: None,
             timestamp_ms: None,
             response_stats: None,
             role: "system".into(),

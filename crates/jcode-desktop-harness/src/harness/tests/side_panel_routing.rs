@@ -12,6 +12,7 @@ fn swarm_status_namespaces_members_and_preserves_daemon_order() {
             members: vec![jcode_sdk::SwarmMemberInfo {
                 spawn_grant: None,
                 model: None,
+                pending_model: None,
                 provider: None,
                 effort: None,
                 session_id: "worker".into(),
@@ -38,6 +39,22 @@ fn swarm_status_namespaces_members_and_preserves_daemon_order() {
         Some("ssh://example/lead")
     );
     assert_eq!(members[0].status, "running");
+}
+
+#[test]
+fn receipt_review_routes_to_the_owning_remote_session() {
+    let address = remote::SessionAddress::parse("ssh://example/owner").unwrap();
+    let event: ApiEvent = serde_json::from_value(serde_json::json!({
+        "ev": "tool_receipts", "session_id": "owner", "call_id": "shared-call",
+        "codemode_status": "success", "codemode_calls": []
+    }))
+    .unwrap();
+    assert_eq!(event_session_id(&event), Some("owner"));
+    let namespaced = namespace_event(event, &address);
+    assert_eq!(event_session_id(&namespaced), Some("ssh://example/owner"));
+    assert!(
+        matches!(namespaced, ApiEvent::ToolReceipts { call_id, .. } if call_id == "shared-call")
+    );
 }
 
 #[test]

@@ -2,8 +2,7 @@
 //!
 //! Kept next to [`super::compaction`] rather than in `render_item` so the divider
 //! can be reused by the preview, the snapshot and the live transcript without
-//! three copies of the rule geometry. Compactions and automatic memory
-//! injections share its geometry. Memory starts expanded, like in the TUI.
+//! three copies of the rule geometry. Compactions and wake rows share it.
 
 use gpui::prelude::*;
 
@@ -14,8 +13,6 @@ use super::{Context, FontWeight, Item, Theme, Window, div, px, text_selection};
 pub(super) enum Divider {
     /// `─── compacted · snapcompact · 180k→26k ───`
     Compaction,
-    /// `─── auto-recalled 3 memories ───`
-    Memory,
     Wake,
 }
 
@@ -23,7 +20,6 @@ impl Divider {
     fn selector(self) -> &'static str {
         match self {
             Self::Compaction => "compaction-divider",
-            Self::Memory => "memory-divider",
             Self::Wake => "wake-divider",
         }
     }
@@ -31,7 +27,6 @@ impl Divider {
     fn detail_key(self, index: usize) -> String {
         match self {
             Self::Compaction => format!("{index}-compaction-detail"),
-            Self::Memory => format!("{index}-memory-detail"),
             Self::Wake => format!("{index}-wake-detail"),
         }
     }
@@ -59,28 +54,6 @@ impl super::Panel {
                 time: None,
             },
             false,
-            window,
-            cx,
-        )
-    }
-
-    /// One memory-injection row: the same rule, labelled with what was recalled.
-    pub(super) fn render_memory_divider(
-        &self,
-        index: usize,
-        row: &CompactionRow,
-        screenshot_mode: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        self.render_transcript_divider(
-            index,
-            row,
-            DividerLine {
-                kind: Divider::Memory,
-                time: None,
-            },
-            screenshot_mode,
             window,
             cx,
         )
@@ -120,7 +93,6 @@ impl super::Panel {
         let running = row.state.is_running();
         let expanded = row.state.is_expanded(screenshot_mode);
         let tone = match kind {
-            Divider::Memory => theme.LINK,
             Divider::Compaction if running => theme.WARN,
             Divider::Compaction | Divider::Wake => theme.TEXT_DIM,
         };
@@ -230,12 +202,6 @@ impl super::Panel {
             }
             Divider::Compaction => {
                 let Some(Item::Compaction(row)) = self.items.get_mut(index) else {
-                    return false;
-                };
-                row
-            }
-            Divider::Memory => {
-                let Some(Item::Memory(row)) = self.items.get_mut(index) else {
                     return false;
                 };
                 row

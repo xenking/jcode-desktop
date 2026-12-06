@@ -28,6 +28,7 @@ mod tests {
             "functions.edit",
         ] {
             let event = jcode_sdk::ApiEvent::ToolDone {
+                memory: None,
                 session_id: "session".into(),
                 call_id: "call".into(),
                 name: name.into(),

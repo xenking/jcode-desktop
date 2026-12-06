@@ -238,6 +238,7 @@ mod tests {
             );
             panel.apply(
                 &ApiEvent::ToolDone {
+                    memory: None,
                     session_id: "session-a".into(),
                     call_id: "early".into(),
                     name: "bash".into(),
@@ -373,6 +374,7 @@ mod tests {
             panel.update(vcx, |panel, cx| {
                 panel.apply(
                     &ApiEvent::ToolDone {
+                        memory: None,
                         session_id: "session-a".into(),
                         call_id: call_id.into(),
                         name: name.into(),

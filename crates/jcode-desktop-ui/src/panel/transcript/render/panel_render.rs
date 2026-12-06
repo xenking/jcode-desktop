@@ -279,16 +279,13 @@ impl Render for Panel {
             self.cancel_transcript_momentum();
             self.tail_glide.reset();
         }
-        if let Some(index) = self.transcript_measurements.dirty_tool.take() {
-            if let Some(row) = rows
-                .iter()
-                .position(|row| matches!(row.source, TranscriptRowSource::Settled(i) if i == index))
-            {
-                self.transcript_measurements.dirty_from = Some(row);
-            } else {
-                self.transcript_measurements.invalidate();
-            }
-        }
+        self.transcript_measurements.resolve_changed_tool(|index| {
+            rows.iter().position(|row| match &row.source {
+                TranscriptRowSource::Settled(item) => *item == index,
+                TranscriptRowSource::Group(group) => group.children.contains(&index),
+                TranscriptRowSource::Owned(_) => false,
+            })
+        });
         // The publish tracker replaces the collapsible todo summary with
         // fixed, always-visible pipeline stages fed by the same snapshot.
         let publish_tracker = if clean_chat {
@@ -536,19 +533,11 @@ impl Render for Panel {
                             }
                             let row = &list_rows[row_index];
                             panel.update(cx, |panel, cx| {
-                                let item = match &row.source {
-                                    TranscriptRowSource::Settled(index) => &panel.items[*index],
-                                    TranscriptRowSource::Owned(item) => item,
-                                };
+                                let item = row.source.item(&panel.items);
                                 // Keep message boundaries airy, but pack consecutive tool calls.
                                 let follows_tool =
                                     row_index.checked_sub(1).is_some_and(|previous| {
-                                        let previous = match &list_rows[previous].source {
-                                            TranscriptRowSource::Settled(index) => {
-                                                &panel.items[*index]
-                                            }
-                                            TranscriptRowSource::Owned(item) => item,
-                                        };
+                                        let previous = list_rows[previous].source.item(&panel.items);
                                         matches!(previous, Item::Tool { .. })
                                     });
                                 let top_padding = if display.compact_notifications
@@ -567,6 +556,11 @@ impl Render for Panel {
                                     terms.push(text.clone());
                                 }
                                 let mut render_item = || markdown::with_search_terms(&terms, || {
+                                    if let TranscriptRowSource::Group(group) = &row.source {
+                                        return panel.render_repeated_tool_group(group, &display, window, cx, |index, window, cx| {
+                                            panel.draw_item(index, &panel.items[index], &display, true, response_viewport_height, window, cx)
+                                        });
+                                    }
                                     panel.render_item(
                                         row.index,
                                         item,
@@ -587,10 +581,7 @@ impl Render for Panel {
                                     _ => render_item(),
                                 };
                                 let heading = clean_chat.then(|| {
-                                    let previous = row_index.checked_sub(1).map(|index| match &list_rows[index].source {
-                                        TranscriptRowSource::Settled(index) => &panel.items[*index],
-                                        TranscriptRowSource::Owned(item) => item,
-                                    });
+                                    let previous = row_index.checked_sub(1).map(|index| list_rows[index].source.item(&panel.items));
                                     clean_chat::message_heading(item, previous)
                                 }).flatten();
                                 let padded = div()

@@ -100,8 +100,7 @@ impl Panel {
                     && let Item::Tool { ask, .. } = &mut self.items[index]
                 {
                     *ask = Some(record.clone());
-                    let dirty = &mut self.transcript_measurements.dirty_tool;
-                    *dirty = Some(dirty.map_or(index, |old| old.min(index)));
+                    self.transcript_measurements.note_changed_tool(index);
                 }
             }
             // The record is already stored; show it where the answer landed.
@@ -356,8 +355,7 @@ impl Panel {
             }
             ApiEvent::ToolInputDelta { call_id, delta, .. } => {
                 if let Some(index) = self.find_tool_index(call_id) {
-                    let dirty = &mut self.transcript_measurements.dirty_tool;
-                    *dirty = Some(dirty.map_or(index, |old| old.min(index)));
+                    self.transcript_measurements.note_changed_tool(index);
                     if let Item::Tool { input, name, .. } = &mut self.items[index] {
                         input.push_str(delta);
                         if name == "ask" {
@@ -385,6 +383,15 @@ impl Panel {
                     .get_mut()
                     .retain(|existing| existing != key);
             }
+            ApiEvent::ToolReceipts {
+                call_id, codemode, ..
+            } => {
+                if self.apply_tool_receipts(call_id, codemode)
+                    && let Some(index) = self.find_tool_index(call_id)
+                {
+                    self.transcript_measurements.note_changed_tool(index);
+                }
+            }
             ApiEvent::ToolDone {
                 call_id,
                 name,
@@ -392,10 +399,14 @@ impl Panel {
                 error,
                 codemode,
                 ask: record,
+                memory,
                 ..
             } => {
                 let record = ask::resolve_record(name, record.as_deref(), output);
-                if classify::is_codemode(name)
+                if let Some(memory) = memory {
+                    self.memory_displays.insert(call_id.clone(), memory.clone());
+                }
+                if codemode_card::captures_receipts(name)
                     && let Some(summary) = codemode
                 {
                     self.codemode_summaries
@@ -485,7 +496,9 @@ impl Panel {
                 };
                 self.show_compaction_running(label);
             }
-            ApiEvent::MemoryInjected { content, .. } => {
+            ApiEvent::MemoryInjected {
+                content, memory, ..
+            } => {
                 // The daemon stores the same row it sends here, so the live
                 // line and the reloaded one come from one body. Never coalesce
                 // repeated injections: each delivery is part of the timeline.
@@ -495,6 +508,7 @@ impl Panel {
                     self.items
                         .push(Item::Memory(compaction::CompactionRow::auto_recalled(
                             content.clone(),
+                            memory.clone(),
                         )));
                 }
             }

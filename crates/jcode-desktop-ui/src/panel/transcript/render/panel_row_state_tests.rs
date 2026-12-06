@@ -30,6 +30,7 @@ fn row_handles_follow_the_tool_calls_still_in_the_transcript(cx: &mut gpui::Test
             cx,
         );
         *panel.items = vec![tool("first"), tool("second"), tool("third")];
+        panel.expanded_regions.insert("tool-group:first".into());
         panel.stick_to_bottom = false;
         panel
     });
@@ -47,16 +48,28 @@ fn row_handles_follow_the_tool_calls_still_in_the_transcript(cx: &mut gpui::Test
         })
     };
     let (focus, scrolls) = both(&panel, vcx);
-    assert_eq!(focus, ["first", "second", "third"]);
+    assert_eq!(
+        focus,
+        [
+            "first",
+            "operation-group:tool-group:first",
+            "second",
+            "third"
+        ]
+    );
     assert_eq!(scrolls, ["first", "second", "third"]);
 
     panel.update(vcx, |panel, cx| {
         *panel.items = vec![tool("third"), tool("fourth")];
+        panel.expanded_regions.insert("tool-group:third".into());
         cx.notify();
     });
     vcx.run_until_parked();
     let (focus, scrolls) = both(&panel, vcx);
-    assert_eq!(focus, ["fourth", "third"]);
+    assert_eq!(
+        focus,
+        ["fourth", "operation-group:tool-group:third", "third"]
+    );
     assert_eq!(scrolls, ["third"]);
 }
 

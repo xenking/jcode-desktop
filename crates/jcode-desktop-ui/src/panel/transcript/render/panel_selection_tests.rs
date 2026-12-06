@@ -269,6 +269,7 @@ impl gpui::Render for MemorySelectionFixture {
                 &panel.expanded_regions,
                 &self.display,
                 &panel.codemode_summaries,
+                &panel.memory_displays,
             ) {
                 selection.update(cx, |selection, _| selection.set_document(document));
             }
@@ -321,6 +322,23 @@ fn transcript_copy_across_memory_calls_obeys_screenshot_mode(cx: &mut gpui::Test
                 ),
                 Item::Assistant("After memory".into()),
             ];
+            let display = |value| Box::new(serde_json::from_value(value).unwrap());
+            panel.memory_displays.insert(
+                "save".into(),
+                display(serde_json::json!({"action": "saved", "items": [{
+                    "category": "preference",
+                    "content": "private saved note: **Never** skip `clippy`, read [the docs](https://example.com/docs)"
+                }]})),
+            );
+            panel.memory_displays.insert(
+                "recall".into(),
+                display(serde_json::json!({"action": "recalled", "items": [{
+                    "category": "fact", "content": "private recalled note"
+                }]})),
+            );
+            panel
+                .expanded_regions
+                .extend(["save".into(), "recall".into()]);
             panel
         }),
         display: crate::config::DisplayConfig::default(),
@@ -331,18 +349,21 @@ fn transcript_copy_across_memory_calls_obeys_screenshot_mode(cx: &mut gpui::Test
             cx.notify();
         });
         let copied = drag_copy_between(vcx, "selectable-text-0-0", "selectable-text-3-0");
-        assert_eq!(
-            vcx.debug_bounds("memory-save-card").is_some(),
-            !screenshot_mode
-        );
-        assert_eq!(
-            vcx.debug_bounds("memory-recall-card").is_some(),
-            !screenshot_mode
-        );
+        assert!(vcx.debug_bounds("memory-save-card").is_some());
+        assert!(vcx.debug_bounds("memory-recall-card").is_some());
         assert!(copied.starts_with("Before memory\n"), "{copied:?}");
         assert!(copied.ends_with("\nAfter memory"), "{copied:?}");
         for private in ["private saved note", "private recalled note"] {
             assert_eq!(copied.contains(private), !screenshot_mode, "{copied:?}");
+        }
+        // Memory text is Markdown: the clipboard gets what the card shows.
+        assert_eq!(
+            copied.contains("Never skip clippy, read the docs"),
+            !screenshot_mode,
+            "{copied:?}"
+        );
+        for markup in ["**", "`", "](", "https://example.com"] {
+            assert!(!copied.contains(markup), "{markup} in {copied:?}");
         }
     }
     // The output can arrive before the tool is marked done. Completion alone
@@ -359,11 +380,11 @@ fn transcript_copy_across_memory_calls_obeys_screenshot_mode(cx: &mut gpui::Test
         });
         let copied = drag_copy_between(vcx, "selectable-text-0-0", "selectable-text-3-0");
         assert_eq!(vcx.debug_bounds("memory-save-card").is_some(), is_done);
-        assert_eq!(copied.contains("saved (fact)"), is_done, "{copied:?}");
+        assert_eq!(copied.contains("\nSaved\n"), is_done, "{copied:?}");
     }
 }
 
-fn drag_copy_between(
+pub(super) fn drag_copy_between(
     vcx: &mut gpui::VisualTestContext,
     first: &'static str,
     last: &'static str,

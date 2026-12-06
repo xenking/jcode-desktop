@@ -1,6 +1,6 @@
 //! Logical selectable text, independent of virtual-row layout and painting.
 use super::*;
-use jcode_sdk::api::CodemodeSummary;
+use jcode_sdk::api::{CodemodeSummary, MemoryDisplay};
 use std::hash::{Hash, Hasher};
 
 use expandable::Open;
@@ -33,6 +33,7 @@ impl TranscriptTextDocument {
             expanded_regions,
             &crate::config::display(),
             &HashMap::new(),
+            &HashMap::new(),
         )
     }
 
@@ -45,6 +46,7 @@ impl TranscriptTextDocument {
         expanded_regions: &HashSet<String>,
         display: &crate::config::DisplayConfig,
         codemode_summaries: &HashMap<String, Box<CodemodeSummary>>,
+        memory_displays: &HashMap<String, Box<MemoryDisplay>>,
     ) -> Option<Segments> {
         let preferences_changed = self.display.as_ref() != Some(display);
         if preferences_changed {
@@ -56,15 +58,39 @@ impl TranscriptTextDocument {
         let mut changed = preferences_changed || self.order != order;
         let settled_unchanged = self.settled_revision == Some(items.revision());
         for row in rows {
-            let item = match &row.source {
-                TranscriptRowSource::Settled(index) => &items[*index],
-                TranscriptRowSource::Owned(item) => item,
-            };
+            if let TranscriptRowSource::Group(group) = &row.source {
+                let (key, header) = group.selection_header(items);
+                let mut segments = vec![header];
+                if expanded_regions.contains(&key) {
+                    for index in group.children.clone() {
+                        let item = &items[index];
+                        segments.extend(segments_with_regions(
+                            item,
+                            index,
+                            Open::for_row(expanded_regions, item, index),
+                            display,
+                            expanded_regions,
+                            None,
+                            None,
+                        ));
+                    }
+                }
+                if self
+                    .rows
+                    .get(&row.index)
+                    .is_none_or(|entry| entry.1 != segments)
+                {
+                    self.rows.insert(row.index, (0, segments));
+                    changed = true;
+                }
+                continue;
+            }
+            let item = row.source.item(items);
             let open = Open::for_row(expanded_regions, item, row.index);
             let flags = open.bits();
             let json_candidate = matches!(item, Item::Tool { name, output, .. } if open.card && !matches!(name.as_str(), "bash" | "bg" | "read" | "edit" | "apply_patch" | "diff") && matches!(output.trim_start().chars().next(), Some('{' | '[')));
-            let codemode_open =
-                open.card && matches!(item, Item::Tool { name, .. } if classify::is_codemode(name));
+            let codemode_open = open.card
+                && matches!(item, Item::Tool { name, .. } if codemode_card::captures_receipts(name));
             let json_state = if let Item::Tool { call_id, .. } = item
                 && (json_candidate || codemode_open)
             {
@@ -83,18 +109,13 @@ impl TranscriptTextDocument {
                 0
             };
             let codemode = match item {
-                Item::Tool {
-                    name,
-                    call_id,
-                    done: true,
-                    ..
-                } if classify::is_codemode(name) => {
+                Item::Tool { name, call_id, .. } if codemode_card::captures_receipts(name) => {
                     codemode_summaries.get(call_id).map(Box::as_ref)
                 }
                 _ => None,
             };
             if settled_unchanged
-                && !matches!(item, Item::Tool { name, .. } if classify::is_codemode(name))
+                && !matches!(item, Item::Tool { name, .. } if codemode_card::captures_receipts(name))
                 && !json_candidate
                 && matches!(row.source, TranscriptRowSource::Settled(_))
                 && self
@@ -117,8 +138,19 @@ impl TranscriptTextDocument {
             {
                 continue;
             }
-            let segments =
-                segments_with_regions(item, row.index, open, display, expanded_regions, codemode);
+            let memory = match item {
+                Item::Tool { call_id, .. } => memory_displays.get(call_id).map(Box::as_ref),
+                _ => None,
+            };
+            let segments = segments_with_regions(
+                item,
+                row.index,
+                open,
+                display,
+                expanded_regions,
+                codemode,
+                memory,
+            );
             if let Some(entry) = self.rows.get_mut(&row.index) {
                 // Input deltas can change the fingerprint without changing any
                 // selectable text (for example, arguments after a completed
@@ -192,6 +224,7 @@ fn fingerprint(
             if let Some(summary) = codemode {
                 summary.report_body_bytes.hash(&mut state);
                 summary.calls_omitted.hash(&mut state);
+                summary.calls.len().hash(&mut state);
                 for call in &summary.calls {
                     (
                         &call.tool,
@@ -199,6 +232,11 @@ fn fingerprint(
                         &call.target,
                         &call.preview,
                         &call.diagnostic,
+                        std::mem::discriminant(&call.status),
+                        &call.intent,
+                        call.subject
+                            .as_ref()
+                            .map(|subject| (&subject.key, &subject.value)),
                     )
                         .hash(&mut state);
                 }
@@ -238,7 +276,7 @@ fn fingerprint(
         Item::SwarmWorkerNotice(text) => text.hash(&mut state),
         // A divider's text is selectable, so its state participates in the
         // document hash: expanding it must invalidate the cached document.
-        Item::Compaction(row) | Item::Memory(row) => {
+        Item::Compaction(row) | Item::Memory(compaction::MemoryRow { row, .. }) => {
             row.content.hash(&mut state);
             row.state.hash(&mut state);
         }
@@ -264,7 +302,7 @@ pub(super) fn segments_with_display(
     open: Open,
     display: &crate::config::DisplayConfig,
 ) -> Segments {
-    segments_with_regions(item, index, open, display, &HashSet::new(), None)
+    segments_with_regions(item, index, open, display, &HashSet::new(), None, None)
 }
 
 fn segments_with_regions(
@@ -274,6 +312,7 @@ fn segments_with_regions(
     display: &crate::config::DisplayConfig,
     expanded_regions: &HashSet<String>,
     codemode: Option<&CodemodeSummary>,
+    memory: Option<&MemoryDisplay>,
 ) -> Segments {
     if display.screenshot_mode {
         match item {
@@ -361,14 +400,49 @@ fn segments_with_regions(
                 .map(|(key, text)| (key.into(), text.into()))
                 .collect();
             }
-            if let Some(card) = memory_card::visible(item, display.screenshot_mode) {
-                push(format!("tool-name-{index}"), "memory".into());
-                for (key, text) in card.selection_segments(index, open.card) {
-                    push(key, text);
-                }
-                return result;
+            if let Some(card) = memory_card::for_item(item, memory) {
+                return memory_card::selection_segments(
+                    &card,
+                    index,
+                    open.card,
+                    display.screenshot_mode,
+                );
             }
             if display.screenshot_mode {
+                return result;
+            }
+            if let Some(summary) = codemode.filter(|summary| codemode_card::grouped(name, summary))
+            {
+                let batch = !classify::is_codemode(name);
+                let wrapper = if batch { "batch" } else { "codemode" };
+                let (key, label) =
+                    tool_group::wrapper_selection_header(call_id, wrapper, input, summary);
+                push(key, label);
+                if open.card {
+                    let segments = if batch {
+                        codemode_card::batch_detail_segments(
+                            index,
+                            call_id,
+                            output,
+                            error.as_deref(),
+                            summary,
+                            expanded_regions,
+                        )
+                    } else {
+                        codemode_card::detail_segments(
+                            index,
+                            call_id,
+                            input,
+                            output,
+                            error.as_deref(),
+                            Some(summary),
+                            expanded_regions,
+                        )
+                    };
+                    for (key, text) in segments {
+                        push(key, text);
+                    }
+                }
                 return result;
             }
             push(format!("tool-name-{index}"), name.clone());
@@ -537,13 +611,14 @@ fn segments_with_regions(
                 push(format!("{index}-compaction-detail"), detail.to_string());
             }
         }
-        Item::Memory(row) => {
-            push(format!("{index}-memory-label"), row.label().to_string());
-            if row.state.is_expanded(display.screenshot_mode)
-                && let Some(detail) = row.detail()
-            {
-                push(format!("{index}-memory-detail"), detail.to_string());
-            }
+        Item::Memory(memory) => {
+            let card = memory_card::for_row(memory);
+            return memory_card::selection_segments(
+                &card,
+                index,
+                memory.row.state.is_expanded(display.screenshot_mode),
+                display.screenshot_mode,
+            );
         }
         Item::Wake(row) => {
             push(
@@ -846,7 +921,14 @@ mod tests {
             ..Default::default()
         };
         let doc = document
-            .sync_with_display(&items, &rows, &HashSet::new(), &screenshot, &HashMap::new())
+            .sync_with_display(
+                &items,
+                &rows,
+                &HashSet::new(),
+                &screenshot,
+                &HashMap::new(),
+                &HashMap::new(),
+            )
             .unwrap();
         assert_eq!(
             doc.iter()
@@ -863,7 +945,14 @@ mod tests {
         }
         assert!(
             document
-                .sync_with_display(&items, &rows, &HashSet::new(), &screenshot, &HashMap::new())
+                .sync_with_display(
+                    &items,
+                    &rows,
+                    &HashSet::new(),
+                    &screenshot,
+                    &HashMap::new(),
+                    &HashMap::new(),
+                )
                 .is_none()
         );
     }

@@ -203,9 +203,21 @@ pub(super) fn tool_row_cost_label(
     input: &str,
     output: &str,
 ) -> Option<String> {
+    let (arguments, result) = tool_row_cost_parts(model, name, input, output);
+    format_tool_cost(
+        arguments,
+        (!output.is_empty() || arguments.is_some()).then_some(result),
+    )
+}
+
+pub(super) fn tool_row_cost_parts(
+    model: Option<&str>,
+    name: &str,
+    input: &str,
+    output: &str,
+) -> (Option<usize>, usize) {
     use jcode_base::compaction::content_token_estimate;
     use jcode_base::message::{ContentBlock, TokenFamily, estimate_text};
-    use jcode_core::util::format_approx_token_count;
 
     let family = model.map_or_else(TokenFamily::default, TokenFamily::from_model);
     let arguments = serde_json::from_str(input).ok().map(|input| {
@@ -221,17 +233,21 @@ pub(super) fn tool_row_cost_label(
     });
     // ToolResult in the shared estimator charges only the text. Borrow it
     // instead of cloning potentially large results into a new ContentBlock.
-    let result = estimate_text(family, output);
+    (arguments, estimate_text(family, output))
+}
+
+pub(super) fn format_tool_cost(arguments: Option<usize>, result: Option<usize>) -> Option<String> {
+    use jcode_core::util::format_approx_token_count;
     let compact = |count| {
         format_approx_token_count(count)
             .trim_end_matches(" tok")
             .to_owned()
     };
-    match arguments {
-        Some(arguments) => Some(format!("{}/{}t", compact(arguments), compact(result))),
-        None if !output.is_empty() => Some(format!("–/{}t", compact(result))),
-        None => None,
+    if arguments.is_none() && result.is_none() {
+        return None;
     }
+    let label = |value: Option<usize>| value.map(&compact).unwrap_or_else(|| "–".to_owned());
+    Some(format!("{}/{}t", label(arguments), label(result)))
 }
 
 pub(super) fn compact_tool_tokens(

@@ -158,6 +158,7 @@ fn session_tasks_follow_todo_events_without_applet_revision(cx: &mut gpui::TestA
         panel.update(vcx, |panel, cx| {
             panel.apply(
                 &jcode_sdk::ApiEvent::ToolDone {
+                    memory: None,
                     session_id: "session-a".into(),
                     call_id: call.into(),
                     name: "todo".into(),

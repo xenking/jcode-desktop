@@ -112,6 +112,7 @@ pub(super) fn spawn<T: 'static>(
                         executor.timer(tool_run).await;
                         ok && send(
                             jcode_sdk::ApiEvent::ToolDone {
+                                memory: None,
                                 session_id,
                                 call_id,
                                 name,

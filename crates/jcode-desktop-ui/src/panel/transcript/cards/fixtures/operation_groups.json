@@ -1,0 +1,400 @@
+[
+ {
+  "timestamp_ms": 1796497094875,
+  "role": "tool",
+  "content": "solo\n",
+  "tool": {
+   "duration_ms": 45,
+   "id": "call_standalone_0_0_94827",
+   "name": "bash",
+   "input": {
+    "command": "echo solo",
+    "intent": "Print solo"
+   }
+  }
+ },
+ {
+  "timestamp_ms": 1796497118368,
+  "role": "tool",
+  "content": "result:\none\n\n\ncalls:\n  #1 bash ok 29ms 4B\n\n[1 tool call, 0.0s]",
+  "tool": {
+   "duration_ms": 35,
+   "id": "call_cm1_0_0_18331",
+   "name": "codemode",
+   "input": {
+    "code": "return await tools.bash({command: 'echo one', intent: 'Print one'});",
+    "intent": "Print one line"
+   },
+   "codemode_status": "success",
+   "codemode_calls": [
+    {
+     "tool": "bash",
+     "status": "success",
+     "duration_ms": 29,
+     "preview": "echo",
+     "intent": "Print one",
+     "subject": {
+      "key": "command",
+      "value": "echo one"
+     },
+     "started_at_ms": 1796497118337
+    }
+   ],
+   "report_body_bytes": 13
+  }
+ },
+ {
+  "timestamp_ms": 1796497125538,
+  "role": "tool",
+  "content": "result:\n    1\talpha\n    2\tbeta\n\n(Complete file)\n\n\ncalls:\n  #1 todo ok 3ms 216B\n  #2 bash ok 31ms 42B\n  #3 read ok 1ms 40B\n\n[3 tool calls, 0.0s]",
+  "tool": {
+   "duration_ms": 40,
+   "id": "call_cm3_0_0_25492",
+   "name": "codemode",
+   "input": {
+    "code": "await tools.todo({intent: 'Add a verification task', add: [{name: 'vm check', status: 'pending', priority: 'high', confidence: 'plausible'}]});\nawait tools.bash({command: 'printf \"alpha\\nbeta\\n\" > notes.txt', intent: 'Write the notes file'});\nreturn await tools.read({file_path: 'notes.txt', intent: 'Read the notes'});",
+    "intent": "Plan, run and read"
+   },
+   "codemode_status": "success",
+   "codemode_calls": [
+    {
+     "tool": "todo",
+     "status": "success",
+     "duration_ms": 2,
+     "intent": "Add a verification task",
+     "started_at_ms": 1796497125501
+    },
+    {
+     "tool": "bash",
+     "status": "success",
+     "duration_ms": 30,
+     "preview": "printf",
+     "intent": "Write the notes file",
+     "subject": {
+      "key": "command",
+      "value": "printf \"alpha beta \" > notes.txt"
+     },
+     "started_at_ms": 1796497125504
+    },
+    {
+     "tool": "read",
+     "status": "success",
+     "duration_ms": 1,
+     "intent": "Read the notes",
+     "subject": {
+      "key": "file_path",
+      "value": "notes.txt"
+     },
+     "started_at_ms": 1796497125535
+    }
+   ],
+   "report_body_bytes": 49
+  }
+ },
+ {
+  "timestamp_ms": 1796497133102,
+  "role": "tool",
+  "content": "result:\n11\n\ncalls:\n  #1 bash ok 30ms 42B\n  #2 read ok 0ms 25B\n  #3 agentgrep ok 5ms 215B\n  #4 todo ok 2ms 323B\n  #5 memory ok 1ms 514B\n  #6 swarm ok 2ms 546B\n  #7 bg ok 3ms 35B\n  #8 write ok 18ms 125B\n  #9 bash ok 29ms 65B\n  #10 read failed 0ms 0B - File not found: missing.txt\n  #11 bash ok 332ms 6B\n  #12 agentgrep ok 1ms 357B\n\n[12 tool calls, 0.4s]",
+  "tool": {
+   "duration_ms": 434,
+   "id": "call_cm12_0_0_32665",
+   "name": "codemode",
+   "input": {
+    "code": "const out = [];\nout.push(await tools.bash({command: 'echo a > a.txt', intent: 'Write a'}));\nout.push(await tools.read({file_path: 'a.txt', intent: 'Read a'}));\nout.push(await tools.agentgrep({mode: 'grep', query: 'a', intent: 'Grep for a'}));\nout.push(await tools.todo({intent: 'Add a task', add: [{name: 'twelve', status: 'pending', priority: 'low', confidence: 'plausible'}]}));\nout.push(await tools.memory({action: 'list', intent: 'List memories'}));\nout.push(await tools.swarm({action: 'list', intent: 'List swarm members'}));\nout.push(await tools.bg({action: 'list', intent: 'List background tasks'}));\nout.push(await tools.write({file_path: 'b.txt', content: 'b', intent: 'Write b'}));\ntry { await tools.bash({command: 'ls /definitely/missing', intent: 'List a missing dir'}); } catch (e) { out.push(String(e)); }\ntry { await tools.read({file_path: 'missing.txt', intent: 'Read a missing file'}); } catch (e) { out.push(String(e)); }\nout.push(await tools.bash({command: 'sleep 0.3; echo slept', intent: 'Sleep briefly'}));\nout.push(await tools.agentgrep({mode: 'find', query: 'txt', intent: 'Find text files'}));\nreturn out.length;",
+    "intent": "Run twelve mixed operations"
+   },
+   "codemode_status": "success",
+   "codemode_calls": [
+    {
+     "tool": "bash",
+     "status": "success",
+     "duration_ms": 29,
+     "preview": "echo",
+     "intent": "Write a",
+     "subject": {
+      "key": "command",
+      "value": "echo a > a.txt"
+     },
+     "started_at_ms": 1796497132671
+    },
+    {
+     "tool": "read",
+     "status": "success",
+     "duration_ms": 0,
+     "intent": "Read a",
+     "subject": {
+      "key": "file_path",
+      "value": "a.txt"
+     },
+     "started_at_ms": 1796497132701
+    },
+    {
+     "tool": "agentgrep",
+     "status": "success",
+     "duration_ms": 5,
+     "intent": "Grep for a",
+     "subject": {
+      "key": "query",
+      "value": "a"
+     },
+     "started_at_ms": 1796497132702
+    },
+    {
+     "tool": "todo",
+     "status": "success",
+     "duration_ms": 2,
+     "intent": "Add a task",
+     "started_at_ms": 1796497132707
+    },
+    {
+     "tool": "memory",
+     "action": "list",
+     "status": "success",
+     "duration_ms": 0,
+     "intent": "List memories",
+     "started_at_ms": 1796497132710
+    },
+    {
+     "tool": "swarm",
+     "action": "list",
+     "actor": "chicken",
+     "status": "success",
+     "duration_ms": 2,
+     "intent": "List swarm members",
+     "started_at_ms": 1796497132711
+    },
+    {
+     "tool": "bg",
+     "action": "list",
+     "status": "success",
+     "duration_ms": 0,
+     "intent": "List background tasks",
+     "started_at_ms": 1796497132716
+    },
+    {
+     "tool": "write",
+     "status": "success",
+     "duration_ms": 18,
+     "intent": "Write b",
+     "subject": {
+      "key": "file_path",
+      "value": "b.txt"
+     },
+     "started_at_ms": 1796497132717
+    },
+    {
+     "tool": "bash",
+     "status": "success",
+     "duration_ms": 29,
+     "preview": "ls",
+     "intent": "List a missing dir",
+     "subject": {
+      "key": "command",
+      "value": "ls /definitely/missing"
+     },
+     "started_at_ms": 1796497132736
+    },
+    {
+     "tool": "read",
+     "status": "error",
+     "duration_ms": 0,
+     "diagnostic": "Tool execution failed",
+     "intent": "Read a missing file",
+     "subject": {
+      "key": "file_path",
+      "value": "missing.txt"
+     },
+     "started_at_ms": 1796497132766
+    },
+    {
+     "tool": "bash",
+     "status": "success",
+     "duration_ms": 332,
+     "preview": "sleep",
+     "intent": "Sleep briefly",
+     "subject": {
+      "key": "command",
+      "value": "sleep 0.3; echo slept"
+     },
+     "started_at_ms": 1796497132767
+    },
+    {
+     "tool": "agentgrep",
+     "status": "success",
+     "duration_ms": 1,
+     "intent": "Find text files",
+     "subject": {
+      "key": "query",
+      "value": "txt"
+     },
+     "started_at_ms": 1796497133100
+    }
+   ],
+   "report_body_bytes": 11
+  }
+ },
+ {
+  "timestamp_ms": 1796497148577,
+  "role": "tool",
+  "content": "--- [1] bash ---\nfirst\n\n\n--- [2] read ---\nError: File not found: missing-batch.txt\n\n--- [3] bash ---\nthird\n\n\nCompleted: 2 succeeded, 1 failed",
+  "tool": {
+   "duration_ms": 34,
+   "id": "call_batch_0_0_48536",
+   "name": "batch",
+   "input": {
+    "intent": "Read and run in one batch",
+    "tool_calls": [
+     {
+      "parameters": {
+       "command": "echo first",
+       "intent": "First"
+      },
+      "tool": "bash"
+     },
+     {
+      "parameters": {
+       "file_path": "missing-batch.txt",
+       "intent": "Read missing"
+      },
+      "tool": "read"
+     },
+     {
+      "parameters": {
+       "command": "echo third",
+       "intent": "Third"
+      },
+      "tool": "bash"
+     }
+    ]
+   },
+   "codemode_status": "success",
+   "codemode_calls": [
+    {
+     "tool": "bash",
+     "status": "success",
+     "duration_ms": 29,
+     "preview": "echo",
+     "intent": "First",
+     "subject": {
+      "key": "command",
+      "value": "echo first"
+     },
+     "started_at_ms": 1796497148544
+    },
+    {
+     "tool": "read",
+     "status": "error",
+     "duration_ms": 0,
+     "diagnostic": "Tool execution failed",
+     "intent": "Read missing",
+     "subject": {
+      "key": "file_path",
+      "value": "missing-batch.txt"
+     },
+     "started_at_ms": 1796497148547
+    },
+    {
+     "tool": "bash",
+     "status": "success",
+     "duration_ms": 29,
+     "preview": "echo",
+     "intent": "Third",
+     "subject": {
+      "key": "command",
+      "value": "echo third"
+     },
+     "started_at_ms": 1796497148547
+    }
+   ]
+  }
+ },
+ {
+  "timestamp_ms": 1796497163166,
+  "role": "tool",
+  "content": "result:\nspawned\n\n\ncalls:\n  #1 swarm ok 21ms 256B\n  #2 todo ok 4ms 797B\n  #3 bash ok 29ms 8B\n\n[3 tool calls, 0.1s]",
+  "tool": {
+   "duration_ms": 58,
+   "id": "call_spawn_0_0_63106",
+   "name": "codemode",
+   "input": {
+    "code": "await tools.swarm({action: 'spawn', label: 'vm-worker', prompt: 'Acknowledge only.', spawn_mode: 'headless', intent: 'Spawn the worker'});\nawait tools.todo({intent: 'Track the worker', add: [{name: 'worker', status: 'in_progress', priority: 'high', confidence: 'plausible'}]});\nreturn await tools.bash({command: 'echo spawned', intent: 'Confirm spawn'});",
+    "intent": "Spawn a worker and track it"
+   },
+   "codemode_status": "success",
+   "codemode_calls": [
+    {
+     "tool": "swarm",
+     "action": "spawn",
+     "actor": "chicken",
+     "target": "cow",
+     "status": "success",
+     "duration_ms": 21,
+     "intent": "Spawn the worker",
+     "started_at_ms": 1796497163110
+    },
+    {
+     "tool": "todo",
+     "status": "success",
+     "duration_ms": 3,
+     "intent": "Track the worker",
+     "started_at_ms": 1796497163132
+    },
+    {
+     "tool": "bash",
+     "status": "success",
+     "duration_ms": 28,
+     "preview": "echo",
+     "intent": "Confirm spawn",
+     "subject": {
+      "key": "command",
+      "value": "echo spawned"
+     },
+     "started_at_ms": 1796497163136
+    }
+   ],
+   "report_body_bytes": 17
+  }
+ },
+ {
+  "timestamp_ms": 1796497103328,
+  "role": "tool",
+  "content": "Error: File not found: a.txt",
+  "tool": {
+   "duration_ms": 0,
+   "id": "call_reads_0_0_3325",
+   "name": "read",
+   "input": {
+    "file_path": "a.txt",
+    "intent": "Read a"
+   }
+  }
+ },
+ {
+  "timestamp_ms": 1796497103328,
+  "role": "tool",
+  "content": "Error: File not found: b.txt",
+  "tool": {
+   "duration_ms": 0,
+   "id": "call_reads_0_1_3325",
+   "name": "read",
+   "input": {
+    "file_path": "b.txt",
+    "intent": "Read b"
+   }
+  }
+ },
+ {
+  "timestamp_ms": 1796497103329,
+  "role": "tool",
+  "content": "Error: File not found: notes.txt",
+  "tool": {
+   "duration_ms": 0,
+   "id": "call_reads_0_2_3325",
+   "name": "read",
+   "input": {
+    "file_path": "notes.txt",
+    "intent": "Read notes"
+   }
+  }
+ }
+]

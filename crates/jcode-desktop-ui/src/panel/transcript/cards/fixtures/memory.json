@@ -1,0 +1,190 @@
+[
+ {
+  "role": "user",
+  "content": "Check how the build is linked and my reply preferences, then write them down.",
+  "timestamp_ms": 1796496773772
+ },
+ {
+  "role": "memory",
+  "content": "auto-recalled 3 memories\n\n# Memory\n\n## Facts\n1. Deploy order:\n1. build\n2. test\n3. ship\n2. Desktop requires DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer to find metal.\n\n## Preferences\n1. Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.",
+  "timestamp_ms": 1796496773772,
+  "memory": {
+   "action": "auto_recalled",
+   "items": [
+    {
+     "id": "mem_1796496771744_4308070714544490199",
+     "category": "fact",
+     "content": "Deploy order:\n1. build\n2. test\n3. ship",
+     "updated_at": "2026-12-05T18:52:51.744568Z"
+    },
+    {
+     "id": "mem_1796496767637_17866737961378949120",
+     "category": "fact",
+     "content": "Desktop requires DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer to find metal.",
+     "tags": [
+      "build",
+      "macos"
+     ],
+     "updated_at": "2026-12-05T18:52:47.637888Z"
+    },
+    {
+     "id": "mem_1796496769635_6114667319413504790",
+     "category": "preference",
+     "content": "Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.",
+     "updated_at": "2026-12-05T18:52:49.635967Z"
+    }
+   ]
+  }
+ },
+ {
+  "timestamp_ms": 1796496769653,
+  "role": "tool",
+  "content": "Remembered preference (project): \"Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.\" [id: mem_1796496769635_6114667319413504790]",
+  "tool": {
+   "duration_ms": 17,
+   "id": "call_mem_md_0_0_69633",
+   "name": "memory",
+   "input": {
+    "action": "remember",
+    "category": "preference",
+    "content": "Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.",
+    "intent": "Remember the release checklist"
+   }
+  },
+  "memory": {
+   "action": "saved",
+   "items": [
+    {
+     "id": "mem_1796496769635_6114667319413504790",
+     "category": "preference",
+     "content": "Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.",
+     "updated_at": "2026-12-05T18:52:49.635967Z",
+     "scope": "project"
+    }
+   ]
+  }
+ },
+ {
+  "timestamp_ms": 1796496771774,
+  "role": "tool",
+  "content": "Remembered fact (project): \"Deploy order:\n1. build\n2. test\n3. ship\" [id: mem_1796496771744_4308070714544490199]",
+  "tool": {
+   "duration_ms": 29,
+   "id": "call_mem_numbered_0_0_71742",
+   "name": "memory",
+   "input": {
+    "action": "remember",
+    "category": "fact",
+    "content": "Deploy order:\n1. build\n2. test\n3. ship",
+    "intent": "Remember numbered steps"
+   }
+  },
+  "memory": {
+   "action": "saved",
+   "items": [
+    {
+     "id": "mem_1796496771744_4308070714544490199",
+     "category": "fact",
+     "content": "Deploy order:\n1. build\n2. test\n3. ship",
+     "updated_at": "2026-12-05T18:52:51.744568Z",
+     "scope": "project"
+    }
+   ]
+  }
+ },
+ {
+  "timestamp_ms": 1796496773772,
+  "role": "tool",
+  "content": "Recent memories:\n## Facts\n1. Deploy order:\n1. build\n2. test\n3. ship\n2. Desktop requires DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer to find metal.\n\n## Preferences\n1. Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.",
+  "tool": {
+   "duration_ms": 1,
+   "id": "call_mem_recall_0_0_73767",
+   "name": "memory",
+   "input": {
+    "action": "recall",
+    "intent": "Recall recent memories"
+   }
+  },
+  "memory": {
+   "action": "recalled",
+   "items": [
+    {
+     "id": "mem_1796496771744_4308070714544490199",
+     "category": "fact",
+     "content": "Deploy order:\n1. build\n2. test\n3. ship",
+     "updated_at": "2026-12-05T18:52:51.744568Z"
+    },
+    {
+     "id": "mem_1796496767637_17866737961378949120",
+     "category": "fact",
+     "content": "Desktop requires DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer to find metal.",
+     "tags": [
+      "build",
+      "macos"
+     ],
+     "updated_at": "2026-12-05T18:52:47.637888Z"
+    },
+    {
+     "id": "mem_1796496769635_6114667319413504790",
+     "category": "preference",
+     "content": "Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.",
+     "updated_at": "2026-12-05T18:52:49.635967Z"
+    }
+   ]
+  }
+ },
+ {
+  "timestamp_ms": 1796496775360,
+  "role": "tool",
+  "content": "Found 2 memories:\n\n- [preference] Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.\n  id: mem_1796496769635_6114667319413504790\n\n- [fact] Desktop requires DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer to find metal.\n  id: mem_1796496767637_17866737961378949120\n\n",
+  "tool": {
+   "duration_ms": 1,
+   "id": "call_mem_search_0_0_75357",
+   "name": "memory",
+   "input": {
+    "action": "search",
+    "intent": "Search memories for build",
+    "query": "Desktop"
+   }
+  },
+  "memory": {
+   "action": "searched",
+   "query": "Desktop",
+   "items": [
+    {
+     "id": "mem_1796496769635_6114667319413504790",
+     "category": "preference",
+     "content": "Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.",
+     "updated_at": "2026-12-05T18:52:49.635967Z"
+    },
+    {
+     "id": "mem_1796496767637_17866737961378949120",
+     "category": "fact",
+     "content": "Desktop requires DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer to find metal.",
+     "tags": [
+      "build",
+      "macos"
+     ],
+     "updated_at": "2026-12-05T18:52:47.637888Z"
+    }
+   ]
+  }
+ },
+ {
+  "timestamp_ms": 1796496765838,
+  "role": "tool",
+  "content": "No memories stored yet.",
+  "tool": {
+   "duration_ms": 7,
+   "id": "call_mem_empty_0_0_65798",
+   "name": "memory",
+   "input": {
+    "action": "recall",
+    "intent": "Recall recent memories"
+   }
+  },
+  "memory": {
+   "action": "recalled"
+  }
+ }
+]

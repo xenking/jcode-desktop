@@ -93,6 +93,7 @@ pub(in crate::harness) fn event_session_id(event: &ApiEvent) -> Option<&str> {
         | ApiEvent::ToolInputDelta { session_id, .. }
         | ApiEvent::ToolExec { session_id, .. }
         | ApiEvent::ToolDone { session_id, .. }
+        | ApiEvent::ToolReceipts { session_id, .. }
         | ApiEvent::SidePaneImages { session_id, .. }
         | ApiEvent::SidePanelState { session_id, .. }
         | ApiEvent::AppletState { session_id, .. }
@@ -186,6 +187,7 @@ pub(in crate::harness) fn namespace_event(
         | ApiEvent::ToolInputDelta { session_id, .. }
         | ApiEvent::ToolExec { session_id, .. }
         | ApiEvent::ToolDone { session_id, .. }
+        | ApiEvent::ToolReceipts { session_id, .. }
         | ApiEvent::SidePaneImages { session_id, .. }
         | ApiEvent::SidePanelState { session_id, .. }
         | ApiEvent::AppletState { session_id, .. }

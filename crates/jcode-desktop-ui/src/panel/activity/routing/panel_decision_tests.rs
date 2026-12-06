@@ -186,7 +186,7 @@ fn blocked_ask_is_never_an_unanswered_decision_live_or_restored(cx: &mut gpui::T
                 let message = serde_json::from_value(serde_json::json!({"role":"tool","content":format!("Error: {reason}"),"tool":{"id":"b","name":"ask","input":{}}})).unwrap();
                 *panel.items = history_items::build(vec![message], vec![]).0;
             } else {
-                panel.apply(&ApiEvent::ToolDone {session_id: "decision-block".into(), call_id:"b".into(), name:"ask".into(), output:String::new(), error:Some(reason.into()), codemode:None, ask:None}, cx);
+                panel.apply(&ApiEvent::ToolDone {session_id: "decision-block".into(), call_id:"b".into(), name:"ask".into(), output:String::new(), error:Some(reason.into()), codemode:None, ask:None, memory:None}, cx);
             }
             assert_eq!(role_of(&panel.items[0]), None);
             cx.notify();

@@ -419,123 +419,7 @@ fn restored_scroll_is_not_replaced_when_history_reattaches(cx: &mut gpui::TestAp
     });
 }
 
-#[gpui::test]
-fn a_few_tall_restored_messages_keep_their_measured_scroll(cx: &mut gpui::TestAppContext) {
-    let (workspace, vcx) = cx.add_window_view(|_, cx| {
-        let mut workspace =
-            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
-        workspace.push_test_panel("session-a", cx);
-        workspace
-    });
-    let panel = workspace
-        .read_with(vcx, |workspace, _| workspace.test_panel(0))
-        .expect("panel exists");
-
-    panel.update(vcx, |panel, cx| {
-        let mut snapshot = panel.snapshot(cx);
-        snapshot.scroll_y = -137.0;
-        snapshot.stick_to_bottom = false;
-        panel.restore_snapshot(snapshot, cx);
-        panel.load_history(
-            vec![
-                jcode_sdk::HistoryMessage {
-                    attachments: Vec::new(),
-                    response_stats: None,
-                    timestamp_ms: None,
-                    tool: None,
-                    role: "user".into(),
-                    content: (0..80)
-                        .map(|line| format!("Detailed request line {line}"))
-                        .collect::<Vec<_>>()
-                        .join("\n\n"),
-                    ask: None,
-                },
-                jcode_sdk::HistoryMessage {
-                    attachments: Vec::new(),
-                    response_stats: None,
-                    timestamp_ms: None,
-                    tool: None,
-                    role: "assistant".into(),
-                    content: (0..80)
-                        .map(|line| format!("Detailed response line {line}"))
-                        .collect::<Vec<_>>()
-                        .join("\n\n"),
-                    ask: None,
-                },
-            ],
-            Vec::new(),
-            cx,
-        );
-    });
-    vcx.run_until_parked();
-    vcx.update(|window, cx| {
-        window.simulate_next_frame(cx);
-    });
-    vcx.run_until_parked();
-
-    panel.read_with(vcx, |panel, _| {
-        assert!(panel.pending_history_scroll.is_none());
-        assert_eq!(f32::from(panel.test_scroll_offset_y()), -137.0);
-        assert!(!panel.stick_to_bottom);
-    });
-}
-
-#[gpui::test]
-fn short_restored_history_discards_stale_offscreen_scroll(cx: &mut gpui::TestAppContext) {
-    let (workspace, vcx) = cx.add_window_view(|_, cx| {
-        let mut workspace =
-            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
-        workspace.push_test_panel("session-a", cx);
-        workspace
-    });
-    let panel = workspace
-        .read_with(vcx, |workspace, _| workspace.test_panel(0))
-        .expect("panel exists");
-
-    panel.update(vcx, |panel, cx| {
-        let mut snapshot = panel.snapshot(cx);
-        snapshot.scroll_y = -10_000.0;
-        snapshot.stick_to_bottom = false;
-        panel.restore_snapshot(snapshot, cx);
-        panel.load_history(
-            vec![
-                jcode_sdk::HistoryMessage {
-                    attachments: Vec::new(),
-                    response_stats: None,
-                    timestamp_ms: None,
-                    tool: None,
-                    role: "user".into(),
-                    content: "Fix the rendering".into(),
-                    ask: None,
-                },
-                jcode_sdk::HistoryMessage {
-                    attachments: Vec::new(),
-                    response_stats: None,
-                    timestamp_ms: None,
-                    tool: None,
-                    role: "assistant".into(),
-                    content: "Fixed.".into(),
-                    ask: None,
-                },
-            ],
-            Vec::new(),
-            cx,
-        );
-    });
-    vcx.run_until_parked();
-    vcx.update(|window, cx| {
-        window.simulate_next_frame(cx);
-    });
-    vcx.run_until_parked();
-    panel.read_with(vcx, |panel, _| {
-        assert!(panel.pending_history_scroll.is_none());
-        assert_eq!(f32::from(panel.test_scroll_offset_y()), 0.0);
-    });
-    assert!(
-        vcx.debug_bounds("transcript").is_some(),
-        "short restored history remains visible after measured clamping"
-    );
-}
+include!("panel_restored_scroll_tests.rs");
 
 /// Measures frame construction, not GPU presentation, with realistic history
 /// sizes. Run explicitly with `transcript_repaint_profile -- --ignored --nocapture`.
@@ -630,6 +514,7 @@ fn restored_alternating_history_still_overflows_and_scrolls(cx: &mut gpui::TestA
     panel.update(vcx, |panel, cx| {
         let history = (0..80)
             .map(|index| jcode_sdk::HistoryMessage {
+                memory: None,
                 attachments: Vec::new(),
                 response_stats: None,
                 timestamp_ms: None,
@@ -867,8 +752,7 @@ fn unclosed_live_reasoning_fence_does_not_consume_the_next_part(cx: &mut gpui::T
     let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0).unwrap());
     panel.update(vcx, |panel, cx| {
         panel.items.clear();
-        for text in ["```js\nconst x = 1;", "Checking the regular expression."]
-        {
+        for text in ["```js\nconst x = 1;", "Checking the regular expression."] {
             panel.apply(
                 &ApiEvent::ReasoningDelta {
                     session_id: "session-a".into(),
@@ -973,6 +857,7 @@ fn reasoning_rows_never_get_role_captions(cx: &mut gpui::TestAppContext) {
         for row in rows {
             let item = match &row.source {
                 TranscriptRowSource::Settled(index) => &panel.items[*index],
+                TranscriptRowSource::Group(group) => &panel.items[group.header()],
                 TranscriptRowSource::Owned(item) => item,
             };
             if matches!(item, Item::Reasoning(_)) {
@@ -1112,6 +997,7 @@ fn reasoning_after_streamed_text_starts_a_new_block_below_it(cx: &mut gpui::Test
             .iter()
             .map(|row| match &row.source {
                 TranscriptRowSource::Settled(index) => &panel.items[*index],
+                TranscriptRowSource::Group(group) => &panel.items[group.header()],
                 TranscriptRowSource::Owned(item) => item.as_ref(),
             })
             .map(|item| match item {
@@ -1353,7 +1239,8 @@ fn compact_directory_marks_home_but_not_its_children() {
 fn labelled_api_key_follows_routing_in_the_open_picker_and_composer(cx: &mut gpui::TestAppContext) {
     cx.update(crate::bind_workspace_keys);
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
-        let mut workspace = crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
         workspace.push_test_panel("session-a", cx);
         workspace
     });
@@ -1366,9 +1253,17 @@ fn labelled_api_key_follows_routing_in_the_open_picker_and_composer(cx: &mut gpu
         let check = |panel: &Panel, cx: &App, header: &str, label: Option<&str>| {
             assert_eq!(picker.read(cx).model_group_headers_for_test(), [header]);
             let suffix = label.map_or_else(String::new, |label| format!(" · {label}"));
-            assert_eq!(panel.composer_identity().0, format!("Deepseek v4 Flash{suffix}"));
+            assert_eq!(
+                panel.composer_identity().0,
+                format!("Deepseek v4 Flash{suffix}")
+            );
         };
-        check(panel, cx, "OpenCode Go · xenking · API key", Some("xenking"));
+        check(
+            panel,
+            cx,
+            "OpenCode Go · xenking · API key",
+            Some("xenking"),
+        );
 
         panel.apply(
             &ApiEvent::RoutingDecision {
@@ -1398,7 +1293,12 @@ fn labelled_api_key_follows_routing_in_the_open_picker_and_composer(cx: &mut gpu
             },
             cx,
         );
-        check(panel, cx, "OpenCode Go · xenking · API key", Some("xenking"));
+        check(
+            panel,
+            cx,
+            "OpenCode Go · xenking · API key",
+            Some("xenking"),
+        );
 
         panel.apply(&runtime(None), cx);
         check(panel, cx, "OpenCode Go · API key", None);

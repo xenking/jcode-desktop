@@ -626,41 +626,6 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
         })
         .collect();
     }
-    if crate::harness::screenshot_mode() && fixture.as_deref() == Some("memory") {
-        return vec![
-            Item::User(
-                "Check how the build is linked and my reply preferences, then write them down.".into(),
-            ),
-            Item::Memory(compaction::CompactionRow::auto_recalled(
-                "auto-recalled 1 memory\n\n- [fact] the CI build runs on Linux",
-            )),
-            Item::Tool {
-                call_id: "memory-recall-fixture".into(),
-                name: "memory".into(),
-                input: serde_json::json!({"action": "recall", "query": "build"}).to_string(),
-                output: "Found 2 relevant memories for 'build':\n\n- [fact] the build uses mold\n  id: mem_1 (relevance: 92%)\n\n- [preference] terse replies\n  id: mem_2 (relevance: 78%)\n"
-                    .into(),
-                done: true,
-                error: None,
-                ask: None,
-            },
-            Item::Tool {
-                call_id: "memory-save-fixture".into(),
-                name: "memory".into(),
-                input: serde_json::json!({
-                    "action": "remember",
-                    "category": "preference",
-                    "content": "Keep replies concise"
-                })
-                .to_string(),
-                output: "Remembered preference (project): \"Keep replies concise\" [id: mem_9]"
-                    .into(),
-                done: true,
-                error: None,
-                ask: None,
-            },
-        ];
-    }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("transcript-scroll") {
         let mut items = vec![
             Item::Tool {

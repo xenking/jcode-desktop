@@ -340,8 +340,13 @@ fn consecutive_tool_rows_use_compact_spacing(cx: &mut gpui::TestAppContext) {
         *panel.items = (0..2)
             .map(|index| Item::Tool {
                 call_id: format!("call-{index}"),
-                name: "bash".into(),
-                input: r#"{"command":"echo hello"}"#.into(),
+                name: if index == 0 { "bash" } else { "read" }.into(),
+                input: if index == 0 {
+                    r#"{"command":"echo hello"}"#
+                } else {
+                    r#"{"file_path":"README.md"}"#
+                }
+                .into(),
                 output: "hello".into(),
                 done: true,
                 error: None,
@@ -406,8 +411,8 @@ fn tool_rows_do_not_shrink_when_the_transcript_overflows(cx: &mut gpui::TestAppC
     panel.update(vcx, |panel, cx| {
         panel.items.extend((1..30).map(|index| Item::Tool {
             call_id: format!("call-{index}"),
-            name: "bash".into(),
-            input: format!(r#"{{"command":"echo {index}"}}"#),
+            name: if index % 2 == 0 { "bash" } else { "read" }.into(),
+            input: format!(r#"{{"command":"echo {index}","file_path":"README.md"}}"#),
             output: "done".into(),
             done: true,
             error: None,
@@ -708,6 +713,7 @@ fn reconnect_history_recovers_a_response_missed_by_the_event_stream(cx: &mut gpu
         panel.load_history(
             vec![
                 jcode_sdk::HistoryMessage {
+                    memory: None,
                     attachments: Vec::new(),
                     response_stats: None, timestamp_ms: None, tool: None,
                     role: "user".into(),
@@ -715,6 +721,7 @@ fn reconnect_history_recovers_a_response_missed_by_the_event_stream(cx: &mut gpu
     ask: None,
                 },
                 jcode_sdk::HistoryMessage {
+                    memory: None,
                     attachments: Vec::new(),
                     response_stats: None, timestamp_ms: None, tool: None,
                     role: "assistant".into(),
@@ -735,11 +742,12 @@ fn reconnect_history_recovers_a_response_missed_by_the_event_stream(cx: &mut gpu
         panel.streaming_text = "partial".into();
         panel.load_history(
             vec![jcode_sdk::HistoryMessage { attachments: Vec::new(), role: "user".into(), content: "next".into(), response_stats: None, timestamp_ms: None, tool: None,
-    ask: None, }, jcode_sdk::HistoryMessage { attachments: Vec::new(),
+    ask: None, memory: None, }, jcode_sdk::HistoryMessage { attachments: Vec::new(),
                 response_stats: None, timestamp_ms: None, tool: None,
                 role: "assistant".into(),
                 content: "partial response completed".into(),
     ask: None,
+    memory: None,
             }],
             Vec::new(),
             cx,
@@ -814,6 +822,7 @@ fn history_restores_pasted_images_after_their_user_prompt(cx: &mut gpui::TestApp
         panel.items.clear();
         panel.load_history(
             vec![jcode_sdk::HistoryMessage {
+                memory: None,
                 attachments: Vec::new(),
                 response_stats: None,
                 timestamp_ms: None,

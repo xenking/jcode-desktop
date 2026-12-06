@@ -163,6 +163,8 @@ mod background_task;
 
 #[path = "panel/transcript/cards/panel_codemode_card.rs"]
 mod codemode_card;
+#[path = "panel/transcript/cards/panel_tool_group.rs"]
+mod tool_group;
 #[path = "panel/transcript/tools/panel_tool_output.rs"]
 mod tool_output;
 
@@ -636,6 +638,8 @@ pub struct Panel {
     tool_durations: HashMap<String, Duration>,
     tool_wall_times: HashMap<String, (Option<i64>, Option<i64>)>,
     codemode_summaries: HashMap<String, Box<jcode_sdk::api::CodemodeSummary>>,
+    /// Entries a completed `memory` call read or wrote, by call id.
+    memory_displays: HashMap<String, Box<jcode_sdk::api::MemoryDisplay>>,
     /// A running tool's breathing veil and clock, each a leaf view that
     /// ticks on its own, so the transcript is not rebuilt 20 times a second
     /// while a tool runs. Filled while the transcript renders.
@@ -773,6 +777,20 @@ struct TranscriptMeasurements {
 }
 
 impl TranscriptMeasurements {
+    fn note_changed_tool(&mut self, index: usize) {
+        self.dirty_tool = Some(self.dirty_tool.map_or(index, |old| old.min(index)));
+    }
+
+    fn resolve_changed_tool(&mut self, resolve: impl FnOnce(usize) -> Option<usize>) {
+        if let Some(index) = self.dirty_tool.take() {
+            if let Some(row) = resolve(index) {
+                self.dirty_from = Some(row);
+            } else {
+                self.invalidate();
+            }
+        }
+    }
+
     /// Settled content changed height somewhere: remeasure every row.
     fn invalidate(&mut self) {
         self.revision = self.revision.wrapping_add(1);
@@ -1554,7 +1572,7 @@ impl Panel {
             index,
             item,
             display,
-            _show_avatar,
+            false,
             _response_viewport_height,
             window,
             cx,
