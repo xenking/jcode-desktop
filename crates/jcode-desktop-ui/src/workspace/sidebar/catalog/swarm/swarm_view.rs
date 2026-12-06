@@ -161,6 +161,15 @@ pub fn resolve_worker_state(
     state
 }
 
+pub(crate) fn can_edit_spawn_grant(session: &SessionInfo) -> bool {
+    session.swarm_status.as_deref().is_some_and(|status| {
+        !matches!(
+            status,
+            "completed" | "done" | "failed" | "stopped" | "crashed" | "closed" | "disconnected"
+        )
+    })
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Worker {
     pub session_id: String,
@@ -176,6 +185,7 @@ pub struct Worker {
     /// The worker's own record: model, effort, tokens and live phase.
     pub meta: WorkerMeta,
     spawn_grant: Option<SpawnGrant>,
+    grant_editable: bool,
 }
 
 impl Worker {
@@ -272,6 +282,7 @@ impl Worker {
             icon,
             meta,
             spawn_grant,
+            grant_editable,
         } = self;
         session_id == &other.session_id
             && depth == &other.depth
@@ -282,6 +293,7 @@ impl Worker {
             && icon == &other.icon
             && meta == &other.meta
             && spawn_grant == &other.spawn_grant
+            && grant_editable == &other.grant_editable
             && age_key(self) == age_key(other)
     }
 
@@ -312,6 +324,7 @@ impl Worker {
             name,
             meta,
             spawn_grant: session.spawn_grant.clone(),
+            grant_editable: can_edit_spawn_grant(session),
         }
     }
 
@@ -408,6 +421,14 @@ impl Worker {
 
     pub fn grant_text(&self) -> Option<String> {
         self.spawn_grant.as_ref().map(swarm_grants::summary)
+    }
+
+    pub(crate) fn can_edit_spawn_grant(&self) -> bool {
+        self.grant_editable
+    }
+
+    pub(crate) fn spawn_grant(&self) -> Option<&SpawnGrant> {
+        self.spawn_grant.as_ref()
     }
 
     pub fn has_grant(&self) -> bool {
@@ -905,6 +926,14 @@ mod tests {
             Some(&meta),
             1_000_000 + 26 * 60 * 1_000,
         )
+    }
+
+    #[test]
+    fn an_idle_live_grant_remains_editable() {
+        let ready = session("session_ready", None, Some("ready"));
+        let completed = session("session_completed", Some("root"), Some("completed"));
+        assert!(can_edit_spawn_grant(&ready));
+        assert!(!Worker::from_session(&completed, None, 0).can_edit_spawn_grant());
     }
 
     #[test]

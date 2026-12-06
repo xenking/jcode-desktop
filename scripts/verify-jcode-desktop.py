@@ -28,7 +28,7 @@ SPEC = importlib.util.spec_from_file_location("accept_native_control", REPO / "s
 NATIVE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(NATIVE)
 ACTIONS = ("list", "state", "open_session", "set_composer", "send", "press_key", "search", "click", "expand_tool", "wait_for", "focus", "reveal")
-SWARM_JOURNEYS = ("swarm-sidebar", "swarm-status", "swarm-nested-sidebar", "swarm-nested-status")
+SWARM_JOURNEYS = ("swarm-sidebar", "swarm-status", "swarm-nested-sidebar", "swarm-nested-status", "swarm-nested-grant")
 ASK_FIXTURES = ("ask", "ask-single", "ask-multi", "ask-rich", "ask-applet", "ask-many", "ask-mcp", "ask-mcp-long", "ask-worker", "routing-gate", "routing-wait", "routing-structured", "routing-confirmed", "routing-journey")
 SWARM_WORKER = "swarm-fixture-0"
 SCHEMA = 1
@@ -92,6 +92,7 @@ def environment(profile, control):
         "JCODE_API_SOCKET": str(profile / "runtime/api.sock"),
         "JCODE_DESKTOP_CONTROL_DIR": str(control),
         "JCODE_DESKTOP_CONTROL_TEST": "1",
+        "JCODE_TEST_SESSION": "1",
         "JCODE_DESKTOP_MUTE_SOUNDS": "1",
         "JCODE_DESKTOP_WORKING_DIR": str(profile / "home"),
         "JCODE_DESKTOP_CONFIG": str(profile / "desktop.toml"),
@@ -436,6 +437,8 @@ class Instance:
         return {"path": str(path), "sha256": digest(path), "bytes": len(data)}
 
     def journey(self, name):
+        if name == "spawn-grant-live":
+            return self.spawn_grant_live_journey()
         if name == "open-decision":
             return self.open_decision_journey()
         if name == "background-jobs":
@@ -1719,6 +1722,70 @@ class Instance:
         save(self.run / "swarm-dm-proof.json", report)
         return report
 
+    def spawn_grant_live_journey(self):
+        if self.manifest["fixture"] != "background-jobs":
+            raise RuntimeError("spawn-grant-live needs --fixture background-jobs and private runtime binaries")
+        owner = self.target["session_id"]
+
+        def spawn(request_id, label):
+            with socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(20)
+                client.connect(str(self.legacy_socket))
+                with client.makefile("rb") as reader:
+                    def request(kind, **fields):
+                        client.sendall(json.dumps({"type": kind, **fields}).encode() + b"\n")
+
+                    def await_event(reply_id, kinds):
+                        for line in reader:
+                            event = json.loads(line)
+                            if event.get("id") == reply_id and event.get("type") in kinds:
+                                return event
+                        raise RuntimeError("private socket closed before reply")
+
+                    request("subscribe", id=1, target_session_id=owner,
+                            working_dir=str(self.profile / "home"), continue_on_disconnect=True)
+                    subscribed = await_event(1, ("done", "error"))
+                    if subscribed["type"] != "done":
+                        raise RuntimeError(f"subscribe failed: {subscribed}")
+                    request("comm_spawn", id=request_id, session_id=owner, label=label,
+                            isolation="shared", spawn_mode="headless")
+                    return await_event(request_id, ("comm_spawn_response", "error"))
+
+        first = spawn(2, "Fixture worker")
+        if first["type"] != "comm_spawn_response":
+            raise RuntimeError(f"initial spawn failed: {first}")
+        self.runtime_wait(lambda: self.drive("state")["panel"]["workers"], "live worker row")
+        self.drive("click", {"selector": "compact-sidebar-toggle"})
+        self.drive("click", {"selector": f"spawn-grant:{owner}"})
+        before = self.screenshot("grant-live-before.png")
+
+        def published_cap():
+            for session in self.drive("list")["sessions"]:
+                if session["session_id"] == owner:
+                    return (session.get("spawn_grant") or {}).get("spawn", {}).get("max_agents")
+            return None
+
+        def edit_cap(value):
+            self.drive("press_key", {"key": f"fixture:type-field-character:{value}"})
+            self.drive("click", {"selector": "spawn-grant:save"})
+            self.runtime_wait(lambda: published_cap() == value, f"published cap {value}")
+
+        edit_cap(0)
+        denied = spawn(3, "Disabled worker")
+        if denied["type"] != "error" or "spawn right" not in denied.get("message", "").lower():
+            raise RuntimeError(f"daemon did not enforce the new grant: {denied}")
+        narrowed = self.screenshot("grant-live-narrowed.png")
+        self.drive("click", {"selector": f"spawn-grant:{owner}"})
+        edit_cap(4)
+        allowed = spawn(4, "Allowed worker")
+        if allowed["type"] != "comm_spawn_response":
+            raise RuntimeError(f"daemon did not allow the widened grant: {allowed}")
+        report = {"journey": "spawn-grant-live", "passed": True,
+                  "before": before, "narrowed": narrowed, "denied": denied,
+                  "allowed": allowed, "scope": "native UI, SDK, private daemon and loopback provider"}
+        save(self.run / "spawn-grant-live-proof.json", report)
+        return report
+
     def swarm_journey(self, name):
         if name.startswith("swarm-nested-"):
             return self.nested_swarm_journey(name)
@@ -1787,14 +1854,31 @@ class Instance:
             raise RuntimeError("journey requires the swarm-nested fixture")
         source = name.removeprefix("swarm-nested-")
         leaf = "session_fox_102_fixture"
+        if source == "grant":
+            self.drive("click", {"selector": "compact-sidebar-toggle"})
+            sidebar = self.screenshot("grant-sidebar.png")
+            self.drive("click", {"selector": f"spawn-grant:{self.target['session_id']}"})
+            editor = self.screenshot("grant-coordinator.png")
+            self.drive("press_key", {"key": "escape"})
+            self.drive("click", {"selector": f"spawn-grant:{leaf}"})
+            worker = self.screenshot("grant-worker.png")
+            if len({frame["sha256"] for frame in (sidebar, editor, worker)}) != 3:
+                raise RuntimeError("coordinator and worker must render their own grant editors")
+            report = {"journey": name, "passed": True, "sidebar": sidebar,
+                      "coordinator": editor, "worker": worker,
+                      "scope": "native offline fixture, not a persisted runtime edit"}
+            save(self.run / f"{name}-proof.json", report)
+            return report
+        if source == "sidebar":
+            self.drive("click", {"selector": "compact-sidebar-toggle"})
         if source == "status":
             self.drive("click", {"selector": "swarm-status"})
         state = self.drive("state")
         rows = [(row["session_id"], row["depth"], row["grant"]) for row in state["panel"]["workers"]]
         expected = [
-            ("session_heron_100_fixture", 1, "/poteto-mode, /swarm · task · Spawn depth 2"),
-            ("session_owl_103_fixture", 2, "/swarm · task · Spawn depth 1"),
-            (leaf, 3, "scout · No spawn"),
+            ("session_heron_100_fixture", 1, "/poteto-mode, /swarm · task · 4 agents · depth 2 · 120s"),
+            ("session_owl_103_fixture", 2, "/swarm · task · 2 agents · depth 1"),
+            (leaf, 3, "scout · No spawn · 60s"),
             ("session_robin_101_fixture", 1, None),
         ]
         if rows != expected or state["panel"]["workers_open"] != (source == "status"):
@@ -2019,7 +2103,7 @@ def main():
             child.add_argument("--lifetime", type=int, choices=range(30, 3601), default=900, metavar="30..3600")
         elif command == "drive":
             group = child.add_mutually_exclusive_group(required=True)
-            group.add_argument("--journey", choices=("routing-quota", "tools", "background-tasks", "background-jobs", "open-decision", "composer", "composer-arrows", "composer-advanced", "composer-footer", "search", "compaction", "wake-rows", "wake-restore", "tab-statuses", "mode-picker", "transcript-scroll", "draft-session", "side-question", "side-question-history", "resume-preview", "swarm-dm", *SWARM_JOURNEYS))
+            group.add_argument("--journey", choices=("routing-quota", "tools", "background-tasks", "background-jobs", "open-decision", "composer", "composer-arrows", "composer-advanced", "composer-footer", "search", "compaction", "wake-rows", "wake-restore", "tab-statuses", "mode-picker", "transcript-scroll", "draft-session", "side-question", "side-question-history", "resume-preview", "swarm-dm", "spawn-grant-live", *SWARM_JOURNEYS))
             group.add_argument("--action", choices=ACTIONS)
             child.add_argument("--params", default="{}", help="JSON action parameters, routing is supplied by helper")
             child.add_argument("--session", help="another already-open private session ID")

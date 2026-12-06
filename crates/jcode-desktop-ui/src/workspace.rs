@@ -250,6 +250,8 @@ mod usage_reset;
 
 #[path = "workspace/directories/workspace_rename.rs"]
 mod rename;
+#[path = "workspace/sidebar/catalog/swarm/spawn_grant_editor.rs"]
+mod spawn_grant_editor;
 
 #[path = "workspace/directories/workspace_pin.rs"]
 mod pin;

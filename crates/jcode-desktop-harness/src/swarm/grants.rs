@@ -15,12 +15,23 @@ pub fn summary(grant: &SpawnGrant) -> String {
     if let Some(profile) = &grant.profile {
         parts.push(profile.clone());
     }
-    parts.push(match &grant.spawn {
+    parts.push(authority_summary(grant));
+    parts.join(" · ")
+}
+
+pub fn authority_summary(grant: &SpawnGrant) -> String {
+    let mut parts = vec![match &grant.spawn {
         Some(rights) if rights.depth > 0 && rights.max_agents > 0 => {
-            format!("Spawn depth {}", rights.depth)
+            format!("{} agents · depth {}", rights.max_agents, rights.depth)
         }
         _ => "No spawn".into(),
-    });
+    }];
+    if let Some(calls) = grant.limits.tool_calls {
+        parts.push(format!("{calls} calls"));
+    }
+    if let Some(runtime) = grant.limits.runtime_secs {
+        parts.push(format!("{runtime}s"));
+    }
     parts.join(" · ")
 }
 
@@ -50,6 +61,9 @@ pub fn details(grant: &SpawnGrant) -> Vec<String> {
     if let Some(max) = limits.requests {
         parts.push(format!("Request limit: {max}"));
     }
+    if let Some(max) = limits.tool_calls {
+        parts.push(format!("Tool call limit: {max}"));
+    }
     if let Some(max) = limits.runtime_secs {
         parts.push(format!("Runtime limit: {max}s"));
     }
@@ -65,6 +79,16 @@ pub fn details(grant: &SpawnGrant) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn summary_displays_delegated_capacity_and_budget() {
+        let grant: SpawnGrant = serde_json::from_value(serde_json::json!({
+            "spawn": {"depth": 2, "max_agents": 4},
+            "limits": {"tool_calls": 40, "runtime_secs": 600}
+        }))
+        .unwrap();
+        assert_eq!(summary(&grant), "4 agents · depth 2 · 40 calls · 600s");
+    }
 
     #[test]
     fn shows_an_explicit_tool_denial_and_budget_limits() {
