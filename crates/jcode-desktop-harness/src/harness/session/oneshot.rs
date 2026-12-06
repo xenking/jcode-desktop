@@ -9,6 +9,26 @@ use crate::harness::remote;
 use crate::harness::remote::transport;
 use crate::harness::updates::UpdateSender;
 
+pub(in crate::harness) fn open_detached_file_reference(
+    session_id: &str,
+    path: String,
+    transports: &transport::RemoteTransports,
+) -> Result<jcode_sdk::api::FileReferencePreview, String> {
+    let address = remote::SessionAddress::parse(session_id)?;
+    let client = match &address.host {
+        Some(host) => transports.connect(host),
+        None => connect("standalone-file-preview"),
+    }
+    .map_err(|_| "The session host is unavailable. Reconnect and try again.".to_owned())?;
+    let id = &address.session_id;
+    super::file_reference_request(&client, || {
+        client.attach_session(id)?;
+        let result = client.open_file_reference(id, path);
+        let _ = client.detach_session(id);
+        result
+    })
+}
+
 pub(in crate::harness) fn read_context_breakdown(
     target: ContextBreakdownTarget,
     transports: &transport::RemoteTransports,

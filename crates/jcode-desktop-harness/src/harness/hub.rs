@@ -16,7 +16,9 @@ use crate::harness::protocol::{
 use crate::harness::remote;
 use crate::harness::remote::sessions::{create_remote_session, list_remote_sessions};
 use crate::harness::remote::transport;
-use crate::harness::session::oneshot::{read_context_breakdown, set_saved_detached, shake_tools};
+use crate::harness::session::oneshot::{
+    open_detached_file_reference, read_context_breakdown, set_saved_detached, shake_tools,
+};
 use crate::harness::session::{
     SessionCommand, ensure_session_worker, send_to_session_worker, spawn_attached_session_worker,
     spawn_session_worker,
@@ -780,9 +782,25 @@ pub(super) fn run_with_transports(
                 path,
                 reply,
             } => {
-                if let Some(worker) = workers.get(&session_id) {
-                    let _ = worker.send(SessionCommand::OpenFileReference { path, reply });
+                if workers.get(&session_id).is_some_and(|worker| {
+                    worker
+                        .send(SessionCommand::OpenFileReference {
+                            path: path.clone(),
+                            reply: reply.clone(),
+                        })
+                        .is_ok()
+                }) {
+                    continue;
                 }
+                // A restored file panel can outlive its source chat. Only an
+                // actual preview open may attach without a panel worker.
+                let transports = transports.clone();
+                let _ = std::thread::Builder::new()
+                    .name("jcode-standalone-file-preview".into())
+                    .spawn(move || {
+                        let result = open_detached_file_reference(&session_id, path, &transports);
+                        let _ = reply.try_send(result);
+                    });
             }
             Command::ReadContextBreakdown { target, reply } => {
                 if let ContextBreakdownTarget::Session(id)
