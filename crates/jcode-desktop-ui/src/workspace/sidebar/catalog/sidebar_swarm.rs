@@ -146,6 +146,47 @@ pub(super) fn finished_key(session_id: &str) -> String {
     format!("sidebar-finished:{session_id}")
 }
 
+pub(super) fn grant_pill<T: 'static>(
+    target: super::spawn_grant_editor::GrantTarget,
+    editable: bool,
+    indent: f32,
+    cx: &mut Context<T>,
+    on_edit: fn(&mut T, super::spawn_grant_editor::GrantTarget, &mut Window, &mut Context<T>),
+) -> impl IntoElement {
+    let theme = Theme::global();
+    let key = format!("spawn-grant:{}", target.session);
+    let label = jcode_desktop_harness::swarm_grants::authority_summary(&target.grant);
+    div()
+        .ml(px(indent))
+        .mr(px(crate::scrollbar::GUTTER + 8.0))
+        .min_w_0()
+        .child(
+            div()
+                .id(gpui::SharedString::from(key.clone()))
+                .relative()
+                .children(crate::fixture_control_targets::marker(|| key, || None))
+                .min_w_0()
+                .text_size(px(9.5))
+                .text_color(theme.TEXT_DIM)
+                .truncate()
+                .rounded_full()
+                .px_2()
+                .py(px(1.0))
+                .child(label)
+                .when(editable, |el| {
+                    crate::keyboard::button(el)
+                        .cursor_pointer()
+                        .bg(theme.TOOL_BG)
+                        .hover(|el| el.text_color(theme.TEXT))
+                        .tooltip(crate::components::Tooltip::text("Edit spawn grant").builder())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            on_edit(this, target.clone(), window, cx);
+                        }))
+                }),
+        )
+}
+
 pub(super) struct WorkerRowsLayout<'a> {
     pub sidebar_index: usize,
     pub session_id: &'a str,
@@ -164,6 +205,7 @@ pub(super) fn render_workers<T: 'static>(
     cx: &mut Context<T>,
     open: fn(&mut T, &str, &mut Window, &mut Context<T>),
     toggle: fn(&mut T, &str, &mut Context<T>),
+    on_edit: fn(&mut T, super::spawn_grant_editor::GrantTarget, &mut Window, &mut Context<T>),
 ) -> gpui::AnyElement {
     let WorkerRowsLayout {
         sidebar_index,
@@ -182,9 +224,9 @@ pub(super) fn render_workers<T: 'static>(
         .mb(px(2.0))
         .children(workers.iter().enumerate().map(|(index, (depth, worker))| {
             let id = worker.session_id.clone();
-            // The row stays one line while collapsed. A worker whose task name
-            // does not fit gets a chevron that wraps it in place, so the whole
-            // assignment is readable without leaving the sidebar.
+            // The row is always one line. A worker whose task name does not fit
+            // gets a chevron that opens the task under the row, across the
+            // row's width and capped at two lines. The tooltip has all of it.
             let expand_key = expandable::Key::worker(&worker.session_id);
             let expanded = expanded_lines.contains(&expand_key);
             let toggle_key = expand_key.clone();
@@ -233,8 +275,7 @@ pub(super) fn render_workers<T: 'static>(
                 .min_h(px(18.0))
                 .px_1()
                 .flex()
-                .when(expanded, |el| el.items_start().flex_wrap())
-                .when(!expanded, |el| el.items_center())
+                .items_center()
                 .gap(px(3.0))
                 .rounded_md()
                 .cursor_pointer()
@@ -291,13 +332,9 @@ pub(super) fn render_workers<T: 'static>(
                         .min_w_0()
                         .flex_1()
                         .min_w(px(24.0))
-                        .when(!expanded, |el| el.truncate())
-                        .when(expanded, |el| el.max_w_full())
+                        .truncate()
                         .text_color(theme.TEXT_FAINT)
                         .child(worker.name.clone())
-                        .when(expanded, |el| {
-                            el.children(worker.label.clone().map(|label| format!(" · {label}")))
-                        })
                 })
                 .when(label_truncated, |el| {
                     let key = toggle_key.clone();
@@ -330,24 +367,45 @@ pub(super) fn render_workers<T: 'static>(
                         .text_color(theme.TEXT_FAINT)
                         .child(spend)
                 }));
-            let details = [worker.location_text(), worker.grant_text()];
-            if details.iter().any(Option::is_some) {
-                div()
-                    .min_w_0()
-                    .child(row)
-                    .children(details.into_iter().flatten().map(|detail| {
-                        div()
-                            .ml(px(indent + 18.0))
-                            .mr(px(crate::scrollbar::GUTTER + 8.0))
-                            .text_size(px(9.5))
-                            .text_color(theme.TEXT_DIM)
-                            .truncate()
-                            .child(detail)
-                    }))
-                    .into_any_element()
-            } else {
-                row.into_any_element()
-            }
+            let task = worker.label.clone().filter(|_| expanded && label_truncated);
+            div()
+                .min_w_0()
+                .child(row)
+                .children(task.map(|task| {
+                    div()
+                        .debug_selector(move || {
+                            format!("sidebar-worker-task-{sidebar_index}-{index}")
+                        })
+                        .ml(px(indent))
+                        .mr(px(crate::scrollbar::GUTTER + 8.0))
+                        .px_1()
+                        .text_size(px(10.0))
+                        .text_color(theme.TEXT_DIM)
+                        .text_ellipsis()
+                        .line_clamp(2)
+                        .child(task)
+                }))
+                .children(worker.location_text().map(|detail| {
+                    div()
+                        .ml(px(indent + 18.0))
+                        .mr(px(crate::scrollbar::GUTTER + 8.0))
+                        .text_size(px(9.5))
+                        .text_color(theme.TEXT_DIM)
+                        .truncate()
+                        .child(detail)
+                }))
+                .child(grant_pill(
+                    super::spawn_grant_editor::GrantTarget {
+                        owner: session_id.to_owned(),
+                        session: worker.session_id.clone(),
+                        name: worker.name.clone(),
+                        grant: worker.spawn_grant().cloned().unwrap_or_default(),
+                    },
+                    worker.can_edit_spawn_grant(),
+                    indent + 10.0,
+                    cx,
+                    on_edit,
+                ))
         }))
         .when(folded > 0, |el| {
             el.child(
@@ -1202,6 +1260,60 @@ mod tests {
         assert!(
             vcx.debug_bounds("sidebar-worker-glyph-0-0-spinner")
                 .is_some()
+        );
+    }
+
+    /// Opening a worker's long task keeps the row on one line and shows the
+    /// task underneath across the row's width, at most two lines. Inline, it
+    /// squeezed into the gap left of the model and wrapped a word per line.
+    #[gpui::test]
+    fn expanded_worker_task_uses_the_row_width_and_two_lines(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) =
+            cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx));
+        let id = "session_blossom_1000_a";
+        workspace.update(vcx, |w, cx| {
+            lead_with_workers(w, cx, &[(id, "ready")]);
+            let worker = w.sessions.iter_mut().find(|s| s.session_id == id).unwrap();
+            worker.agent_label = Some(
+                "Add budget extension request/grant flow to worker-budget hook, developed in \
+                 scratch copy, then verified against the isolated daemon before shipping"
+                    .into(),
+            );
+            w.worker_meta.insert(
+                id.into(),
+                jcode_sdk::WorkerMeta {
+                    model: Some("claude-sonnet-5-5".into()),
+                    provider: Some("claude-oauth".into()),
+                    ..Default::default()
+                },
+            );
+            w.sync_swarm_strips(cx);
+        });
+        vcx.run_until_parked();
+        let collapsed = vcx.debug_bounds("sidebar-worker-name-0-0").unwrap();
+        assert!(vcx.debug_bounds("sidebar-worker-task-0-0").is_none());
+        let chevron = vcx
+            .debug_bounds("sidebar-worker-expand-0-0")
+            .expect("a task too long for the row gets a disclosure");
+        vcx.simulate_click(chevron.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        let name = vcx.debug_bounds("sidebar-worker-name-0-0").unwrap();
+        assert_eq!(
+            name.size.height, collapsed.size.height,
+            "the name stays on one line when the task opens"
+        );
+        let row = vcx.debug_bounds("sidebar-worker-0-0").unwrap();
+        let task = vcx
+            .debug_bounds("sidebar-worker-task-0-0")
+            .expect("the open task renders under the row");
+        assert!(task.top() >= row.bottom(), "task sits below the row");
+        assert!(
+            task.size.width >= row.size.width - px(24.0),
+            "task spans the row, not the gap left of the model: {task:?} vs {row:?}"
+        );
+        assert!(
+            task.size.height <= name.size.height * 2.5,
+            "task is capped at two lines: {task:?}"
         );
     }
 

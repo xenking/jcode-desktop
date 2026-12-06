@@ -17,7 +17,8 @@ use crate::harness::remote;
 use crate::harness::remote::sessions::{create_remote_session, list_remote_sessions};
 use crate::harness::remote::transport;
 use crate::harness::session::oneshot::{
-    read_context_breakdown, set_compaction_threshold, set_saved_detached, shake_tools,
+    open_detached_file_reference, read_context_breakdown, set_compaction_threshold,
+    set_saved_detached, shake_tools,
 };
 use crate::harness::session::{
     SessionCommand, ensure_session_worker, send_to_session_worker, spawn_attached_session_worker,
@@ -55,44 +56,6 @@ pub(super) fn run(updates: UpdateSender, commands: Receiver<Command>, internal: 
         transport::RemoteTransports::default(),
     );
     drop(local_lifetime);
-}
-
-fn spawn_file_reference_request<T: Send + 'static>(
-    transports: transport::RemoteTransports,
-    session_id: String,
-    reply: async_channel::Sender<Result<T, String>>,
-    request: impl FnOnce(&jcode_sdk::JcodeClient, &str) -> jcode_sdk::Result<T> + Send + 'static,
-) {
-    let _ = std::thread::Builder::new()
-        .name("jcode-file-reference".into())
-        .spawn(move || {
-            let result = (|| {
-                let address = remote::SessionAddress::parse(&session_id)?;
-                let client = match &address.host {
-                    Some(host) => transports.connect(host),
-                    None => connect("file-reference"),
-                }
-                .map_err(|_| {
-                    "The session host is unavailable. Reconnect and try again.".to_owned()
-                })?;
-                if !client.supports(jcode_sdk::api::FILE_REFERENCES_CAPABILITY) {
-                    return Err(
-                        "The session host needs an update to verify file references.".to_owned(),
-                    );
-                }
-                let id = &address.session_id;
-                client.attach_session(id).map_err(|_| {
-                    "The session is unavailable. Reopen it and try again.".to_owned()
-                })?;
-                let result = request(&client, id).map_err(|error| match error.kind {
-                    jcode_sdk::ErrorKind::Harness(_) => error.message,
-                    _ => "Could not reach the session host. Reconnect and try again.".to_owned(),
-                });
-                let _ = client.detach_session(id);
-                result
-            })();
-            let _ = reply.try_send(result);
-        });
 }
 
 pub(super) fn run_with_transports(
@@ -810,24 +773,35 @@ pub(super) fn run_with_transports(
                 references,
                 reply,
             } => {
-                spawn_file_reference_request(
-                    transports.clone(),
-                    session_id,
-                    reply,
-                    move |client, id| client.resolve_file_references(id, references),
-                );
+                if let Some(worker) = workers.get(&session_id) {
+                    let _ =
+                        worker.send(SessionCommand::ResolveFileReferences { references, reply });
+                }
             }
             Command::OpenFileReference {
                 session_id,
                 path,
                 reply,
             } => {
-                spawn_file_reference_request(
-                    transports.clone(),
-                    session_id,
-                    reply,
-                    move |client, id| client.open_file_reference(id, path),
-                );
+                if workers.get(&session_id).is_some_and(|worker| {
+                    worker
+                        .send(SessionCommand::OpenFileReference {
+                            path: path.clone(),
+                            reply: reply.clone(),
+                        })
+                        .is_ok()
+                }) {
+                    continue;
+                }
+                // A restored file panel can outlive its source chat. Only an
+                // actual preview open may attach without a panel worker.
+                let transports = transports.clone();
+                let _ = std::thread::Builder::new()
+                    .name("jcode-standalone-file-preview".into())
+                    .spawn(move || {
+                        let result = open_detached_file_reference(&session_id, path, &transports);
+                        let _ = reply.try_send(result);
+                    });
             }
             Command::ReadContextBreakdown { target, reply } => {
                 if let ContextBreakdownTarget::Session(id)

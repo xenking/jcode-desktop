@@ -706,6 +706,11 @@ pub enum SessionOperation {
     Rename(Option<String>),
     /// Bookmark (`true`) or unbookmark. A label also becomes the title.
     SetSaved(bool, Option<String>),
+    SetSpawnGrant {
+        target_session_id: String,
+        grant: jcode_session_types::SpawnGrantEdit,
+        reply: async_channel::Sender<Result<(), String>>,
+    },
     Rewind(usize),
     RewindTranscript(jcode_sdk::api::RewindAnchor),
     RewindUndo,

@@ -1,14 +1,30 @@
 use super::Workspace;
 use gpui::Context;
 use jcode_sdk::{SessionInfo, SwarmMemberInfo};
-use jcode_session_types::WorkerIsolation;
+use jcode_session_types::{SpawnGrant, SpawnLimits, SpawnRights, WorkerIsolation};
 
 impl Workspace {
     pub(super) fn seed_nested_swarm_fixture(&mut self, cx: &mut Context<Self>) {
         let mut workers: Vec<SessionInfo> =
             serde_json::from_str(include_str!("nested_swarm_fixture.json"))
                 .expect("valid nested swarm screenshot fixture");
-        let working_dir = self.sessions[0].working_dir.clone();
+        let lead = &mut self.sessions[0];
+        lead.swarm_status = Some("ready".into());
+        lead.spawn_grant = Some(SpawnGrant {
+            spawn: Some(SpawnRights {
+                depth: 3,
+                max_agents: 8,
+                models: vec!["openai:example".into()],
+                profiles: vec!["task".into(), "scout".into()],
+            }),
+            limits: SpawnLimits {
+                tool_calls: Some(300),
+                runtime_secs: Some(1800),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let working_dir = lead.working_dir.clone();
         for worker in &mut workers {
             worker.working_dir.clone_from(&working_dir);
         }

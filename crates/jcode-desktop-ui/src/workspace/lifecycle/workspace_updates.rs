@@ -1257,6 +1257,7 @@ impl Workspace {
                             // A subsequent SessionStatus event will replace this
                             // with idle/running. Clear the stale lost banner now.
                             panel.set_status("connected", cx);
+                            panel.retry_failed_file_references();
                             panel.refresh_local_pending_awaits(cx);
                             panel.prime_context_meter(cx);
                             cx.notify();
