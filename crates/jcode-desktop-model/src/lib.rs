@@ -33,6 +33,7 @@ pub mod markdown_file;
 pub mod memory_card;
 #[path = "transcript/message_rail.rs"]
 pub mod message_rail;
+pub mod model_sources;
 pub mod pdf_render;
 #[path = "platform/dirs.rs"]
 pub mod platform_dirs;

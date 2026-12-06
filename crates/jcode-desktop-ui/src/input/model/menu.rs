@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::provider_mark::provider_logo;
+use jcode_desktop_model::model_sources;
 use jcode_sdk::{ModelRouteInfo, ModelUsage, compare_model_usage};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1613,9 +1614,9 @@ pub(super) fn sources_for_models(
         groups[index].1.push(model);
     }
 
-    let query = source_query.trim().to_ascii_lowercase();
+    let query = model_sources::normalize_query(source_query);
     let mut items = Vec::with_capacity(groups.len() + 1);
-    if query.is_empty() || "all".contains(&query) {
+    if model_sources::offers_all(&query) {
         items.push(SourceItem {
             filter: SourceFilter::All,
             label: "All".into(),
@@ -1629,23 +1630,26 @@ pub(super) fn sources_for_models(
     }
 
     for (key, members) in groups {
-        let Some(sample) = source_sample(&members, details, current.as_deref(), serving_account)
+        let account_of = |spec: &str| {
+            details
+                .get(spec)
+                .and_then(|detail| detail.account.as_deref())
+        };
+        let Some(sample) =
+            model_sources::sample_index(&members, current.as_deref(), serving_account, account_of)
+                .map(|index| &members[index])
         else {
             continue;
         };
         let parts = header_parts(sample, details);
         let detail = details.get(sample);
-        let account_of = |model: &String| {
+        // Such a row names no single account rather than whichever one usage
+        // ranked first this tick.
+        let mixed = model_sources::accounts_differ(&members, sample, |spec| {
             details
-                .get(model)
+                .get(spec)
                 .map(|detail| (detail.account.as_deref(), detail.account_name.as_deref()))
-        };
-        // `group_key` is provider and api method, so routes billed to
-        // different API keys share a group. Such a row names no single
-        // account rather than whichever one usage ranked first this tick.
-        let mixed = members
-            .iter()
-            .any(|model| account_of(model) != account_of(sample));
+        });
         let label = match detail {
             Some(detail) if mixed => credential_label(&parts, &detail.api_method, None, None),
             _ => group_label(sample, details, serving_account),
@@ -1653,19 +1657,21 @@ pub(super) fn sources_for_models(
         let account_icon = detail
             .filter(|_| !mixed)
             .and_then(ModelDetails::account_icon);
-        let active = members.iter().any(|model| {
-            details.get(model).is_some_and(|detail| {
-                detail.account.is_some() && detail.account.as_deref() == serving_account
-            })
-        }) || current
-            .as_deref()
-            .is_some_and(|spec| members.iter().any(|m| m == spec));
+        let active = model_sources::group_is_active(
+            &members,
+            current.as_deref(),
+            serving_account,
+            account_of,
+        );
 
+        // Ranking and lowercasing are skipped while no filter is typed.
         if !query.is_empty() {
-            let matches = label.to_ascii_lowercase().contains(&query)
-                || parts.provider.to_ascii_lowercase().contains(&query)
-                || key.to_ascii_lowercase().contains(&query);
-            if !matches {
+            let fields = [
+                label.to_ascii_lowercase(),
+                parts.provider.to_ascii_lowercase(),
+                key.to_ascii_lowercase(),
+            ];
+            if !model_sources::matches_query(&query, &fields.each_ref().map(String::as_str)) {
                 continue;
             }
         }
@@ -1683,30 +1689,6 @@ pub(super) fn sources_for_models(
     }
 
     items
-}
-
-/// The route a Sources row reads its account, icon and quota from. Usage
-/// ticks reorder a group's members, so the first-ranked member would change
-/// under the reader; this picks the serving route, else a route on the
-/// serving account, else the lowest spec, none of which usage moves.
-fn source_sample<'a>(
-    members: &'a [String],
-    details: &HashMap<String, ModelDetails>,
-    current: Option<&str>,
-    serving_account: Option<&str>,
-) -> Option<&'a String> {
-    members
-        .iter()
-        .find(|model| current == Some(model.as_str()))
-        .or_else(|| {
-            serving_account?;
-            members.iter().find(|model| {
-                details
-                    .get(*model)
-                    .is_some_and(|detail| detail.account.as_deref() == serving_account)
-            })
-        })
-        .or_else(|| members.iter().min())
 }
 
 #[cfg(test)]
