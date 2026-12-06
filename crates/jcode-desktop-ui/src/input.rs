@@ -1596,11 +1596,9 @@ impl Render for PromptInput {
                                 .debug_selector(|| "slash-command-overlay".into())
                                 .w_full()
                                 .max_h_full()
-                                .opacity(if context_menu {
-                                    1.0
-                                } else {
-                                    0.65 + 0.35 * menu_progress
-                                })
+                                // Opaque from the first frame. The entrance only
+                                // slides: a fade let the transcript show through
+                                // whenever the frame after the open came late.
                                 .flex()
                                 .flex_col()
                                 .rounded_lg()

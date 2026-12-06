@@ -899,6 +899,10 @@ impl TodoistPanelState {
 mod publish_panel;
 
 impl Panel {
+    pub(crate) fn retry_failed_file_references(&self) {
+        self.file_references.retry_failed_on_reconnect();
+    }
+
     fn narrow_transcript(&self, window: &Window) -> bool {
         let width = self.transcript_viewport.width;
         let available = if width > px(0.) {

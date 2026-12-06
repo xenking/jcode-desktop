@@ -168,6 +168,9 @@ fn live_file_references_resolve_and_open_on_a_real_session_host() {
 
 fn exercise_live_bridge(project: &Path, session: String) {
     let bridge = spawn();
+    bridge.send(Command::Watch {
+        session_id: session.clone(),
+    });
 
     let resolve = |references: &[&str]| {
         let (reply, answers) = async_channel::bounded(1);
@@ -200,16 +203,21 @@ fn exercise_live_bridge(project: &Path, session: String) {
         ],
     );
 
-    let (reply, preview) = async_channel::bounded(1);
-    bridge.send(Command::OpenFileReference {
-        session_id: session,
-        path: project.join("docs/report.md").display().to_string(),
-        reply,
+    let open = || {
+        let (reply, preview) = async_channel::bounded(1);
+        bridge.send(Command::OpenFileReference {
+            session_id: session.clone(),
+            path: project.join("docs/report.md").display().to_string(),
+            reply,
+        });
+        preview.recv_blocking().unwrap().unwrap()
+    };
+    let expected = FileReferencePreview::Text {
+        content: "# report.md\n".into(),
+    };
+    assert_eq!(open(), expected);
+    bridge.send(Command::Unwatch {
+        session_id: session.clone(),
     });
-    assert_eq!(
-        preview.recv_blocking().unwrap().unwrap(),
-        FileReferencePreview::Text {
-            content: "# report.md\n".into()
-        }
-    );
+    assert_eq!(open(), expected, "a preview can outlive its source chat");
 }

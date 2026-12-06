@@ -33,6 +33,14 @@ pub(super) enum SessionCommand {
     GetCompactedHistory(usize),
     GetHistoryPage(Option<String>),
     GetHistoryImage(String),
+    ResolveFileReferences {
+        references: Vec<String>,
+        reply: async_channel::Sender<Result<Vec<jcode_sdk::api::FileReferenceResolution>, String>>,
+    },
+    OpenFileReference {
+        path: String,
+        reply: async_channel::Sender<Result<jcode_sdk::api::FileReferencePreview, String>>,
+    },
     ListSessionImages,
     TodoState,
     AckTodoFollowUp(jcode_sdk::todo::TodoEffects),
@@ -108,6 +116,19 @@ pub(super) enum SessionCommand {
     RuntimeCommand(jcode_sdk::api::RuntimeCommand, Vec<String>),
     Operation(SessionOperation),
     Stop,
+}
+
+fn file_reference_request<T>(
+    client: &JcodeClient,
+    request: impl FnOnce() -> jcode_sdk::Result<T>,
+) -> Result<T, String> {
+    if !client.supports(jcode_sdk::api::FILE_REFERENCES_CAPABILITY) {
+        return Err("The session host needs an update to verify file references.".into());
+    }
+    request().map_err(|error| match error.kind {
+        jcode_sdk::ErrorKind::Harness(_) => error.message,
+        _ => "Could not reach the session host. Reconnect and try again.".into(),
+    })
 }
 
 pub(super) fn ensure_session_worker(

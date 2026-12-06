@@ -18,19 +18,27 @@ pub struct ProbeCache<K, V> {
     queued: Vec<K>,
     /// Queued or running. A key is probed again only after it is filled.
     in_flight: HashSet<K>,
-    ttl: Duration,
-    capacity: usize,
+    expiry: Option<(Duration, usize)>,
 }
 
 impl<K: Hash + Eq + Clone, V: PartialEq> ProbeCache<K, V> {
     /// `capacity` bounds memory: past it, filling drops entries older than `ttl`.
     pub fn new(ttl: Duration, capacity: usize) -> Self {
+        Self::with_expiry(Some((ttl, capacity)))
+    }
+
+    /// Keep answers for the lifetime of the owning view. Eviction or expiry
+    /// would turn a redraw of unchanged content into more host requests.
+    pub fn once_per_key() -> Self {
+        Self::with_expiry(None)
+    }
+
+    fn with_expiry(expiry: Option<(Duration, usize)>) -> Self {
         Self {
             entries: HashMap::new(),
             queued: Vec::new(),
             in_flight: HashSet::new(),
-            ttl,
-            capacity,
+            expiry,
         }
     }
 
@@ -41,11 +49,10 @@ impl<K: Hash + Eq + Clone, V: PartialEq> ProbeCache<K, V> {
         K: Borrow<Q>,
         Q: Hash + Eq + ToOwned<Owned = K> + ?Sized,
     {
-        let now = crate::fs_probe::now();
-        let fresh = self
-            .entries
-            .get(key)
-            .is_some_and(|(_, at)| now.saturating_duration_since(*at) < self.ttl);
+        let fresh = self.entries.get(key).is_some_and(|(_, at)| {
+            self.expiry
+                .is_none_or(|(ttl, _)| crate::fs_probe::now().saturating_duration_since(*at) < ttl)
+        });
         if !fresh && !self.in_flight.contains(key) {
             let owned = key.to_owned();
             self.in_flight.insert(owned.clone());
@@ -61,6 +68,20 @@ impl<K: Hash + Eq + Clone, V: PartialEq> ProbeCache<K, V> {
         Q: Hash + Eq + ?Sized,
     {
         self.entries.get(key).map(|(value, _)| value)
+    }
+
+    /// Forget selected answers without disturbing queued or running probes.
+    pub fn retain_answers(&mut self, keep: impl Fn(&V) -> bool) {
+        self.entries.retain(|_, (value, _)| keep(value));
+    }
+
+    /// Release a probe already taken from the queue without storing an answer.
+    pub fn cancel<Q>(&mut self, key: &Q)
+    where
+        K: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.in_flight.remove(key);
     }
 
     /// Whether a render pass queued more probes.
@@ -82,8 +103,10 @@ impl<K: Hash + Eq + Clone, V: PartialEq> ProbeCache<K, V> {
     pub fn fill(&mut self, key: K, value: V) -> bool {
         let now = crate::fs_probe::now();
         self.in_flight.remove(&key);
-        if self.entries.len() >= self.capacity && !self.entries.contains_key(&key) {
-            let ttl = self.ttl;
+        if let Some((ttl, capacity)) = self.expiry
+            && self.entries.len() >= capacity
+            && !self.entries.contains_key(&key)
+        {
             self.entries
                 .retain(|_, (_, at)| now.saturating_duration_since(*at) < ttl);
         }
