@@ -1772,7 +1772,7 @@ class Instance:
 
         edit_cap(0)
         denied = spawn(3, "Disabled worker")
-        if denied["type"] != "error" or "spawn right" not in denied.get("message", "").lower():
+        if denied["type"] != "error" or "spawn rights" not in denied.get("message", "").replace("`", "").lower():
             raise RuntimeError(f"daemon did not enforce the new grant: {denied}")
         narrowed = self.screenshot("grant-live-narrowed.png")
         self.drive("click", {"selector": f"spawn-grant:{owner}"})
