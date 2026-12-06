@@ -6,7 +6,7 @@
  },
  {
   "role": "memory",
-  "content": "auto-recalled 3 memories\n\n# Memory\n\n## Facts\n1. Deploy order:\n1. build\n2. test\n3. ship\n2. Сборка Desktop требует DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer, иначе нет metal.\n\n## Preferences\n1. Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.",
+  "content": "auto-recalled 3 memories\n\n# Memory\n\n## Facts\n1. Deploy order:\n1. build\n2. test\n3. ship\n2. Desktop requires DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer to find metal.\n\n## Preferences\n1. Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.",
   "timestamp_ms": 1796496773772,
   "memory": {
    "action": "auto_recalled",
@@ -20,7 +20,7 @@
     {
      "id": "mem_1796496767637_17866737961378949120",
      "category": "fact",
-     "content": "Сборка Desktop требует DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer, иначе нет metal.",
+     "content": "Desktop requires DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer to find metal.",
      "tags": [
       "build",
       "macos"
@@ -95,7 +95,7 @@
  {
   "timestamp_ms": 1796496773772,
   "role": "tool",
-  "content": "Recent memories:\n## Facts\n1. Deploy order:\n1. build\n2. test\n3. ship\n2. Сборка Desktop требует DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer, иначе нет metal.\n\n## Preferences\n1. Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.",
+  "content": "Recent memories:\n## Facts\n1. Deploy order:\n1. build\n2. test\n3. ship\n2. Desktop requires DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer to find metal.\n\n## Preferences\n1. Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.",
   "tool": {
    "duration_ms": 1,
    "id": "call_mem_recall_0_0_73767",
@@ -117,7 +117,7 @@
     {
      "id": "mem_1796496767637_17866737961378949120",
      "category": "fact",
-     "content": "Сборка Desktop требует DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer, иначе нет metal.",
+     "content": "Desktop requires DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer to find metal.",
      "tags": [
       "build",
       "macos"
@@ -136,7 +136,7 @@
  {
   "timestamp_ms": 1796496775360,
   "role": "tool",
-  "content": "Found 2 memories:\n\n- [preference] Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.\n  id: mem_1796496769635_6114667319413504790\n\n- [fact] Сборка Desktop требует DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer, иначе нет metal.\n  id: mem_1796496767637_17866737961378949120\n\n",
+  "content": "Found 2 memories:\n\n- [preference] Release checklist:\n- run `justrust test -p jcode-desktop-ui`\n- read [the docs](https://example.com/docs)\n\n```sh\ncargo fmt --check\n```\n**Never** skip clippy. *Italic* note.\n  id: mem_1796496769635_6114667319413504790\n\n- [fact] Desktop requires DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer to find metal.\n  id: mem_1796496767637_17866737961378949120\n\n",
   "tool": {
    "duration_ms": 1,
    "id": "call_mem_search_0_0_75357",
@@ -160,7 +160,7 @@
     {
      "id": "mem_1796496767637_17866737961378949120",
      "category": "fact",
-     "content": "Сборка Desktop требует DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer, иначе нет metal.",
+     "content": "Desktop requires DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer to find metal.",
      "tags": [
       "build",
       "macos"

@@ -272,7 +272,10 @@ mod tests {
             MemoryDisplayAction::Recalled,
             vec![
                 item("fact", "Deploy order:\n1. build\n2. test\n3. ship"),
-                item("fact", "Сборка требует DEVELOPER_DIR"),
+                item(
+                    "fact",
+                    "\u{421}\u{431}\u{43e}\u{440}\u{43a}\u{430} requires DEVELOPER_DIR",
+                ),
                 item("preference", "Terse replies"),
             ],
         ));

@@ -548,7 +548,7 @@ fn memory_text_renders_as_markdown_not_as_source(cx: &mut gpui::TestAppContext) 
 /// memory stays one entry and the count is the number of memories.
 #[gpui::test]
 fn a_numbered_list_inside_one_memory_is_one_entry(cx: &mut gpui::TestAppContext) {
-    let output = "Recent memories:\n## Facts\n1. Deploy order:\n1. build\n2. test\n3. ship\n2. Сборка требует DEVELOPER_DIR\n\n## Preferences\n1. Terse replies";
+    let output = "Recent memories:\n## Facts\n1. Deploy order:\n1. build\n2. test\n3. ship\n2. Build requires DEVELOPER_DIR\n\n## Preferences\n1. Terse replies";
     let (panel, vcx) = panel_showing(
         cx,
         vec![memory_call("call-recall", "recall", output)],
@@ -556,7 +556,7 @@ fn a_numbered_list_inside_one_memory_is_one_entry(cx: &mut gpui::TestAppContext)
             "call-recall",
             display(serde_json::json!({"action": "recalled", "items": [
                 {"id": "mem_1", "category": "fact", "content": "Deploy order:\n1. build\n2. test\n3. ship"},
-                {"id": "mem_2", "category": "fact", "content": "Сборка требует DEVELOPER_DIR"},
+                {"id": "mem_2", "category": "fact", "content": "Build requires DEVELOPER_DIR"},
                 {"id": "mem_3", "category": "preference", "content": "Terse replies"}
             ]})),
         )],
@@ -568,7 +568,7 @@ fn a_numbered_list_inside_one_memory_is_one_entry(cx: &mut gpui::TestAppContext)
     let text = document_text(&panel, vcx);
     let build = text.find("build").expect("first memory's list");
     let ship = text.find("ship").expect("first memory's list");
-    let second = text.find("Сборка").expect("second memory");
+    let second = text.find("Build requires").expect("second memory");
     assert!(build < ship && ship < second, "{text}");
 }
 
