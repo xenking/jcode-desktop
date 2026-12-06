@@ -85,3 +85,8 @@ jobs:
         working-directory: jcode-desktop
         # Core master can change the dependencies of the sibling path crates.
         run: cargo check --locked --workspace --all-targets
+      - name: Test draft composer picker focus
+        working-directory: jcode-desktop
+        run: >-
+          cargo test --locked -p jcode-desktop-ui --lib
+          draft_pickers_show_the_selected_fable_low_and_mode_before_the_first_prompt
