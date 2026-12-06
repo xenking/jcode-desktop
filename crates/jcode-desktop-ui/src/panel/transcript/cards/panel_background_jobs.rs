@@ -1,6 +1,9 @@
 use super::*;
+use crate::components::styles::{Radius, TextSize, hover_bg, selected_bg};
+use crate::components::{Button, ButtonStyle};
 use crate::swarm_glyph::{Icon, Mark};
 use crate::swarm_view::Glyph;
+use crate::theme::Ink;
 use jcode_sdk::api::{
     BackgroundTaskOutput, BackgroundTaskStatus as Status, BackgroundTaskSummary as Job,
     BackgroundTasksSnapshot, format_progress_summary,
@@ -269,24 +272,24 @@ impl Panel {
         .w_full()
         .min_w_0()
         .min_h(px(22.0))
-        .px_2()
+        .px(px(8.0))
         .flex()
         .items_center()
-        .gap(px(5.0))
+        .gap(px(6.0))
         .overflow_hidden()
         .whitespace_nowrap()
-        .rounded_full()
+        .rounded(Radius::SM)
         .cursor_pointer()
-        .text_size(px(11.0))
-        .text_color(theme.composer_secondary())
-        .border_1()
-        .border_color(if selected {
-            theme.PANEL_BORDER_FOCUS
-        } else {
-            gpui::transparent_black().into()
+        .text_size(TextSize::XSmall.px())
+        .text_color(theme.TEXT_DIM)
+        .when(selected, |el| el.bg(selected_bg()))
+        .hover(move |el| {
+            el.bg(if selected {
+                selected_bg()
+            } else {
+                hover_bg()
+            })
         })
-        .when(selected, |el| el.bg(theme.USER_BG))
-        .hover(|el| el.bg(theme.USER_BG))
         .tooltip(move |_, cx| {
             cx.new(|_| super::meter::RowsTooltip {
                 title: tooltip_title.clone(),
@@ -385,15 +388,13 @@ impl Panel {
         };
         let cancel = job.can_cancel.then(|| {
             let task_id = job.task_id.clone();
-            crate::keyboard::button(div().id("background-job-cancel"))
-                .debug_selector(|| "background-job-cancel".into())
+            Button::new("background-job-cancel", "Cancel task")
+                .button_style(ButtonStyle::Danger)
+                .text_size(TextSize::XSmall)
+                .debug_selector("background-job-cancel")
+                .h(px(20.0))
+                .px(px(6.0))
                 .flex_none()
-                .px_2()
-                .rounded_full()
-                .cursor_pointer()
-                .text_color(theme.WARN)
-                .hover(|el| el.bg(theme.USER_BG))
-                .child("Cancel task")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     // The cancel button disappears when the task stops. Keep focus in
@@ -418,10 +419,12 @@ impl Panel {
                 .min_w_0()
                 .mt_1()
                 .p_2()
-                .rounded_xl()
-                .bg(theme.USER_BG)
-                .text_size(px(11.0))
-                .text_color(theme.composer_secondary())
+                .rounded(Radius::MD)
+                .bg(theme.wash(Ink::Text, 0.04))
+                .border_1()
+                .border_color(theme.PANEL_BORDER)
+                .text_size(TextSize::XSmall.px())
+                .text_color(theme.TEXT_DIM)
                 .child(
                     div()
                         .flex()
