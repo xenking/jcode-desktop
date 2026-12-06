@@ -385,7 +385,13 @@ impl Panel {
             }
             ApiEvent::ToolReceipts {
                 call_id, codemode, ..
-            } => self.apply_tool_receipts(call_id, codemode),
+            } => {
+                if self.apply_tool_receipts(call_id, codemode)
+                    && let Some(index) = self.find_tool_index(call_id)
+                {
+                    self.transcript_measurements.note_changed_tool(index);
+                }
+            }
             ApiEvent::ToolDone {
                 call_id,
                 name,

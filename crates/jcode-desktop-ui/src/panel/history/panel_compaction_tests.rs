@@ -51,6 +51,7 @@ fn wake_rows_replay_from_typed_roles_and_expand_the_actual_input(cx: &mut gpui::
                 response_stats: None,
                 tool: None,
                 ask: None,
+                memory: None,
             })
             .collect();
         panel.load_history(messages, vec![], cx);
@@ -139,6 +140,7 @@ fn a_live_wake_before_the_first_history_reply_stays_one_row(cx: &mut gpui::TestA
                 response_stats: None,
                 tool: None,
                 ask: None,
+                memory: None,
             }],
             vec![],
             cx,

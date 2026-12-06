@@ -384,7 +384,7 @@ fn transcript_copy_across_memory_calls_obeys_screenshot_mode(cx: &mut gpui::Test
     }
 }
 
-fn drag_copy_between(
+pub(super) fn drag_copy_between(
     vcx: &mut gpui::VisualTestContext,
     first: &'static str,
     last: &'static str,

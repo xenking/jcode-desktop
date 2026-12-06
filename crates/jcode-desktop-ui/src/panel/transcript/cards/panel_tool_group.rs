@@ -291,6 +291,7 @@ mod tests {
                 "codemode_status": "success", "codemode_calls": calls}))
         };
         panel.update(vcx, |panel, cx| {
+            panel.items.push(Item::Assistant("Before receipts".into()));
             panel.apply(
                 &event(
                     serde_json::json!({"ev": "tool_start", "call_id": "slow", "name": "codemode"}),
@@ -322,12 +323,23 @@ mod tests {
             panel.apply(&snapshot(&["success", "running"]), cx);
             panel.apply(&event(serde_json::json!({"ev": "tool_done", "call_id": "slow", "name": "codemode",
                 "output": "Tool 'codemode' was moved to background automatically after 15 seconds (task_id: t1)."})), cx);
+            panel.items.push(Item::Assistant("After receipts".into()));
+        });
+        let copy = |vcx: &mut gpui::VisualTestContext| {
+            crate::panel::selection_tests::drag_copy_between(
+                vcx,
+                "selectable-text-0-0",
+                "selectable-text-2-0",
+            )
+        };
+        assert!(!copy(vcx).contains("Step 3"));
+        panel.update(vcx, |panel, cx| {
             panel.apply(&snapshot(&["success", "success", "running"]), cx);
         });
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("codemode-call-3").is_some());
         assert!(vcx.debug_bounds("tool-icon-running").is_some());
-        assert!(text(&panel, vcx).contains("Step 3"));
+        assert!(copy(vcx).contains("Step 3"), "new receipt must be copyable");
 
         panel.update(vcx, |panel, cx| {
             panel.apply(&snapshot(&["success", "success", "success"]), cx);

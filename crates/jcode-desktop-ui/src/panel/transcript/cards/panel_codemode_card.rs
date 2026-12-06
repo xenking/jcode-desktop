@@ -312,7 +312,11 @@ impl Panel {
     /// start and finish, also after the call moved to the background. Live
     /// snapshots travel on their own stream and can land after the call's
     /// result: one that adds nothing to a settled list is stale.
-    pub(super) fn apply_tool_receipts(&mut self, call_id: &str, snapshot: &CodemodeSummary) {
+    pub(super) fn apply_tool_receipts(
+        &mut self,
+        call_id: &str,
+        snapshot: &CodemodeSummary,
+    ) -> bool {
         let settled = self.codemode_summaries.get(call_id).is_some_and(|known| {
             known.calls.len() >= snapshot.calls.len()
                 && !known
@@ -323,7 +327,9 @@ impl Panel {
         if !settled {
             self.codemode_summaries
                 .insert(call_id.to_owned(), Box::new(snapshot.clone()));
+            self.transcript_derived = None;
         }
+        !settled
     }
 
     #[allow(clippy::too_many_arguments)]
