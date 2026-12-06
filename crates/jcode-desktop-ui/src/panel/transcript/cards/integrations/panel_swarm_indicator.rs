@@ -1,7 +1,9 @@
 //! The composer bar's worker and background-job picker.
 
 use super::*;
-use crate::components::styles::{Elevation, Radius, TextSize, accent_tint_bg, hover_bg};
+use crate::components::styles::{
+    Elevation, Radius, TextSize, accent_tint_bg, hover_bg, selected_bg,
+};
 use crate::components::{Divider, ListHeader};
 use crate::input::popup::{self, Popup};
 use crate::swarm_glyph::{Icon, Mark, Motion};
@@ -239,17 +241,26 @@ impl Panel {
         let panel = cx.weak_entity();
         let open = self.swarm_list_open;
         let workers = tally.running + tally.waiting;
+        // Quiet ink unless something needs a look: a failed worker or a
+        // stalled job reads ERROR or WARN.
+        let failed = self
+            .swarm_workers
+            .iter()
+            .any(|worker| worker.state == crate::swarm_view::WorkerState::Failed);
+        let worker_ink = if failed {
+            theme.ERROR
+        } else if tally.waiting > 0 {
+            theme.WARN
+        } else {
+            theme.composer_secondary()
+        };
         let worker_chip = (workers > 0 || jobs == 0).then(|| {
-            let (color, motion) = if tally.running > 0 {
-                (theme.ACCENT, Motion::Pulse(Duration::from_millis(1600)))
-            } else if workers > 0 {
-                (theme.WARN, Motion::Still)
-            } else if open {
-                (theme.ACCENT, Motion::Still)
+            let motion = if tally.running > 0 {
+                Motion::Pulse(Duration::from_millis(1600))
             } else {
-                (theme.composer_secondary(), Motion::Still)
+                Motion::Still
             };
-            work_count_segment()
+            work_count_button("composer-workers-chip", open, worker_ink)
                 .child(
                     div()
                         .debug_selector(|| "composer-workers-icon".into())
@@ -258,8 +269,8 @@ impl Panel {
                             "workers-cluster",
                             Mark {
                                 icon: Icon::Workers,
-                                color,
-                                size: super::chrome::BAR_ICON,
+                                color: worker_ink,
+                                size: WORK_ICON,
                                 motion,
                             },
                             cx,
@@ -274,12 +285,20 @@ impl Panel {
                 })
         });
         let job_chip = (jobs > 0).then(|| {
-            work_count_segment()
+            let stalled = self.background_jobs.tasks[..jobs]
+                .iter()
+                .any(|job| job.stalled);
+            let ink = if stalled {
+                theme.WARN
+            } else {
+                theme.composer_secondary()
+            };
+            work_count_button("composer-background-chip", open, ink)
                 .child(
                     div()
                         .debug_selector(|| "composer-background-icon".into())
                         .flex_none()
-                        .child(crate::tool_icon::render_colored("bg", theme.ACCENT)),
+                        .child(crate::tool_icon::render_colored("bg", ink)),
                 )
                 .child(
                     div()
@@ -287,32 +306,18 @@ impl Panel {
                         .child(jobs.to_string()),
                 )
         });
-        let separator = (worker_chip.is_some() && job_chip.is_some())
-            .then(|| Divider::vertical().length(px(10.0)));
         Some(
             crate::keyboard::popover_trigger(
                 div()
                     .id("composer-workers")
                     .debug_selector(|| "composer-workers".into())
-                    .h(px(super::chrome::TAB_HEIGHT))
-                    .px(px(6.0))
                     .flex_none()
+                    .h(px(super::chrome::TAB_HEIGHT))
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(px(2.0))
                     .rounded(Radius::MD)
-                    .text_size(TextSize::Small.px())
-                    .text_color(if open {
-                        theme.ACCENT
-                    } else {
-                        theme.composer_secondary()
-                    })
-                    .whitespace_nowrap()
-                    .cursor_pointer()
-                    .when(open, |el| el.bg(accent_tint_bg()))
-                    .when(!open, |el| {
-                        el.hover(|el| el.bg(hover_bg()).text_color(theme.TEXT))
-                    }),
+                    .cursor_pointer(),
                 &self.swarm_trigger_focus,
             )
             .tooltip(move |_, cx| {
@@ -355,7 +360,6 @@ impl Panel {
                 || Some(self.session_id.clone()),
             ))
             .children(worker_chip)
-            .children(separator)
             .children(job_chip)
             .into_any_element(),
         )
@@ -782,13 +786,30 @@ impl Panel {
     }
 }
 
-fn work_count_segment() -> gpui::Div {
+/// Icon size inside the workers and background-task buttons.
+const WORK_ICON: f32 = 14.;
+
+/// One kind of live work in the bar, Delta's Background Terminals button: a
+/// small icon and its count on a subtle fill, accent-tinted while the list is
+/// open. Both kinds open the same list, so the click lives on their row.
+fn work_count_button(selector: &'static str, open: bool, ink: gpui::Rgba) -> gpui::Div {
     div()
+        .debug_selector(move || selector.into())
         .h_full()
         .flex_none()
         .flex()
         .items_center()
-        .gap(px(4.0))
+        .gap(px(2.0))
+        .px(px(4.0))
+        .rounded(Radius::MD)
+        .text_size(px(11.0))
+        .font_features(gpui::FontFeatures(std::sync::Arc::new(vec![(
+            "tnum".into(),
+            1,
+        )])))
+        .text_color(if open { Theme::global().ACCENT } else { ink })
+        .bg(if open { accent_tint_bg() } else { hover_bg() })
+        .when(!open, |el| el.hover(|el| el.bg(selected_bg())))
 }
 
 fn work_section_header(label: &'static str, title: &'static str, count: usize) -> gpui::Div {
@@ -888,7 +909,7 @@ mod tests {
         let (panel, vcx) = setup(cx);
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("session-status-idle").is_some());
-        let slot_size = gpui::size(px(18.), px(super::super::chrome::TAB_HEIGHT));
+        let bar = px(super::super::chrome::TAB_HEIGHT);
         for (frame, expected) in [
             (
                 serde_json::json!({"ev":"reasoning_delta","text":"hm"}),
@@ -929,11 +950,21 @@ mod tests {
             vcx.run_until_parked();
             assert!(vcx.debug_bounds(expected).is_some(), "{frame}");
             let after = vcx.debug_bounds("session-status").unwrap();
-            assert_eq!(
-                after.size, slot_size,
-                "{expected} must fit the icon-only slot"
-            );
+            assert_eq!(after.size.height, bar, "{expected} keeps the bar height");
             assert_eq!(after.top(), before.top());
+            // Live and failing states are a labelled chip; a settled turn
+            // folds back to a quiet square mark.
+            let chip = !expected.ends_with("-done");
+            assert_eq!(
+                vcx.debug_bounds("session-status-label").is_some(),
+                chip,
+                "{expected} label"
+            );
+            if chip {
+                assert!(after.size.width > bar, "{expected} chip shows its label");
+            } else {
+                assert_eq!(after.size.width, bar, "{expected} is a square mark");
+            }
         }
     }
 

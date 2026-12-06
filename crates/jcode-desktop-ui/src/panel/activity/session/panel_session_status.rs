@@ -1,7 +1,12 @@
 use super::chrome::{BAR_ICON, TAB_HEIGHT};
 use super::turn::TurnOutcome;
 use super::*;
+use crate::components::styles::{Radius, TextSize};
 use crate::swarm_glyph::{Icon, Mark, Motion};
+use gpui::Rgba;
+
+/// Widest the live status chip grows before its label truncates.
+const STATUS_CHIP_MAX: f32 = 150.;
 
 struct FooterStatus {
     selector: &'static str,
@@ -9,6 +14,9 @@ struct FooterStatus {
     detail: Option<String>,
     hover: Option<&'static str>,
     mark: Mark,
+    /// Live or failing work: drawn as a tinted chip with its label instead of
+    /// a quiet icon, so it reads at a glance.
+    loud: bool,
 }
 
 impl FooterStatus {
@@ -19,7 +27,13 @@ impl FooterStatus {
             detail: None,
             hover: None,
             mark,
+            loud: false,
         }
+    }
+
+    fn loud(mut self) -> Self {
+        self.loud = true;
+        self
     }
 
     fn detail(mut self, detail: impl Into<String>) -> Self {
@@ -39,6 +53,7 @@ impl FooterStatus {
             },
         )
         .detail(detail)
+        .loud()
     }
 }
 
@@ -141,7 +156,8 @@ impl Panel {
                 "Disconnected",
                 Mark::still(Icon::Cross, theme.WARN, BAR_ICON),
             )
-            .detail(self.status.as_str());
+            .detail(self.status.as_str())
+            .loud();
         }
         if self.has_unconfirmed_stop() {
             return FooterStatus::new(
@@ -151,11 +167,12 @@ impl Panel {
                     color: theme.WARN,
                     ..thinking
                 },
-            );
+            )
+            .loud();
         }
         if let Some(card) = &self.ask_card {
             return if card.submitting() {
-                FooterStatus::new("session-status-working", "Submitting answer", thinking)
+                FooterStatus::new("session-status-working", "Submitting answer", thinking).loud()
             } else {
                 FooterStatus::new(
                     "session-status-ask",
@@ -168,6 +185,7 @@ impl Panel {
                     },
                 )
                 .detail("Waiting for your answer")
+                .loud()
             };
         }
         if self.status == "running_tools" && self.waits_for_owner() {
@@ -181,7 +199,8 @@ impl Panel {
                     motion: Motion::Pulse(Duration::from_millis(1200)),
                 },
             )
-            .detail("Answer the card to continue");
+            .detail("Answer the card to continue")
+            .loud();
         }
         if self.activity_active() {
             if self.has_live_wait_tool() {
@@ -197,10 +216,12 @@ impl Panel {
                         size: BAR_ICON,
                         motion: Motion::Spin(Duration::from_millis(3200)),
                     },
-                ),
+                )
+                .loud(),
                 _ => {
                     let label = self.status_line();
-                    let mut status = FooterStatus::new("session-status-working", label, thinking);
+                    let mut status =
+                        FooterStatus::new("session-status-working", label, thinking).loud();
                     if matches!(status.label.as_str(), "Responding" | "Working") {
                         status.hover = Some("Thinking");
                     }
@@ -225,18 +246,24 @@ impl Panel {
                 "Stopped",
                 arrive(Icon::Stop, theme.WARN),
             ),
-            Some(TurnOutcome::Error) => FooterStatus::new("session-status-error", "Error", error),
+            Some(TurnOutcome::Error) => {
+                FooterStatus::new("session-status-error", "Error", error).loud()
+            }
             None if matches!(status.as_ref(), "idle" | "connected" | "attached") => {
                 FooterStatus::new("session-status-idle", "Idle", idle)
             }
             None if status.contains("error") || status.contains("crash") => {
                 FooterStatus::new("session-status-error", "Error", error)
                     .detail(self.status.as_str())
+                    .loud()
             }
             None => FooterStatus::new("session-status-other", self.status_line(), idle),
         }
     }
 
+    /// The footer's session status. Live, waiting and failing states are a
+    /// compact tinted chip (mark and short label in the state's ink); idle and
+    /// settled turns keep a quiet square mark that says the rest on hover.
     pub(super) fn render_session_status(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let FooterStatus {
             selector,
@@ -244,19 +271,20 @@ impl Panel {
             detail,
             mark,
             hover,
+            loud,
         } = self.footer_status();
+        let tone = mark.color;
         let icon = self.swarm_marks.retained_element("activity", mark, cx);
         let tooltip = hover.or(detail.as_deref()).unwrap_or(&label).to_owned();
+        let chip_label = loud.then(|| label.clone());
         div()
             .id("composer-activity")
             .debug_selector(|| "session-status".into())
             .relative()
             .flex_none()
             .h(px(TAB_HEIGHT))
-            .w(px(18.0))
             .flex()
             .items_center()
-            .justify_center()
             .role(gpui::Role::Status)
             .aria_label(label)
             .when_some(detail, |el, detail| el.aria_description(detail))
@@ -265,10 +293,37 @@ impl Panel {
                 || Some(self.session_id.clone()),
             ))
             .tooltip(move |_, cx| {
-                cx.new(|_| super::meter::MeterTooltip(tooltip.clone().into()))
+                cx.new(|_| super::meter::MeterTooltip(tooltip.clone()))
                     .into()
             })
-            .child(div().debug_selector(move || selector.into()).child(icon))
+            .map(|el| match chip_label {
+                Some(label) => el
+                    .min_w_0()
+                    .max_w(px(STATUS_CHIP_MAX))
+                    .px(px(6.))
+                    .gap(px(4.))
+                    .rounded(Radius::MD)
+                    .bg(Rgba { a: 0.14, ..tone })
+                    .text_color(tone)
+                    .text_size(TextSize::Small.px())
+                    .child(
+                        div()
+                            .debug_selector(move || selector.into())
+                            .flex_none()
+                            .child(icon),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "session-status-label".into())
+                            .min_w_0()
+                            .truncate()
+                            .child(label),
+                    ),
+                None => el
+                    .w(px(TAB_HEIGHT))
+                    .justify_center()
+                    .child(div().debug_selector(move || selector.into()).child(icon)),
+            })
             .into_any_element()
     }
 }

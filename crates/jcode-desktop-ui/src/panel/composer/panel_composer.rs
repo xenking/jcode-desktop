@@ -1,15 +1,21 @@
 //! Composer chrome: the input with a compact Delta-style bottom bar below it.
 //!
-//! Left side: project + git branch trigger (anchored popover with branch/commit
-//! metadata, View Files, Copy path/branch, and folder switching) and clean-chat
-//! toggle.
-//! Right side: context window meter, Mode & Skills trigger, icon-only Thinking
-//! Effort trigger (anchored `ContextMenu`), model selector, and compact
-//! Send/Stop button.
+//! Every bar control shares one geometry ([`super::chrome::bar_button`]): 22px tall,
+//! `Radius::MD`, ghost until hovered, accent-tinted while its popover is open,
+//! square when icon-only. Thin vertical dividers separate the groups:
+//!
+//! Left: project + git branch trigger (anchored popover with branch/commit
+//! metadata, View Files, Copy path/branch, and folder switching) | transcript
+//! display modes (Full transcript / Clean chat).
+//! Right: session status, workers and background jobs | context meter and
+//! prompt cache | Mode & Skills, Thinking Effort, model, speed | Send / Stop.
 use super::branch_popover::{BRANCH_ICON, FOLDER_ICON, location_label};
-use super::chrome::{BAR_ICON, EffortTooltip, OVERLAY_GAP, TAB_HEIGHT, pretty_model_label};
+use super::chrome::{
+    BAR_ICON, EffortTooltip, OVERLAY_GAP, TAB_HEIGHT, bar_button, bar_icon_button,
+    pretty_model_label,
+};
 use super::*;
-use crate::components::styles::{IconSize, Radius, TextSize, accent_tint_bg, hover_bg};
+use crate::components::styles::{IconSize, Radius, TextSize};
 use crate::components::{ButtonStyle, Divider, IconButton, Tooltip, anchored_popover};
 use gpui::svg;
 
@@ -26,10 +32,17 @@ const DOCK_VEIL_ALPHA: f32 = 0.86;
 const PLUS_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>"#;
 /// Up-arrow send icon for the compact Send button.
 const SEND_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
-/// Stop square icon for the compact Stop button.
 /// Neutral gauge shown when the session has no effort level yet.
 const EFFORT_UNSET_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 12 16 8"/></g></svg>"#;
+/// Filled square for the Stop button, drawn inside its spinning ring.
 const STOP_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>"#;
+/// Space between controls inside one bar group.
+const BAR_GAP: f32 = 2.;
+/// Width a [`bar_divider`] takes: the 1px rule and its margins.
+const BAR_DIVIDER_SPAN: f32 = 1. + 2. * BAR_DIVIDER_MARGIN;
+const BAR_DIVIDER_MARGIN: f32 = 3.;
+/// One turn of the Stop button's working ring.
+const STOP_RING_SPIN: std::time::Duration = std::time::Duration::from_millis(900);
 /// Right padding the input reserves so text never runs under the voice
 /// button. Linux shows a single-glyph keycap; other platforms spell out the
 /// chord, so their button is wider.
@@ -129,21 +142,20 @@ impl Panel {
         let rig_hud = self.render_rig_hud(cx);
         let activity_icon = self.render_session_status(cx);
         let routing_chip = self.render_routing_chip(cx);
+        let image_toggle = self.render_image_pane_toggle(cx);
+        // Status group: what the session and its helpers are doing now.
         let meta = div()
             .debug_selector(|| "panel-meta".into())
             .flex_shrink(4.)
             .min_w_0()
             .h(px(TAB_HEIGHT))
-            .px_1()
             .flex()
             .items_center()
             .justify_end()
-            .gap_2()
             .flex_nowrap()
             .overflow_hidden()
             .whitespace_nowrap()
-            .text_size(px(10.0))
-            .font_family(theme.FONT_MONO)
+            .text_size(TextSize::Small.px())
             .text_color(theme.composer_secondary())
             .child(
                 div()
@@ -152,14 +164,12 @@ impl Panel {
                     .flex_shrink_1()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(px(BAR_GAP))
                     .overflow_hidden()
-                    .children(routing_chip)
+                    .child(activity_icon)
                     .children(workers_pill)
                     .children(rig_hud)
-                    .children(cache_pill)
-                    .child(activity_icon)
-                    .children(self.render_image_pane_toggle(cx)),
+                    .children(image_toggle),
             );
         let branch = self.composer_git_branch().map(str::to_owned);
         // Without a folder there is nothing to inspect: the trigger goes
@@ -170,6 +180,7 @@ impl Panel {
                 .as_deref()
                 .is_none_or(|dir| dir.is_empty() || screenshot_mode);
         let branch_open = self.branch_popover.open;
+        let has_location = location.is_some() || remote_machine.is_some();
         let identity = div()
             .debug_selector(|| "panel-identity".into())
             .flex_shrink_1()
@@ -184,7 +195,9 @@ impl Panel {
                 div()
                     .id("composer-machine")
                     .debug_selector(|| "composer-machine".into())
-                    .flex_none()
+                    .flex_shrink(4.)
+                    .min_w_0()
+                    .overflow_hidden()
                     .h(px(TAB_HEIGHT))
                     .px(px(6.))
                     .flex()
@@ -206,10 +219,12 @@ impl Panel {
                     Some(branch) => format!("{full_path}\n{branch}"),
                     None => full_path,
                 };
+                // The label truncates, but the folder icon always stays
+                // clickable, so the project never collapses to nothing.
                 div()
                     .relative()
                     .flex_shrink_1()
-                    .min_w_0()
+                    .min_w(px(TAB_HEIGHT))
                     .child(
                         crate::keyboard::popover_trigger(
                             bar_button("composer-location", branch_open),
@@ -220,7 +235,7 @@ impl Panel {
                             || "composer-location".into(),
                             || Some(self.session_id.clone()),
                         ))
-                        .min_w_0()
+                        .min_w(px(TAB_HEIGHT))
                         .max_w(px(320.))
                         .role(gpui::Role::Button)
                         .aria_label("Project and branch")
@@ -264,21 +279,37 @@ impl Panel {
                             .map(|popover| div().absolute().top_0().left_0().child(popover)),
                     )
             }));
-        // The left side yields first, but the clean-chat toggle never
-        // disappears: only the project label gives way.
+        let display_modes = (!self.transcript_only && !self.is_pending_session())
+            .then(|| self.render_clean_chat_toggle(cx));
+        // The left side yields first, but keeps room for the display modes
+        // and their divider: only the project label gives way.
+        let left_min = display_modes.as_ref().map_or(px(TAB_HEIGHT), |modes| {
+            modes.width()
+                + if has_location {
+                    px(TAB_HEIGHT + BAR_DIVIDER_SPAN + 3. * BAR_GAP)
+                } else {
+                    px(0.)
+                }
+        });
         let left = div()
             .flex_auto()
             .flex_shrink(8.)
-            .min_w(px(TAB_HEIGHT))
+            .min_w(left_min)
             .flex()
             .items_center()
-            .gap_1()
+            .gap(px(BAR_GAP))
             .child(identity)
-            .when(!self.transcript_only && !self.is_pending_session(), |el| {
-                el.child(div().flex_none().child(self.render_clean_chat_toggle(cx)))
-            });
+            .when(has_location && display_modes.is_some(), |el| {
+                el.child(bar_divider())
+            })
+            .children(display_modes);
         // The project on the left gives way first; on the right the status
         // text and mode label yield before the model, which keeps a readable minimum.
+        let usage: Vec<gpui::AnyElement> = [self.render_context_meter(cx), cache_pill]
+            .into_iter()
+            .flatten()
+            .collect();
+        let send = self.render_send_button(cx);
         let right = div()
             .debug_selector(|| "composer-trailing".into())
             .flex_shrink_1()
@@ -287,14 +318,17 @@ impl Panel {
             .flex()
             .items_center()
             .justify_end()
-            .gap_1()
+            .gap(px(BAR_GAP))
             .child(meta)
-            .children(self.render_context_meter(cx))
-            .child(Divider::vertical())
+            .when(!usage.is_empty(), |el| el.child(bar_divider()))
+            .children(usage)
+            .child(bar_divider())
+            .children(routing_chip)
             .children(self.render_mode_control(cx))
             .child(self.render_model_control(model_label, effort, account_icon, cx))
             .children(self.render_pending_model_chip(cx))
-            .children(self.render_send_button(cx));
+            .when(send.is_some(), |el| el.child(bar_divider()))
+            .children(send);
         let pills = div()
             .debug_selector(|| "composer-tabs".into())
             .w_full()
@@ -441,7 +475,7 @@ impl Panel {
             .overflow_hidden()
             .when(names.is_empty(), |el| {
                 // No active mode: a square plus, like the effort trigger.
-                el.w(px(TAB_HEIGHT + 2.)).px_0().justify_center().child(
+                el.w(px(TAB_HEIGHT)).px_0().justify_center().child(
                     div()
                         .debug_selector(|| "composer-context-plus".into())
                         .flex()
@@ -482,8 +516,6 @@ impl Panel {
         const MODEL: &str = "panel-model";
         const EFFORT: &str = "panel-model-effort";
         let theme = Theme::global();
-        let speed = self.visible_speed();
-        let accelerated = speed != jcode_provider_core::SpeedMode::Standard;
         let model_open = self.model_picker_open
             || self
                 .picker_search
@@ -561,11 +593,11 @@ impl Panel {
             .debug_selector(|| "panel-model-control".into())
             .flex()
             .items_center()
-            .gap_0p5()
+            .gap(px(BAR_GAP))
             .flex_shrink_1()
             .min_w(px(MODEL_MIN
                 + if effort.is_some() {
-                    TAB_HEIGHT + 4.
+                    TAB_HEIGHT + BAR_GAP
                 } else {
                     0.
                 }))
@@ -598,7 +630,7 @@ impl Panel {
                         ))
                         .role(gpui::Role::Button)
                         .aria_label("Thinking effort")
-                        .w(px(TAB_HEIGHT + 2.))
+                        .w(px(TAB_HEIGHT))
                         .px_0()
                         .justify_center()
                         .child(mark)
@@ -630,7 +662,6 @@ impl Panel {
                 ))
                 .flex_shrink_1()
                 .min_w(px(MODEL_MIN))
-                .px_2()
                 .child(name)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.toggle_model_picker(window, cx);
@@ -638,84 +669,139 @@ impl Panel {
                     cx.stop_propagation();
                 })),
             )
-            .children(accelerated.then(|| {
-                let panel = cx.weak_entity();
-                bar_button("panel-model-speed", false)
-                    .relative()
-                    .children(crate::fixture_control_targets::marker(
-                        || "panel-model-speed".into(),
-                        || Some(self.session_id.clone()),
-                    ))
-                    .debug_selector(move || {
-                        format!("speed-mode-{}", crate::speed_icon::label(speed))
-                    })
-                    .flex_none()
-                    .w(px(24.))
-                    .px_0()
-                    .justify_center()
-                    .child(crate::speed_icon::render(
-                        speed,
-                        BAR_ICON,
-                        theme.composer_secondary(),
-                    ))
-                    .tooltip(move |_, cx| {
-                        let tooltip = panel.upgrade().map_or_else(String::new, |panel| {
-                            format!(
-                                "{} Click to use Standard.",
-                                panel.read(cx).speed_picker().tooltip
-                            )
-                        });
-                        cx.new(|_| Tooltip::header_text(tooltip)).into()
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.choose_speed(jcode_provider_core::SpeedMode::Standard, cx);
-                        cx.stop_propagation();
-                    }))
-            }))
+            .children(self.render_speed_control(cx))
     }
 
-    /// Compact Send, or Stop while a turn runs and the draft is empty.
-    fn render_send_button(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    /// Square speed trigger, present whenever the route offers an
+    /// accelerated tier: a quiet bolt outline on Standard, an accent bolt on
+    /// Fast and a double bolt on Ultrafast. A click moves to the next offered
+    /// tier and wraps back to Standard.
+    fn render_speed_control(&self, cx: &mut Context<Self>) -> Option<gpui::Stateful<gpui::Div>> {
+        const SPEED: &str = "panel-model-speed";
+        if self.is_side_document() || self.preview_state.is_some() {
+            return None;
+        }
+        let picker = self.speed_picker();
+        if picker.options.len() < 2 {
+            return None;
+        }
+        let theme = Theme::global();
+        let speed = picker.active;
+        let next = picker
+            .options
+            .iter()
+            .position(|(mode, _)| *mode == speed)
+            .map_or(jcode_provider_core::SpeedMode::Standard, |index| {
+                picker.options[(index + 1) % picker.options.len()].0
+            });
+        let ink = if speed == jcode_provider_core::SpeedMode::Standard {
+            theme.composer_secondary()
+        } else {
+            theme.ACCENT
+        };
+        let tooltip = format!(
+            "{} Click for {}.",
+            picker.tooltip,
+            crate::speed_icon::label(next)
+        );
+        Some(
+            bar_icon_button(SPEED, false)
+                .relative()
+                .children(crate::fixture_control_targets::marker(
+                    || SPEED.into(),
+                    || Some(self.session_id.clone()),
+                ))
+                .debug_selector(move || format!("speed-mode-{}", crate::speed_icon::label(speed)))
+                .role(gpui::Role::Button)
+                .aria_label("Speed")
+                .child(crate::speed_icon::render(speed, BAR_ICON, ink))
+                .tooltip(move |_, cx| cx.new(|_| Tooltip::header_text(tooltip.clone())).into())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.choose_speed(next, cx);
+                    cx.stop_propagation();
+                })),
+        )
+    }
+
+    /// Delta-style Send and Stop. Idle: a square arrow-up Send, filled
+    /// accent with a draft and quiet without one. While a turn runs: a Stop
+    /// square inside a spinning accent ring, and once a draft exists, Send
+    /// beside it to queue the message.
+    fn render_send_button(&mut self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         if self.transcript_only || self.is_side_document() || self.preview_state.is_some() {
             return None;
         }
         let has_draft = self.input.read(cx).has_user_draft();
-        if self.activity_active() && !has_draft {
-            return Some(
-                IconButton::new("composer-stop", "Stop")
-                    .button_style(ButtonStyle::Danger)
-                    .icon(STOP_ICON, 10.)
-                    .size(px(TAB_HEIGHT))
-                    .flex_none()
-                    .rounded(Radius::MD)
-                    .tooltip(Tooltip::header_text("Stop"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.request_user_stop(cx);
-                        cx.stop_propagation();
-                    }))
-                    .into_any_element(),
+        let running = self.activity_active();
+        let stop = running.then(|| {
+            let ring = self.swarm_marks.element(
+                "composer-stop-ring",
+                crate::swarm_glyph::Mark {
+                    icon: crate::swarm_glyph::Icon::Spinner,
+                    color: Theme::global().ACCENT,
+                    size: TAB_HEIGHT - 4.,
+                    motion: crate::swarm_glyph::Motion::Spin(STOP_RING_SPIN),
+                },
+                cx,
             );
-        }
-        let input = self.input.clone();
-        Some(
+            IconButton::new("composer-stop", "Stop")
+                .button_style(ButtonStyle::Subtle)
+                .icon(STOP_ICON, 9.)
+                .size(px(TAB_HEIGHT))
+                .flex_none()
+                .relative()
+                .rounded(Radius::MD)
+                .tooltip(Tooltip::header_text("Stop"))
+                .child(
+                    div()
+                        .debug_selector(|| "composer-stop-ring".into())
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(ring),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.request_user_stop(cx);
+                    cx.stop_propagation();
+                }))
+        });
+        let send = (!running || has_draft).then(|| {
+            let input = self.input.clone();
             IconButton::new("composer-send", "Send")
                 .button_style(if has_draft {
-                    ButtonStyle::Accent
+                    ButtonStyle::Primary
                 } else {
-                    ButtonStyle::Subtle
+                    ButtonStyle::Ghost
                 })
                 .disabled(!has_draft)
-                .icon(SEND_ICON, 13.)
+                .icon(SEND_ICON, BAR_ICON)
                 .size(px(TAB_HEIGHT))
                 .flex_none()
                 .rounded(Radius::MD)
-                .tooltip(Tooltip::header_text("Send"))
+                .tooltip(Tooltip::header_text(if running {
+                    "Queue message"
+                } else {
+                    "Send"
+                }))
                 .on_click(move |_, window, cx| {
                     input.update(cx, |input, cx| input.submit_now(window, cx));
                 })
+        });
+        Some(
+            div()
+                .debug_selector(|| "composer-send-group".into())
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(BAR_GAP))
+                .children(stop)
+                .children(send)
                 .into_any_element(),
         )
     }
+
     fn remember_picker_trigger(&mut self, kind: PickerKind) {
         self.composer_popover_trigger = self.picker_search.as_ref().and_then(|(opened, _)| {
             (*opened == kind).then(|| self.picker_triggers[kind as usize].clone())
@@ -1021,33 +1107,12 @@ impl Panel {
     }
 }
 
-/// One Delta-style bottom-bar control: a compact `rounded_md` ghost button
-/// that fills on hover and keeps an accent tint while its popover is open.
-/// A plain element (not [`crate::components::Button`]) so it can carry the
-/// panel's focus-tracked popover triggers, fixture markers and view tooltips.
-fn bar_button(id: &'static str, selected: bool) -> gpui::Stateful<gpui::Div> {
-    let theme = Theme::global();
+/// The thin rule between two bar groups.
+fn bar_divider() -> gpui::Div {
     div()
-        .id(id)
-        .debug_selector(move || id.into())
-        .h(px(TAB_HEIGHT))
-        .px(px(6.))
-        .flex()
-        .items_center()
-        .gap(px(5.))
-        .rounded(Radius::MD)
-        .text_size(TextSize::Small.px())
-        .text_color(if selected {
-            theme.ACCENT
-        } else {
-            theme.composer_secondary()
-        })
-        .whitespace_nowrap()
-        .cursor_pointer()
-        .when(selected, |el| el.bg(accent_tint_bg()))
-        .when(!selected, |el| {
-            el.hover(|el| el.bg(hover_bg()).text_color(theme.TEXT))
-        })
+        .flex_none()
+        .mx(px(BAR_DIVIDER_MARGIN))
+        .child(Divider::vertical())
 }
 
 #[cfg(test)]
@@ -1434,6 +1499,112 @@ mod tests {
         }
     }
 
+    /// Idle: one quiet square Send that fills once there is a draft. A
+    /// running turn trades it for Stop inside a spinning ring, and a draft
+    /// typed meanwhile brings Send back beside Stop to queue it.
+    #[gpui::test]
+    fn send_and_stop_follow_the_turn_and_the_draft(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            Panel::new(
+                "composer-send".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            )
+        });
+        let set = |vcx: &mut gpui::VisualTestContext, status: &str, draft: &str| {
+            panel.update(vcx, |panel, cx| {
+                panel.status = status.into();
+                panel
+                    .input
+                    .update(cx, |input, cx| input.set_content(draft.into(), cx));
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        for (status, draft, send, stop) in [
+            ("idle", "", true, false),
+            ("idle", "Hello", true, false),
+            ("running", "", false, true),
+            ("running", "Next", true, true),
+        ] {
+            set(vcx, status, draft);
+            let send_bounds = vcx.debug_bounds("composer-send");
+            let stop_bounds = vcx.debug_bounds("composer-stop");
+            assert_eq!(send_bounds.is_some(), send, "{status} {draft:?} send");
+            assert_eq!(stop_bounds.is_some(), stop, "{status} {draft:?} stop");
+            assert_eq!(
+                vcx.debug_bounds("composer-stop-ring").is_some(),
+                stop,
+                "the ring marks a running turn"
+            );
+            for bounds in send_bounds.iter().chain(stop_bounds.iter()) {
+                assert_eq!(bounds.size, gpui::size(px(TAB_HEIGHT), px(TAB_HEIGHT)));
+            }
+            if let (Some(send), Some(stop)) = (send_bounds, stop_bounds) {
+                assert!(stop.right() <= send.left(), "Stop leads the queued Send");
+            }
+        }
+    }
+
+    /// A route that offers an accelerated tier shows its speed even on
+    /// Standard, and each click moves to the next tier through the session.
+    #[gpui::test]
+    fn the_speed_trigger_shows_standard_and_cycles_offered_tiers(cx: &mut gpui::TestAppContext) {
+        use jcode_provider_core::{SpeedAvailability, SpeedMode, SpeedOption};
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new("composer-speed".into(), None, None, bridge, cx));
+        panel.update(vcx, |panel, cx| {
+            panel.model = Some("claude-opus-5-5".into());
+            panel.provider = Some("anthropic".into());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(
+            vcx.debug_bounds("speed-mode-Standard").is_none(),
+            "a route without accelerated tiers has no speed control"
+        );
+        let options = [SpeedOption {
+            mode: SpeedMode::Fast,
+            availability: SpeedAvailability::Available,
+            reason: None,
+        }];
+        panel.update(vcx, |panel, cx| {
+            panel.update_speed(SpeedMode::Standard, &options, cx);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        while commands.try_recv().is_ok() {}
+        for (shown, next) in [
+            ("speed-mode-Standard", SpeedMode::Fast),
+            ("speed-mode-Fast", SpeedMode::Standard),
+        ] {
+            let trigger = vcx
+                .debug_bounds(shown)
+                .unwrap_or_else(|| panic!("{shown} trigger"));
+            assert_eq!(trigger.size, gpui::size(px(TAB_HEIGHT), px(TAB_HEIGHT)));
+            vcx.simulate_click(trigger.center(), gpui::Modifiers::default());
+            vcx.run_until_parked();
+            let serial = std::iter::from_fn(|| commands.try_recv().ok())
+                .find_map(|command| match command {
+                    Command::SessionOperation {
+                        operation: SessionOperation::SetSpeed { serial, mode },
+                        ..
+                    } => {
+                        assert_eq!(mode, next);
+                        Some(serial)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{shown} click sends SetSpeed"));
+            panel.update(vcx, |panel, cx| panel.speed_settled(serial, Ok(next), cx));
+            vcx.run_until_parked();
+        }
+        assert!(vcx.debug_bounds("speed-mode-Standard").is_some());
+    }
+
     /// The model trigger keeps the same padding and place whether its pane
     /// owns focus or not, with or without the effort icon beside it.
     #[gpui::test]
@@ -1456,11 +1627,11 @@ mod tests {
                 let pill = vcx.debug_bounds("panel-model").expect("model pill");
                 let name = vcx.debug_bounds("panel-model-name").expect("model name");
                 assert!(
-                    name.left() - pill.left() >= px(7.),
+                    name.left() - pill.left() >= px(5.),
                     "focused={focused}: the label keeps its left padding: {name:?} in {pill:?}"
                 );
                 assert!(
-                    pill.right() - name.right() >= px(7.),
+                    pill.right() - name.right() >= px(5.),
                     "focused={focused} joined={joined}: expected right padding: {name:?} in {pill:?}"
                 );
                 match focused_bounds {

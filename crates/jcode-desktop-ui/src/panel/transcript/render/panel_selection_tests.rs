@@ -739,8 +739,8 @@ fn clean_chat_filters_mixed_transcript_and_clipboard(cx: &mut gpui::TestAppConte
     assert!(vcx.debug_bounds("tool-header").is_some());
     assert!(vcx.debug_bounds("restored-reasoning").is_some());
     let toggle = vcx
-        .debug_bounds("clean-chat-toggle")
-        .expect("the chat exposes its display toggle");
+        .debug_bounds("clean-chat-mode-clean")
+        .expect("the chat exposes its clean display mode");
     vcx.simulate_click(toggle.center(), Default::default());
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("restored-reasoning").is_none());
