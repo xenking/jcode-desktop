@@ -78,16 +78,10 @@ fn spawn_file_reference_request<T: Send + 'static>(
                         "The session host needs an update to verify file references.".to_owned(),
                     );
                 }
-                let id = &address.session_id;
-                client.attach_session(id).map_err(|_| {
-                    "The session is unavailable. Reopen it and try again.".to_owned()
-                })?;
-                let result = request(&client, id).map_err(|error| match error.kind {
+                request(&client, &address.session_id).map_err(|error| match error.kind {
                     jcode_sdk::ErrorKind::Harness(_) => error.message,
                     _ => "Could not reach the session host. Reconnect and try again.".to_owned(),
-                });
-                let _ = client.detach_session(id);
-                result
+                })
             })();
             let _ = reply.try_send(result);
         });

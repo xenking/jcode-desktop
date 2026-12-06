@@ -2,7 +2,6 @@ use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui::{App, Window};
 use jcode_desktop_model::markdown_file::{self, LinkTarget};
@@ -70,7 +69,7 @@ impl TranscriptFileLinks {
             *saved = Some(Rc::new(Queue {
                 session_id: session_id.clone(),
                 base: base.clone(),
-                answers: RefCell::new(ProbeCache::new(Duration::from_secs(5), 2048)),
+                answers: RefCell::new(ProbeCache::once_per_key()),
                 flushing: Cell::new(false),
             }));
         }
@@ -198,6 +197,29 @@ mod tests {
     struct Transcript {
         links: Rc<super::super::FileLinkHandler>,
         selection: Entity<crate::text_selection::TextSelection>,
+    }
+
+    #[test]
+    fn an_idle_transcript_does_not_queue_resolved_references_again() {
+        let links = TranscriptFileLinks::new(
+            "session_fixture".into(),
+            crate::harness::spawn_inert(),
+            PathBuf::from("/workspace"),
+            &TranscriptReferenceCache::default(),
+        );
+        let mut answers = links.queue.answers.borrow_mut();
+        assert_eq!(answers.get("note.md"), None);
+        assert_eq!(answers.take_queued(), ["note.md"]);
+        answers.fill("note.md".into(), Ok(FileReferenceResolution::Missing));
+
+        jcode_desktop_model::fs_probe::advance_clock(std::time::Duration::from_secs(60));
+        assert_eq!(
+            answers.get("note.md"),
+            Some(&Ok(FileReferenceResolution::Missing))
+        );
+        assert!(answers.take_queued().is_empty());
+        assert_eq!(answers.get("new.md"), None);
+        assert_eq!(answers.take_queued(), ["new.md"]);
     }
 
     impl Render for Transcript {
