@@ -72,6 +72,8 @@ use tool_summary::*;
 mod items;
 #[path = "panel/transcript/render/panel_render.rs"]
 mod render;
+#[path = "panel/transcript/render/user_message_rail.rs"]
+mod user_message_rail;
 #[path = "panel/transcript/cards/integrations/panel_todoist.rs"]
 mod todoist;
 use items::*;
@@ -560,6 +562,7 @@ pub struct Panel {
     offscreen_prompt_clip: Option<gpui::Pixels>,
     expanded_pinned_prompt: Option<usize>,
     expanded_paste: Option<(usize, usize)>,
+    user_message_rail: user_message_rail::RailState,
     swarm_scrolls: std::cell::RefCell<std::collections::HashMap<String, ScrollHandle>>,
     /// Tracks a Desktop publish pipeline. Hot reloads recover it from the title.
     publish_tracker: bool,

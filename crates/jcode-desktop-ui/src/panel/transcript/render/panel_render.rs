@@ -1004,6 +1004,11 @@ impl Render for Panel {
                             },
                         ))
                     })
+                    .children(
+                        (!fresh_session && !startup_growing)
+                            .then(|| self.render_user_message_rail(&rows, cx))
+                            .flatten(),
+                    )
                     // Float catch-up activity above the composer, centered in the
                     // transcript rather than tucked into the scrollbar corner.
                     .when(show_jump_chip, |el| {

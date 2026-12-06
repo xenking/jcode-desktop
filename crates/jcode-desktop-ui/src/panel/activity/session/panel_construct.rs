@@ -639,6 +639,7 @@ impl Panel {
             offscreen_prompt_clip: None,
             expanded_pinned_prompt: None,
             expanded_paste: None,
+            user_message_rail: user_message_rail::RailState::default(),
             swarm_scrolls: Default::default(),
             publish_tracker: false,
             transcript_selection,
