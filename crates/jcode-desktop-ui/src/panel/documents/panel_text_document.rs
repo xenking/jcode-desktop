@@ -224,6 +224,7 @@ fn fingerprint(
             if let Some(summary) = codemode {
                 summary.report_body_bytes.hash(&mut state);
                 summary.calls_omitted.hash(&mut state);
+                summary.calls.len().hash(&mut state);
                 for call in &summary.calls {
                     (
                         &call.tool,
@@ -231,6 +232,11 @@ fn fingerprint(
                         &call.target,
                         &call.preview,
                         &call.diagnostic,
+                        std::mem::discriminant(&call.status),
+                        &call.intent,
+                        call.subject
+                            .as_ref()
+                            .map(|subject| (&subject.key, &subject.value)),
                     )
                         .hash(&mut state);
                 }

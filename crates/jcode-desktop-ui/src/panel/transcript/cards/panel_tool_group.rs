@@ -339,7 +339,10 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("codemode-call-3").is_some());
         assert!(vcx.debug_bounds("tool-icon-running").is_some());
-        assert!(copy(vcx).contains("Step 3"), "new receipt must be copyable");
+        assert!(
+            copy(vcx).contains("↻ bash Step 3"),
+            "running receipt must be copyable"
+        );
 
         panel.update(vcx, |panel, cx| {
             panel.apply(&snapshot(&["success", "success", "success"]), cx);
@@ -348,6 +351,15 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("codemode-call-3").is_some());
         assert!(vcx.debug_bounds("tool-icon-running").is_none());
+        let settled = copy(vcx);
+        assert!(
+            settled.contains("✓ bash Step 3"),
+            "settled copy: {settled:?}"
+        );
+        assert!(
+            !settled.contains("↻ bash Step 3"),
+            "stale copy: {settled:?}"
+        );
     }
 
     #[gpui::test]
