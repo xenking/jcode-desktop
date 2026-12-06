@@ -1174,11 +1174,16 @@ mod tests {
             ("panel-model-effort", PickerKind::Effort),
             ("panel-mode", PickerKind::Context),
         ] {
+            // Effort opens its Thinking Effort menu; mode opens a search.
             let is_open = |panel: &Panel, _app: &App| {
-                panel
-                    .picker_search
-                    .as_ref()
-                    .is_some_and(|(open, _)| *open == kind)
+                if kind == PickerKind::Effort {
+                    panel.effort_menu.is_some()
+                } else {
+                    panel
+                        .picker_search
+                        .as_ref()
+                        .is_some_and(|(open, _)| *open == kind)
+                }
             };
             let pill = vcx.debug_bounds(selector).unwrap();
             vcx.simulate_click(pill.center(), Default::default());

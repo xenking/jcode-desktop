@@ -614,6 +614,11 @@ impl PromptInput {
         self.content.is_empty()
     }
 
+    /// Submit the current draft as an immediate (non-queued) prompt.
+    pub(crate) fn submit_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit_prompt(false, window, cx);
+    }
+
     pub(super) fn submit_prompt(
         &mut self,
         queued: bool,

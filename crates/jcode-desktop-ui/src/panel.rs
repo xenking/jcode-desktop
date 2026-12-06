@@ -203,6 +203,8 @@ mod ask_frame;
 mod ask_images;
 #[path = "panel/transcript/cards/panel_background_jobs.rs"]
 mod background_jobs;
+#[path = "panel/composer/panel_branch_popover.rs"]
+mod branch_popover;
 #[path = "panel/activity/panel_cache_miss.rs"]
 mod cache_miss;
 #[path = "panel/activity/panel_cache_timer.rs"]
@@ -688,6 +690,8 @@ pub struct Panel {
     composer_overlay_room: std::cell::Cell<gpui::Pixels>,
     model_picker_open: bool,
     picker_search: Option<(PickerKind, Entity<PromptInput>)>,
+    effort_menu: Option<pickers::EffortMenuState>,
+    branch_popover: branch_popover::BranchPopoverState,
     picker_triggers: [FocusHandle; 4],
     composer_popover_watch: Option<(FocusHandle, gpui::Subscription, gpui::Subscription)>,
     composer_popover_trigger: Option<FocusHandle>,
@@ -1096,6 +1100,16 @@ impl Panel {
         self.picker_search
             .as_ref()
             .map(|(_, search)| search.read(cx).editor_focus())
+            .or_else(|| {
+                self.effort_menu
+                    .as_ref()
+                    .map(|menu| menu.menu.read(cx).focus_handle(cx))
+            })
+            .or_else(|| {
+                self.branch_popover
+                    .open
+                    .then(|| self.branch_popover.focus_handle.clone())
+            })
             .or_else(|| self.swarm_list_open.then(|| self.swarm_list_focus.clone()))
             .or_else(|| {
                 self.routing_popover

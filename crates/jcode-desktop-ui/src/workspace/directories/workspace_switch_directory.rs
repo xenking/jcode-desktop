@@ -282,6 +282,12 @@ mod tests {
             .expect("the location pill paints");
         vcx.simulate_click(pill.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
+        // A session with a folder opens the project popover first; its
+        // switch action is what browses for another folder.
+        if let Some(switch) = vcx.debug_bounds("branch-popover-switch-folder") {
+            vcx.simulate_click(switch.center(), gpui::Modifiers::default());
+            vcx.run_until_parked();
+        }
     }
 
     #[gpui::test]

@@ -111,8 +111,8 @@ fn footer_model_click_preserves_draft_and_selects_without_sending(cx: &mut gpui:
     let model = vcx.debug_bounds("panel-model").unwrap();
     let context = vcx.debug_bounds("panel-context-meter").unwrap();
     assert!(
-        model.right() <= context.left(),
-        "context usage follows the model"
+        context.right() <= model.left(),
+        "context usage leads the model on the right"
     );
     vcx.simulate_click(model.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
@@ -205,17 +205,16 @@ fn narrow_short_panels_keep_composer_and_footer_controls_visible(cx: &mut gpui::
                 );
                 assert!(bounds.size.width > px(20.), "{selector} is squeezed away");
             }
-            let identity = vcx.debug_bounds("panel-identity").unwrap();
             let model = vcx.debug_bounds("panel-model").unwrap();
             assert!(
-                model.left() >= identity.left() && model.right() <= identity.right(),
-                "{width}x{height} fresh={fresh}: {model:?} {identity:?}"
+                model.left() >= trailing.left() && model.right() <= trailing.right(),
+                "{width}x{height} fresh={fresh}: the model sits on the right {model:?} {trailing:?}"
             );
             if let Some(effort) = vcx.debug_bounds("panel-model-effort") {
                 let control = vcx.debug_bounds("panel-model-control").unwrap();
-                assert_eq!(model.right(), effort.left());
-                assert_eq!(effort.right(), control.right());
-                assert!(control.right() <= identity.right());
+                assert!(effort.right() <= model.left(), "effort leads the model");
+                assert!(effort.left() >= control.left());
+                assert!(control.right() <= trailing.right());
             }
             let location = vcx
                 .debug_bounds("composer-location")

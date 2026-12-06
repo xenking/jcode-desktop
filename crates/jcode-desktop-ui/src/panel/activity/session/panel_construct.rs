@@ -724,6 +724,8 @@ impl Panel {
             composer_overlay_room: Default::default(),
             model_picker_open: false,
             picker_search: None,
+            effort_menu: None,
+            branch_popover: branch_popover::BranchPopoverState::new(cx),
             picker_triggers: std::array::from_fn(|_| cx.focus_handle()),
             composer_popover_watch: None,
             composer_popover_trigger: None,

@@ -28,6 +28,7 @@ pub struct ContextMenuEntry {
     pub checked: bool,
     pub disabled: bool,
     pub keybinding: Option<SharedString>,
+    pub debug_selector: Option<SharedString>,
     pub on_select: EntryHandler,
 }
 
@@ -43,6 +44,7 @@ impl ContextMenuEntry {
             checked: false,
             disabled: false,
             keybinding: None,
+            debug_selector: None,
             on_select: Rc::new(on_select),
         }
     }
@@ -71,6 +73,12 @@ impl ContextMenuEntry {
         self.keybinding = Some(keys.into());
         self
     }
+
+    /// Test selector on the entry's label, for clicking a specific row.
+    pub fn debug_selector(mut self, selector: impl Into<SharedString>) -> Self {
+        self.debug_selector = Some(selector.into());
+        self
+    }
 }
 
 /// Items that compose a [`ContextMenu`].
@@ -86,6 +94,7 @@ pub struct ContextMenu {
     items: Vec<ContextMenuItem>,
     selected_index: Option<usize>,
     min_width: Pixels,
+    debug_selector: Option<SharedString>,
     focus_handle: FocusHandle,
 }
 
@@ -103,12 +112,41 @@ impl ContextMenu {
             items: Vec::new(),
             selected_index: None,
             min_width: px(200.0),
+            debug_selector: None,
             focus_handle: cx.focus_handle(),
         }
     }
 
     pub fn min_width(mut self, width: Pixels) -> Self {
         self.min_width = width;
+        self
+    }
+
+    pub fn debug_selector(mut self, selector: impl Into<SharedString>) -> Self {
+        self.debug_selector = Some(selector.into());
+        self
+    }
+
+    /// Labels of the checked entries, in order.
+    pub fn checked_labels(&self) -> Vec<String> {
+        self.items
+            .iter()
+            .filter_map(|item| match item {
+                ContextMenuItem::Entry(entry) if entry.checked => Some(entry.label.to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Pre-selects the first checked selectable entry (or the first selectable
+    /// entry if none is checked), so arrow keys start from the active value.
+    pub fn select_checked(mut self) -> Self {
+        let checked = self.items.iter().enumerate().find_map(|(idx, item)| {
+            matches!(item, ContextMenuItem::Entry(entry) if entry.checked && !entry.disabled)
+                .then_some(idx)
+        });
+        self.selected_index =
+            checked.or_else(|| (0..self.items.len()).find(|&idx| self.is_selectable(idx)));
         self
     }
 
@@ -295,6 +333,9 @@ impl Render for ContextMenu {
                         .items_center()
                         .gap(px(6.0))
                         .child(entry.label.clone());
+                    if let Some(selector) = entry.debug_selector.clone() {
+                        label_row = label_row.debug_selector(move || selector.to_string());
+                    }
                     if let Some(detail) = &entry.detail {
                         label_row = label_row.child(
                             div()
@@ -333,10 +374,14 @@ impl Render for ContextMenu {
             }
         }
 
-        div()
+        let mut root = div()
             .key_context("menu")
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::handle_key_down))
-            .child(content)
+            .child(content);
+        if let Some(selector) = self.debug_selector.clone() {
+            root = root.debug_selector(move || selector.to_string());
+        }
+        root
     }
 }

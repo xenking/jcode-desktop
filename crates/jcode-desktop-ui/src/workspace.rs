@@ -1360,6 +1360,11 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::toggle_showcase))
             .on_action(cx.listener(Self::toggle_sidebar))
             .capture_action(cx.listener(Self::toggle_files))
+            .on_action(cx.listener(
+                |this, _: &crate::ui_actions::ToggleFilesPanel, window, cx| {
+                    this.toggle_files(&files::ToggleFiles, window, cx);
+                },
+            ))
             .on_action(cx.listener(Self::cycle_theme))
             .on_action(cx.listener(Self::new_help_session))
             .on_action(cx.listener(Self::open_changelog))

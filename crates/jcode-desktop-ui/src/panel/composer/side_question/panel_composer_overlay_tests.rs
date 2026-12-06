@@ -163,7 +163,26 @@ fn composer_picker_inputs_and_lists_overlay_without_moving_the_chat(cx: &mut gpu
     let (panel, vcx) = chat(cx);
     let baseline = transcript(&panel, vcx);
     let editor = vcx.debug_bounds("composer-text-slot").unwrap();
-    for selector in ["panel-model", "panel-model-effort", "panel-mode"] {
+    // Effort opens a compact menu, not a search: it floats over the chat too.
+    let effort = vcx.debug_bounds("panel-model-effort").unwrap().center();
+    vcx.simulate_click(effort, Default::default());
+    vcx.run_until_parked();
+    let menu = vcx.debug_bounds("effort-context-menu").unwrap();
+    assert!(
+        menu.bottom() <= editor.bottom(),
+        "the effort menu opens upward"
+    );
+    assert_eq!(vcx.debug_bounds("composer-text-slot"), Some(editor));
+    assert_eq!(
+        transcript(&panel, vcx),
+        baseline,
+        "the effort menu moves the chat"
+    );
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("effort-context-menu").is_none());
+
+    for selector in ["panel-model", "panel-mode"] {
         let trigger = vcx.debug_bounds(selector).unwrap().center();
         vcx.simulate_click(trigger, Default::default());
         vcx.run_until_parked();

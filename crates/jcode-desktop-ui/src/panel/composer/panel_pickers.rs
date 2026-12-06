@@ -1,5 +1,11 @@
 //! Opening and closing the composer popovers.
 use super::*;
+use crate::components::{ContextMenu, ContextMenuEntry};
+
+pub(super) struct EffortMenuState {
+    pub(super) menu: Entity<ContextMenu>,
+    _dismiss: gpui::Subscription,
+}
 
 impl Panel {
     pub(crate) fn refresh_account_meters(&mut self, cx: &mut Context<Self>) {
@@ -13,6 +19,8 @@ impl Panel {
     pub(super) fn open_search(&mut self, kind: PickerKind, cx: &mut Context<Self>) {
         self.swarm_list_open = false;
         self.routing_popover = None;
+        self.effort_menu = None;
+        self.branch_popover.open = false;
         self.select_background_job(None, cx);
         if kind == PickerKind::Context {
             self.load_mcp_servers(cx);
@@ -130,6 +138,9 @@ impl Panel {
         let restore = restore_if_focused && expected.contains_focused(window, cx);
         if self.picker_search.take().is_some() {
             self.model_picker_open = false;
+        } else if self.effort_menu.take().is_some() {
+        } else if self.branch_popover.open {
+            self.branch_popover.open = false;
         } else {
             self.swarm_list_open = false;
             if self.routing_popover.take().is_some() {
@@ -144,30 +155,106 @@ impl Panel {
         cx.notify();
     }
 
+    /// Close the Thinking Effort menu. Dismissing it (Escape) hands the
+    /// keyboard back to its trigger; choosing a level refocuses the composer.
+    pub(super) fn close_effort_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.effort_menu.take().is_some() {
+            match self.composer_popover_trigger.take() {
+                Some(trigger) => window.focus(&trigger, cx),
+                None => self.focus_input(window, cx),
+            }
+            cx.notify();
+        }
+    }
+
     pub(super) fn toggle_effort(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_side_document() {
             return;
         }
-        if self
-            .picker_search
-            .as_ref()
-            .is_some_and(|(kind, _)| *kind == PickerKind::Effort)
-        {
-            self.picker_search = None;
-        } else {
-            if self.model_picker_open {
-                if self.picker_search.is_some() {
-                    self.close_model_picker(cx);
-                } else {
-                    // A typed /model is still a draft, not a transient menu.
-                    self.model_picker_open = false;
-                }
-            }
-            self.login = None;
-            self.recovery_picker_open = false;
-            self.open_picker_search(PickerKind::Effort, cx);
+        if self.effort_menu.is_some() {
+            self.effort_menu = None;
+            self.composer_popover_trigger = None;
+            self.focus_input(window, cx);
+            cx.notify();
+            return;
         }
-        self.focus_input(window, cx);
+        if self.model_picker_open {
+            if self.picker_search.is_some() {
+                self.close_model_picker(cx);
+            } else {
+                // A typed /model is still a draft, not a transient menu.
+                self.model_picker_open = false;
+            }
+        }
+        self.picker_search = None;
+        self.branch_popover.open = false;
+        self.swarm_list_open = false;
+        self.routing_popover = None;
+        self.login = None;
+        self.recovery_picker_open = false;
+
+        let ladder = self.effort_ladder();
+        if ladder.is_empty() {
+            self.focus_input(window, cx);
+            cx.notify();
+            return;
+        }
+        let default_level = crate::effort::default_level(&ladder);
+        let current = self
+            .reasoning_effort
+            .as_deref()
+            .or_else(|| {
+                self.worker_record
+                    .as_ref()
+                    .and_then(|record| record.effort.as_deref())
+            })
+            .map(|effort| effort.trim().to_ascii_lowercase());
+        let panel = cx.weak_entity();
+        let menu = cx.new(|cx| {
+            let mut menu = ContextMenu::new(cx)
+                .min_width(px(196.0))
+                .debug_selector("effort-context-menu")
+                .header("Thinking Effort");
+            for level in ladder {
+                let panel = panel.clone();
+                let mut entry = ContextMenuEntry::new(
+                    crate::effort::label(level).to_string(),
+                    move |window, app| {
+                        let _ = panel.update(app, |panel, cx| {
+                            panel.effort_menu = None;
+                            panel.composer_popover_trigger = None;
+                            panel.request_effort(level, cx);
+                            panel.focus_input(window, cx);
+                            cx.notify();
+                        });
+                    },
+                );
+                entry = entry.debug_selector(format!("effort-menu-{level}"));
+                if default_level == Some(level) {
+                    entry = entry.detail("(default)");
+                }
+                if current.as_deref() == Some(level) {
+                    entry = entry.checked(true);
+                }
+                menu = menu.entry(entry);
+            }
+            menu.select_checked()
+        });
+        let dismiss = cx.subscribe_in(
+            &menu,
+            window,
+            |panel, _, _: &gpui::DismissEvent, window, cx| {
+                panel.close_effort_menu(window, cx);
+            },
+        );
+        let focus = menu.read(cx).focus_handle(cx);
+        self.effort_menu = Some(EffortMenuState {
+            menu,
+            _dismiss: dismiss,
+        });
+        self.composer_popover_trigger =
+            Some(self.picker_triggers[PickerKind::Effort as usize].clone());
+        window.focus(&focus, cx);
         cx.notify();
     }
 }

@@ -95,6 +95,14 @@ pub(crate) fn step(
     ladder.get(target).copied()
 }
 
+/// The provider's usual default level within `ladder`, used to show a muted
+/// `(default)` hint in the Thinking Effort menu.
+pub(crate) fn default_level(ladder: &[&'static str]) -> Option<&'static str> {
+    ["medium", "high"]
+        .into_iter()
+        .find_map(|wanted| ladder.iter().copied().find(|level| *level == wanted))
+}
+
 /// Friendly name for status copy, e.g. `xhigh` reads `xHigh`.
 pub(crate) fn label(effort: &str) -> &str {
     match effort {
