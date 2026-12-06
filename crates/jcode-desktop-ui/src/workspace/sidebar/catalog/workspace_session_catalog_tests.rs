@@ -723,6 +723,158 @@ fn paired_worker_count_updates_when_the_machine_sessions_arrive(cx: &mut gpui::T
     assert!(vcx.debug_bounds("swarm-list-worker-2").is_none());
 }
 
+/// Isolation used to cost each worker a second line. It is one icon among the
+/// row's metadata now, a different one per kind and none when an older daemon
+/// does not say, with the kind and checkout path on hover.
+#[gpui::test]
+fn worker_isolation_is_an_icon_in_a_single_line_row(cx: &mut gpui::TestAppContext) {
+    use jcode_session_types::WorkerIsolation;
+
+    let lead = "session_lead_1_deadbeef";
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
+        workspace.push_test_panel(lead, cx);
+        workspace
+    });
+    vcx.update(|_, cx| cx.set_reduce_motion(true));
+    let window = vcx.update(|window, _| window.window_handle());
+    let kinds = [
+        Some(WorkerIsolation::Shared),
+        Some(WorkerIsolation::Worktree),
+        Some(WorkerIsolation::ReadOnly),
+        None,
+    ];
+    let task = "A task name far too long to fit in one row ".repeat(4);
+    workspace.update(vcx, |workspace, cx| {
+        let mut sessions = vec![session_info(lead, Some("Coordinator"))];
+        let mut workers = HashMap::new();
+        for (number, isolation) in kinds.into_iter().enumerate() {
+            let id = format!("session_cat_{number}_deadbeef");
+            let mut row = session_info(&id, Some(&task));
+            row.parent_session_id = Some(lead.into());
+            row.swarm_status = Some("running".into());
+            row.agent_label = Some(task.clone());
+            row.working_dir = Some(format!("/repo/wt/checkout-{number}"));
+            sessions.push(row);
+            let meta = jcode_sdk::WorkerMeta {
+                isolation,
+                model: Some("gpt-5.6".into()),
+                provider: Some("openai".into()),
+                ..Default::default()
+            };
+            workers.insert(id, meta);
+        }
+        workspace.apply(Update::Sessions { sessions }, cx);
+        workspace.apply(Update::WorkerFacts { workers }, cx);
+    });
+    vcx.run_until_parked();
+    let pill = vcx.debug_bounds("composer-workers").unwrap().center();
+    vcx.simulate_click(pill, gpui::Modifiers::default());
+    vcx.run_until_parked();
+    let sidebar = workspace.read_with(vcx, |workspace, _| {
+        workspace
+            .sidebar_session_layout
+            .iter()
+            .position(|row| row.session_id == lead)
+            .expect("coordinator in the sidebar")
+    });
+    // Row, title, model and icon selector prefixes, the one-line height, and
+    // what may sit between two rows: nothing in the list, the editable spawn
+    // grant (the same for every worker) in the sidebar.
+    let surfaces = [
+        [
+            "swarm-list-worker-".to_owned(),
+            "swarm-list-title-".into(),
+            "swarm-list-model-".into(),
+            "swarm-list-isolation-".into(),
+        ],
+        [
+            format!("sidebar-worker-{sidebar}-"),
+            format!("sidebar-worker-name-{sidebar}-"),
+            format!("sidebar-worker-route-{sidebar}-"),
+            format!("sidebar-worker-isolation-{sidebar}-"),
+        ],
+    ];
+    for width in [1300.0, 900.0, 420.0] {
+        vcx.simulate_window_resize(window, gpui::size(px(width), px(700.0)));
+        // The docked sidebar, then the compact drawer at both narrow widths.
+        workspace.update(vcx, |workspace, cx| {
+            workspace.compact_sidebar_open = width < 1100.0;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        for ([row_at, title_at, model_at, icon_at], (height, between)) in
+            surfaces.iter().zip([(22.0, Some(4.0)), (18.0, None)])
+        {
+            let mut seen = Vec::new();
+            let mut above = None;
+            let mut gaps = Vec::new();
+            for index in 0..kinds.len() {
+                let mut bounds = |selector: String| vcx.debug_bounds(selector.leak());
+                let place = format!("{row_at}{index} at {width}");
+                let row = bounds(format!("{row_at}{index}")).unwrap_or_else(|| panic!("{place}"));
+                assert_eq!(row.size.height, px(height), "{place}");
+                if let Some(above) = above.replace(row.bottom()) {
+                    let gap = row.top() - above;
+                    if let Some(between) = between {
+                        assert!(gap < px(between), "no line above {place}: {gap:?}");
+                    }
+                    gaps.push(gap);
+                }
+                let found = kinds.iter().flatten().find_map(|kind| {
+                    bounds(format!("{icon_at}{index}-{kind}")).map(|icon| (kind.to_string(), icon))
+                });
+                let Some((kind, icon)) = found else {
+                    seen.push(None);
+                    continue;
+                };
+                let title = bounds(format!("{title_at}{index}")).unwrap();
+                assert!(icon.size.width <= px(11.0), "{kind} is an icon, not text");
+                assert!(
+                    icon.left() >= title.right() && icon.bottom() <= row.bottom(),
+                    "{kind} sits after the title on {place}"
+                );
+                if let Some(model) = bounds(format!("{model_at}{index}")) {
+                    assert!(icon.right() <= model.left(), "{kind} precedes the model");
+                }
+                seen.push(Some(kind));
+            }
+            gaps.dedup();
+            assert_eq!(gaps.len(), 1, "{row_at} rows are evenly spaced: {gaps:?}");
+            seen.sort();
+            assert_eq!(
+                seen,
+                [
+                    None,
+                    Some("read-only".into()),
+                    Some("shared".into()),
+                    Some("worktree".into())
+                ],
+                "{row_at} at {width}"
+            );
+        }
+    }
+    workspace.update(vcx, |workspace, cx| {
+        workspace.compact_sidebar_open = false;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let icon = (0..kinds.len())
+        .find_map(|index| vcx.debug_bounds(format!("swarm-list-isolation-{index}-worktree").leak()))
+        .unwrap();
+    vcx.simulate_mouse_move(icon.center(), None, Default::default());
+    vcx.run_until_parked();
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("rows-tooltip-title").is_some());
+    assert!(vcx.debug_bounds("rows-tooltip-row-0").is_some());
+    assert!(
+        vcx.debug_bounds("rows-tooltip-row-1").is_none(),
+        "the icon's own hover: kind and path, not the row's facts"
+    );
+}
+
 #[gpui::test]
 fn identical_sdk_session_snapshots_do_not_invalidate_the_sidebar(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) =

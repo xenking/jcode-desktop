@@ -133,6 +133,8 @@ mod update_notes;
 mod updates;
 #[path = "host/window_caption.rs"]
 mod window_caption;
+#[path = "workspace/sidebar/catalog/swarm/worker_isolation.rs"]
+mod worker_isolation;
 mod workspace;
 #[path = "workspace/controls/workspace_command_parse.rs"]
 mod workspace_command_parse;

@@ -259,6 +259,12 @@ pub(super) fn render_workers<T: 'static>(
                 .effort_level()
                 .and_then(|effort| crate::effort_icon::icon(&effort, 10.0));
             let provider = worker.provider_mark(10.0, theme.TEXT_FAINT);
+            let isolation = crate::worker_isolation::mark(
+                worker,
+                format!("sidebar-worker-isolation-{sidebar_index}-{index}"),
+                10.0,
+                theme.TEXT_FAINT,
+            );
             // Unknown model prices are not free: fall back to the recorded
             // token spend rather than inventing a dollar amount.
             let spend = (width >= 360.0)
@@ -348,6 +354,7 @@ pub(super) fn render_workers<T: 'static>(
                         }),
                     ))
                 })
+                .children(isolation)
                 .children(model.filter(|_| width >= 200.0 || expanded).map(|model| {
                     sidebar_row_metadata::route(
                         "sidebar-worker",
@@ -384,15 +391,6 @@ pub(super) fn render_workers<T: 'static>(
                         .text_ellipsis()
                         .line_clamp(2)
                         .child(task)
-                }))
-                .children(worker.location_text().map(|detail| {
-                    div()
-                        .ml(px(indent + 18.0))
-                        .mr(px(crate::scrollbar::GUTTER + 8.0))
-                        .text_size(px(9.5))
-                        .text_color(theme.TEXT_DIM)
-                        .truncate()
-                        .child(detail)
                 }))
                 .child(grant_pill(
                     super::spawn_grant_editor::GrantTarget {
