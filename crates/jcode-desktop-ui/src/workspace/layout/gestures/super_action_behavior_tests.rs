@@ -220,13 +220,14 @@ fn super_t_inserts_and_focuses_an_inert_terminal(cx: &mut gpui::TestAppContext) 
             assert_eq!(w.active, 1, "terminal is inserted immediately right");
             let panel = &w.slots[1].panel;
             assert_eq!(panel.session_id(cx), "terminal");
-            assert!(panel.terminal().is_some());
+            let profile = panel.profile();
+            assert!(profile.terminal().is_some());
             assert_eq!(
-                panel.snapshot(false, cx).terminal_resource_id,
+                profile.snapshot(false, cx).terminal_resource_id,
                 None,
                 "inert host never creates a PTY"
             );
-            assert!(panel.input_focus_handle(cx).is_focused(window));
+            assert!(panel.surface().input_focus_handle(cx).is_focused(window));
         });
         assert_painted(vcx, "plain-terminal");
         dispatch_keystrokes(vcx, "super-space");
@@ -255,7 +256,7 @@ fn clicking_terminal_in_workspace_keeps_terminal_focused_and_active(cx: &mut gpu
         assert!(
             w.slots[1]
                 .panel
-                .read(cx)
+                .surface()
                 .input_focus_handle(cx)
                 .is_focused(window),
             "left-clicking an active terminal must keep keyboard focus on the terminal"
@@ -280,7 +281,7 @@ fn clicking_terminal_in_workspace_keeps_terminal_focused_and_active(cx: &mut gpu
         assert!(
             w.slots[1]
                 .panel
-                .read(cx)
+                .surface()
                 .input_focus_handle(cx)
                 .is_focused(window),
             "left-clicking an inactive terminal must focus the terminal for typing"
