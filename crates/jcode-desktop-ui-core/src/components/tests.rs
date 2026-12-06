@@ -7,7 +7,10 @@ use gpui::{
     TestAppContext, Window, div, px,
 };
 
-use super::{Button, ContextMenu, ContextMenuEntry, IconButton, Pill, PillVariant, Tooltip};
+use super::{
+    Button, ContextMenu, ContextMenuEntry, IconButton, Pill, PillVariant, ToggleButtonGroup,
+    ToggleSegment, Tooltip,
+};
 
 /// Renders one pill with a click counter and an optional focus handle.
 struct Harness {
@@ -363,4 +366,58 @@ fn context_menu_escape_emits_dismiss(cx: &mut TestAppContext) {
 
     press(&mut vcx, "escape");
     assert!(dismissed.get());
+}
+
+/// Two segments that record which one was chosen.
+struct ToggleHarness {
+    chosen: Rc<Cell<Option<bool>>>,
+    clean: bool,
+}
+
+impl Render for ToggleHarness {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>"#;
+        let segment = |id: &'static str, on: bool| {
+            let chosen = self.chosen.clone();
+            ToggleSegment::new(id, ICON, id)
+                .selected(self.clean == on)
+                .on_click(move |_, _, _| chosen.set(Some(on)))
+        };
+        div().size(px(400.)).child(
+            ToggleButtonGroup::new("modes", "Display")
+                .debug_selector("modes")
+                .h(px(22.))
+                .segment(segment("full", false))
+                .segment(segment("clean", true)),
+        )
+    }
+}
+
+#[gpui::test]
+fn a_toggle_group_lays_out_square_segments_and_reports_the_click(cx: &mut TestAppContext) {
+    let chosen = Rc::new(Cell::new(None));
+    let (_, vcx) = cx.add_window_view(|_, _| ToggleHarness {
+        chosen: chosen.clone(),
+        clean: false,
+    });
+    let mut vcx = vcx.clone();
+    vcx.run_until_parked();
+    let group = vcx.debug_bounds("modes").unwrap();
+    let full = vcx.debug_bounds("full").unwrap();
+    let clean = vcx.debug_bounds("clean").unwrap();
+    assert_eq!(group.size.height, px(22.));
+    let expected = ToggleButtonGroup::new("w", "w")
+        .segment(ToggleSegment::new("a", b"", "a"))
+        .segment(ToggleSegment::new("b", b"", "b"))
+        .width();
+    assert_eq!(group.size.width, expected, "width() matches the layout");
+    assert!(full.right() <= clean.left(), "segments sit side by side");
+    for segment in [full, clean] {
+        assert!(segment.left() > group.left() && segment.right() < group.right());
+        assert!(segment.top() > group.top() && segment.bottom() < group.bottom());
+    }
+    vcx.simulate_click(clean.center(), Default::default());
+    assert_eq!(chosen.get(), Some(true));
+    vcx.simulate_click(full.center(), Default::default());
+    assert_eq!(chosen.get(), Some(false));
 }

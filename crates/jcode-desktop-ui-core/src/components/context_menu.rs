@@ -9,7 +9,7 @@ use std::rc::Rc;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
-    Pixels, SharedString, Window, div, px, svg,
+    Pixels, Rgba, SharedString, Window, div, px, svg,
 };
 
 use super::list::{Divider, KeybindingBadge, ListHeader, ListItem};
@@ -25,6 +25,8 @@ pub struct ContextMenuEntry {
     pub label: SharedString,
     pub detail: Option<SharedString>,
     pub icon: Option<&'static [u8]>,
+    /// Ink for `icon`; the menu's dim chrome ink when unset.
+    pub icon_color: Option<Rgba>,
     pub checked: bool,
     pub disabled: bool,
     pub keybinding: Option<SharedString>,
@@ -41,6 +43,7 @@ impl ContextMenuEntry {
             label: label.into(),
             detail: None,
             icon: None,
+            icon_color: None,
             checked: false,
             disabled: false,
             keybinding: None,
@@ -56,6 +59,12 @@ impl ContextMenuEntry {
 
     pub fn icon(mut self, icon: &'static [u8]) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Draw the icon in its own ink (e.g. a level's heat color).
+    pub fn icon_color(mut self, color: Rgba) -> Self {
+        self.icon_color = Some(color);
         self
     }
 
@@ -322,7 +331,7 @@ impl Render for ContextMenu {
                                 .text_color(if entry.disabled {
                                     theme.TEXT_FAINT
                                 } else {
-                                    theme.TEXT_DIM
+                                    entry.icon_color.unwrap_or(theme.TEXT_DIM)
                                 }),
                         );
                     }

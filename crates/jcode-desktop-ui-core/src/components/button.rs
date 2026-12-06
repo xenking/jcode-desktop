@@ -29,6 +29,8 @@ pub enum ButtonStyle {
     Outlined,
     /// Accent-tinted button for active/primary actions.
     Accent,
+    /// Solid accent fill for the one primary action of a surface (Send).
+    Primary,
     /// Destructive action styling.
     Danger,
 }
@@ -236,6 +238,7 @@ impl RenderOnce for Button {
                 theme.ACCENT,
                 Some(theme.wash(Ink::Accent, 0.35)),
             ),
+            ButtonStyle::Primary => (theme.ACCENT, theme.wash(Ink::Accent, 0.86), theme.BG, None),
             ButtonStyle::Danger => (
                 theme.wash(Ink::Error, 0.14),
                 theme.wash(Ink::Error, 0.22),

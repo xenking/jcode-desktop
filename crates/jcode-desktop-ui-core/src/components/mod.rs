@@ -2,9 +2,10 @@
 //!
 //! Shared visual tokens ([`styles`]), buttons ([`Button`], [`IconButton`],
 //! [`SplitButton`]), floating overlays ([`Popover`], [`anchored_popover`],
-//! [`ContextMenu`]), and list primitives ([`ListItem`], [`ListHeader`],
-//! [`Divider`], [`KeybindingBadge`], [`GradientFade`]) live here once and
-//! derive all colors from [`Theme::global`].
+//! [`ContextMenu`]), list primitives ([`ListItem`], [`ListHeader`],
+//! [`Divider`], [`KeybindingBadge`], [`GradientFade`]), and the segmented
+//! [`ToggleButtonGroup`] live here once and derive all colors from
+//! [`Theme::global`].
 
 mod button;
 mod context_menu;
@@ -13,6 +14,7 @@ mod list;
 mod pill;
 mod popover;
 pub mod styles;
+mod toggle_group;
 mod tooltip;
 
 pub use button::{Button, ButtonStyle, SplitButton};
@@ -21,6 +23,7 @@ pub use icon_button::IconButton;
 pub use list::{Divider, GradientFade, KeybindingBadge, ListHeader, ListItem};
 pub use pill::{Pill, PillSemantics, PillVariant};
 pub use popover::{Popover, anchored_popover};
+pub use toggle_group::{ToggleButtonGroup, ToggleSegment};
 pub use tooltip::Tooltip;
 
 use crate::theme::Theme;
