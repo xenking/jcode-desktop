@@ -11,6 +11,8 @@ fn swarm_status_namespaces_members_and_preserves_daemon_order() {
             updated_at_unix_ms: 1_065,
             members: vec![jcode_sdk::SwarmMemberInfo {
                 spawn_grant: None,
+                isolation: None,
+                working_dir: None,
                 model: None,
                 pending_model: None,
                 provider: None,

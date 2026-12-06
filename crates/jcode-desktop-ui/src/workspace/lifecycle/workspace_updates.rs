@@ -192,7 +192,7 @@ impl Workspace {
                     workers.entry(id.clone()).or_insert_with(|| meta.clone());
                 }
             }
-            self.live_swarm_status.merge_worker_routes(workers);
+            self.live_swarm_status.merge_worker_meta(workers);
             if workers == &self.worker_meta {
                 return false;
             }
@@ -223,7 +223,7 @@ impl Workspace {
                 });
                 self.worker_meta.extend(workers);
                 self.live_swarm_status
-                    .merge_worker_routes(&mut self.worker_meta);
+                    .merge_worker_meta(&mut self.worker_meta);
                 self.sync_swarm_strips(cx);
                 return true;
             }
@@ -723,7 +723,7 @@ impl Workspace {
                         let previous_routes = self.worker_meta.clone();
                         self.live_swarm_status.merge(&mut self.sessions);
                         self.live_swarm_status
-                            .merge_worker_routes(&mut self.worker_meta);
+                            .merge_worker_meta(&mut self.worker_meta);
                         // A worker panel may have retained the model reported on
                         // attach. A newer live route must update that identity too,
                         // not just the sidebar's polled worker record.

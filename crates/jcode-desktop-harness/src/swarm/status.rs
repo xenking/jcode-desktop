@@ -104,9 +104,9 @@ impl LiveSwarmStatus {
         if self.members.is_empty() {
             return;
         }
-        let known: HashMap<_, _> = sessions
+        let known: HashSet<_> = sessions
             .iter()
-            .map(|session| (session.session_id.as_str(), session.working_dir.as_ref()))
+            .map(|session| session.session_id.as_str())
             .collect();
         let published: HashSet<_> = self
             .snapshots
@@ -119,22 +119,20 @@ impl LiveSwarmStatus {
             .filter_map(|(seen, member)| {
                 let id = &member.session_id;
                 let parent = member.parent_session_id.as_deref()?;
-                if known.contains_key(id.as_str()) || !published.contains(id.as_str()) {
+                if known.contains(id.as_str())
+                    || !published.contains(id.as_str())
+                    || !(known.contains(parent) || published.contains(parent))
+                {
                     return None;
                 }
                 let host = crate::harness::remote_host(id)?;
                 if crate::harness::remote_host(parent).as_deref() != Some(host.as_str()) {
                     return None;
                 }
-                let working_dir = known
-                    .get(parent)
-                    .copied()
-                    .or_else(|| published.contains(parent).then_some(None))?
-                    .cloned();
                 Some(SessionInfo {
                     session_id: id.clone(),
                     status: "active".into(),
-                    working_dir,
+                    working_dir: member.working_dir.clone(),
                     updated_at_ms: i64::try_from(*seen).ok(),
                     user_connected: false,
                     title: None,
@@ -157,12 +155,25 @@ impl LiveSwarmStatus {
         sessions.extend(missing);
     }
 
-    pub fn merge_worker_routes(&self, workers: &mut HashMap<String, WorkerMeta>) {
+    pub fn merge_worker_meta(&self, workers: &mut HashMap<String, WorkerMeta>) {
         for (id, (_, member)) in &self.members {
-            if member.parent_session_id.is_none() || member.model.is_none() {
+            if member.parent_session_id.is_none()
+                || (member.model.is_none()
+                    && member.isolation.is_none()
+                    && member.working_dir.is_none())
+            {
                 continue;
             }
             let meta = workers.entry(id.clone()).or_default();
+            if let Some(isolation) = member.isolation {
+                meta.isolation = Some(isolation);
+            }
+            if member.working_dir.is_some() {
+                meta.working_dir.clone_from(&member.working_dir);
+            }
+            if member.model.is_none() {
+                continue;
+            }
             // A live roster entry that names no effort is silent, not a clear,
             // for the model the record already runs: the roster can read a
             // provider handle that is not the session's own. A different model
@@ -187,6 +198,8 @@ mod tests {
         SwarmMemberInfo {
             session_id: "worker".into(),
             spawn_grant: None,
+            isolation: None,
+            working_dir: None,
             status: status.into(),
             parent_session_id: Some("lead".into()),
             agent_label: Some("task".into()),
@@ -195,6 +208,34 @@ mod tests {
             provider: None,
             effort: None,
         }
+    }
+
+    #[test]
+    fn isolation_and_worktree_path_are_visible_without_a_live_model_route() {
+        let mut live = LiveSwarmStatus::default();
+        let worker = SwarmMemberInfo {
+            isolation: Some(jcode_session_types::WorkerIsolation::Worktree),
+            working_dir: Some("/worktrees/api".into()),
+            ..member("running")
+        };
+        assert!(live.apply("lead", 10, &[worker]));
+        let mut facts = HashMap::new();
+        live.merge_worker_meta(&mut facts);
+        assert_eq!(
+            facts["worker"].isolation,
+            Some(jcode_session_types::WorkerIsolation::Worktree)
+        );
+        assert_eq!(
+            facts["worker"].working_dir.as_deref(),
+            Some("/worktrees/api")
+        );
+        assert_eq!(facts["worker"].model, None);
+
+        let mut legacy = LiveSwarmStatus::default();
+        assert!(legacy.apply("lead", 10, &[member("running")]));
+        let mut legacy_facts = HashMap::new();
+        legacy.merge_worker_meta(&mut legacy_facts);
+        assert!(!legacy_facts.contains_key("worker"));
     }
 
     fn catalog() -> Vec<SessionInfo> {
@@ -211,11 +252,13 @@ mod tests {
         let parent = remote_id("lead");
         let mut lead = catalog().remove(0);
         lead.session_id = parent.clone();
-        let members = ["worker-a", "worker-b"].map(|id| SwarmMemberInfo {
+        lead.working_dir = Some("/coordinator-only".into());
+        let mut members = ["worker-a", "worker-b"].map(|id| SwarmMemberInfo {
             session_id: remote_id(id),
             parent_session_id: Some(parent.clone()),
             ..member("running")
         });
+        members[0].working_dir = Some("/worktrees/worker-a".into());
         let mut live = LiveSwarmStatus::default();
         assert!(live.apply(&parent, 100, &members));
         let mut listed = vec![lead.clone()];
@@ -225,6 +268,7 @@ mod tests {
             assert_eq!(row.session_id, worker.session_id);
             assert_eq!(row.parent_session_id.as_deref(), Some(parent.as_str()));
             assert_eq!(row.swarm_status.as_deref(), Some("running"));
+            assert_eq!(row.working_dir, worker.working_dir);
         }
         assert!(live.apply(&parent, 200, &members[..1]));
         let mut listed = vec![lead];
@@ -327,7 +371,7 @@ mod tests {
                 ..Default::default()
             },
         )]);
-        live.merge_worker_routes(&mut facts);
+        live.merge_worker_meta(&mut facts);
         let worker = &facts["worker"];
         assert_eq!(worker.model.as_deref(), Some("new-model"));
         assert_eq!(worker.provider.as_deref(), Some("new-provider"));
@@ -356,7 +400,7 @@ mod tests {
                 ..Default::default()
             },
         )]);
-        live.merge_worker_routes(&mut facts);
+        live.merge_worker_meta(&mut facts);
         assert_eq!(facts["worker"].effort.as_deref(), Some("high"));
     }
 }

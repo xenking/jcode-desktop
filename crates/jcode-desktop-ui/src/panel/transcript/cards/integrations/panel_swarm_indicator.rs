@@ -504,12 +504,13 @@ impl Panel {
                         .truncate()
                         .child(worker.status_text()),
                 );
-                if let Some(grant) = worker.grant_text() {
+                let details = [worker.location_text(), worker.grant_text()];
+                if details.iter().any(Option::is_some) {
                     div()
                         .flex_none()
                         .min_w_0()
                         .child(row)
-                        .child(
+                        .children(details.into_iter().flatten().map(|detail| {
                             div()
                                 .ml(px(24.0 + indent))
                                 .mr_2()
@@ -517,8 +518,8 @@ impl Panel {
                                 .truncate()
                                 .text_size(px(10.0))
                                 .text_color(theme.composer_secondary())
-                                .child(grant),
-                        )
+                                .child(detail)
+                        }))
                         .into_any_element()
                 } else {
                     row.into_any_element()
