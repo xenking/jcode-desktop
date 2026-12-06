@@ -9,8 +9,8 @@ mod trailing;
 pub(crate) use trailing::TrailingLabel;
 
 use gpui::{
-    FontWeight, HighlightStyle, InteractiveText, SharedString, StrikethroughStyle, StyledText,
-    UnderlineStyle, div, prelude::*, px, relative,
+    FontWeight, HighlightStyle, InteractiveText, SharedString, StrikethroughStyle, UnderlineStyle,
+    div, prelude::*, px, relative,
 };
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -797,19 +797,9 @@ fn styled_inline_layout(
             .cloned()
             .map(|range| (shift(range), Theme::global().mono_family())),
     );
-    let tail = trailing.map(|label| {
-        (
-            trailing::InlineShape {
-                text: display.clone(),
-                highlights: highlights.clone().collect(),
-                fonts: fonts.clone().collect(),
-            },
-            label,
-        )
-    });
-    let text = StyledText::new(display)
-        .with_highlights(highlights)
-        .with_font_family_overrides(fonts);
+    let inline_shape = trailing::InlineShape::new(display, highlights.collect(), fonts.collect());
+    let tail = trailing.map(|label| (inline_shape.clone(), label));
+    let text = inline_shape.into_styled_text();
     let layout = text.layout().clone();
     let (links, unavailable) = projected.map_or_else(
         || {

@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use gpui::{
     App, AvailableSpace, Bounds, Element, ElementId, GlobalElementId, HighlightStyle,
-    InspectorElementId, IntoElement, LayoutId, Pixels, SharedString, Style, TextAlign, TextRun,
-    TextStyle, Window, div, prelude::*, px, size,
+    InspectorElementId, IntoElement, LayoutId, Pixels, SharedString, Style, StyledText, TextAlign,
+    TextRun, TextStyle, Window, div, prelude::*, px, size,
 };
 
 pub(crate) struct TrailingLabel {
@@ -27,13 +27,33 @@ impl TrailingLabel {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct InlineShape {
-    pub(super) text: SharedString,
-    pub(super) highlights: Vec<(Range<usize>, HighlightStyle)>,
-    pub(super) fonts: Vec<(Range<usize>, SharedString)>,
+    text: SharedString,
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    fonts: Vec<(Range<usize>, SharedString)>,
 }
 
 impl InlineShape {
+    pub(super) fn new(
+        text: SharedString,
+        highlights: Vec<(Range<usize>, HighlightStyle)>,
+        fonts: Vec<(Range<usize>, SharedString)>,
+    ) -> Self {
+        let highlights = split_highlights_at_font_boundaries(highlights, &fonts);
+        Self {
+            text,
+            highlights,
+            fonts,
+        }
+    }
+
+    pub(super) fn into_styled_text(self) -> StyledText {
+        StyledText::new(self.text)
+            .with_highlights(self.highlights)
+            .with_font_family_overrides(self.fonts)
+    }
+
     fn runs(&self, style: &TextStyle) -> Vec<TextRun> {
         let mut runs = Vec::new();
         let mut end = 0;
@@ -82,6 +102,80 @@ impl InlineShape {
                     .child(label.element),
             )
             .into_any_element()
+    }
+}
+
+// StyledText only applies a family override to whole runs. Highlight
+// coalescing can cross a font boundary, as with adjacent inline code and math.
+fn split_highlights_at_font_boundaries(
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    fonts: &[(Range<usize>, SharedString)],
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    if fonts.is_empty() {
+        return highlights;
+    }
+    let mut bounds: Vec<_> = highlights
+        .iter()
+        .map(|(range, _)| range)
+        .chain(fonts.iter().map(|(range, _)| range))
+        .flat_map(|range| [range.start, range.end])
+        .collect();
+    bounds.sort_unstable();
+    bounds.dedup();
+    let mut styles = highlights.into_iter().peekable();
+    let mut fonts = fonts.iter().peekable();
+    bounds
+        .windows(2)
+        .filter_map(|bounds| {
+            let (start, end) = (bounds[0], bounds[1]);
+            while styles.peek().is_some_and(|(range, _)| range.end <= start) {
+                styles.next();
+            }
+            while fonts.peek().is_some_and(|(range, _)| range.end <= start) {
+                fonts.next();
+            }
+            let style = styles
+                .peek()
+                .filter(|(range, _)| range.start <= start)
+                .map(|(_, style)| *style);
+            if style.is_some() || fonts.peek().is_some_and(|(range, _)| range.start <= start) {
+                Some((start..end, style.unwrap_or_default()))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adjacent_inline_code_and_math_keep_the_font_boundary_for_shaping() {
+        let inline = super::super::inline_spans("`iiiiiiii`$x$");
+        assert_eq!(inline.plain, "iiiiiiiix");
+        let highlights = super::super::flatten_highlights(&inline.highlights);
+        assert_eq!(highlights.len(), 1, "adjacent code and math share a color");
+        let shape = InlineShape::new(
+            inline.plain.into(),
+            highlights,
+            inline
+                .code_ranges
+                .into_iter()
+                .map(|range| (range, "Code font".into()))
+                .collect(),
+        );
+        let style = TextStyle {
+            font_family: "Prose font".into(),
+            ..Default::default()
+        };
+        let runs = shape.runs(&style);
+        let families: Vec<_> = runs
+            .iter()
+            .map(|run| (run.len, run.font.family.as_ref()))
+            .collect();
+        assert_eq!(families, [(8, "Code font"), (1, "Prose font")]);
     }
 }
 
