@@ -640,6 +640,7 @@ impl Panel {
             expanded_pinned_prompt: None,
             expanded_paste: None,
             user_message_rail: user_message_rail::RailState::default(),
+            rail_bookmarks: Default::default(),
             swarm_scrolls: Default::default(),
             publish_tracker: false,
             transcript_selection,

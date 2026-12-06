@@ -563,6 +563,8 @@ pub struct Panel {
     expanded_pinned_prompt: Option<usize>,
     expanded_paste: Option<(usize, usize)>,
     user_message_rail: user_message_rail::RailState,
+    /// User turns bookmarked on the message rail, by prompt item index.
+    rail_bookmarks: crate::message_rail::TurnBookmarks,
     swarm_scrolls: std::cell::RefCell<std::collections::HashMap<String, ScrollHandle>>,
     /// Tracks a Desktop publish pipeline. Hot reloads recover it from the title.
     publish_tracker: bool,
@@ -1545,6 +1547,7 @@ impl Panel {
         self.offscreen_prompt = self.offscreen_prompt.map(shift);
         self.expanded_pinned_prompt = self.expanded_pinned_prompt.map(shift);
         self.image_pane_selected = self.image_pane_selected.map(shift);
+        self.rail_bookmarks.insert_items(insertion, 1);
         for index in self.applet_positions.values_mut() {
             *index = shift(*index);
         }

@@ -373,6 +373,7 @@ impl Panel {
             .collect();
         self.offscreen_prompt = self.offscreen_prompt.map(|i| i + prefix_len);
         self.expanded_pinned_prompt = self.expanded_pinned_prompt.map(|i| i + prefix_len);
+        self.rail_bookmarks.insert_items(0, prefix_len);
         if let Some(index) = &mut self.image_pane_selected {
             *index += prefix_len;
         }
@@ -835,6 +836,68 @@ mod tests {
         assert!(
             matches!(commands.try_recv(), Ok(Command::GetHistoryPage { before, .. }) if before.as_deref() == Some("cursor2"))
         );
+    }
+
+    #[gpui::test]
+    fn rail_bookmark_stays_on_its_prompt_when_older_history_is_prepended(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (bridge, _commands) = crate::harness::spawn_recording();
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new("paging".into(), None, None, bridge, cx));
+        let prompt_at = |panel: &Panel, text: &str| {
+            panel
+                .items
+                .iter()
+                .position(|item| matches!(item, Item::User(prompt) if prompt == text))
+                .unwrap_or_else(|| panic!("prompt {text}"))
+        };
+        panel.update(vcx, |panel, cx| {
+            panel.load_bounded_history(
+                crate::harness::BoundedHistoryPage {
+                    messages: rows(&[
+                        ("user", "recent one"),
+                        ("assistant", "answer one"),
+                        ("user", "recent two"),
+                        ("assistant", "answer two"),
+                    ]),
+                    images: vec![],
+                    before: Some("cursor1".into()),
+                    prompt_offset: Some(2),
+                },
+                cx,
+            );
+            let bookmarked = prompt_at(panel, "recent two");
+            assert!(panel.rail_bookmarks.toggle(bookmarked));
+            panel.load_bounded_history_page(
+                Ok(crate::harness::BoundedHistoryPage {
+                    messages: rows(&[
+                        ("user", "old one"),
+                        ("assistant", "old answer"),
+                        ("user", "old two"),
+                    ]),
+                    images: vec![],
+                    before: None,
+                    prompt_offset: Some(0),
+                }),
+                cx,
+            );
+            assert_eq!(prompt_at(panel, "old one"), 0);
+            let moved = prompt_at(panel, "recent two");
+            assert_ne!(moved, bookmarked, "older history was prepended");
+            assert!(panel.rail_bookmarks.contains(moved));
+            // The index the bookmark used to have now holds an older prompt,
+            // which must not inherit it.
+            assert!(!panel.rail_bookmarks.contains(bookmarked));
+            let rows = panel.transcript_render_rows();
+            let bookmarked_prompts: Vec<_> =
+                crate::panel::user_message_rail::turn_anchors(&rows, &panel.items)
+                    .into_iter()
+                    .filter(|turn| panel.rail_bookmarks.contains(turn.item()))
+                    .map(|turn| turn.item())
+                    .collect();
+            assert_eq!(bookmarked_prompts, vec![moved]);
+        });
     }
 
     #[gpui::test]
