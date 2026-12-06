@@ -244,13 +244,17 @@ mod tests {
     #[test]
     fn detached_child_leads_its_own_session() {
         let mut command = Command::new("sh");
-        command.args(["-c", "ps -o sid= -p $$; echo $$"]);
+        command
+            .args(["-c", "read line || true"])
+            .stdin(std::process::Stdio::piped());
         detach_on_spawn(&mut command);
         nice_on_spawn(&mut command, 5);
-        let out = command.output().unwrap();
-        let text = String::from_utf8(out.stdout).unwrap();
-        let mut lines = text.split_whitespace();
-        let (sid, pid) = (lines.next().unwrap(), lines.next().unwrap());
+        let mut child = command.spawn().unwrap();
+        let pid = child.id() as libc::pid_t;
+        // SAFETY: getsid takes an integer pid and touches no caller memory.
+        let sid = unsafe { libc::getsid(pid) };
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
         assert_eq!(sid, pid);
     }
 
