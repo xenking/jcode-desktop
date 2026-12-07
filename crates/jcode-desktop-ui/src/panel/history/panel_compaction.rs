@@ -172,6 +172,16 @@ impl WakeRow {
         })
     }
 
+    pub(super) fn label(&self) -> &str {
+        let label = self.divider.label();
+        if self.kinds == jcode_session_types::WakeKind::DecisionAnswered.into() {
+            // The wake's first line identifies the request to the model, not the owner.
+            // Keep it in the payload for replay and expansion, not in the divider label.
+            return label.split_once(" · ").map_or(label, |(title, _)| title);
+        }
+        label
+    }
+
     /// Without a stored time, identical text need not be the same wake.
     pub(super) fn same_event(&self, other: &Self) -> bool {
         self.at_ms.is_some()

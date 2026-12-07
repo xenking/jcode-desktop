@@ -13,6 +13,23 @@ trigger: reactive\n\
 messages summarized: 84\n\
 The user asked for a compaction divider.";
 
+#[test]
+fn answered_decisions_hide_request_ids_without_merging_their_wakes() {
+    use jcode_session_types::{WakeKind, WakeKinds};
+
+    let role = WakeKinds::from(WakeKind::DecisionAnswered).display_role();
+    let first = "[Open decision card ask_one answered]\nWhich route? -> North";
+    let second = "[Open decision card ask_two answered]\nWhich route? -> North";
+    let a = super::WakeRow::new(&role, first, Some(1)).unwrap();
+    let b = super::WakeRow::new(&role, second, Some(1)).unwrap();
+    assert_eq!(a.label(), "◇ decision answered");
+    assert_eq!(a.label(), b.label());
+    assert_eq!(a.divider.detail(), Some(first));
+    assert_eq!(b.divider.detail(), Some(second));
+    assert!(a.same_event(&super::WakeRow::new(&role, first, Some(1)).unwrap()));
+    assert!(!a.same_event(&b));
+}
+
 #[gpui::test]
 fn wake_rows_replay_from_typed_roles_and_expand_the_actual_input(cx: &mut gpui::TestAppContext) {
     use jcode_session_types::{WakeKind, WakeKinds};

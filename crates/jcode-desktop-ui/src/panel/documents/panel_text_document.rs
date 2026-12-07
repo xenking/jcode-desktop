@@ -287,6 +287,7 @@ fn fingerprint(
             row.state.hash(&mut state);
         }
         Item::Wake(row) => {
+            row.label().hash(&mut state);
             row.divider.content.hash(&mut state);
             row.divider.state.hash(&mut state);
         }
@@ -640,10 +641,7 @@ fn segments_with_regions(
             );
         }
         Item::Wake(row) => {
-            push(
-                format!("{index}-wake-label"),
-                row.divider.label().to_owned(),
-            );
+            push(format!("{index}-wake-label"), row.label().to_owned());
             if row.divider.state.is_expanded(false)
                 && let Some(detail) = row.divider.detail()
             {

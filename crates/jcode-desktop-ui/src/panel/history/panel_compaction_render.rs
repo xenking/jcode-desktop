@@ -38,6 +38,7 @@ impl Divider {
 
 struct DividerLine<'a> {
     kind: Divider,
+    label: &'a str,
     time: Option<&'a str>,
 }
 
@@ -55,6 +56,7 @@ impl super::Panel {
             row,
             DividerLine {
                 kind: Divider::Compaction,
+                label: row.label(),
                 time: None,
             },
             false,
@@ -75,6 +77,7 @@ impl super::Panel {
             &row.divider,
             DividerLine {
                 kind: Divider::Wake,
+                label: row.label(),
                 time: row.time.as_deref(),
             },
             false,
@@ -112,7 +115,7 @@ impl super::Panel {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let DividerLine { kind, time } = line;
+        let DividerLine { kind, label, time } = line;
         let theme = Theme::global();
         let running = row.state.is_running();
         let expanded = row.state.is_expanded(screenshot_mode);
@@ -123,7 +126,7 @@ impl super::Panel {
         let rule = div().flex_1().h(px(1.)).bg(theme.PANEL_BORDER);
 
         let selector = kind.selector();
-        let label = row.label().to_string();
+        let label = label.to_owned();
         let mut line = div()
             .relative()
             .children(crate::fixture_control_targets::marker(
