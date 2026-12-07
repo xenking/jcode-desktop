@@ -63,10 +63,7 @@ impl Panel {
     /// effort at all. The runtime always wins once it says anything.
     pub(super) fn composer_identity(&self) -> (String, Option<String>) {
         let record = self.worker_record.as_ref();
-        let model = self
-            .model
-            .as_deref()
-            .or_else(|| record.and_then(|record| record.model.as_deref()));
+        let model = self.composer_model();
         let effort = self
             .reasoning_effort
             .as_deref()
@@ -84,6 +81,15 @@ impl Panel {
             title.push_str(label);
         }
         (title, effort)
+    }
+
+    /// The model the composer names: the runtime's, else the session record's.
+    fn composer_model(&self) -> Option<&str> {
+        self.model.as_deref().or_else(|| {
+            self.worker_record
+                .as_ref()
+                .and_then(|record| record.model.as_deref())
+        })
     }
 
     /// The one-line notice for a remote session whose connection dropped.
@@ -530,67 +536,120 @@ impl Panel {
                 .picker_search
                 .as_ref()
                 .is_some_and(|(kind, _)| *kind == PickerKind::Model);
-        // The serving account's icon leads the model when the provider has
-        // several accounts; the name truncates, the icon never wraps.
+        // The trigger reads `route / model`: the service the session runs
+        // through, led by the serving account's icon when the provider has
+        // several accounts, then the model. The model's own mark shows only
+        // when its family differs from the route's, so a Claude on a Claude
+        // login is not marked twice. The name truncates, the icons never wrap.
+        let provider = self.provider.as_deref().filter(|p| !p.trim().is_empty());
+        let model = self.composer_model();
+        let route_logo = provider.map(|provider| {
+            div()
+                .debug_selector(|| "panel-model-route-logo".into())
+                .flex_none()
+                .child(crate::provider_mark::render(
+                    Some(provider),
+                    None,
+                    BAR_ICON - 2.,
+                    theme.composer_secondary(),
+                ))
+        });
+        let model_mark = model
+            .filter(|_| {
+                crate::provider_mark::logo_id(provider, model)
+                    != crate::provider_mark::logo_id(provider, None)
+            })
+            .map(|model| {
+                div()
+                    .debug_selector(|| "panel-model-mark".into())
+                    .flex_none()
+                    .child(crate::provider_mark::render(
+                        provider,
+                        Some(model),
+                        BAR_ICON - 2.,
+                        theme.composer_secondary(),
+                    ))
+            });
+        let route = (account_icon.is_some() || route_logo.is_some()).then(|| {
+            // The serving account's icon makes the route the routing entry
+            // point: it opens the routing panel and carries any pending
+            // alert, but only on a runtime that reports routing at all, and
+            // only for a session this machine serves. A single account keeps
+            // the separate routing chip, so its route stays a plain mark.
+            let routing = account_icon.is_some()
+                && self.owns_local_routing()
+                && (self.routing_view.is_some() || self.routing_chip.is_some());
+            let alert = self
+                .routing_chip
+                .as_ref()
+                .is_some_and(crate::routing::RoutingChip::is_alert);
+            let target = div()
+                .id("panel-model-route")
+                .debug_selector(|| "panel-model-route".into())
+                .relative()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(3.));
+            // Closing the panel focuses its trigger handle, as the chip and
+            // the swarm pill do, so the route has to track that handle while
+            // it is the entry point. Otherwise Escape would focus nothing.
+            let target = if routing {
+                crate::keyboard::popover_trigger(target, &self.routing_trigger_focus)
+            } else {
+                target
+            };
+            target
+                .when(routing, |el| el.cursor_pointer())
+                .when(routing, |el| {
+                    el.children(crate::fixture_control_targets::marker(
+                        || "panel-model-account-icon".into(),
+                        {
+                            let session = self.session_id.clone();
+                            move || Some(session.clone())
+                        },
+                    ))
+                })
+                .children(account_icon.map(|icon| {
+                    div()
+                        .debug_selector(|| "panel-model-account-icon".into())
+                        .flex_none()
+                        .child(icon)
+                }))
+                .children(route_logo)
+                .children((routing && alert).then(|| {
+                    div()
+                        .debug_selector(|| "panel-model-account-badge".into())
+                        .absolute()
+                        .top(px(-6.))
+                        .right(px(-5.))
+                        .text_size(px(9.))
+                        .text_color(theme.WARN)
+                        .child("⚠")
+                }))
+                .when(routing, |el| {
+                    el.on_click(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.toggle_routing_panel(window, cx);
+                    }))
+                })
+        });
+        let slash = route.is_some().then(|| {
+            div()
+                .debug_selector(|| "panel-model-route-slash".into())
+                .flex_none()
+                .text_color(theme.TEXT_FAINT)
+                .child("/")
+        });
         let name = div()
             .flex()
             .items_center()
             .gap_1()
             .min_w_0()
             .whitespace_nowrap()
-            .children(account_icon.map(|icon| {
-                // The serving account's icon is the routing entry point: it
-                // opens the routing panel and carries any pending alert, but
-                // only on a runtime that reports routing at all, and only for
-                // a session this machine serves.
-                let routing = self.owns_local_routing()
-                    && (self.routing_view.is_some() || self.routing_chip.is_some());
-                let alert = self
-                    .routing_chip
-                    .as_ref()
-                    .is_some_and(crate::routing::RoutingChip::is_alert);
-                let target = div()
-                    .id("panel-model-account-icon")
-                    .debug_selector(|| "panel-model-account-icon".into())
-                    .relative()
-                    .flex_none();
-                // Closing the panel focuses its trigger handle, as the chip and
-                // the swarm pill do, so the icon has to track that handle while
-                // it is the entry point. Otherwise Escape would focus nothing.
-                let target = if routing {
-                    crate::keyboard::popover_trigger(target, &self.routing_trigger_focus)
-                } else {
-                    target
-                };
-                target
-                    .when(routing, |el| el.cursor_pointer())
-                    .when(routing, |el| {
-                        el.children(crate::fixture_control_targets::marker(
-                            || "panel-model-account-icon".into(),
-                            {
-                                let session = self.session_id.clone();
-                                move || Some(session.clone())
-                            },
-                        ))
-                    })
-                    .child(icon)
-                    .children((routing && alert).then(|| {
-                        div()
-                            .debug_selector(|| "panel-model-account-badge".into())
-                            .absolute()
-                            .top(px(-6.))
-                            .right(px(-5.))
-                            .text_size(px(9.))
-                            .text_color(theme.WARN)
-                            .child("⚠")
-                    }))
-                    .when(routing, |el| {
-                        el.on_click(cx.listener(|this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.toggle_routing_panel(window, cx);
-                        }))
-                    })
-            }))
+            .children(route)
+            .children(slash)
+            .children(model_mark)
             .child(
                 div()
                     .debug_selector(|| "panel-model-name".into())
@@ -1696,6 +1755,91 @@ mod tests {
                     "several accounts show the serving account's icon"
                 ),
             }
+        }
+    }
+
+    /// The trigger reads `route / model`, as the user's reference does: the
+    /// serving account's icon and the route's mark form one group, then a
+    /// slash, then the model. The model's mark shows only when its family
+    /// differs from the route's.
+    #[gpui::test]
+    fn the_model_trigger_reads_route_slash_model(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
+        let left_to_right = |vcx: &mut gpui::VisualTestContext, selectors: &[&'static str]| {
+            let pill = vcx.debug_bounds("panel-model").expect("model pill");
+            let bounds: Vec<_> = selectors
+                .iter()
+                .map(|selector| vcx.debug_bounds(selector).expect(selector))
+                .collect();
+            for (selector, part) in selectors.iter().zip(&bounds) {
+                assert!(
+                    pill.contains(&part.center()),
+                    "{selector} sits inside the one trigger: {part:?} in {pill:?}"
+                );
+            }
+            for pair in bounds.windows(2) {
+                assert!(pair[0].right() <= pair[1].left(), "{selectors:?}: {bounds:?}");
+            }
+        };
+
+        // Another family through a router: both marks, route first.
+        panel.update(vcx, |panel, cx| {
+            panel.provider = Some("OpenRouter".into());
+            panel.model = Some("openai/gpt-6.2-sol".into());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        left_to_right(
+            vcx,
+            &[
+                "panel-model-route-logo",
+                "panel-model-route-slash",
+                "panel-model-mark",
+                "panel-model-name",
+            ],
+        );
+        assert!(vcx.debug_bounds("panel-model-account-icon").is_none());
+
+        // The route's own family: one mark, no repeat after the slash.
+        panel.update(vcx, |panel, cx| {
+            panel.provider = Some("Claude".into());
+            panel.model = Some("claude-opus-4-8".into());
+            panel.account_label = Some("claude-otter".into());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        left_to_right(
+            vcx,
+            &["panel-model-route-logo", "panel-model-route-slash", "panel-model-name"],
+        );
+        assert!(vcx.debug_bounds("panel-model-mark").is_none());
+
+        // Several accounts: the account's icon joins the route's group.
+        panel.update(vcx, |panel, cx| {
+            panel.input.update(cx, |input, cx| {
+                input.set_model_routes(
+                    Vec::new(),
+                    &claude_routes(&["claude-otter", "claude-fox"], true),
+                    Some("claude-opus-4-8".into()),
+                    cx,
+                )
+            });
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        left_to_right(
+            vcx,
+            &[
+                "panel-model-account-icon",
+                "panel-model-route-logo",
+                "panel-model-route-slash",
+                "panel-model-name",
+            ],
+        );
+        let route = vcx.debug_bounds("panel-model-route").expect("route group");
+        for part in ["panel-model-account-icon", "panel-model-route-logo"] {
+            let part = vcx.debug_bounds(part).unwrap();
+            assert!(route.contains(&part.center()), "{part:?} in {route:?}");
         }
     }
 
