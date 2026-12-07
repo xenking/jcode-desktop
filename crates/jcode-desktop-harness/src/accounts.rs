@@ -538,7 +538,8 @@ impl Account {
     /// spend is never counted twice.
     pub fn login_entries(&self) -> Option<Vec<LoginEntry<'_>>> {
         let reports = &self.usage_reports;
-        let named = |report: &UsageReport| report.identity.is_some() || report.key_label().is_some();
+        let named =
+            |report: &UsageReport| report.identity.is_some() || report.key_label().is_some();
         if reports.len() < 2 && !reports.iter().any(named) {
             return None;
         }
@@ -1206,8 +1207,14 @@ pub fn offline_opencode_go_reports() -> Vec<UsageReport> {
             banked_reset: None,
             extra_info: Vec::new(),
         },
-        key("xenking", [(0., "4h 59m"), (0., "6d 16h"), (100., "7d 22h")]),
-        key("oliviadilan", [(30., "1h 49m"), (12., "6d 16h"), (66., "22d 7h")]),
+        key(
+            "xenking",
+            [(0., "4h 59m"), (0., "6d 16h"), (100., "7d 22h")],
+        ),
+        key(
+            "oliviadilan",
+            [(30., "1h 49m"), (12., "6d 16h"), (66., "22d 7h")],
+        ),
     ]
 }
 
@@ -2784,9 +2791,18 @@ mod tests {
             merge_usage(&mut accounts, usage);
             accounts.remove(0)
         };
-        assert!(jcode(r#"{"providers":[{"provider_name":"Jcode Subscription","models":false}]}"#).account_only());
-        assert!(!jcode(r#"{"providers":[{"provider_name":"Jcode Subscription","models":true}]}"#).account_only());
+        assert!(
+            jcode(r#"{"providers":[{"provider_name":"Jcode Subscription","models":false}]}"#)
+                .account_only()
+        );
+        assert!(
+            !jcode(r#"{"providers":[{"provider_name":"Jcode Subscription","models":true}]}"#)
+                .account_only()
+        );
         let other = opencode_go_account(r#"{"providers":[]}"#);
-        assert!(!other.account_only(), "only the Jcode backend is account-only");
+        assert!(
+            !other.account_only(),
+            "only the Jcode backend is account-only"
+        );
     }
 }

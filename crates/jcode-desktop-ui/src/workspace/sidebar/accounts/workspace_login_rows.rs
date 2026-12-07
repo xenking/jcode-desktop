@@ -484,8 +484,14 @@ mod tests {
             );
         }
         // Only the key the runtime serves from is marked.
-        assert!(vcx.debug_bounds("account-opencode-go-login-0-in-use").is_some());
-        assert!(vcx.debug_bounds("account-opencode-go-login-1-in-use").is_none());
+        assert!(
+            vcx.debug_bounds("account-opencode-go-login-0-in-use")
+                .is_some()
+        );
+        assert!(
+            vcx.debug_bounds("account-opencode-go-login-1-in-use")
+                .is_none()
+        );
         // The routing section does not list the same two keys again.
         assert!(vcx.debug_bounds("routing-key-0").is_none());
         let names = [0, 1].map(|login| {
