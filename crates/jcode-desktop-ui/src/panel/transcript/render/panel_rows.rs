@@ -7,6 +7,23 @@ fn is_timed_text(item: &Item, display: &crate::config::DisplayConfig) -> bool {
             && display.thinking_display == crate::config::ThinkingDisplay::Full
 }
 
+/// One-line label for a run of skipped-tool notices.
+pub(super) fn interruption_notice_label(notices: u32, skipped_tools: u32) -> String {
+    if skipped_tools == 0 {
+        return "Interrupted".into();
+    }
+    let runs = if skipped_tools == 1 {
+        "tool run"
+    } else {
+        "tool runs"
+    };
+    if notices <= 1 {
+        format!("Interrupted; {skipped_tools} {runs} skipped")
+    } else {
+        format!("Interrupted {notices} times; {skipped_tools} {runs} skipped")
+    }
+}
+
 impl Panel {
     /// Refresh transcript applet placement from the shared runtime. Cards
     /// anchored to a tool call render in that call's row. Everything else
@@ -656,6 +673,28 @@ impl Panel {
                 .unwrap_or_else(|| div().into_any_element())
             }
             Item::Stopped(notice) => self.render_stop_notice(index, notice, window, cx),
+            Item::InterruptionNotice {
+                notices,
+                skipped_tools,
+            } => {
+                let text = interruption_notice_label(*notices, *skipped_tools);
+                div()
+                    .debug_selector(move || format!("interruption-notice-{notices}"))
+                    .min_w_0()
+                    .px_2()
+                    .py_1()
+                    .truncate()
+                    .text_size(px(11.))
+                    .text_color(Theme::global().TEXT_DIM)
+                    .child(text_selection::plain(
+                        self.transcript_selection.clone(),
+                        format!("{index}-interruption-notice"),
+                        text,
+                        window,
+                        cx,
+                    ))
+                    .into_any_element()
+            }
             Item::SwarmWorkerNotice(text) => div()
                 .debug_selector(|| "swarm-worker-notice".into())
                 .min_w_0()

@@ -1189,12 +1189,16 @@ mod tests {
         let items = vec![
             Item::User("First prompt".into()),
             Item::Assistant("First reply".into()),
+            Item::InterruptionNotice {
+                notices: 1,
+                skipped_tools: 2,
+            },
             Item::User("**Background task** `build` finished".into()),
             Item::User("Second prompt".into()),
         ];
         let rows = settled_rows(&items);
         let turns = turn_anchors(&rows, &items);
-        assert_eq!(turns, vec![RailTurn::new(0, 0), RailTurn::new(3, 3)]);
+        assert_eq!(turns, vec![RailTurn::new(0, 0), RailTurn::new(4, 4)]);
     }
 
     #[test]

@@ -283,6 +283,15 @@ pub enum Item {
     Error(ErrorRow),
     Stopped(turn::StopNotice),
     SwarmWorkerNotice(String),
+    /// Tools skipped because the owner interrupted a turn. The daemon records
+    /// it as model-facing user text with a system display role; consecutive
+    /// notices collapse into one quiet row.
+    InterruptionNotice {
+        /// How many interruption notices this row stands for.
+        notices: u32,
+        /// Total tool calls the notices reported as skipped.
+        skipped_tools: u32,
+    },
     ProviderGuardrailRetry {
         turn_id: String,
         text: String,

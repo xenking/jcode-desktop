@@ -1,3 +1,4 @@
+use super::chrome::pretty_model_label;
 use super::*;
 
 pub(super) fn conversation_item(item: &Item) -> bool {
@@ -24,7 +25,9 @@ pub(super) fn conversation_item(item: &Item) -> bool {
         | Item::Memory(_)
         | Item::Wake(_)
         | Item::CacheMiss(_) => false,
-        Item::SwarmWorkerNotice(_) | Item::ClientDecision(_) => true,
+        Item::SwarmWorkerNotice(_) | Item::ClientDecision(_) | Item::InterruptionNotice { .. } => {
+            true
+        }
     }
 }
 
@@ -47,66 +50,140 @@ pub(super) fn active_error(items: &[Item]) -> Option<usize> {
     None
 }
 
-pub(super) fn message_heading(item: &Item, previous: Option<&Item>) -> Option<gpui::AnyElement> {
-    let (label, selector, separator, emphasized) = match item {
-        Item::User(_) => ("You", "clean-chat-user", previous.is_some(), true),
+/// An answered `ask` is the person's reply, not assistant work.
+fn is_user_reply(item: &Item) -> bool {
+    matches!(
+        item,
         Item::Tool {
             name,
             done: true,
             ask,
             error,
             ..
-        } if name == "ask" && classify::answered(ask.as_deref(), error.as_deref()) => {
-            ("You", "clean-chat-user", previous.is_some(), true)
-        }
-        Item::AssistantOutput {
-            phase, stream_id, ..
-        } => {
-            if let Some(Item::AssistantOutput {
-                phase: before,
-                stream_id: Some(prior),
-                ..
-            }) = previous
-                && before == phase
-                && stream_id.as_ref() == Some(prior)
-            {
-                return None;
-            }
-            match phase {
-                AssistantOutputPhase::Final => ("Final", "clean-chat-final", true, true),
-                AssistantOutputPhase::Update => ("Update", "clean-chat-update", false, false),
-                AssistantOutputPhase::Pending => {
-                    ("Responding", "clean-chat-responding", false, false)
-                }
-            }
-        }
-        _ => return None,
-    };
-    let theme = Theme::global();
-    Some(
-        div()
-            .debug_selector(move || selector.into())
-            .flex()
-            .flex_col()
-            .gap_2()
-            .pb_1()
-            .when(separator, |el| {
-                el.child(div().w_full().h(px(1.)).bg(theme.PANEL_BORDER))
-            })
-            .child(
-                div()
-                    .px_1()
-                    .text_size(px(12.))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(if emphasized {
-                        theme.TEXT
-                    } else {
-                        theme.TEXT_DIM
-                    })
-                    .child(label),
-            )
-            .into_any_element(),
+        } if name == "ask" && classify::answered(ask.as_deref(), error.as_deref())
     )
+}
+
+/// Whether a row belongs to the assistant's side of the conversation.
+fn is_assistant_row(item: &Item) -> bool {
+    !is_user_reply(item)
+        && matches!(
+            item,
+            Item::Assistant(_)
+                | Item::AssistantOutput { .. }
+                | Item::Reasoning(_)
+                | Item::Tool { .. }
+                | Item::BackgroundTask { .. }
+        )
+}
+
+/// A row that ends the previous turn and starts the next one.
+fn is_turn_boundary(item: &Item) -> bool {
+    is_user_reply(item)
+        || matches!(
+            item,
+            Item::User(_)
+                | Item::InterruptionNotice { .. }
+                | Item::SwarmWorkerNotice(_)
+                | Item::Error(_)
+                | Item::Stopped(_)
+                | Item::CacheMiss(_)
+                | Item::ProviderGuardrailRetry { .. }
+                | Item::ClientDecision(_)
+                | Item::AgentMessage { .. }
+                | Item::SideQuestion(_)
+        )
+}
+
+/// The assistant row that opens its turn: no visible assistant row has
+/// rendered since the last prompt or notice. Hidden reasoning and tool rows
+/// are not in the rendered rows, so they cannot consume the turn header.
+fn assistant_turn_start(
+    rows: &[TranscriptRenderRow],
+    row_index: usize,
+    items: &Transcript,
+    current: Option<&Item>,
+) -> bool {
+    let is_assistant = match current {
+        Some(item) => is_assistant_row(item),
+        None => rows
+            .get(row_index)
+            .is_some_and(|row| is_assistant_row(row.source.item(items))),
+    };
+    if !is_assistant {
+        return false;
+    }
+    for previous in rows[..row_index.min(rows.len())].iter().rev() {
+        let item = previous.source.item(items);
+        if is_assistant_row(item) {
+            return false;
+        }
+        if is_turn_boundary(item) {
+            return true;
+        }
+    }
+    // The transcript begins mid-turn: there is no speaker change to mark.
+    false
+}
+
+impl Panel {
+    /// The model serving this session, phrased like the composer's chip. Unknown
+    /// before the runtime reports an identity, so the boundary can still show.
+    fn turn_model_label(&self) -> Option<String> {
+        let model = self.model.as_deref().or_else(|| {
+            self.worker_record
+                .as_ref()
+                .and_then(|record| record.model.as_deref())
+        })?;
+        let model = pretty_model_label(Some(model));
+        Some(
+            match self
+                .provider
+                .as_deref()
+                .map(str::trim)
+                .filter(|provider| !provider.is_empty())
+            {
+                Some(provider) => format!("{provider}/{model}"),
+                None => model,
+            },
+        )
+    }
+
+    /// A visible boundary at the start of every assistant turn, naming the
+    /// model once. User prompts need no caption: their block style already
+    /// names the speaker, and a label would only repeat it.
+    pub(super) fn turn_header(
+        &self,
+        rows: &[TranscriptRenderRow],
+        row_index: usize,
+        items: &Transcript,
+        current: Option<&Item>,
+    ) -> Option<gpui::AnyElement> {
+        if !assistant_turn_start(rows, row_index, items, current) {
+            return None;
+        }
+        let label = self.turn_model_label();
+        let theme = Theme::global();
+        Some(
+            div()
+                .debug_selector(|| "turn-header".into())
+                .flex()
+                .flex_col()
+                .gap_1()
+                .pb_1()
+                .child(div().w_full().h(px(1.)).bg(theme.PANEL_BORDER))
+                .when_some(label, |header, label| {
+                    let selector_label = label.clone();
+                    header.child(
+                        div()
+                            .px_1()
+                            .debug_selector(move || format!("turn-header-model:{selector_label}"))
+                            .child(crate::panel::response_stats::transcript_time().child(label)),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
 }
 
 pub(super) fn screenshot_fixture() -> Vec<Item> {
@@ -285,6 +362,18 @@ impl Panel {
 mod tests {
     use super::*;
 
+    /// `debug_bounds` needs a `'static` selector; the label comes from the
+    /// production formatting so the test cannot drift from it.
+    fn model_selector() -> &'static str {
+        Box::leak(
+            format!(
+                "turn-header-model:openai/{}",
+                pretty_model_label(Some("gpt-5.6-sol"))
+            )
+            .into_boxed_str(),
+        )
+    }
+
     #[gpui::test]
     fn clean_chat_shows_work_and_confirmed_interruption_without_trace(
         cx: &mut gpui::TestAppContext,
@@ -428,28 +517,148 @@ mod tests {
                 cx,
             );
             panel.set_clean_chat(Some(true), cx);
+            panel.model = Some("gpt-5.6-sol".into());
+            panel.provider = Some("openai".into());
             panel.items.push(Item::User("Running".into()));
             panel
         });
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("assistant-response").is_none());
+        assert!(vcx.debug_bounds("turn-header").is_none());
         panel.update(vcx, |panel, cx| {
             panel.apply(&text("reply", "Live answer"), cx)
         });
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("assistant-response").is_some());
+        let model = model_selector();
+        assert!(vcx.debug_bounds(model).is_some());
         panel.update(vcx, |panel, cx| {
             panel.apply(&text_done("reply"), cx);
             panel.apply(&turn_done(), cx);
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("clean-chat-final").is_some());
+        assert!(vcx.debug_bounds(model).is_some());
+        assert!(vcx.debug_bounds("clean-chat-final").is_none());
     }
 
     #[gpui::test]
-    fn clean_chat_final_requires_a_completed_turn_even_across_reload(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn an_assistant_turn_after_a_prompt_has_a_model_separator(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            let mut panel = Panel::new(
+                "turn-sep-user".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            );
+            panel.set_clean_chat(Some(true), cx);
+            panel.model = Some("gpt-5.6-sol".into());
+            panel.provider = Some("openai".into());
+            *panel.items = vec![Item::User("Explain".into()), Item::Assistant("Done".into())];
+            panel
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("turn-header").is_some());
+        assert!(vcx.debug_bounds(model_selector()).is_some());
+        assert!(vcx.debug_bounds("clean-chat-user").is_none());
+        assert!(vcx.debug_bounds("clean-chat-final").is_none());
+    }
+
+    #[test]
+    fn answered_ask_is_a_turn_boundary() {
+        let answer = "User answers:\n1. Which? -> B";
+        let items: Transcript = vec![
+            Item::User("Ask".into()),
+            Item::Assistant("Before".into()),
+            Item::Tool {
+                call_id: "ask-1".into(),
+                name: "ask".into(),
+                input: r#"{"questions":[]}"#.into(),
+                output: answer.into(),
+                done: true,
+                error: None,
+                ask: ask::resolve_record("ask", None, answer),
+            },
+            Item::Assistant("After".into()),
+        ]
+        .into();
+        let rows: Vec<TranscriptRenderRow> = (0..items.len())
+            .map(|index| TranscriptRenderRow {
+                index,
+                source: TranscriptRowSource::Settled(index),
+                role: None,
+                show_label: false,
+            })
+            .collect();
+        assert!(assistant_turn_start(&rows, 3, &items, None));
+    }
+
+    #[gpui::test]
+    fn hidden_tool_work_does_not_consume_the_model_separator(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            let mut panel = Panel::new(
+                "turn-sep-hidden-tool".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            );
+            panel.set_clean_chat(Some(true), cx);
+            panel.model = Some("gpt-5.6-sol".into());
+            panel.provider = Some("openai".into());
+            *panel.items = vec![
+                Item::User("Check the build".into()),
+                Item::Tool {
+                    call_id: "check".into(),
+                    name: "bash".into(),
+                    input: r#"{"command":"cargo check"}"#.into(),
+                    output: "ok".into(),
+                    done: true,
+                    error: None,
+                    ask: None,
+                },
+                Item::Assistant("The build passed.".into()),
+            ];
+            panel
+        });
+        vcx.run_until_parked();
+        // Clean chat hides ordinary tool rows, so the visible answer is the
+        // first rendered assistant row of the turn.
+        assert!(vcx.debug_bounds("turn-header").is_some());
+        assert!(vcx.debug_bounds(model_selector()).is_some());
+    }
+
+    #[gpui::test]
+    fn an_assistant_turn_after_a_notice_has_a_model_separator(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            let mut panel = Panel::new(
+                "turn-sep-notice".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            );
+            panel.set_clean_chat(Some(true), cx);
+            panel.model = Some("gpt-5.6-sol".into());
+            panel.provider = Some("openai".into());
+            *panel.items = vec![
+                Item::User("Explain".into()),
+                Item::InterruptionNotice {
+                    notices: 1,
+                    skipped_tools: 2,
+                },
+                Item::Assistant("Done".into()),
+            ];
+            panel
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("interruption-notice-1").is_some());
+        assert!(vcx.debug_bounds("turn-header").is_some());
+        assert!(vcx.debug_bounds(model_selector()).is_some());
+    }
+
+    #[gpui::test]
+    fn clean_chat_turn_header_survives_text_updates_and_reload(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| {
             let mut panel = Panel::new(
                 "clean-phases".into(),
@@ -459,6 +668,8 @@ mod tests {
                 cx,
             );
             panel.set_clean_chat(Some(true), cx);
+            panel.model = Some("gpt-5.6-sol".into());
+            panel.provider = Some("openai".into());
             panel
                 .items
                 .push(Item::User("Compare chronological results".into()));
@@ -476,10 +687,11 @@ mod tests {
             panel
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("clean-chat-user").is_some());
-        assert!(vcx.debug_bounds("clean-chat-update").is_some());
-        assert!(vcx.debug_bounds("clean-chat-responding").is_some());
+        assert!(vcx.debug_bounds("clean-chat-user").is_none());
+        assert!(vcx.debug_bounds("clean-chat-update").is_none());
+        assert!(vcx.debug_bounds("clean-chat-responding").is_none());
         assert!(vcx.debug_bounds("clean-chat-final").is_none());
+        assert!(vcx.debug_bounds("turn-header").is_some());
         assert!(vcx.debug_bounds("reasoning-inline").is_none());
         panel.update(vcx, |panel, cx| {
             panel.apply(
@@ -493,7 +705,7 @@ mod tests {
             panel.apply(&text_done("report"), cx);
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("clean-chat-final").is_none());
+        assert!(vcx.debug_bounds("turn-header").is_some());
 
         let snapshot = panel.read_with(vcx, |panel, cx| {
             serde_json::to_vec(&panel.snapshot_for_reload(cx)).unwrap()
@@ -513,9 +725,7 @@ mod tests {
         assert!(vcx.debug_bounds("clean-chat-final").is_none());
         restored.update(vcx, |panel, cx| panel.apply(&turn_done(), cx));
         vcx.run_until_parked();
-        let update = vcx.debug_bounds("clean-chat-update").unwrap();
-        let final_report = vcx.debug_bounds("clean-chat-final").unwrap();
-        assert!(update.bottom() < final_report.top());
+        assert!(vcx.debug_bounds("turn-header").is_some());
         assert!(vcx.debug_bounds("reasoning-inline").is_none());
         restored.read_with(vcx, |panel, _| {
             assert!(panel.items.iter().any(|item| matches!(item, Item::AssistantOutput { text, phase: AssistantOutputPhase::Final, .. } if text == "Corrected report.")));
@@ -551,7 +761,8 @@ mod tests {
             panel
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("clean-chat-update").is_some());
+        assert!(vcx.debug_bounds("turn-header").is_some());
+        assert!(vcx.debug_bounds("clean-chat-update").is_none());
         assert!(vcx.debug_bounds("clean-chat-final").is_none());
         assert!(vcx.debug_bounds("tool-header").is_none());
     }

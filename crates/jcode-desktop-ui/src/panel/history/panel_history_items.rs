@@ -32,6 +32,39 @@ pub(super) fn notice_in_trailing_run(items: &[Item], message: &str) -> bool {
         .any(|item| matches!(item, Item::SwarmWorkerNotice(held) if held == message))
 }
 
+/// One quiet row for skipped-tool notices, merging a run of them. The daemon
+/// tags new records; sessions written before that tag carry the same line as
+/// user text, so the parsed text covers both.
+const INTERRUPTION_NOTICE_PREFIX: &str = "[User interrupted: ";
+const INTERRUPTION_NOTICE_SUFFIX: &str = " remaining tool(s) skipped]";
+
+fn parse_interruption_notice(text: &str) -> Option<u32> {
+    let inner = text
+        .trim()
+        .strip_prefix(INTERRUPTION_NOTICE_PREFIX)?
+        .strip_suffix(INTERRUPTION_NOTICE_SUFFIX)?;
+    match inner.trim().parse() {
+        Ok(skipped) => Some(skipped),
+        Err(_) => None,
+    }
+}
+
+fn push_interruption_notice(items: &mut Vec<Item>, skipped_tools: u32) {
+    if let Some(Item::InterruptionNotice {
+        notices,
+        skipped_tools: total,
+    }) = items.last_mut()
+    {
+        *notices += 1;
+        *total += skipped_tools;
+        return;
+    }
+    items.push(Item::InterruptionNotice {
+        notices: 1,
+        skipped_tools,
+    });
+}
+
 /// Convert protocol history into transcript items. Shared by the
 /// authoritative reply and the provisional on-disk prefix so both paint
 /// identically.
@@ -83,6 +116,22 @@ pub(super) fn build(
         {
             items.push(Item::Wake(row));
             assistant_before_tool = None;
+            continue;
+        }
+        // The harness notice for skipped tools is user-role text for the
+        // model. A typed role marks new records; the parsed line covers
+        // sessions stored before that marker existed.
+        if matches!(message.role.as_str(), "interruption_notice" | "user")
+            && let Some(skipped) = parse_interruption_notice(&message.content)
+        {
+            assistant_before_tool = None;
+            // Image anchors count user-role history messages, so a legacy
+            // notice still advances the prompt ordinal even though it is not
+            // a numbered prompt.
+            if message.role == "user" {
+                user_ordinal += 1;
+            }
+            push_interruption_notice(&mut items, skipped);
             continue;
         }
         match message.role.as_str() {
@@ -241,5 +290,99 @@ mod client_decision_tests {
         );
         assert_eq!(items, vec![Item::ClientDecision(record)]);
         assert!(prompt_times.is_empty(), "a decision is not a user prompt");
+    }
+}
+
+#[cfg(test)]
+mod interruption_notice_tests {
+    use super::*;
+
+    fn message(role: &str, content: &str) -> jcode_sdk::HistoryMessage {
+        serde_json::from_value(serde_json::json!({"role": role, "content": content}))
+            .expect("valid history message")
+    }
+
+    fn notice(skipped: u32) -> String {
+        format!("{INTERRUPTION_NOTICE_PREFIX}{skipped}{INTERRUPTION_NOTICE_SUFFIX}")
+    }
+
+    #[test]
+    fn a_typed_notice_is_a_system_row_and_not_a_user_prompt() {
+        let (items, times) = build(
+            vec![
+                message("user", "run the tools"),
+                message("interruption_notice", &notice(2)),
+                message("assistant", "resumed"),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(
+            items[1],
+            Item::InterruptionNotice {
+                notices: 1,
+                skipped_tools: 2,
+            }
+        );
+        assert!(!classify::is_pinnable_prompt(&items[1]));
+        assert_eq!(prompt::prompt_number(&items, 1), None);
+        assert_eq!(prompt::prompt_number(&items, 0), Some(1));
+        assert!(times.len() <= 1);
+    }
+
+    #[test]
+    fn four_consecutive_notices_collapse_to_one_row() {
+        let (items, _) = build(
+            vec![
+                message("interruption_notice", &notice(1)),
+                message("interruption_notice", &notice(1)),
+                message("interruption_notice", &notice(1)),
+                message("interruption_notice", &notice(1)),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(
+            items,
+            vec![Item::InterruptionNotice {
+                notices: 4,
+                skipped_tools: 4,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_legacy_user_notice_renders_as_a_system_row() {
+        let (items, times) = build(vec![message("user", &notice(3))], Vec::new());
+        assert_eq!(
+            items,
+            vec![Item::InterruptionNotice {
+                notices: 1,
+                skipped_tools: 3,
+            }]
+        );
+        assert!(times.is_empty(), "a legacy notice is not a user prompt");
+    }
+
+    #[test]
+    fn a_legacy_notice_keeps_later_prompt_image_anchors() {
+        let image: jcode_sdk::RenderedImage = serde_json::from_value(serde_json::json!({
+            "media_type": "image/png",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            "source": {"kind": "user_input"},
+            "anchor": {"kind": "user_prompt", "ordinal": 1},
+        }))
+        .expect("valid rendered image");
+        let (items, _) = build(
+            vec![
+                message("user", &notice(1)),
+                message("user", "prompt with image"),
+            ],
+            vec![image],
+        );
+        assert!(matches!(items[0], Item::InterruptionNotice { .. }));
+        assert!(matches!(items[1], Item::User(_)));
+        assert!(
+            matches!(items[2], Item::Image(_)),
+            "the image stays on the second user-role message"
+        );
     }
 }
