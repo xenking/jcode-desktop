@@ -557,7 +557,9 @@ fn the_route_badge_shows_only_for_a_warning_or_after_a_move(cx: &mut gpui::TestA
         panel.apply(&decision("claude:team", &["budget hf 90 of 100"], None), cx)
     });
     vcx.run_until_parked();
-    let route = vcx.debug_bounds("panel-model-route").expect("route control");
+    let route = vcx
+        .debug_bounds("panel-model-route")
+        .expect("route control");
     let badge = vcx
         .debug_bounds("panel-model-account-badge")
         .expect("a warning badges the route");
@@ -718,7 +720,9 @@ fn after_a_move_the_route_opens_a_short_popover_and_its_badge_goes_once_seen(
         );
     });
 
-    let chip = vcx.debug_bounds("panel-model-route").expect("route control");
+    let chip = vcx
+        .debug_bounds("panel-model-route")
+        .expect("route control");
     vcx.simulate_click(chip.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     assert!(

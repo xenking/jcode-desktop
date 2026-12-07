@@ -1767,7 +1767,10 @@ mod tests {
                 );
             }
             for pair in bounds.windows(2) {
-                assert!(pair[0].right() <= pair[1].left(), "{selectors:?}: {bounds:?}");
+                assert!(
+                    pair[0].right() <= pair[1].left(),
+                    "{selectors:?}: {bounds:?}"
+                );
             }
         };
 

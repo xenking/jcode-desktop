@@ -504,14 +504,12 @@ mod tests {
         let remote_session = workspace.update(vcx, |w, cx| {
             let host = w.remotes.paired[0].host();
             let remote_session = harness::remote_session_id(&host, "session_work");
-            let local = crate::accounts::parse(
-                r#"{"providers":[{"id":"claude","status":"available"}]}"#,
-            )
-            .unwrap();
-            let remote = crate::accounts::parse(
-                r#"{"providers":[{"id":"cursor","status":"available"}]}"#,
-            )
-            .unwrap();
+            let local =
+                crate::accounts::parse(r#"{"providers":[{"id":"claude","status":"available"}]}"#)
+                    .unwrap();
+            let remote =
+                crate::accounts::parse(r#"{"providers":[{"id":"cursor","status":"available"}]}"#)
+                    .unwrap();
             cx.set_global(crate::account_status::StatusAccounts(local));
             w.apply(
                 Update::MachineAccounts {
