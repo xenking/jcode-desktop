@@ -297,6 +297,116 @@ impl AskCard {
         }
     }
 
+    /// Which old question each question of this card continues. Questions
+    /// match by content, never by position, so a question added, removed or
+    /// moved leaves the others' answers where they belong. Identical
+    /// questions come first, then the same wording with changed options, then
+    /// the same options under reworded text.
+    fn continued_questions(&self, old: &AskDraft) -> Vec<Option<usize>> {
+        type Same = fn(&AskQuestion, &AskQuestion) -> bool;
+        fn labels(question: &AskQuestion) -> impl Iterator<Item = &str> {
+            question.options.iter().map(|option| option.label.as_str())
+        }
+        let passes: [Same; 3] = [
+            |new, old| new == old,
+            |new, old| new.question == old.question,
+            |new, old| {
+                new.multi_select == old.multi_select
+                    && !new.options.is_empty()
+                    && labels(new).eq(labels(old))
+            },
+        ];
+        let mut taken = vec![false; old.questions.len()];
+        let mut continued = vec![None; self.questions.len()];
+        for same in passes {
+            for (q, new) in self.questions.iter().enumerate() {
+                if continued[q].is_some() {
+                    continue;
+                }
+                let free = |i: &usize| !taken[*i] && same(new, &old.questions[*i]);
+                let found = Some(q)
+                    .filter(|&i| i < old.questions.len() && free(&i))
+                    .or_else(|| (0..old.questions.len()).find(free));
+                if let Some(i) = found {
+                    taken[i] = true;
+                    continued[q] = Some(i);
+                }
+            }
+        }
+        continued
+    }
+
+    /// Move what the user entered into a card whose questions changed: choices
+    /// of an unchanged question, and the answers, comments and attached images
+    /// that still have a place. Returns whether anything could not move.
+    fn carry_over_answers(&mut self, old: &AskDraft, cx: &mut App) -> bool {
+        let continued = self.continued_questions(old);
+        let entered = |from: usize| {
+            !old.chosen[from].is_empty()
+                || old.other[from].is_some()
+                || old.comments[from].iter().any(|note| !note.is_empty())
+                || old
+                    .other_inputs
+                    .get(from)
+                    .is_some_and(|input| !input.attachments.is_empty())
+                || old
+                    .comment_inputs
+                    .get(from)
+                    .is_some_and(|inputs| inputs.iter().any(|input| !input.attachments.is_empty()))
+        };
+        let mut lost = (0..old.questions.len())
+            .filter(|from| !continued.contains(&Some(*from)))
+            .any(entered);
+        for (q, from) in continued.iter().enumerate() {
+            let Some(from) = *from else { continue };
+            let same = old.questions[from] == self.questions[q];
+            if same {
+                self.chosen[q].clone_from(&old.chosen[from]);
+            } else {
+                lost |= !old.chosen[from].is_empty();
+            }
+            if self.questions[q].allow_other {
+                self.other[q].clone_from(&old.other[from]);
+                if let Some(snapshot) = old.other_inputs.get(from) {
+                    self.other_inputs[q]
+                        .update(cx, |input, cx| input.restore(snapshot.clone(), cx));
+                }
+            } else {
+                lost |= old.other[from].is_some()
+                    || old
+                        .other_inputs
+                        .get(from)
+                        .is_some_and(|input| !input.attachments.is_empty());
+            }
+            for (o, option) in old.questions[from].options.iter().enumerate() {
+                let snapshot = old
+                    .comment_inputs
+                    .get(from)
+                    .and_then(|inputs| inputs.get(o));
+                let has_note = !old.comments[from][o].is_empty()
+                    || snapshot.is_some_and(|input| !input.attachments.is_empty());
+                if !has_note {
+                    continue;
+                }
+                let target = self.questions[q]
+                    .options
+                    .iter()
+                    .position(|candidate| candidate.label == option.label);
+                let Some(target) = target else {
+                    lost = true;
+                    continue;
+                };
+                self.comments[q][target].clone_from(&old.comments[from][o]);
+                self.comment_open[q][target] = true;
+                if let Some(snapshot) = snapshot {
+                    self.comment_inputs[q][target]
+                        .update(cx, |input, cx| input.restore(snapshot.clone(), cx));
+                }
+            }
+        }
+        lost
+    }
+
     pub(super) fn open_comment(&mut self, question: usize, option: usize) {
         self.comment_open[question][option] = true;
     }
@@ -534,16 +644,8 @@ impl Panel {
             snapshot.body.as_deref(),
             previous.map(|card| (&card.form, card.body.as_deref())),
         );
-        let draft = previous
-            .filter(|card| card.questions == snapshot.questions)
-            .map(|card| card.draft(cx));
-        let legacy_draft_reset = previous.is_some_and(|card| {
-            card.legacy_draft_reset
-                || (card.questions != snapshot.questions
-                    && (card.chosen.iter().any(|items| !items.is_empty())
-                        || card.other.iter().any(Option::is_some)
-                        || card.comments.iter().flatten().any(|text| !text.is_empty())))
-        });
+        let draft = previous.map(|card| card.draft(cx));
+        let legacy_draft_reset = previous.is_some_and(|card| card.legacy_draft_reset);
         let mut card = AskCard::new(snapshot.request_id, snapshot.questions);
         card.tool_call_id = snapshot.tool_call_id;
         card.kind = snapshot.kind;
@@ -555,7 +657,11 @@ impl Panel {
         self.ask_card = Some(card);
         self.prepare_ask_inputs(cx);
         if let (Some(draft), Some(card)) = (draft, self.ask_card.as_mut()) {
-            card.restore_draft(draft, cx);
+            if draft.matches_questions(&card.questions) {
+                card.restore_draft(draft, cx);
+            } else if card.carry_over_answers(&draft, cx) {
+                card.legacy_draft_reset = true;
+            }
         } else if self.pending_ask_draft.as_ref().is_some_and(|draft| {
             self.ask_card
                 .as_ref()

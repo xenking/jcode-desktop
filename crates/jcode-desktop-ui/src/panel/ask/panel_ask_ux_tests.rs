@@ -773,3 +773,131 @@ fn the_second_ask_of_a_session_takes_the_arrows_from_the_composer(cx: &mut gpui:
     vcx.simulate_keystrokes("down");
     assert_eq!(cursor(&panel, vcx), (0, 2));
 }
+
+fn question_named(text: &str, labels: &[(&str, &str)]) -> Value {
+    json!({"question": text, "options": options(labels)})
+}
+
+fn comment_input(
+    panel: &Entity<Panel>,
+    vcx: &gpui::VisualTestContext,
+    q: usize,
+    o: usize,
+) -> Entity<PromptInput> {
+    card(panel, vcx, |card| card.comment_inputs[q][o].clone())
+}
+
+/// What the person has entered on one question, read back from the card.
+fn entered(
+    panel: &Entity<Panel>,
+    vcx: &gpui::VisualTestContext,
+    text: &str,
+) -> (Vec<usize>, String, usize) {
+    panel.read_with(vcx, |panel, cx| {
+        let card = panel.ask_card.as_ref().unwrap();
+        let q = card
+            .questions
+            .iter()
+            .position(|question| question.question == text)
+            .unwrap_or_else(|| panic!("question {text} is on the card"));
+        let option = card.comments[q].iter().position(|note| !note.is_empty());
+        let (note, images) = option.map_or((String::new(), 0), |o| {
+            let snapshot = card.comment_inputs[q][o].read(cx).snapshot();
+            (card.comments[q][o].clone(), snapshot.attachments.len())
+        });
+        (card.chosen[q].clone(), note, images)
+    })
+}
+
+#[gpui::test]
+fn an_updated_ask_keeps_typed_comments_choices_and_images(cx: &mut gpui::TestAppContext) {
+    let first = question_named("Which database?", &AB);
+    let second = question_named("Which cache?", &[("Redis", ""), ("None", "")]);
+    let (panel, vcx) = open(cx, None, vec![first.clone()]);
+    panel.update(vcx, |panel, cx| {
+        let card = panel.ask_card.as_mut().unwrap();
+        card.toggle(0, 1);
+        card.open_comment(0, 1);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let input = comment_input(&panel, vcx, 0, 1);
+    vcx.update(|window, cx| window.focus(&input.read(cx).editor_focus(), cx));
+    vcx.simulate_input("fast enough");
+    input.update(vcx, |input, cx| {
+        input.attach_image(
+            crate::clipboard_image::ClipboardImage {
+                media_type: "image/png".into(),
+                bytes: vec![7],
+                width: 1,
+                height: 1,
+            },
+            cx,
+        )
+    });
+    let typed = entered(&panel, vcx, "Which database?");
+    assert_eq!(typed.0, [1]);
+    assert!(typed.1.starts_with("fast enough"), "{typed:?}");
+    assert_eq!(typed.2, 1);
+
+    // The agent adds a second question to the open card.
+    show(&panel, vcx, "ask-1", vec![first.clone(), second.clone()]);
+    assert_eq!(entered(&panel, vcx, "Which database?"), typed);
+    assert!(!card(&panel, vcx, |card| card.legacy_draft_reset));
+
+    // A reconnect replays the same card.
+    show(&panel, vcx, "ask-1", vec![first.clone(), second.clone()]);
+    assert_eq!(entered(&panel, vcx, "Which database?"), typed);
+
+    // The agent moves the question, then reorders it with another in front.
+    let third = question_named("Which queue?", &[("Kafka", ""), ("NATS", "")]);
+    show(
+        &panel,
+        vcx,
+        "ask-1",
+        vec![third.clone(), second.clone(), first.clone()],
+    );
+    assert_eq!(entered(&panel, vcx, "Which database?"), typed);
+    assert_eq!(
+        entered(&panel, vcx, "Which queue?"),
+        (vec![], String::new(), 0)
+    );
+
+    // Dropping the neighbours leaves it alone.
+    show(&panel, vcx, "ask-1", vec![first.clone()]);
+    assert_eq!(entered(&panel, vcx, "Which database?"), typed);
+    assert!(!card(&panel, vcx, |card| card.legacy_draft_reset));
+}
+
+#[gpui::test]
+fn a_reworded_question_keeps_notes_on_options_that_remain(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = open(cx, None, vec![question_named("Which?", &AB)]);
+    panel.update(vcx, |panel, cx| {
+        let card = panel.ask_card.as_mut().unwrap();
+        card.open_comment(0, 1);
+        card.open_comment(0, 0);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    for (o, text) in [(1, "keep this note"), (0, "dropped note")] {
+        let input = comment_input(&panel, vcx, 0, o);
+        vcx.update(|window, cx| window.focus(&input.read(cx).editor_focus(), cx));
+        vcx.simulate_input(text);
+    }
+    show(
+        &panel,
+        vcx,
+        "ask-1",
+        vec![question_named(
+            "Which?",
+            &[("B (Recommended)", ""), ("D", "")],
+        )],
+    );
+    card(&panel, vcx, |card| {
+        assert_eq!(card.comments[0], ["keep this note", ""]);
+        assert!(
+            card.legacy_draft_reset,
+            "the note with no option left is reported"
+        );
+    });
+}
