@@ -871,6 +871,7 @@ impl Workspace {
                             let release_id = session.session_id.clone();
                             let release_out_id = session.session_id.clone();
                             let context_id = session.session_id.clone();
+                            let grant_row_id = session.session_id.clone();
                             let menu_open = this.collection_menu.is_open_for(&session.session_id);
                             let menu_session = session.session_id.clone();
                             let coordinator_grant = session.spawn_grant.clone().map(|grant| super::spawn_grant_editor::GrantTarget {
@@ -916,6 +917,15 @@ impl Workspace {
                                         }
                                     }))
                                     .group("sidebar-session-row")
+                                    // Secondary-click target for the "Edit spawn
+                                    // grant" menu entry in fixture journeys.
+                                    .children(crate::fixture_control_targets::marker(
+                                        {
+                                            let id = grant_row_id.clone();
+                                            move || format!("spawn-grant:session:{id}")
+                                        },
+                                        || Some(grant_row_id.clone()),
+                                    ))
                                     .when_some(directory, |el, directory| el.tooltip(
                                         crate::components::Tooltip::text(directory).builder()
                                     ))
@@ -1169,13 +1179,6 @@ impl Workspace {
                                         )
                                     }),
                             );
-                            if let Some(target) = coordinator_grant {
-                                list = list.child(sidebar_swarm::grant_pill(
-                                    target, grant_editable,
-                                    if under_checkout { 34.0 } else { 26.0 },
-                                    cx, Self::open_spawn_grant,
-                                ));
-                            }
                             if let Some(workers) = nested_workers.get(&menu_session) {
                                 let folded = folded_workers.get(&menu_session).copied().unwrap_or(0);
                                 let expanded_lines = this.expanded_lines.clone();
@@ -1200,7 +1203,12 @@ impl Workspace {
                                 ));
                             }
                             if menu_open {
-                                let menu = this.render_collection_menu(&menu_session, cx);
+                                let menu = this.render_collection_menu(
+                                    &menu_session,
+                                    coordinator_grant,
+                                    grant_editable,
+                                    cx,
+                                );
                                 list = list.child(div().ml(px(28.0)).mr(px(crate::scrollbar::GUTTER + 8.0)).mb_1().child(menu));
                             }
                             list.into_any_element()
