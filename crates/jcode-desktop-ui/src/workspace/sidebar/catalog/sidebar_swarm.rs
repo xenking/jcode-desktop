@@ -125,10 +125,7 @@ pub(super) fn live_swarm_roots(
 pub(super) fn layout_key(workers: &[(usize, crate::swarm_view::Worker)], folded: usize) -> String {
     workers
         .iter()
-        .map(|(depth, w)| {
-            let grant_line = if w.has_grant() { ":grant" } else { "" };
-            format!("{depth}:{}:{}{grant_line}", w.name, w.state_label())
-        })
+        .map(|(depth, w)| format!("{depth}:{}:{}", w.name, w.state_label()))
         .chain((folded > 0).then(|| format!("+{folded}")))
         .collect::<Vec<_>>()
         .join(",")
@@ -144,47 +141,6 @@ pub(super) fn visible(
 
 pub(super) fn finished_key(session_id: &str) -> String {
     format!("sidebar-finished:{session_id}")
-}
-
-pub(super) fn grant_pill<T: 'static>(
-    target: super::spawn_grant_editor::GrantTarget,
-    editable: bool,
-    indent: f32,
-    cx: &mut Context<T>,
-    on_edit: fn(&mut T, super::spawn_grant_editor::GrantTarget, &mut Window, &mut Context<T>),
-) -> impl IntoElement {
-    let theme = Theme::global();
-    let key = format!("spawn-grant:{}", target.session);
-    let label = jcode_desktop_harness::swarm_grants::authority_summary(&target.grant);
-    div()
-        .ml(px(indent))
-        .mr(px(crate::scrollbar::GUTTER + 8.0))
-        .min_w_0()
-        .child(
-            div()
-                .id(gpui::SharedString::from(key.clone()))
-                .relative()
-                .children(crate::fixture_control_targets::marker(|| key, || None))
-                .min_w_0()
-                .text_size(px(9.5))
-                .text_color(theme.TEXT_DIM)
-                .truncate()
-                .rounded_full()
-                .px_2()
-                .py(px(1.0))
-                .child(label)
-                .when(editable, |el| {
-                    crate::keyboard::button(el)
-                        .cursor_pointer()
-                        .bg(theme.TOOL_BG)
-                        .hover(|el| el.text_color(theme.TEXT))
-                        .tooltip(crate::components::Tooltip::text("Edit spawn grant").builder())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            on_edit(this, target.clone(), window, cx);
-                        }))
-                }),
-        )
 }
 
 pub(super) struct WorkerRowsLayout<'a> {
@@ -307,6 +263,25 @@ pub(super) fn render_workers<T: 'static>(
                     cx.stop_propagation();
                     open(this, &id, window, cx);
                 }))
+                // A worker's grant has no visible line of its own. Right-click
+                // opens its editor directly, the same gesture that opens the
+                // coordinator's menu just above.
+                .when(worker.can_edit_spawn_grant(), |el| {
+                    let target = super::spawn_grant_editor::GrantTarget {
+                        owner: session_id.to_owned(),
+                        session: worker.session_id.clone(),
+                        name: worker.name.clone(),
+                        grant: worker.spawn_grant().cloned().unwrap_or_default(),
+                    };
+                    el.on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |this, _, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            on_edit(this, target.clone(), window, cx);
+                        }),
+                    )
+                })
                 .children(crate::fixture_control_targets::marker(
                     || format!("sidebar-worker:{}", worker.session_id),
                     || None,
@@ -375,35 +350,18 @@ pub(super) fn render_workers<T: 'static>(
                         .child(spend)
                 }));
             let task = worker.label.clone().filter(|_| expanded && label_truncated);
-            div()
-                .min_w_0()
-                .child(row)
-                .children(task.map(|task| {
-                    div()
-                        .debug_selector(move || {
-                            format!("sidebar-worker-task-{sidebar_index}-{index}")
-                        })
-                        .ml(px(indent))
-                        .mr(px(crate::scrollbar::GUTTER + 8.0))
-                        .px_1()
-                        .text_size(px(10.0))
-                        .text_color(theme.TEXT_DIM)
-                        .text_ellipsis()
-                        .line_clamp(2)
-                        .child(task)
-                }))
-                .child(grant_pill(
-                    super::spawn_grant_editor::GrantTarget {
-                        owner: session_id.to_owned(),
-                        session: worker.session_id.clone(),
-                        name: worker.name.clone(),
-                        grant: worker.spawn_grant().cloned().unwrap_or_default(),
-                    },
-                    worker.can_edit_spawn_grant(),
-                    indent + 10.0,
-                    cx,
-                    on_edit,
-                ))
+            div().min_w_0().child(row).children(task.map(|task| {
+                div()
+                    .debug_selector(move || format!("sidebar-worker-task-{sidebar_index}-{index}"))
+                    .ml(px(indent))
+                    .mr(px(crate::scrollbar::GUTTER + 8.0))
+                    .px_1()
+                    .text_size(px(10.0))
+                    .text_color(theme.TEXT_DIM)
+                    .text_ellipsis()
+                    .line_clamp(2)
+                    .child(task)
+            }))
         }))
         .when(folded > 0, |el| {
             el.child(
@@ -1545,6 +1503,64 @@ mod tests {
             let panel = w.slots[w.active].panel.read(cx);
             assert_eq!(panel.test_swarm_indicator_count(), 3);
         });
+    }
+
+    /// A spawn grant used to own a rounded line under its coordinator and under
+    /// each worker. Neither row may grow or push the next row down for it.
+    #[gpui::test]
+    fn spawn_grant_adds_no_sidebar_line(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) =
+            cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx));
+        let grant: jcode_session_types::SpawnGrant = serde_json::from_value(serde_json::json!({
+            "spawn": {"depth": 1, "max_agents": 32},
+            "limits": {"tool_calls": 600, "runtime_secs": 28}
+        }))
+        .expect("valid grant");
+        workspace.update(vcx, |w, cx| {
+            lead_with_workers(
+                w,
+                cx,
+                &[
+                    ("session_rose_1_a", "running"),
+                    ("session_tulip_2_b", "running"),
+                ],
+            );
+            for session in &mut w.sessions {
+                session.spawn_grant = Some(grant.clone());
+            }
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let row_with = vcx.debug_bounds("sidebar-worker-0-0").expect("worker row");
+        let next_with = vcx
+            .debug_bounds("sidebar-worker-0-1")
+            .expect("second worker row");
+        let coordinator_with = vcx
+            .debug_bounds("sidebar-session-0")
+            .expect("coordinator row");
+        let gap_with = row_with.top() - coordinator_with.bottom();
+        assert!(
+            next_with.top() - row_with.bottom() <= px(1.0),
+            "no grant line sits between worker rows: {}",
+            next_with.top() - row_with.bottom()
+        );
+
+        workspace.update(vcx, |w, cx| {
+            for session in &mut w.sessions {
+                session.spawn_grant = None;
+            }
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let row_without = vcx.debug_bounds("sidebar-worker-0-0").expect("worker row");
+        let coordinator_without = vcx
+            .debug_bounds("sidebar-session-0")
+            .expect("coordinator row");
+        assert_eq!(
+            gap_with,
+            row_without.top() - coordinator_without.bottom(),
+            "a grant must not sit between the coordinator and its workers"
+        );
     }
 
     #[gpui::test]

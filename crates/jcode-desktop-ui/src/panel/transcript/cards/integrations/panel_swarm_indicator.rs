@@ -540,25 +540,7 @@ impl Panel {
                         .truncate()
                         .child(worker.status_text()),
                 );
-                if let Some(grant) = worker.grant_text() {
-                    div()
-                        .flex_none()
-                        .min_w_0()
-                        .child(row)
-                        .child(
-                            div()
-                                .ml(px(24.0 + indent))
-                                .mr_2()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(10.0))
-                                .text_color(theme.TEXT_DIM)
-                                .child(grant),
-                        )
-                        .into_any_element()
-                } else {
-                    row.into_any_element()
-                }
+                row.into_any_element()
             })
             .collect::<Vec<_>>();
         let mut rows = Vec::new();
@@ -894,6 +876,19 @@ mod tests {
         Worker::from_session(&session, None, 0)
     }
 
+    fn worker_with_grant(name: &str, status: &str) -> Worker {
+        let session: jcode_sdk::SessionInfo = serde_json::from_value(serde_json::json!({
+            "session_id": format!("session_{name}_1_a"), "status": "idle",
+            "parent_session_id": "lead", "swarm_status": status,
+            "spawn_grant": {
+                "spawn": {"depth": 1, "max_agents": 32},
+                "limits": {"tool_calls": 600, "runtime_secs": 28}
+            }
+        }))
+        .unwrap();
+        Worker::from_session(&session, None, 0)
+    }
+
     fn event(value: serde_json::Value) -> ApiEvent {
         let mut value = value;
         value["session_id"] = serde_json::json!("activity-bar");
@@ -1115,6 +1110,56 @@ mod tests {
             vcx.run_until_parked();
             assert!(vcx.debug_bounds("swarm-list").is_none());
         }
+    }
+
+    /// The Workers panel used to spend a second line under each worker on its
+    /// spawn grant. The row is one line with or without a grant.
+    #[gpui::test]
+    fn spawn_grant_adds_no_second_line_to_a_worker_row(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = setup(cx);
+        panel.update(vcx, |panel, cx| {
+            panel.set_swarm_workers(
+                vec![
+                    worker_with_grant("rose", "running"),
+                    worker_with_grant("tulip", "running"),
+                ],
+                cx,
+            );
+            panel.swarm_list_open = true;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let first_with = vcx
+            .debug_bounds("swarm-list-worker-0")
+            .expect("worker row paints")
+            .bottom();
+        let gap_with = vcx
+            .debug_bounds("swarm-list-worker-1")
+            .expect("second worker row paints")
+            .top()
+            - first_with;
+
+        panel.update(vcx, |panel, cx| {
+            panel.set_swarm_workers(
+                vec![worker("rose", "running"), worker("tulip", "running")],
+                cx,
+            );
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let first_without = vcx
+            .debug_bounds("swarm-list-worker-0")
+            .expect("worker row paints")
+            .bottom();
+        let gap_without = vcx
+            .debug_bounds("swarm-list-worker-1")
+            .expect("second worker row paints")
+            .top()
+            - first_without;
+        assert_eq!(
+            gap_with, gap_without,
+            "a spawn grant must not add a second line under a worker row"
+        );
     }
 
     #[gpui::test]

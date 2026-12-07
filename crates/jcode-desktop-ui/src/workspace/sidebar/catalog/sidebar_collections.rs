@@ -871,6 +871,8 @@ impl Workspace {
     pub(super) fn render_collection_menu(
         &self,
         session_id: &str,
+        grant: Option<super::spawn_grant_editor::GrantTarget>,
+        grant_editable: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let theme = Theme::global();
@@ -909,6 +911,22 @@ impl Workspace {
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.collection_menu.hide();
                 cx.notify();
+            }))
+            // The spawn grant has no visible line on the row; this is where it
+            // stays reachable, and only while the session may still edit it.
+            .children(grant.filter(|_| grant_editable).map(|target| {
+                row("sidebar-grant-edit".into(), "sidebar-grant-edit".into())
+                    .child(div().w(px(11.0)).flex_none().child("✎"))
+                    .child("Edit spawn grant")
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            this.collection_menu.hide();
+                            this.open_spawn_grant(target.clone(), window, cx);
+                        }),
+                    )
             }))
             .child(
                 div()
