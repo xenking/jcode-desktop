@@ -27,8 +27,8 @@ def seed(directory, working_dir):
                "event": "display_message", "role": "error", "content": "Synthetic repeated runtime error"}
               for index in range(int(os.environ.get("JCODE_SYNTHETIC_NOISE", "512")))]
     replay.append({"timestamp": (noise_start + timedelta(seconds=1)).isoformat(),
-                   "event": "display_message", "role": "system",
-                   "content": "compacted · shake · 60k→46k · 0.1s"})
+                   "event": "compaction", "method": "shake", "trigger": "shake_cache_expiry",
+                   "pre_tokens": 60_000, "post_tokens": 46_000, "duration_ms": 100})
     directory.mkdir(exist_ok=True)
     VERIFY.save(directory / f"{SESSION}.json", {
         "id": SESSION, "title": "Synthetic history recovery", "created_at": start.isoformat(),
