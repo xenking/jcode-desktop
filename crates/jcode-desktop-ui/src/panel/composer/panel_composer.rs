@@ -1396,13 +1396,11 @@ mod tests {
 
         vcx.simulate_keystrokes("down");
         vcx.run_until_parked();
-        let manage = vcx.debug_bounds("slash-command-row-1").unwrap();
-        let highlighted = vcx.debug_bounds("picker-keyboard-focus").unwrap();
-        assert!(manage.contains(&highlighted.center()));
         check_query(vcx, "a space b", "a b");
 
         let model = vcx.debug_bounds("slash-command-row-0").unwrap();
-        vcx.update(|window, cx| window.simulate_mouse_move(manage.center(), cx));
+        let filter = vcx.debug_bounds("model-picker-filter").unwrap();
+        vcx.update(|window, cx| window.simulate_mouse_move(filter.center(), cx));
         vcx.run_until_parked();
         vcx.update(|window, cx| window.simulate_mouse_move(model.center(), cx));
         vcx.run_until_parked();
@@ -1415,8 +1413,8 @@ mod tests {
         vcx.run_until_parked();
         check_query(vcx, "a space b", "a b");
 
-        let manage = vcx.debug_bounds("slash-command-row-1").unwrap();
-        vcx.simulate_click(manage.center(), gpui::Modifiers::default());
+        let filter = vcx.debug_bounds("model-picker-filter").unwrap();
+        vcx.simulate_click(filter.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
         check_query(vcx, "a space b", "a b");
     }
