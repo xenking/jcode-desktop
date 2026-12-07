@@ -288,8 +288,214 @@ mod tests {
         assert!(vcx.debug_bounds("codemode-calls-toggle").is_none());
         assert!(vcx.debug_bounds("codemode-source").is_none());
         let text = text(&panel, vcx);
-        assert!(text.contains("Add one task · 1 call"), "{text}");
+        assert!(text.contains("Add one task"), "{text}");
+        assert!(!text.contains("1 call"), "{text}");
+        assert!(vcx.debug_bounds("tool-group-count").is_none());
         assert!(text.contains("todo Track it"), "{text}");
+    }
+
+    /// A call that made no arguments and took no time says nothing a second
+    /// time: its group header already names the tool.
+    #[gpui::test]
+    fn a_lone_todo_call_without_arguments_adds_no_row_to_its_group(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(
+                history(serde_json::json!([wrapper(
+                    "lone",
+                    "List the tasks",
+                    serde_json::json!([
+                        {"tool": "todo", "status": "success", "duration_ms": 0}
+                    ])
+                )])),
+                vec![],
+                cx,
+            );
+            panel.toggle_line("lone", cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("codemode-native-todo").is_some());
+        assert!(vcx.debug_bounds("codemode-call-1").is_none());
+        assert!(vcx.debug_bounds("operation-group-receipts").is_none());
+        assert!(vcx.debug_bounds("tool-group-count").is_none());
+        assert!(vcx.debug_bounds("tool-duration").is_none());
+        let text = text(&panel, vcx);
+        for noise in ["{}", "1 call", "No additional details", "0s"] {
+            assert!(!text.contains(noise), "{noise:?} in {text}");
+        }
+    }
+
+    /// An empty argument summary is no summary, and a call that took under a
+    /// second has no duration, in the header and in its rows.
+    #[gpui::test]
+    fn rows_show_no_empty_arguments_and_no_zero_durations(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(
+                history(serde_json::json!([wrapper(
+                    "quick",
+                    "Check the list",
+                    serde_json::json!([
+                        {"tool": "todo", "status": "success", "duration_ms": 0},
+                        {"tool": "bash", "status": "success", "duration_ms": 900, "intent": "Look"}
+                    ])
+                )])),
+                vec![],
+                cx,
+            );
+            panel.toggle_line("quick", cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("codemode-call-1").is_some());
+        assert!(vcx.debug_bounds("codemode-call-2").is_some());
+        let text = text(&panel, vcx);
+        assert!(text.contains("2 calls"), "{text}");
+        assert!(!text.contains("{}"), "{text}");
+        assert!(vcx.debug_bounds("tool-duration").is_none());
+
+        let (panel, vcx) = self::panel(cx, 900.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(
+                history(serde_json::json!([wrapper("slow", "Wait", serde_json::json!([
+                    {"tool": "bash", "status": "success", "duration_ms": 2500, "intent": "Sleep"}
+                ]))])),
+                vec![],
+                cx,
+            );
+            panel.toggle_line("slow", cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("tool-duration").is_some());
+    }
+
+    /// An opened disclosure carries its label once, and its text ends where the
+    /// text ends.
+    #[gpui::test]
+    fn an_opened_disclosure_does_not_repeat_its_label(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(
+                history(serde_json::json!([wrapper("fold", "Count", serde_json::json!([
+                    {"tool": "bash", "status": "success", "duration_ms": 1500, "intent": "Count"}
+                ]))])),
+                vec![],
+                cx,
+            );
+            panel.toggle_line("fold", cx);
+            panel.toggle_line("codemode-result:fold", cx);
+            panel.toggle_line("codemode-source:fold", cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("codemode-result-toggle").is_some());
+        assert!(vcx.debug_bounds("codemode-source-toggle").is_some());
+        assert!(vcx.debug_bounds("codemode-result").is_some());
+        assert!(vcx.debug_bounds("codemode-source").is_some());
+        assert!(vcx.debug_bounds("codemode-section-heading").is_none());
+    }
+
+    #[gpui::test]
+    fn a_subsecond_duration_is_not_rendered(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(
+                history(serde_json::json!([wrapper(
+                    "quick",
+                    "Check",
+                    serde_json::json!([
+                        {"tool": "bash", "status": "success", "duration_ms": 900}
+                    ])
+                )])),
+                vec![],
+                cx,
+            );
+            panel.toggle_line("quick", cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("tool-duration").is_none());
+    }
+
+    #[gpui::test]
+    fn an_empty_call_detail_has_no_placeholder(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(
+                history(serde_json::json!([wrapper(
+                    "empty",
+                    "Check",
+                    serde_json::json!([
+                        {"tool": "todo", "status": "success", "duration_ms": 0},
+                        {"tool": "bash", "status": "success", "duration_ms": 0}
+                    ])
+                )])),
+                vec![],
+                cx,
+            );
+            panel.toggle_line("empty", cx);
+            panel.toggle_line("codemode-call:empty:0", cx);
+        });
+        vcx.run_until_parked();
+        assert!(!text(&panel, vcx).contains("No additional details"));
+    }
+
+    #[gpui::test]
+    fn trailing_result_newlines_add_no_blank_rows(cx: &mut gpui::TestAppContext) {
+        let mut heights = Vec::new();
+        for content in ["result:\ndone", "result:\ndone\n\n"] {
+            let (panel, vcx) = panel(cx, 900.);
+            let mut row = wrapper(
+                "result",
+                "Check",
+                serde_json::json!([
+                    {"tool": "bash", "status": "success", "duration_ms": 1500}
+                ]),
+            );
+            row["content"] = content.into();
+            panel.update(vcx, |panel, cx| {
+                panel.load_history(history(serde_json::json!([row])), vec![], cx);
+                panel.toggle_line("result", cx);
+                panel.toggle_line("codemode-result:result", cx);
+            });
+            vcx.run_until_parked();
+            heights.push(
+                vcx.debug_bounds("codemode-result")
+                    .expect("result")
+                    .size
+                    .height,
+            );
+        }
+        assert_eq!(heights[0], heights[1]);
+    }
+
+    /// A script stored on one line is read as statements.
+    #[gpui::test]
+    fn a_one_line_source_is_shown_broken_into_statements(cx: &mut gpui::TestAppContext) {
+        let one_line = "const a = 1; const b = 2; const c = 3; return a + b + c;";
+        let mut heights = Vec::new();
+        for code in ["return 1;", one_line] {
+            let (panel, vcx) = panel(cx, 900.);
+            let mut row = wrapper(
+                "src",
+                "Add",
+                serde_json::json!([{"tool": "bash", "status": "success", "duration_ms": 1500, "intent": "Add"}]),
+            );
+            row["tool"]["input"]["code"] = code.into();
+            panel.update(vcx, |panel, cx| {
+                panel.load_history(history(serde_json::json!([row])), vec![], cx);
+                panel.toggle_line("src", cx);
+                panel.toggle_line("codemode-source:src", cx);
+            });
+            vcx.run_until_parked();
+            heights.push(
+                vcx.debug_bounds("codemode-source")
+                    .expect("source")
+                    .size
+                    .height,
+            );
+        }
+        assert!(
+            heights[1] - heights[0] >= gpui::px(3. * 12.5),
+            "four statements take more lines than one: {heights:?}"
+        );
     }
 
     /// D4: the fixture is what core records, and from it each inner call is
@@ -428,7 +634,9 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("tool-group-header").is_some());
         assert!(vcx.debug_bounds("codemode-call-1").is_some());
-        assert!(text(&panel, vcx).contains("Run a slow command · 1 call"));
+        let text = text(&panel, vcx);
+        assert!(text.contains("Run a slow command"), "{text}");
+        assert!(!text.contains("1 call"), "{text}");
 
         panel.update(vcx, |panel, cx| {
             panel.apply(&snapshot(&["success", "running"]), cx);
@@ -609,13 +817,12 @@ fn group_label_key(key: &str) -> String {
 }
 
 /// A wrapper call's title, its own intent as the plain row showed it, and
-/// how many calls it made.
-fn wrapper_title(name: &str, input: &str, summary: &CodemodeSummary) -> (String, String) {
+/// how many calls it made. One call is the common case and goes unsaid.
+fn wrapper_title(name: &str, input: &str, summary: &CodemodeSummary) -> (String, Option<String>) {
     let count = summary.calls.len().saturating_add(summary.calls_omitted);
-    let noun = if count == 1 { "call" } else { "calls" };
     (
         super::tool_row_summary(name, input),
-        format!("{count} {noun}"),
+        (count > 1).then(|| format!("{count} calls")),
     )
 }
 
@@ -626,8 +833,9 @@ pub(super) fn wrapper_selection_header(
     summary: &CodemodeSummary,
 ) -> (String, String) {
     let label = match wrapper_title(name, input, summary) {
-        (title, count) if title.is_empty() => count,
-        (title, count) => format!("{title} · {count}"),
+        (title, None) => title,
+        (title, Some(count)) if title.is_empty() => count,
+        (title, Some(count)) => format!("{title} · {count}"),
     };
     (group_label_key(call_id), label)
 }
@@ -710,10 +918,9 @@ impl Panel {
             summary,
         );
         // A narrow window truncates the intent; the count stays beside it.
-        let (title, count) = if title.is_empty() {
-            (count, None)
-        } else {
-            (title, Some(format!("· {count}")))
+        let (title, count) = match count {
+            Some(count) if title.is_empty() => (count, None),
+            count => (title, count.map(|count| format!("· {count}"))),
         };
         let header = self.tool_group_header(
             normalized,
@@ -862,10 +1069,7 @@ impl Panel {
         let status = aggregate.status();
         let wide = window.viewport_size().width >= px(500.);
         let native_todo = !screenshot_mode
-            && receipts.is_some_and(|summary| {
-                summary.calls_omitted == 0
-                    && matches!(summary.calls.as_slice(), [call] if super::codemode_card::tool_name(call) == "todo")
-            });
+            && receipts.is_some_and(|summary| super::codemode_card::single_todo(summary).is_some());
         let id = SharedString::from(key.clone());
         let selector = format!("operation-group:{key}");
         let focus = self
@@ -938,6 +1142,9 @@ impl Panel {
                         div()
                             .debug_selector(|| "tool-group-count".into())
                             .flex_none()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(theme.TEXT_FAINT)
                             .child(count)
                     })),
             );
@@ -956,23 +1163,23 @@ impl Panel {
                 header = header.children(super::codemode_card::render_rollup(receipts));
             }
             let tokens = super::labels::format_tool_cost(aggregate.arguments, aggregate.result);
-            let clock =
-                (aggregate.elapsed.is_some() || aggregate.started_at.is_some()).then(|| {
-                    super::compact_clock()
-                        .gap_2()
-                        .children(aggregate.elapsed.map(|elapsed| {
-                            div()
-                                .debug_selector(|| "tool-duration".into())
-                                .child(super::format_tool_elapsed(elapsed))
-                        }))
-                        .children(
-                            aggregate
-                                .started_at
-                                .and_then(super::tool_clock_label)
-                                .map(super::tool_wall_clock),
-                        )
-                        .into_any_element()
-                });
+            let elapsed = aggregate.elapsed.and_then(super::settled_elapsed);
+            let clock = (elapsed.is_some() || aggregate.started_at.is_some()).then(|| {
+                super::compact_clock()
+                    .gap_2()
+                    .children(elapsed.map(|elapsed| {
+                        div()
+                            .debug_selector(|| "tool-duration".into())
+                            .child(elapsed)
+                    }))
+                    .children(
+                        aggregate
+                            .started_at
+                            .and_then(super::tool_clock_label)
+                            .map(super::tool_wall_clock),
+                    )
+                    .into_any_element()
+            });
             header = header.child(
                 div()
                     .id("tool-group-stats")

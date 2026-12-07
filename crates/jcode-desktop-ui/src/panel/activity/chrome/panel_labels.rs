@@ -109,6 +109,11 @@ pub(super) fn format_tool_elapsed(elapsed: Duration) -> String {
     }
 }
 
+/// A finished call that took under a second has no duration worth showing.
+pub(super) fn settled_elapsed(elapsed: Duration) -> Option<String> {
+    (elapsed.as_secs() > 0).then(|| format_tool_elapsed(elapsed))
+}
+
 pub(super) fn serving_account_label(
     provider: Option<&str>,
     auth_method: Option<&str>,

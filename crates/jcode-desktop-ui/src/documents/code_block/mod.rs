@@ -9,6 +9,7 @@ use crate::prompt_images::{self, project_prompt_images};
 use crate::text_selection::{self, TextSelection};
 use crate::theme::{Theme, to_hsla};
 
+use jcode_desktop_model::source_reflow as reflow;
 mod syntax;
 pub(crate) use syntax::{LineHighlighter, MAX_HIGHLIGHT_LINE, token_color};
 
@@ -20,17 +21,24 @@ pub(crate) fn highlight_code(
 }
 
 pub(crate) fn code_block(lang: &str, body: &str, window: &gpui::Window) -> gpui::AnyElement {
-    code_block_with_selection(lang, body, window, None)
+    code_block_with_selection(lang, body, false, window, None)
 }
 
 pub(crate) fn code_block_with_selection(
     lang: &str,
     body: &str,
+    reflow: bool,
     window: &gpui::Window,
     selection: Option<(&gpui::Entity<TextSelection>, SharedString, &gpui::App)>,
 ) -> gpui::AnyElement {
     let (plain, highlights) = highlight_code(body, lang);
-    let line_count = plain.lines().count().max(1);
+    let reflowed = reflow.then(|| reflow::reflow(&plain)).flatten();
+    let line_count = reflowed
+        .as_ref()
+        .map_or(plain.as_str(), |laid_out| laid_out.text.as_str())
+        .lines()
+        .count()
+        .max(1);
     let gutter = (1..=line_count)
         .map(|n| n.to_string())
         .collect::<Vec<_>>()
@@ -52,14 +60,21 @@ pub(crate) fn code_block_with_selection(
     {
         highlights.push(highlight);
     }
-    let (display, offsets, positioned) = project_prompt_images(
-        &plain,
-        "",
-        &markers,
-        gpui::font(Theme::global().FONT_MONO),
-        px(12.5),
-        window,
-    );
+    let (display, offsets, positioned) = match reflowed {
+        Some(laid_out) if markers.is_empty() => (
+            laid_out.text,
+            text_selection::LayoutOffsets::new(0, laid_out.replacements),
+            Vec::new(),
+        ),
+        _ => project_prompt_images(
+            &plain,
+            "",
+            &markers,
+            gpui::font(Theme::global().FONT_MONO),
+            px(12.5),
+            window,
+        ),
+    };
     let mut highlights: Vec<_> = highlights
         .into_iter()
         .map(|(range, style)| (offsets.layout_range(range), style))
@@ -287,4 +302,18 @@ pub(crate) fn hash(text: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn reflow_selection_reaches_the_end_of_the_stored_source() {
+        let source = "a();\n\n\n\nb();\n";
+        let layout = super::reflow::reflow(source).expect("source is laid out");
+        let offsets = crate::text_selection::LayoutOffsets::new(0, layout.replacements);
+        assert_eq!(
+            offsets.source_index(layout.text.len(), source.len()),
+            source.len()
+        );
+    }
 }

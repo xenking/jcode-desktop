@@ -1671,9 +1671,13 @@ fn render_blocks(
             {
                 crate::diff_block::DiffBlock::new(body, text_key()).into_any_element()
             }
-            Block::Code { lang, body } => {
-                code_block_with_selection(lang, body, window, Some((selection, text_key(), cx)))
-            }
+            Block::Code { lang, body } => code_block_with_selection(
+                lang,
+                body,
+                false,
+                window,
+                Some((selection, text_key(), cx)),
+            ),
             Block::HtmlPreview(body)
                 if !reasoning && FILE_OPTIONS.with(|slot| slot.borrow().is_none()) =>
             {
@@ -1683,6 +1687,7 @@ fn render_blocks(
             Block::HtmlPreview(body) => code_block_with_selection(
                 "html-preview",
                 body,
+                false,
                 window,
                 Some((selection, text_key(), cx)),
             ),
