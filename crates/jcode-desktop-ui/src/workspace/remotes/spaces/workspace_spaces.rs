@@ -569,7 +569,11 @@ mod tests {
         let (workspace, vcx) = sectioned_workspace(cx, &[]);
         for (host, provider, selector) in [
             ("user@work", "cursor", "sidebar-quota-cursor"),
-            (machines::MANAGED_CLOUD_HOST, "openai", "sidebar-quota-openai"),
+            (
+                machines::MANAGED_CLOUD_HOST,
+                "openai",
+                "sidebar-quota-openai",
+            ),
         ] {
             workspace.update(vcx, |w, cx| {
                 let local = crate::accounts::parse(
