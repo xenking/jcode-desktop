@@ -495,6 +495,13 @@ impl PromptInput {
             Some(logo) => {
                 model_picker::provider_logo(logo, &item.provider, SOURCE_LOGO_WIDTH, logo_ink)
             }
+            None if item.filter == SourceFilter::Favorites => div()
+                .debug_selector(|| "model-source-favorites-icon".into())
+                .w(px(SOURCE_LOGO_WIDTH))
+                .flex_none()
+                .text_color(ink)
+                .child("★")
+                .into_any_element(),
             None => gpui::svg()
                 .data(include_bytes!("../../../../../assets/icons/list.svg").as_slice())
                 .size(px(SOURCE_LOGO_WIDTH))
@@ -625,7 +632,6 @@ impl PromptInput {
     fn render_models_footer(&self, sources_open: bool, cx: &mut Context<Self>) -> gpui::Div {
         let expand = cx.entity().downgrade();
         let action = cx.entity().downgrade();
-        let narrowed = self.model_sources.group().is_some();
         div()
             .flex()
             .items_center()
@@ -644,29 +650,15 @@ impl PromptInput {
             }))
             .child(div().flex_1())
             .child(
-                Button::new(
-                    "model-picker-filter",
-                    if narrowed {
-                        "Show all models"
-                    } else {
-                        "Filter model list"
-                    },
-                )
-                .button_style(ButtonStyle::Subtle)
-                .debug_selector("model-picker-filter")
-                .keep_focus()
-                .on_click(move |_, _, cx| {
-                    let _ = action.update(cx, |this, cx| {
-                        if narrowed {
-                            this.choose_source(SourceFilter::All, cx);
-                        } else {
-                            this.model_sources.collapsed = false;
-                            if !this.model_sources.focused {
-                                this.toggle_source_focus(cx);
-                            }
-                        }
-                    });
-                }),
+                Button::new("model-picker-filter", "Filter model list")
+                    .button_style(ButtonStyle::Subtle)
+                    .debug_selector("model-picker-filter")
+                    .keep_focus()
+                    .on_click(move |_, _, cx| {
+                        let _ = action.update(cx, |this, cx| {
+                            this.go_to_model_stage(model_stage::ModelStage::Manage, cx);
+                        });
+                    }),
             )
     }
 }

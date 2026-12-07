@@ -300,7 +300,17 @@ impl PromptInput {
             model_stage::StageStep::Goto(stage) => self.go_to_model_stage(stage, cx),
             model_stage::StageStep::ToggleHidden(spec) => self.toggle_model_hidden(&spec, cx),
             model_stage::StageStep::ShowAll => {
-                if let Err(error) = crate::config::set_hidden_models(&[]) {
+                let mut hidden = crate::config::hidden_models();
+                if self
+                    .command_models
+                    .iter()
+                    .any(|model| hidden.contains(model))
+                {
+                    hidden.retain(|model| !self.command_models.contains(model));
+                } else {
+                    hidden.extend(self.command_models.iter().cloned());
+                }
+                if let Err(error) = crate::config::set_hidden_models(&hidden) {
                     self.set_transient_notice(format!("Could not save hidden models: {error}"), cx);
                 } else {
                     self.suggestions_revision += 1;
@@ -428,7 +438,7 @@ impl PromptInput {
             }
         })
         .collect();
-        if !searching && !self.select_model_only {
+        if !searching && !self.select_model_only && !self.model_two_pane() {
             rows.push(CommandSuggestion {
                 value: "Filter models".into(),
                 active_choice: false,
@@ -928,6 +938,17 @@ impl PromptInput {
                 })
             });
         let stage_row = suggestion.action.is_some() && model.is_none();
+        let visibility = match &suggestion.action {
+            Some(model_stage::StageStep::ToggleHidden(spec)) => {
+                Some(!crate::config::hidden_models().contains(spec))
+            }
+            Some(model_stage::StageStep::ShowAll) => Some(
+                self.command_models
+                    .iter()
+                    .all(|model| !crate::config::hidden_models().contains(model)),
+            ),
+            _ => None,
+        };
         let label = if let Some(speed) = speed {
             crate::speed_icon::label(speed).into()
         } else {
@@ -1116,21 +1137,46 @@ impl PromptInput {
                             })
                             .child(text)
                     }))
-                    .children((!grid && !suggestion.help.is_empty()).then(|| {
+                    .children(
+                        (visibility.is_none() && !grid && !suggestion.help.is_empty()).then(|| {
+                            div()
+                                .debug_selector(move || format!("picker-help-{index}"))
+                                .max_w(relative(0.4))
+                                .min_w_0()
+                                .when(mode.is_none(), |help| help.truncate())
+                                .when(mode.is_some(), |help| {
+                                    help.whitespace_nowrap().overflow_hidden()
+                                })
+                                .text_color(if selected {
+                                    ink
+                                } else {
+                                    Theme::global().TEXT_FAINT
+                                })
+                                .child(suggestion.help)
+                        }),
+                    )
+                    .children(visibility.map(|on| {
                         div()
-                            .debug_selector(move || format!("picker-help-{index}"))
-                            .max_w(relative(0.4))
-                            .min_w_0()
-                            .when(mode.is_none(), |help| help.truncate())
-                            .when(mode.is_some(), |help| {
-                                help.whitespace_nowrap().overflow_hidden()
+                            .debug_selector(move || {
+                                format!(
+                                    "model-filter-switch-{index}-{}",
+                                    if on { "on" } else { "off" }
+                                )
                             })
-                            .text_color(if selected {
-                                ink
+                            .w(px(30.))
+                            .h(px(18.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .when(on, |track| track.justify_end())
+                            .rounded_full()
+                            .p(px(2.))
+                            .bg(if on {
+                                theme.ACCENT
                             } else {
-                                Theme::global().TEXT_FAINT
+                                theme.TEXT_FAINT.opacity(0.35)
                             })
-                            .child(suggestion.help)
+                            .child(div().size(px(14.)).rounded_full().bg(theme.TEXT))
                     }))
                     .children(
                         model

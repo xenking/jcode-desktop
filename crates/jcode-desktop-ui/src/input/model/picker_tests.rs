@@ -894,10 +894,7 @@ fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAp
         let prefix = models[0].split(':').next().unwrap().to_owned();
         assert!(models.iter().all(|model| model.starts_with(&prefix)));
         assert!(narrowed.iter().all(|row| row.header.is_none()));
-        assert_eq!(
-            narrowed.last().map(|row| row.value.as_str()),
-            Some("Filter models")
-        );
+        assert!(!narrowed.iter().any(|row| row.value == "Filter models"));
         // Arrows drive the model list again.
         assert!(!input.step_source_selection(1, cx));
 
@@ -912,6 +909,54 @@ fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAp
         assert!(input.type_into_sources("", cx));
         assert_eq!(input.model_sources.query_for_test(), "anthr");
     });
+}
+
+#[gpui::test]
+fn filter_footer_and_switches_change_visibility(cx: &mut gpui::TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    crate::config::set_favorite_models(&[]).unwrap();
+    cx.update(crate::input::bind_keys);
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("model-source-favorites-icon").is_some());
+    let star = vcx
+        .debug_bounds("model-favorite-0")
+        .expect("favorite button");
+    vcx.simulate_click(star.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(crate::config::favorite_models().len(), 1);
+    let footer = vcx
+        .debug_bounds("model-picker-filter")
+        .expect("filter button");
+    vcx.simulate_click(footer.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(input.read_with(vcx, |input, _| input.model_stage
+        == model_stage::ModelStage::Manage));
+    let toggle = vcx
+        .debug_bounds("model-filter-switch-1-on")
+        .expect("model switch");
+    vcx.simulate_click(toggle.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(crate::config::hidden_models().len(), 1);
+    assert!(vcx.debug_bounds("model-filter-switch-1-off").is_some());
+    let bulk = vcx
+        .debug_bounds("model-filter-switch-0-off")
+        .expect("show all switch");
+    vcx.simulate_click(bulk.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(crate::config::hidden_models().is_empty());
+    crate::config::set_hidden_models(&[]).unwrap();
+    crate::config::set_favorite_models(&[]).unwrap();
 }
 
 #[gpui::test]
