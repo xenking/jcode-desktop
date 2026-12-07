@@ -122,29 +122,54 @@ impl Workspace {
     /// it had in the composer bar. Clicking one opens the account picker.
     fn render_sidebar_quota(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let host = self.row_host(self.active_row);
-        let Some(accounts) = crate::account_status::accounts_for_host(cx, host) else {
-            return host
-                .map(|_| {
-                    div()
-                        .debug_selector(|| "remote-quota-no-report".into())
-                        .text_size(px(10.))
-                        .text_color(Theme::global().TEXT_DIM)
-                        .child("No usage report")
-                        .into_any_element()
-                })
-                .into_iter()
-                .collect();
-        };
-        let chips = crate::panel::usage::quota_chips(accounts);
-        if chips.is_empty() {
-            return Vec::new();
-        }
-        let theme = Theme::global();
         let source = self
             .slots
             .get(self.active)
             .filter(|slot| !slot.closing && slot.row == self.active_row)
             .map(|slot| slot.panel.entity_id());
+        let accounts = crate::account_status::accounts_for_host(cx, host);
+        let chips = accounts
+            .map(crate::panel::usage::quota_chips)
+            .unwrap_or_default();
+        if host.is_some() && chips.is_empty() {
+            return vec![
+                div()
+                    .id("remote-accounts-no-report")
+                    .debug_selector(|| "remote-quota-no-report".into())
+                    .cursor_pointer()
+                    .text_size(px(10.))
+                    .text_color(Theme::global().TEXT_DIM)
+                    .child(if accounts.is_some() {
+                        "Accounts"
+                    } else {
+                        "Accounts · No usage report"
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        if let Some(source) = source {
+                            this.open_accounts(
+                                &OpenAccounts {
+                                    source,
+                                    login_command: None,
+                                },
+                                window,
+                                cx,
+                            );
+                        } else {
+                            this.status = "Open a session to view accounts".into();
+                            cx.notify();
+                        }
+                    }))
+                    .into_any_element(),
+            ];
+        }
+        let Some(accounts) = accounts else {
+            return Vec::new();
+        };
+        if chips.is_empty() {
+            return Vec::new();
+        }
+        let theme = Theme::global();
         {
             chips
                 .into_iter()

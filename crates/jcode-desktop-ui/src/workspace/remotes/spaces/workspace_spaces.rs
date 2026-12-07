@@ -540,6 +540,33 @@ mod tests {
     }
 
     #[gpui::test]
+    fn account_footer_opens_remote_accounts_when_no_report_arrived(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (workspace, vcx) = sectioned_workspace(cx, &["WORK"]);
+        let remote_session = workspace.update(vcx, |w, cx| {
+            let session = harness::remote_session_id(&w.remotes.paired[0].host(), "session_work");
+            w.select_row(ROWS_PER_SPACE, 0);
+            w.push_test_panel(&session, cx);
+            w.set_active(w.slots.len() - 1, cx);
+            cx.notify();
+            session
+        });
+        vcx.run_until_parked();
+        let button = vcx
+            .debug_bounds("remote-quota-no-report")
+            .expect("remote accounts button");
+        vcx.simulate_click(button.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        workspace.read_with(vcx, |w, cx| {
+            assert_eq!(
+                w.slots[w.active].panel.session_id(cx),
+                format!("accounts://{remote_session}")
+            );
+        });
+    }
+
+    #[gpui::test]
     fn the_workspace_strip_names_each_machine_before_its_first_workspace(
         cx: &mut gpui::TestAppContext,
     ) {
