@@ -26,6 +26,7 @@ def main():
     parser.add_argument("binary")
     parser.add_argument("--jcode-checkout", required=True, type=pathlib.Path)
     parser.add_argument("--evidence", required=True, type=pathlib.Path)
+    parser.add_argument("--approval-type", choices=("mcp", "hook"), default="mcp")
     args = parser.parse_args()
     scripts = args.jcode_checkout / "scripts"
     typed = module("typed_fixture", scripts / "accept-mcp-typed.py")
@@ -35,6 +36,8 @@ def main():
     started = threading.Event()
     release = threading.Event()
     original = swarm.role_provider
+    if args.approval_type == "hook":
+        swarm.WORKER_SCRIPT = 'return await tools.bash({command: "touch fixture-side-effect", intent: "fixture guarded write", justification: "Requested isolated test of stopped worker approvals."});'
 
     def provider(handler):
         # Buffer the fixture request so the standard role provider can consume it.
@@ -61,16 +64,38 @@ def main():
         provider_calls.clear()
         with tempfile.TemporaryDirectory(prefix="jc-a26-", dir="/tmp") as temp:
             root = pathlib.Path(temp).resolve()
-            run = typed.Run(args.binary, root, "case", typed.approval_servers(root, "case"), "")
+            servers = typed.approval_servers(root, "case") if args.approval_type == "mcp" else {}
+            run = typed.Run(args.binary, root, "case", servers, "")
+            hook_attempt = run.root / "hook-attempt.log"
+            if args.approval_type == "hook":
+                hook = run.root / "hook.py"
+                hook.write_text('''#!/usr/bin/env python3
+import json, pathlib, sys
+p = json.load(sys.stdin)
+with pathlib.Path(__file__).with_name("hook-inputs.jsonl").open("a") as f:
+    print(json.dumps(p), file=f)
+if p.get("command") == "touch fixture-side-effect":
+    pathlib.Path(__file__).with_name("hook-attempt.log").write_text("asked")
+    print(json.dumps({"hookSpecificOutput": {"permissionDecision": "ask", "permissionDecisionReason": "fixture guard"}}))
+''')
+                hook.chmod(0o700)
+                (run.root / "jcode" / "config.toml").write_text(f"[hooks]\npre_tool = [{json.dumps(str(hook))}]\n")
             run.env["JCODE_MCP_APPROVAL_ATTACH_WAIT_SECS"] = "1"
             client = None
             events = []
             try:
-                client, session = typed.daemon_session(run)
+                run.spawn("serve", "--socket", run.sock)
+                typed.wait_for(lambda: pathlib.Path(run.sock).exists(), "private daemon socket", 10)
+                client = typed.Client(run.sock)
+                client.send(type="subscribe", id=1, working_dir=str(run.root / "work"),
+                            client_name="jcode-desktop-panel/test", continue_on_disconnect=True)
+                session = client.until(lambda e: e.get("type") == "session", "session")["session_id"]
+                client.until(lambda e: e.get("type") == "done" and e.get("id") == 1, "subscribe")
+                client.socket.settimeout(10)
                 client.send(type="message", id=2, content="delegate the gated writes")
                 if mode == "pending_before_stop":
                     card = client.until(lambda e: e.get("type") == "ask_user_request", "worker approval")
-                    assert card.get("kind") == "worker_mcp_approval", card
+                    assert card.get("kind") == ("worker_mcp_approval" if args.approval_type == "mcp" else "hook_approval"), card
                     initial_id = card["request_id"]
                 else:
                     assert started.wait(20), "worker did not reach fake provider"
@@ -87,10 +112,13 @@ def main():
                     root_calls_at_stop = sum(not c["worker"] for c in provider_calls)
                 release.set()
                 if mode == "after_stop":
-                    def refused():
-                        logs = (run.root / "jcode" / "logs").glob("*.log")
-                        return any("MCP_APPROVAL outcome=refused_no_client" in p.read_text() for p in logs)
-                    typed.wait_for(refused, "worker approval refusal after Stop", 10)
+                    if args.approval_type == "mcp":
+                        def refused():
+                            logs = (run.root / "jcode" / "logs").glob("*.log")
+                            return any("MCP_APPROVAL outcome=refused_no_client" in p.read_text() for p in logs)
+                        typed.wait_for(refused, "worker approval refusal after Stop", 10)
+                    else:
+                        typed.wait_for(hook_attempt.exists, "worker hook attempt after Stop", 10)
                 # A protocol roundtrip bounds the interval and permits pending events.
                 time.sleep(2)
                 print(f"{mode}: waiting for status barrier", flush=True)
@@ -101,7 +129,7 @@ def main():
                 events = client.seen.copy()
                 client.close()
                 client = typed.Client(run.sock)
-                client.send(type="subscribe", id=79, target_session_id=session, working_dir=str(run.root / "work"), continue_on_disconnect=True)
+                client.send(type="subscribe", id=79, target_session_id=session, working_dir=str(run.root / "work"), client_name="jcode-desktop-panel/test", continue_on_disconnect=True)
                 client.until(lambda e: e.get("type") == "done" and e.get("id") == 79, "reattach")
                 replay = [e for e in client.seen if e.get("type") == "ask_user_request"]
                 assert any(e.get("type") in ("session", "history") and e.get("session_id") == session for e in client.seen), "reattached wrong session"
@@ -126,7 +154,7 @@ def main():
                     except (ConnectionRefusedError, FileNotFoundError):
                         time.sleep(0.05)
                 assert client is not None, "restarted daemon did not accept"
-                client.send(type="subscribe", id=80, target_session_id=session, working_dir=str(run.root / "work"), continue_on_disconnect=True)
+                client.send(type="subscribe", id=80, target_session_id=session, working_dir=str(run.root / "work"), client_name="jcode-desktop-panel/test", continue_on_disconnect=True)
                 client.until(lambda e: e.get("type") == "done" and e.get("id") == 80, "reattach after restart")
                 assert any(e.get("type") in ("session", "history") and e.get("session_id") == session for e in client.seen), "restart attached wrong session"
                 restart_cards = [e for e in client.seen if e.get("type") == "ask_user_request"]
@@ -140,6 +168,8 @@ def main():
                                  "worker_tool_after_stop": saw_worker_tool,
                                  "provider_calls_at_stop": calls_at_stop, "provider_calls_final": calls_final,
                                  "root_provider_calls_at_stop": root_calls_at_stop, "root_provider_calls_final": root_calls_final,
+                                 "hook_attempted": hook_attempt.exists(),
+                                 "bash_side_effect": (run.root / "work" / "fixture-side-effect").exists(),
                                  "writes": run.write_lines(), "session": session}
                 logs = (run.root / "jcode" / "logs").glob("*.log")
                 approvals = [line for p in logs for line in p.read_text().splitlines() if "MCP_APPROVAL outcome=" in line]
@@ -150,11 +180,18 @@ def main():
                 assert not replay, (mode, "card replayed after Stop", replay)
                 assert not restart_cards, (mode, "card replayed after restart", restart_cards)
                 assert not run.write_lines(), "unapproved write reached MCP fixture"
+                assert not (run.root / "work" / "fixture-side-effect").exists(), "unapproved bash ran"
                 assert root_calls_final == root_calls_at_stop, "additional root model request after Stop"
             finally:
                 release.set()
                 if client is not None:
+                    (args.evidence / (mode + ".partial-events.json")).write_text(json.dumps(client.seen, indent=2))
                     client.close()
+                hook_inputs = run.root / "hook-inputs.jsonl"
+                if hook_inputs.exists():
+                    (args.evidence / (mode + ".hook-inputs.jsonl")).write_text(hook_inputs.read_text())
+                logs = (run.root / "jcode" / "logs").glob("*.log")
+                (args.evidence / (mode + ".debug.log")).write_text("\n".join(p.read_text() for p in logs))
                 run.stop()
     print(json.dumps(results, indent=2))
 
