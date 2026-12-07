@@ -1161,6 +1161,36 @@ fn a_corrected_timestamp_keeps_choices_notes_images_and_free_text(cx: &mut gpui:
     assert!(answers[3].selected.is_empty());
 }
 
+fn assert_timecode_correction_keeps_draft(cx: &mut gpui::TestAppContext, old: &str, new: &str) {
+    let (panel, vcx) = open(cx, None, vec![question_named(old, &YES_NO)]);
+    answer_with_note_and_image(&panel, vcx, 0, 0, "after the freeze");
+    let typed = draft_state(&panel, vcx, 0);
+    show(&panel, vcx, "ask-1", vec![question_named(new, &YES_NO)]);
+    assert_eq!(draft_state(&panel, vcx, 0), typed);
+    card(&panel, vcx, |card| {
+        assert!(card.held.is_empty(), "{old:?} -> {new:?} kept the draft");
+        assert!(!card.legacy_draft_reset);
+    });
+}
+
+#[gpui::test]
+fn a_corrected_timecode_in_prose_keeps_the_draft(cx: &mut gpui::TestAppContext) {
+    assert_timecode_correction_keeps_draft(
+        cx,
+        "Tech call, 19:57. Паша: what did we decide?",
+        "Tech call, 18:57:43. Паша: what did we decide?",
+    );
+}
+
+#[gpui::test]
+fn a_corrected_timecode_in_a_list_keeps_the_draft(cx: &mut gpui::TestAppContext) {
+    assert_timecode_correction_keeps_draft(
+        cx,
+        "Часть 2, 20:15:47, про модули Django. Что делаем?",
+        "Часть 2, 20:15:48, про модули Django. Что делаем?",
+    );
+}
+
 #[gpui::test]
 fn a_typo_correction_holds_the_draft(cx: &mut gpui::TestAppContext) {
     let original = question_named("Which databse should the web service use?", &AB);
@@ -1289,4 +1319,15 @@ fn a_changed_version_holds_the_draft(cx: &mut gpui::TestAppContext) {
 #[gpui::test]
 fn a_changed_action_time_holds_the_draft(cx: &mut gpui::TestAppContext) {
     assert_held_after_update(cx, "Deploy at 19:57?", "Deploy at 18:57:43?");
+}
+
+#[gpui::test]
+fn a_punctuation_change_without_a_timecode_correction_holds_the_draft(
+    cx: &mut gpui::TestAppContext,
+) {
+    assert_held_after_update(
+        cx,
+        "Tech call, 18:57:43. Паша: what did we decide?",
+        "Tech call, 18:57:43? Паша: what did we decide?",
+    );
 }

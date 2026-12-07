@@ -648,7 +648,15 @@ fn question_words(text: &str) -> (Vec<String>, Vec<String>) {
             return true;
         }
         if index != 0 {
-            return false;
+            // A label inside prose: `Tech call, 18:57:43. Паша: ...` or
+            // `Часть 2, 20:15:47, про модули Django. ...`. The clock follows a
+            // comma and ends its clause. `Deploy at 19:57?` does not.
+            let follows_comma = raw
+                .get(index - 1)
+                .is_some_and(|previous| previous.trim_end().ends_with(','));
+            let ends_clause =
+                after.starts_with('.') || after.starts_with(',') || after.starts_with(';');
+            return follows_comma && ends_clause;
         }
         if after.starts_with(':')
             || after.starts_with('-')

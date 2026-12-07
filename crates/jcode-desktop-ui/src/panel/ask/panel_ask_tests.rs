@@ -49,6 +49,20 @@ fn only_a_presentation_timecode_correction_continues_a_question() {
         &named_question("[18:57:43] Deploy?"),
         &old
     ));
+    let prose = named_question("Tech call, 19:57. Паша: what did we decide?");
+    assert!(corrected_wording(
+        &named_question("Tech call, 18:57:43. Паша: what did we decide?"),
+        &prose
+    ));
+    let list = named_question("Часть 2, 20:15:47, про модули Django. Что делаем?");
+    assert!(corrected_wording(
+        &named_question("Часть 2, 20:15:48, про модули Django. Что делаем?"),
+        &list
+    ));
+    assert!(!corrected_wording(
+        &named_question("Tech call, 18:57:43? Паша: what did we decide?"),
+        &named_question("Tech call, 18:57:43. Паша: what did we decide?")
+    ));
     assert!(!corrected_wording(
         &named_question("Deploy at 18:57:43?"),
         &old
