@@ -27,7 +27,9 @@ pub(super) fn conversation_item(item: &Item) -> bool {
                 && *done
                 && (ask.is_some() || error.is_some() || !decision::management_receipt(input))
         }
-        Item::AgentMessage { is_prompt, message, .. } => *is_prompt || classify::is_external(message),
+        Item::AgentMessage {
+            is_prompt, message, ..
+        } => *is_prompt || classify::is_external(message),
         Item::SideQuestion(_) => true,
         Item::Reasoning(_)
         | Item::BackgroundTask { .. }
@@ -474,6 +476,74 @@ mod tests {
         });
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("agent-message-sender").is_some());
+    }
+
+    #[gpui::test]
+    fn clean_chat_restores_automation_prompt_attachments(cx: &mut gpui::TestAppContext) {
+        let (_, vcx) = cx.add_window_view(|_, cx| {
+            let mut panel = Panel::new(
+                "history-author-attachments".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            );
+            panel.set_clean_chat(Some(true), cx);
+            panel.load_history(
+                vec![jcode_sdk::HistoryMessage {
+                    role: "user".into(),
+                    content: format!("Review the changes\n{}", jcode_session_types::paste_marker(1)),
+                    author: Some(jcode_session_types::MessageAuthor::Automation {
+                        source: "review-hub".into(),
+                    }),
+                    attachments: vec![jcode_session_types::StoredAttachment::PastedText {
+                        text: "A pasted review note".into(),
+                        anchor: Some(1),
+                    }],
+                    timestamp_ms: None,
+                    response_stats: None,
+                    tool: None,
+                    ask: None,
+                    memory: None,
+                }],
+                vec![jcode_sdk::RenderedImage {
+                    session_image: None,
+                    history_message_index: None,
+                    media_type: "image/png".into(),
+                    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=".into(),
+                    label: Some("review.png".into()),
+                    source: jcode_sdk::RenderedImageSource::UserInput,
+                    anchor: Some(jcode_sdk::RenderedImageAnchor::UserPrompt { ordinal: 0 }),
+                }],
+                cx,
+            );
+            assert!(matches!(panel.items.first(), Some(Item::AgentMessage { from_name: Some(name), .. })
+                if name == "Automation review-hub"));
+            panel
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("agent-message-sender").is_some());
+        let summary = vcx
+            .debug_bounds("agent-message-summary")
+            .expect("automation prompt");
+        vcx.simulate_click(summary.center(), Default::default());
+        vcx.run_until_parked();
+        let paste = vcx.debug_bounds("sent-paste-0-0");
+        let image = vcx.debug_bounds("transcript-user-image-chip");
+        assert!(
+            paste.is_some() && image.is_some(),
+            "restored paste: {}, image: {}",
+            paste.is_some(),
+            image.is_some()
+        );
+        vcx.simulate_click(paste.unwrap().center(), Default::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sent-paste-content-0-0").is_some());
+        assert!(vcx.debug_bounds("transcript-fallback-thumbnail").is_some());
+        let image = vcx.debug_bounds("transcript-user-image-chip").unwrap();
+        vcx.simulate_click(image.center(), Default::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("image-preview-full").is_some());
     }
 
     #[gpui::test]
