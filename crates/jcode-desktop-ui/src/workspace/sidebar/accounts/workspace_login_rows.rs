@@ -14,26 +14,12 @@ fn short_limit_name(name: &str) -> String {
         .replace("7-day", "7d")
 }
 
-/// Whether the account row lists its logins one by one. Providers without a
-/// saved-login identity (API keys, device sign-ins) keep the compact row.
-pub(super) fn lists_logins(account: &Account) -> bool {
-    account
-        .usage_reports
-        .iter()
-        .any(|report| report.identity.is_some())
-}
-
-fn login_name(report: &UsageReport) -> String {
-    match &report.identity {
-        Some(identity) => identity.display_name.clone(),
-        None => report.title(),
-    }
-}
-
 /// One caption line: a fixed height, never wrapped, and cut with an ellipsis
 /// instead of mid-word when the sidebar is narrow.
 fn caption(text: impl Into<gpui::SharedString>) -> gpui::Div {
     div()
+        .w_full()
+        .min_w_0()
         .h(px(12.0))
         .line_height(px(12.0))
         .text_size(px(8.0))
@@ -52,27 +38,52 @@ fn kind_color(kind: LoginKind) -> gpui::Rgba {
     }
 }
 
-fn limit_cell(
-    account_id: &str,
-    login: usize,
-    index: usize,
-    limit: &crate::accounts::UsageLimit,
-) -> gpui::Div {
+/// One usage window on its own full-width line: its name on the left, the
+/// reading and the reset on the right, and the bar below. The name gives way
+/// first when the sidebar is narrow, so the percentage and the reset stay
+/// readable.
+pub(super) fn window_row(selector: String, limit: &crate::accounts::UsageLimit) -> gpui::Div {
     let used = limit.usage_percent.clamp(0.0, 100.0);
     let reading = crate::account_status::configured_usage_reading(used);
-    let label = match &limit.reset_in {
-        Some(reset) => format!("{} · {reading} · {reset}", short_limit_name(&limit.name)),
-        None => format!("{} · {reading}", short_limit_name(&limit.name)),
+    let detail = match &limit.reset_in {
+        Some(reset) => format!("{reading} · {reset}"),
+        None => reading,
     };
-    let id = account_id.to_owned();
+    let reading_selector = format!("{selector}-reading");
     div()
-        .debug_selector(move || format!("account-{id}-login-{login}-limit-{index}"))
-        .flex_1()
+        .debug_selector(move || selector.clone())
+        .w_full()
         .min_w_0()
         .flex()
         .flex_col()
         .gap(px(2.0))
-        .child(caption(label))
+        .child(
+            div()
+                .w_full()
+                .min_w_0()
+                .h(px(12.0))
+                .line_height(px(12.0))
+                .text_size(px(8.0))
+                .text_color(Theme::global().TEXT_DIM)
+                .flex()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(short_limit_name(&limit.name)),
+                )
+                .child(
+                    div()
+                        .debug_selector(move || reading_selector.clone())
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .child(detail),
+                ),
+        )
         .child(usage_bar(
             used / 100.0,
             crate::account_status::usage_color(used, Theme::global()),
@@ -164,43 +175,60 @@ pub(super) fn provider_credits(account: &Account) -> Option<gpui::Div> {
     Some(credits_line(&account.id, 0, credits).mt(px(3.0)))
 }
 
-/// The block for every login of `account`, or `None` for a provider without
-/// saved-login identities.
+/// Windows listed per login. A login with more (model-specific ones) keeps the
+/// first three: the plan's own short, long and monthly windows.
+const WINDOWS_PER_LOGIN: usize = 3;
+
+/// The block for every login of `account`, or `None` for a provider that keeps
+/// one compact row (see [`Account::login_entries`]).
 ///
-/// `icon_for` names the icon of a login by its label. `reset_pill` renders the redeem pill for a login's banked reset, or `None`
-/// when that reset is not offerable. The pill sits inside the login's block, so
-/// it never floats below another login's.
+/// `icon_for` names the icon of a login by its label. `in_use` says whether the
+/// runtime serves from the login with that label, for logins whose own report
+/// does not say (API keys). `reset_pill` renders the redeem pill for a login's
+/// banked reset, or `None` when that reset is not offerable. The pill sits
+/// inside the login's block, so it never floats below another login's.
 pub(super) fn login_blocks(
     account: &Account,
     icon_for: &dyn Fn(&str) -> Option<String>,
+    in_use: &dyn Fn(&str) -> bool,
     reset_pill: &mut dyn FnMut(&crate::accounts::BankedReset) -> Option<gpui::AnyElement>,
 ) -> Option<gpui::Div> {
-    if !lists_logins(account) {
-        return None;
-    }
-    let mut blocks = div().mt(px(4.0)).flex().flex_col().gap(px(8.0));
-    for (login, report) in account.usage_reports.iter().enumerate() {
+    let entries = account.login_entries()?;
+    let siblings_named = entries
+        .iter()
+        .any(|entry| entry.report.identity.is_some() || entry.label.is_some());
+    let mut blocks = div()
+        .w_full()
+        .min_w_0()
+        .mt(px(4.0))
+        .flex()
+        .flex_col()
+        .gap(px(8.0));
+    for (login, entry) in entries.iter().enumerate() {
+        let report = entry.report;
         let id = account.id.clone();
-        let name = login_name(report);
+        let name = entry.name(siblings_named);
         let active = report
             .identity
             .as_ref()
-            .is_some_and(|identity| identity.active);
+            .is_some_and(|identity| identity.active)
+            || entry.label.is_some_and(in_use);
         let kind = report.identity.as_ref().map(|identity| identity.kind);
-        let icon = report
-            .identity
-            .as_ref()
-            .and_then(|identity| icon_for(&identity.label));
+        let icon = entry.label.and_then(icon_for);
         let mut block = div()
             .debug_selector({
                 let id = id.clone();
                 move || format!("account-{id}-login-{login}")
             })
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap(px(3.0))
             .child(
                 div()
+                    .w_full()
+                    .min_w_0()
                     .flex()
                     .items_center()
                     .gap_2()
@@ -227,8 +255,19 @@ pub(super) fn login_blocks(
                             .truncate()
                             .text_size(px(10.0))
                             .text_color(Theme::global().TEXT)
-                            .child(if active { format!("{name} ✦") } else { name }),
-                    ),
+                            .child(name),
+                    )
+                    .children(active.then(|| {
+                        div()
+                            .debug_selector({
+                                let id = id.clone();
+                                move || format!("account-{id}-login-{login}-in-use")
+                            })
+                            .flex_none()
+                            .text_size(px(8.0))
+                            .text_color(Theme::global().ACCENT)
+                            .child("in use")
+                    })),
             );
         if let Some(kind) = kind {
             block = block.child(
@@ -237,6 +276,8 @@ pub(super) fn login_blocks(
                         let id = id.clone();
                         move || format!("account-{id}-login-{login}-kind")
                     })
+                    .w_full()
+                    .min_w_0()
                     .h(px(11.0))
                     .line_height(px(11.0))
                     .text_size(px(8.0))
@@ -247,14 +288,11 @@ pub(super) fn login_blocks(
                     .child(kind.label()),
             );
         }
-        // Two windows per row, like the single-login row.
-        let limits: Vec<_> = report.limits.iter().take(2).collect();
-        if !limits.is_empty() {
-            let mut row = div().flex().gap(px(6.0));
-            for (index, limit) in limits.into_iter().enumerate() {
-                row = row.child(limit_cell(&id, login, index, limit));
-            }
-            block = block.child(row);
+        for (index, limit) in report.limits.iter().take(WINDOWS_PER_LOGIN).enumerate() {
+            block = block.child(window_row(
+                format!("account-{id}-login-{login}-limit-{index}"),
+                limit,
+            ));
         }
         if let Some(credits) = &report.credits {
             block = block.child(credits_line(&id, login, credits));
@@ -386,6 +424,132 @@ mod tests {
                 Some("🦦")
             );
         });
+    }
+
+    fn go_account() -> Account {
+        Account {
+            id: "opencode-go".into(),
+            display_name: "OpenCode Go".into(),
+            status: "available".into(),
+            auth_kind: "API key".into(),
+            method: "API key".into(),
+            limits: Vec::new(),
+            usage_reports: accounts::offline_opencode_go_reports(),
+        }
+    }
+
+    /// The live case: an aggregate with no windows beside two named keys with
+    /// three windows each. Both keys read by name, whichever the runtime
+    /// serves from is marked, and neither borrows the other's windows.
+    #[gpui::test]
+    fn two_named_api_keys_each_show_their_own_windows_and_the_one_in_use(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (workspace, vcx) =
+            cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx));
+        workspace.update(vcx, |w, cx| {
+            w.sidebar_view = SidebarView::Accounts;
+            w.accounts = vec![go_account()];
+            w.set_test_routing_view(crate::routing::feed::fixture(), cx);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        // The aggregate is not a third login: two blocks, no anonymous one.
+        assert!(vcx.debug_bounds("account-opencode-go-login-0").is_some());
+        assert!(vcx.debug_bounds("account-opencode-go-login-1").is_some());
+        assert!(vcx.debug_bounds("account-opencode-go-login-2").is_none());
+        for login in [0, 1] {
+            for window in 0..3 {
+                let row = vcx
+                    .debug_bounds(selector(format!(
+                        "account-opencode-go-login-{login}-limit-{window}"
+                    )))
+                    .unwrap_or_else(|| panic!("login {login} lacks window {window}"));
+                let reading = vcx
+                    .debug_bounds(selector(format!(
+                        "account-opencode-go-login-{login}-limit-{window}-reading"
+                    )))
+                    .unwrap();
+                assert!(
+                    reading.right() <= row.right() && reading.left() >= row.left(),
+                    "the reading stays inside its row: {reading:?} {row:?}"
+                );
+            }
+            assert!(
+                vcx.debug_bounds(selector(format!(
+                    "account-opencode-go-login-{login}-limit-3"
+                )))
+                .is_none()
+            );
+        }
+        // Only the key the runtime serves from is marked.
+        assert!(vcx.debug_bounds("account-opencode-go-login-0-in-use").is_some());
+        assert!(vcx.debug_bounds("account-opencode-go-login-1-in-use").is_none());
+        // The routing section does not list the same two keys again.
+        assert!(vcx.debug_bounds("routing-key-0").is_none());
+        let names = [0, 1].map(|login| {
+            workspace.read_with(vcx, |w, _| {
+                let account = &w.accounts[0];
+                account.login_entries().unwrap()[login].name(true)
+            })
+        });
+        assert_eq!(names, ["xenking", "oliviadilan"]);
+    }
+
+    /// Readings and resets survive a narrow sidebar: the window's name gives
+    /// way, and nothing is cut by the row.
+    #[gpui::test]
+    fn window_readings_stay_inside_a_narrow_sidebar(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) =
+            cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx));
+        workspace.update(vcx, |w, cx| {
+            w.sidebar_view = SidebarView::Accounts;
+            w.sidebar_custom_width = 180.0;
+            w.accounts = vec![go_account()];
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let row = vcx.debug_bounds("account-opencode-go").unwrap();
+        for login in [0, 1] {
+            let name = vcx
+                .debug_bounds(selector(format!("account-opencode-go-login-{login}-name")))
+                .unwrap();
+            assert!(name.size.width > px(20.0), "{name:?}");
+            for window in 0..3 {
+                let reading = vcx
+                    .debug_bounds(selector(format!(
+                        "account-opencode-go-login-{login}-limit-{window}-reading"
+                    )))
+                    .unwrap();
+                assert!(
+                    reading.size.width > px(30.0) && reading.right() <= row.right(),
+                    "reading clipped at 180px: {reading:?} in {row:?}"
+                );
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn the_jcode_backend_without_models_reads_as_account_only(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) =
+            cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx));
+        workspace.update(vcx, |w, cx| {
+            w.sidebar_view = SidebarView::Accounts;
+            w.accounts = vec![Account {
+                id: "jcode".into(),
+                display_name: "Jcode".into(),
+                status: "available".into(),
+                auth_kind: "API key".into(),
+                method: String::new(),
+                limits: Vec::new(),
+                usage_reports: Vec::new(),
+            }];
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("account-jcode-status").is_some());
+        workspace.read_with(vcx, |w, _| assert!(w.accounts[0].account_only()));
     }
 
     #[gpui::test]

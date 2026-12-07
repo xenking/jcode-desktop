@@ -210,6 +210,7 @@ pub(crate) fn is_selector(selector: &str) -> bool {
                 | "resume-origin-agents"
         )
         || selector.starts_with("routing-gate-row-")
+        || selector == "routing-gate-model"
         || selector == "routing-chip"
         // The account icon and the routing panel's controls.
         || selector == "panel-model-account-icon"

@@ -895,6 +895,25 @@ impl PromptInput {
         true
     }
 
+    pub(crate) fn start_gate_model_search<'a>(
+        &mut self,
+        choices: impl Iterator<Item = (&'a str, &'a jcode_sdk::RoutingGateModelChoice)>,
+        cx: &mut Context<Self>,
+    ) {
+        let models = choices
+            .map(|(account, route)| {
+                let key = route.route_id.to_string();
+                self.model_details.insert(
+                    key.clone(),
+                    model_menu::ModelDetails::gate_offer(account, route),
+                );
+                key
+            })
+            .collect();
+        self.select_model_only = true;
+        self.start_picker_search("/model", models, cx);
+    }
+
     pub(crate) fn start_picker_search(
         &mut self,
         prefix: &'static str,

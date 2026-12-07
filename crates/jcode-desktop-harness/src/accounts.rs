@@ -402,6 +402,23 @@ pub const USAGE_ESTIMATE_NOTE: &str = "Recorded by Jcode. API-equivalent estimat
 pub const USAGE_ERROR_KEY: &str = "Usage error";
 
 impl UsageReport {
+    /// The label of the API key (or saved login) this report belongs to:
+    /// the daemon's `account_label`, else the `[label]` suffix of an API-key
+    /// report's provider name. `None` for the provider-level aggregate.
+    pub fn key_label(&self) -> Option<&str> {
+        self.account_label.as_deref().or_else(|| {
+            let (_, suffix) = self.provider_name.rsplit_once(" (API key) [")?;
+            suffix.strip_suffix(']')
+        })
+    }
+
+    /// Whether the report carries any reading at all. A provider-level
+    /// aggregate with no windows and no credits is only a header for the
+    /// named keys beside it.
+    fn has_reading(&self) -> bool {
+        !self.limits.is_empty() || self.credits.is_some()
+    }
+
     pub fn title(&self) -> String {
         match &self.account_label {
             Some(label) => format!("{} · {label}", self.provider_name),
@@ -491,7 +508,58 @@ pub struct UsageLimit {
     pub reset_in: Option<String>,
 }
 
+/// One login or API key of a provider, listed under its own name.
+#[derive(Debug, Clone, Copy)]
+pub struct LoginEntry<'a> {
+    /// Position of the report in [`Account::usage_reports`].
+    pub report_index: usize,
+    pub report: &'a UsageReport,
+    /// Internal key label when the report has one (`oliviadilan`).
+    pub label: Option<&'a str>,
+}
+
+impl LoginEntry<'_> {
+    /// What people call this login: the daemon's name, else the key label,
+    /// else the report's own title.
+    pub fn name(&self, siblings_named: bool) -> String {
+        match (&self.report.identity, self.label) {
+            (Some(identity), _) => identity.display_name.clone(),
+            (None, Some(label)) => label.to_owned(),
+            (None, None) if siblings_named => "Default key".to_owned(),
+            (None, None) => self.report.title(),
+        }
+    }
+}
+
 impl Account {
+    /// The logins to list one by one, or `None` when the provider keeps one
+    /// compact row: a single unlabelled report. A provider-level aggregate
+    /// with no reading is dropped when named logins sit beside it, so its
+    /// spend is never counted twice.
+    pub fn login_entries(&self) -> Option<Vec<LoginEntry<'_>>> {
+        let reports = &self.usage_reports;
+        let named = |report: &UsageReport| report.identity.is_some() || report.key_label().is_some();
+        if reports.len() < 2 && !reports.iter().any(named) {
+            return None;
+        }
+        let any_named = reports.iter().any(named);
+        let entries: Vec<_> = reports
+            .iter()
+            .enumerate()
+            .filter(|(_, report)| !any_named || named(report) || report.has_reading())
+            .map(|(report_index, report)| LoginEntry {
+                report_index,
+                report,
+                label: report
+                    .identity
+                    .as_ref()
+                    .map(|identity| identity.label.as_str())
+                    .or_else(|| report.key_label()),
+            })
+            .collect();
+        (!entries.is_empty()).then_some(entries)
+    }
+
     /// The CLI marks its active OAuth login with ✦. Never blend unrelated logins.
     pub fn active_limits(&self) -> Option<&[UsageLimit]> {
         self.active_report()
@@ -533,6 +601,13 @@ impl Account {
                 .usage_reports
                 .iter()
                 .any(|report| report.models == Some(true))
+    }
+
+    /// A Jcode backend credential that serves no model routes: it signs the
+    /// user in to account features, and is not an LLM provider. Accounts omits
+    /// it from the provider list for the same reason.
+    pub fn account_only(&self) -> bool {
+        self.id == "jcode" && !self.is_llm_provider()
     }
 
     pub fn available(&self) -> bool {
@@ -769,33 +844,13 @@ pub fn spawn() -> Feed {
                     ],
                 }]
             } else if id == "opencode-go" {
-                vec![UsageReport { models: None, identity: None, credits: None,
-                    provider_name: "OpenCode Go (API key)".into(),
-                    account_label: None,
-                    limits: vec![
-                        UsageLimit {
-                            name: "Rolling window".into(),
-                            usage_percent: 38.,
-                            reset_in: Some("2h 56m".into()),
-                        },
-                        UsageLimit {
-                            name: "Weekly window".into(),
-                            usage_percent: 15.,
-                            reset_in: Some("15h 48m".into()),
-                        },
-                        UsageLimit {
-                            name: "Monthly window".into(),
-                            usage_percent: 7.,
-                            reset_in: Some("29d 21h".into()),
-                        },
-                    ],
-                    banked_reset: None,
-                    extra_info: vec![("Key status".into(), "valid".into())],
-                }]
+                offline_opencode_go_reports()
             } else {
                 Vec::new()
             },
-            limits: if status == "available" { vec![UsageLimit {
+            // Windows of a provider that reports its own live here. The
+            // account-only Jcode backend has none.
+            limits: if status == "available" && !matches!(id, "opencode-go" | "jcode") { vec![UsageLimit {
                 name: "5 hour".into(),
                 usage_percent: 25.0,
                 reset_in: Some("2h".into()),
@@ -1115,6 +1170,45 @@ fn remote_reset_in(timestamp: &str) -> Option<String> {
     } else {
         format!("{minutes}m")
     })
+}
+
+/// The official offline OpenCode Go usage: a provider-level aggregate with no
+/// windows, and two named API keys with three windows each. `xenking` has spent
+/// its month, `oliviadilan` has not. Accounts and the sidebar both read it.
+pub fn offline_opencode_go_reports() -> Vec<UsageReport> {
+    let window = |name: &str, used: f32, reset: &str| UsageLimit {
+        name: name.into(),
+        usage_percent: used,
+        reset_in: Some(reset.into()),
+    };
+    let key = |label: &str, windows: [(f32, &str); 3]| UsageReport {
+        models: None,
+        identity: None,
+        credits: None,
+        provider_name: format!("OpenCode Go (API key) [{label}]"),
+        account_label: None,
+        limits: ["Rolling window", "Weekly window", "Monthly window"]
+            .into_iter()
+            .zip(windows)
+            .map(|(name, (used, reset))| window(name, used, reset))
+            .collect(),
+        banked_reset: None,
+        extra_info: vec![("Key status".into(), "valid".into())],
+    };
+    vec![
+        UsageReport {
+            models: None,
+            identity: None,
+            credits: None,
+            provider_name: "OpenCode Go (API key)".into(),
+            account_label: None,
+            limits: Vec::new(),
+            banked_reset: None,
+            extra_info: Vec::new(),
+        },
+        key("xenking", [(0., "4h 59m"), (0., "6d 16h"), (100., "7d 22h")]),
+        key("oliviadilan", [(30., "1h 49m"), (12., "6d 16h"), (66., "22d 7h")]),
+    ]
 }
 
 /// An RFC3339 timestamp `days` from now, for offline fixtures that must keep
@@ -2602,5 +2696,97 @@ mod tests {
         assert!(logo("unknown-provider").is_none());
         assert_eq!(lettermark("jcode router"), "J");
         assert_eq!(lettermark(""), "?");
+    }
+
+    fn opencode_go_account(usage: &str) -> Account {
+        let mut accounts = parse(
+            r#"{"providers":[{"id":"opencode-go","display_name":"OpenCode Go","status":"available","auth_kind":"API key"}]}"#,
+        )
+        .unwrap();
+        merge_usage(&mut accounts, usage);
+        accounts.remove(0)
+    }
+
+    #[test]
+    fn two_named_keys_are_listed_apart_and_the_aggregate_is_not_a_third_login() {
+        let account = opencode_go_account(
+            r#"{"providers":[
+            {"provider_name":"OpenCode Go (API key)","limits":[],"extra_info":[["Key status","valid"]]},
+            {"provider_name":"OpenCode Go (API key)","limits":[
+                {"name":"Rolling window","usage_percent":0.0,"reset_in":"4h 59m"},
+                {"name":"Weekly window","usage_percent":0.0,"reset_in":"6d 16h"},
+                {"name":"Monthly window","usage_percent":100.0,"reset_in":"7d 22h"}],
+             "extra_info":[["Account label","xenking"]]},
+            {"provider_name":"OpenCode Go (API key)","limits":[
+                {"name":"Rolling window","usage_percent":30.0,"reset_in":"1h 49m"},
+                {"name":"Weekly window","usage_percent":12.0,"reset_in":"6d 16h"},
+                {"name":"Monthly window","usage_percent":66.0,"reset_in":"22d 7h"}],
+             "extra_info":[["Account label","oliviadilan"]]}]}"#,
+        );
+        let entries = account.login_entries().expect("named keys are listed");
+        let names: Vec<_> = entries.iter().map(|entry| entry.name(true)).collect();
+        assert_eq!(names, ["xenking", "oliviadilan"]);
+        assert_eq!(entries[0].report.limits[2].usage_percent, 100.0);
+        assert_eq!(entries[1].report.limits[0].usage_percent, 30.0);
+        assert_eq!(entries[1].report_index, 2);
+    }
+
+    #[test]
+    fn bracket_suffixed_key_reports_carry_the_same_labels() {
+        let reports = offline_opencode_go_reports();
+        let labels: Vec<_> = reports.iter().map(UsageReport::key_label).collect();
+        assert_eq!(labels, [None, Some("xenking"), Some("oliviadilan")]);
+        let account = Account {
+            id: "opencode-go".into(),
+            display_name: "OpenCode Go".into(),
+            status: "available".into(),
+            auth_kind: "API key".into(),
+            method: String::new(),
+            limits: Vec::new(),
+            usage_reports: reports,
+        };
+        assert_eq!(account.login_entries().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_lone_unlabelled_report_keeps_the_compact_row_and_a_default_key_is_named() {
+        let one = opencode_go_account(
+            r#"{"providers":[{"provider_name":"OpenCode Go (API key)","limits":[
+                {"name":"Rolling window","usage_percent":23.0}]}]}"#,
+        );
+        assert!(one.login_entries().is_none());
+        assert_eq!(one.limits.len(), 1);
+
+        let with_default = opencode_go_account(
+            r#"{"providers":[
+            {"provider_name":"OpenCode Go (API key)","limits":[
+                {"name":"Rolling window","usage_percent":50.0}]},
+            {"provider_name":"OpenCode Go (API key)","limits":[
+                {"name":"Rolling window","usage_percent":10.0}],
+             "extra_info":[["Account label","work"]]}]}"#,
+        );
+        let names: Vec<_> = with_default
+            .login_entries()
+            .unwrap()
+            .iter()
+            .map(|entry| entry.name(true))
+            .collect();
+        assert_eq!(names, ["Default key", "work"]);
+    }
+
+    #[test]
+    fn the_jcode_backend_is_account_only_unless_it_serves_models() {
+        let jcode = |usage: &str| {
+            let mut accounts = parse(
+                r#"{"providers":[{"id":"jcode","display_name":"Jcode","status":"available","auth_kind":"API key"}]}"#,
+            )
+            .unwrap();
+            merge_usage(&mut accounts, usage);
+            accounts.remove(0)
+        };
+        assert!(jcode(r#"{"providers":[{"provider_name":"Jcode Subscription","models":false}]}"#).account_only());
+        assert!(!jcode(r#"{"providers":[{"provider_name":"Jcode Subscription","models":true}]}"#).account_only());
+        let other = opencode_go_account(r#"{"providers":[]}"#);
+        assert!(!other.account_only(), "only the Jcode backend is account-only");
     }
 }

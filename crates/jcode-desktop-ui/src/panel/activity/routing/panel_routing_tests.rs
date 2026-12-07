@@ -18,6 +18,27 @@ fn gate_event(gate_id: &str) -> ApiEvent {
     }))
 }
 
+fn gate_with_model_choices(second_id: usize) -> ApiEvent {
+    event(serde_json::json!({
+        "ev": "routing_gate", "session_id": "session-a", "gate_id": "g1",
+        "reason": "every account is unavailable",
+        "limit": {"account": "claude:team", "model": "claude-fable-5-2", "provider": "Anthropic"},
+        "options": [{"kind": "switch", "account": "openai:work", "detail": "subscription",
+            "target": {"model": "gpt-6.2-astra", "provider": "OpenAI", "paid": false,
+                "model_choices": [
+                    {"route_id": 3, "model": "gpt-6.2-astra", "provider": "OpenAI", "api_method": "openai-oauth@work", "paid": false},
+                    {"route_id": second_id, "model": "gpt-6.2-sol", "provider": "OpenAI", "api_method": "openai-oauth@work", "paid": false}
+                ]}},
+            {"kind": "switch", "account": "opencode-go:home", "detail": "paid",
+                "target": {"model": "deepseek-v4.1-flash", "provider": "OpenCode Go", "paid": true,
+                    "model_choices": [{"route_id": 10, "model": "deepseek-v4.1-flash", "provider": "OpenCode Go", "api_method": "opencode-go", "paid": true}]}},
+            {"kind": "switch", "account": "opencode-go:work", "detail": "paid",
+                "target": {"model": "deepseek-v4.1-flash", "provider": "OpenCode Go", "paid": true,
+                    "model_choices": [{"route_id": 11, "model": "deepseek-v4.1-flash", "provider": "OpenCode Go", "api_method": "opencode-go", "paid": true}]}}
+        ],
+    }))
+}
+
 fn decision(account: &str, warnings: &[&str], pending: Option<&str>) -> ApiEvent {
     event(serde_json::json!({
         "ev": "routing_decision", "session_id": "session-a", "account": account,
@@ -87,6 +108,72 @@ fn answers(commands: &std::sync::mpsc::Receiver<Bridge>) -> Vec<RoutingGateChoic
             _ => None,
         })
         .collect()
+}
+
+#[gpui::test]
+fn routing_gate_model_picker_stages_then_confirms_one_exact_route(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    cx.update(crate::input::bind_keys);
+    let (panel, vcx, commands) = panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.apply(&gate_with_model_choices(7), cx)
+    });
+    vcx.run_until_parked();
+    let click = |vcx: &mut gpui::VisualTestContext, selector| {
+        let target = vcx.debug_bounds(selector).unwrap();
+        vcx.simulate_click(target.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+    };
+    let choices_and_sends =
+        || {
+            commands.try_iter().filter_map(|command| match command {
+            Bridge::RoutingGateAnswer { choice, .. } => Some(choice),
+            Bridge::Send { .. } | Bridge::QueuePrompt { .. } | Bridge::SetModel { .. } => {
+                panic!("the picker must not submit or enqueue a prompt or use ordinary SetModel")
+            }
+            _ => None,
+        }).collect::<Vec<_>>()
+        };
+
+    click(vcx, "routing-gate-confirm-model");
+    assert!(choices_and_sends().is_empty());
+    click(vcx, "routing-gate-model");
+    assert!(vcx.debug_bounds("model-picker-two-pane").is_some());
+    assert!(
+        vcx.debug_bounds("model-source-row-3").is_some(),
+        "All, OAuth and two explicitly selectable key accounts"
+    );
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("routing-gate-model-picker").is_none());
+    assert!(choices_and_sends().is_empty());
+
+    let pick_sol = |vcx: &mut gpui::VisualTestContext| {
+        click(vcx, "routing-gate-model");
+        vcx.simulate_input("sol");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("routing-gate-model-picker").is_none());
+        assert!(choices_and_sends().is_empty());
+    };
+    pick_sol(vcx);
+    panel.update(vcx, |panel, cx| {
+        panel.apply(&gate_with_model_choices(8), cx)
+    });
+    vcx.run_until_parked();
+    click(vcx, "routing-gate-confirm-model");
+    assert!(
+        choices_and_sends().is_empty(),
+        "stale selection must be dropped"
+    );
+
+    pick_sol(vcx);
+    click(vcx, "routing-gate-confirm-model");
+    click(vcx, "routing-gate-confirm-model");
+    assert_eq!(
+        choices_and_sends(),
+        vec![RoutingGateChoice::SwitchModel { route_id: 8 }]
+    );
 }
 
 #[gpui::test]

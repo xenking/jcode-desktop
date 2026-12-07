@@ -375,7 +375,7 @@ impl Panel {
         let picker_open = self.picker_search.is_some();
         let hide_voice = picker_open && !self.input.read(cx).has_user_draft();
         self.input.update(cx, |input, cx| {
-            input.account_session_id.clone_from(&self.session_id);
+            input.scope_account_usage_to(&self.session_id);
             input.set_external_picker_open(picker_open, cx)
         });
         div()
@@ -839,6 +839,7 @@ impl Panel {
         let overlays = [
             self.render_side_question_card(window, cx),
             self.render_provider_picker(window, cx),
+            self.gate_picker.overlay(),
             self.picker_search.as_ref().map(|(_, search)| {
                 div()
                     .id("picker-search")

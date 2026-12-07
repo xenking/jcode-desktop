@@ -167,9 +167,35 @@ impl Workspace {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |now| now.as_secs() as i64);
-        self.routing_view
-            .as_ref()
-            .map(|view| SidebarRouting::from_view(view, now))
+        self.routing_view.as_ref().map(|view| {
+            let mut rows = SidebarRouting::from_view(view, now);
+            // A key its provider's account row already lists, with the same
+            // windows, is not shown a second time under another wording.
+            rows.keys.retain(|key| {
+                !key.label.as_deref().is_some_and(|label| {
+                    self.accounts.iter().any(|account| {
+                        account.id == key.provider
+                            && account.available()
+                            && account.login_entries().is_some_and(|entries| {
+                                entries.iter().any(|entry| entry.label == Some(label))
+                            })
+                    })
+                })
+            });
+            rows
+        })
+    }
+
+    /// Whether the runtime serves from the API key `label` of `provider`, as
+    /// the routing view reports it. `false` while no view has arrived.
+    pub(crate) fn key_in_use(&self, provider: &str, label: &str) -> bool {
+        self.routing_view.as_ref().is_some_and(|view| {
+            view.api_keys
+                .iter()
+                .filter(|keys| keys.provider == provider)
+                .flat_map(|keys| &keys.keys)
+                .any(|key| key.active && key.label.as_deref() == Some(label))
+        })
     }
 
     /// The icon of the login `label` of `provider`, where it tells logins apart

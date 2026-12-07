@@ -204,10 +204,15 @@ impl Panel {
             .as_mut()
             .filter(|gate| gate.view().gate_id == gate_id)
         {
+            let revision = gate.view().options_revision;
             gate.refresh(snapshot);
+            if gate.view().options_revision != revision {
+                self.gate_picker.clear();
+            }
             cx.notify();
             return;
         }
+        self.gate_picker.clear();
         self.routing_gate = Some(GateCard::new(gate_id.to_owned(), snapshot));
         self.transcript_measurements.invalidate();
         cx.notify();
@@ -227,6 +232,7 @@ impl Panel {
     /// A finished turn cannot still be waiting on a gate.
     pub(super) fn dismiss_routing_gate(&mut self, cx: &mut Context<Self>) {
         if self.routing_gate.take().is_some() {
+            self.gate_picker.clear();
             self.transcript_measurements.invalidate();
             cx.notify();
         }
@@ -241,6 +247,7 @@ impl Panel {
         let Some(gate) = self.routing_gate.as_mut() else {
             return;
         };
+        self.gate_picker.clear();
         gate.mark_submitting(
             NEXT_ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             &choice,
@@ -306,6 +313,7 @@ impl Panel {
     /// when this is the focused panel and nothing in the window has focus.
     pub(super) fn routing_gate_wants_focus(&self, window: &Window, cx: &App) -> bool {
         self.routing_gate.is_some()
+            && !self.gate_picker.is_open()
             && (self.input.read(cx).is_focused(window)
                 || (self.surface_focused && window.focused(cx).is_none()))
     }
@@ -316,7 +324,7 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.routing_gate.is_none() {
+        if self.routing_gate.is_none() || self.gate_picker.is_open() {
             return false;
         }
         let modifiers = event.keystroke.modifiers;
@@ -345,8 +353,15 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.routing_gate.is_none() {
+        if self.routing_gate.is_none() || self.gate_picker.is_open() {
             return false;
+        }
+        if key == GateKey::Enter && self.gate_picker.confirm_has_focus(window) {
+            self.answer_selected_gate_model(window, cx);
+            return true;
+        }
+        if self.press_gate_model_picker(key, window, cx) {
+            return true;
         }
         if !self.focus_handle.is_focused(window)
             && !self
@@ -368,6 +383,12 @@ impl Panel {
             None => cx.notify(),
         }
         true
+    }
+
+    fn answer_selected_gate_model(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(choice) = self.take_gate_model_answer(window, cx) {
+            self.answer_routing_gate(choice, cx);
+        }
     }
 
     /// `/acct`: steer routing for this session. Returns false for any other input.
@@ -850,6 +871,11 @@ impl Panel {
         let theme = Theme::global();
         let focused = self.focus_handle.is_focused(window);
         let view = gate.view();
+        let unavailable = view.limit.is_some_and(|limit| {
+            limit.window.is_none()
+                && limit.used_percent.is_none()
+                && limit.threshold_percent.is_none()
+        });
         let submitting = view.submitting;
         let mut children = Vec::new();
         // Keep quota and wait rows in one node when the same gate is refreshed.
@@ -863,7 +889,8 @@ impl Panel {
                 serde_json::json!({"key": "Usage", "value": limit.used_percent.map(|used| format!("{used}%")).unwrap_or_else(|| "Not reported".into())}),
                 serde_json::json!({"key": "Threshold", "value": limit.threshold_percent.map(|threshold| format!("{threshold}%")).unwrap_or_else(|| "Not reported".into())}),
             ]);
-        } else {
+        }
+        if view.limit.is_none() || unavailable {
             children.push(
                 serde_json::json!({"type": "text", "key": "legacy-reason", "text": view.reason}),
             );
@@ -966,11 +993,13 @@ impl Panel {
                         .gap_2()
                         .text_size(px(11.))
                         .text_color(theme.TEXT_DIM)
-                        .child(
-                            div()
-                                .debug_selector(|| "routing-gate-title".into())
-                                .child("Routing · limit reached"),
-                        )
+                        .child(div().debug_selector(|| "routing-gate-title".into()).child(
+                            if unavailable {
+                                "Routing · unavailable"
+                            } else {
+                                "Routing · limit reached"
+                            },
+                        ))
                         .child(div().truncate().child(if submitting && view.delivered {
                             "Sent · awaiting daemon".to_owned()
                         } else if submitting {
@@ -982,10 +1011,18 @@ impl Panel {
                             )
                         } else if view.wait_requested {
                             "Wait requested · Esc cancel".to_owned()
+                        } else if gate.selectable_models().next().is_some() {
+                            "Tab choose model · Esc cancel".to_owned()
                         } else {
                             "↑↓ move · Enter choose · Esc cancel".to_owned()
                         })),
                 )
+                .children(self.render_gate_model_choice(
+                    cx.listener(|panel, _, window, cx| {
+                        panel.answer_selected_gate_model(window, cx)
+                    }),
+                    cx,
+                ))
                 .child(
                     div()
                         .debug_selector(|| "routing-gate-rows".into())

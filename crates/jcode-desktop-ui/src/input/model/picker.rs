@@ -407,7 +407,7 @@ impl PromptInput {
             }
         })
         .collect();
-        if !searching {
+        if !searching && !self.select_model_only {
             rows.push(CommandSuggestion {
                 value: "Manage models".into(),
                 active_choice: false,
@@ -438,6 +438,9 @@ impl PromptInput {
     /// Levels offered on a model row. `swarm` is a Jcode sentinel, not
     /// something the model accepts, so it is not a reasoning choice here.
     pub(super) fn picker_efforts(&self, spec: &str) -> Vec<&'static str> {
+        if self.select_model_only {
+            return Vec::new();
+        }
         model_stage::model_efforts(spec, &self.model_details)
             .into_iter()
             .filter(|effort| !effort.starts_with("swarm"))
