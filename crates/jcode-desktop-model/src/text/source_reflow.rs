@@ -26,7 +26,7 @@ enum Kind {
     Semi,
     Comma,
     LineComment,
-    /// Strings, templates, block comments and regular expressions.
+    /// Strings, templates and block comments.
     Opaque,
     Operator,
 }
@@ -76,16 +76,7 @@ fn tokenize(source: &str) -> Option<Vec<Token>> {
                 i = skip_template(bytes, i)?;
                 Kind::Opaque
             }
-            b'/' if tokens
-                .last()
-                .is_some_and(|token| matches!(token.kind, Kind::Close(b')' | b'}'))) =>
-            {
-                return None;
-            }
-            b'/' if starts_regex(source, tokens.last()) => {
-                i = skip_regex(bytes, i)?;
-                Kind::Opaque
-            }
+            b'/' => return None,
             b'(' | b'[' | b'{' => {
                 i += 1;
                 Kind::Open(byte)
@@ -181,58 +172,6 @@ fn skip_substitution(bytes: &[u8], start: usize) -> Option<usize> {
             }
             _ => i += 1,
         }
-    }
-    None
-}
-
-/// A `/` opens a regular expression where an operand is expected.
-fn starts_regex(source: &str, previous: Option<&Token>) -> bool {
-    let Some(previous) = previous else {
-        return true;
-    };
-    match previous.kind {
-        Kind::Open(_) | Kind::Comma | Kind::Semi | Kind::LineComment => true,
-        Kind::Operator => true,
-        Kind::Word => matches!(
-            &source[previous.range.clone()],
-            "return"
-                | "typeof"
-                | "case"
-                | "in"
-                | "of"
-                | "delete"
-                | "void"
-                | "throw"
-                | "new"
-                | "else"
-                | "do"
-                | "yield"
-                | "await"
-                | "instanceof"
-        ),
-        Kind::Close(_) | Kind::Opaque => false,
-    }
-}
-
-fn skip_regex(bytes: &[u8], start: usize) -> Option<usize> {
-    let mut i = start + 1;
-    let mut class = false;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\\' => i += 1,
-            b'\n' => return None,
-            b'[' => class = true,
-            b']' => class = false,
-            b'/' if !class => {
-                i += 1;
-                while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
-                    i += 1;
-                }
-                return Some(i);
-            }
-            _ => {}
-        }
-        i += 1;
     }
     None
 }
@@ -525,15 +464,11 @@ mod tests {
     }
 
     #[test]
-    fn strings_templates_comments_and_regexes_keep_their_bytes() {
-        let source = "const s = 'a; b, {c}'; const t = `x ${ {a: 1}.a }; y`; const r = /[;,{]\\/;/g; /* ; { */ return s + t;";
+    fn strings_templates_and_comments_keep_their_bytes() {
+        let source =
+            "const s = 'a; b, {c}'; const t = `x ${ {a: 1}.a }; y`; /* ; { */ return s + t;";
         let out = run(source);
-        for kept in [
-            "'a; b, {c}'",
-            "`x ${ {a: 1}.a }; y`",
-            "/[;,{]\\/;/g",
-            "/* ; { */",
-        ] {
+        for kept in ["'a; b, {c}'", "`x ${ {a: 1}.a }; y`", "/* ; { */"] {
             assert!(out.contains(kept), "{kept} in {out}");
         }
         assert!(out.contains(";\nconst t"), "{out}");
@@ -592,5 +527,11 @@ mod tests {
         let result = run(source);
         assert!(result.contains("`a;b`"));
         assert!(result.contains("`c;d`"));
+    }
+
+    #[test]
+    fn regex_after_block_comment_keeps_its_bytes() {
+        let source = "const r = /* explain */ /a;b/; next();";
+        assert!(run(source).contains("/a;b/"));
     }
 }
