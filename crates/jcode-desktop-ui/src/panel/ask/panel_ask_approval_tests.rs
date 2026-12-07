@@ -203,9 +203,13 @@ const HOOK_JUSTIFICATION: &str = "Пользователь велел вынес
 /// A hook approval as the daemon sends it. Core offers only Deny and Allow
 /// once for a guarded bash call (`jcode-app-core/src/tool/ui/hook_approval.rs`).
 fn hook_event(context: &str) -> ApiEvent {
+    hook_event_with("hook-1", HOOK_COMMAND, context)
+}
+
+fn hook_event_with(request_id: &str, command: &str, context: &str) -> ApiEvent {
     serde_json::from_value(serde_json::json!({
         "ev": "ask_request", "session_id": "session-a", "kind": "hook_approval",
-        "request_id": "hook-1", "tool_call_id": "", "revision": 0,
+        "request_id": request_id, "tool_call_id": "", "revision": 0,
         "body": {"type":"input","bind":"approval_note","field":{"label":"Note to the agent (optional)"}},
         "questions": [{
             "header": "Hook approval",
@@ -214,7 +218,7 @@ fn hook_event(context: &str) -> ApiEvent {
             "approval": {
                 "server": "pre_tool hook", "tool": "bash",
                 "arguments": {
-                    "command": HOOK_COMMAND,
+                    "command": command,
                     "cwd": HOOK_CWD,
                     "hook reason": HOOK_REASON,
                     "agent justification": HOOK_JUSTIFICATION,
@@ -414,4 +418,137 @@ fn a_hook_approval_keeps_the_command_readable_in_a_narrow_panel(cx: &mut gpui::T
     assert!(vcx.debug_bounds("approval-decision-allow-once").is_some());
     let note = vcx.debug_bounds("approval-note").expect("the note input");
     assert!(note.top() >= actions.bottom());
+}
+
+/// A command taller than the 132pt viewport even at 700pt, so its scroll
+/// offset has somewhere to move.
+const LONG_HOOK_COMMAND: &str = concat!(
+    "git push --force-with-lease=docs/plan:b728ac92a80d5ede71ccf11b531f44c1331a1f82 origin mr1:docs/plan\n",
+    "git push --force-with-lease=docs/plan:b728ac92a80d5ede71ccf11b531f44c1331a1f82 origin mr2:docs/plan\n",
+    "git push --force-with-lease=docs/plan:b728ac92a80d5ede71ccf11b531f44c1331a1f82 origin mr3:docs/plan\n",
+    "git push --force-with-lease=docs/plan:b728ac92a80d5ede71ccf11b531f44c1331a1f82 origin mr4:docs/plan\n",
+    "git push --force-with-lease=docs/plan:b728ac92a80d5ede71ccf11b531f44c1331a1f82 origin mr5:docs/plan\n",
+    "git push --force-with-lease=docs/plan:b728ac92a80d5ede71ccf11b531f44c1331a1f82 origin mr6:docs/plan",
+);
+
+/// Two hook approvals open together, both expanded, at `width`.
+fn hooks_card(
+    cx: &mut gpui::TestAppContext,
+    width: f32,
+) -> (Entity<Panel>, &mut gpui::VisualTestContext) {
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        workspace.push_test_panel("session-a", cx);
+        workspace
+    });
+    let panel = workspace
+        .read_with(vcx, |workspace, _| workspace.test_panel(0))
+        .unwrap();
+    panel.update(vcx, |panel, cx| panel.test_settled_conversation(1, cx));
+    vcx.run_until_parked();
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &hook_event_with("hook-1", LONG_HOOK_COMMAND, "{\"a\":1}"),
+            cx,
+        );
+        panel.apply(&hook_event_with("hook-2", HOOK_COMMAND, "{\"b\":2}"), cx);
+    });
+    panel.update(vcx, |panel, cx| {
+        let group = panel.approval_group.as_mut().expect("an approval card");
+        group.expand("hook-1");
+        group.expand("hook-2");
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.simulate_resize(gpui::size(px(width), px(800.)));
+    vcx.run_until_parked();
+    (panel, vcx)
+}
+
+#[gpui::test]
+fn a_hook_approval_lets_the_owner_copy_every_fact(cx: &mut gpui::TestAppContext) {
+    let (_panel, vcx) = hook_card(cx, 700.);
+    for selector in [
+        "selectable-text-approval-fact-hook-1-hook reason",
+        "selectable-text-approval-fact-hook-1-command",
+        "selectable-text-approval-fact-hook-1-cwd",
+        "selectable-text-approval-fact-hook-1-agent justification",
+    ] {
+        assert!(
+            vcx.debug_bounds(selector).is_some(),
+            "{selector} is drawn through the selection controller"
+        );
+    }
+    let command = vcx
+        .debug_bounds("selectable-text-approval-fact-hook-1-command")
+        .expect("the guarded command is selectable");
+    let position = gpui::point(command.left() + px(6.), command.top() + px(8.));
+    vcx.simulate_event(gpui::MouseDownEvent {
+        button: gpui::MouseButton::Left,
+        position,
+        modifiers: gpui::Modifiers::default(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    vcx.simulate_event(gpui::MouseUpEvent {
+        button: gpui::MouseButton::Left,
+        position,
+        modifiers: gpui::Modifiers::default(),
+        click_count: 2,
+    });
+    vcx.run_until_parked();
+    let copied = vcx
+        .update(|_, cx| cx.read_from_clipboard())
+        .and_then(|item| item.text())
+        .expect("double-clicking the command copies the word under the pointer");
+    assert!(
+        HOOK_COMMAND.contains(&copied),
+        "the clipboard holds text from the guarded command, not a summary: {copied:?}"
+    );
+}
+
+#[gpui::test]
+fn each_expanded_hook_command_scrolls_independently(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = hooks_card(cx, 700.);
+    let first_viewport = vcx
+        .debug_bounds("approval-command-hook-1")
+        .expect("the first command viewport");
+    assert!(
+        vcx.debug_bounds("approval-command-hook-2").is_some(),
+        "the second command has its own viewport"
+    );
+    let (first, second) = panel.read_with(vcx, |panel, _| {
+        let group = panel.approval_group.as_ref().expect("an approval card");
+        (
+            group.command_scroll("hook-1"),
+            group.command_scroll("hook-2"),
+        )
+    });
+    vcx.simulate_event(gpui::ScrollWheelEvent {
+        position: first_viewport.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-80.))),
+        modifiers: Default::default(),
+        touch_phase: gpui::TouchPhase::Moved,
+    });
+    vcx.run_until_parked();
+    assert!(
+        first.offset().y < px(0.),
+        "the long command scrolled: {:?}",
+        first.offset()
+    );
+    assert_eq!(
+        second.offset().y,
+        px(0.),
+        "another approval's command keeps its own offset"
+    );
+    // Moving one handle must not move the other: a shared handle would shift
+    // both viewports together and make a short command hide a long one.
+    first.set_offset(gpui::point(px(0.), px(-40.)));
+    assert!(first.offset().y < px(0.), "the first command moved");
+    assert_eq!(
+        second.offset().y,
+        px(0.),
+        "moving one handle leaves the other command at its own offset"
+    );
 }

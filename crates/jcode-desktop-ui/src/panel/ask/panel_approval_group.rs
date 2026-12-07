@@ -3,6 +3,7 @@ use crate::components::{Pill, PillVariant};
 use crate::harness::AskResponseError;
 use gpui::StyledText;
 use jcode_session_types::APPROVAL_NOTE_FIELD;
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(in crate::panel) struct ApprovalGroup {
@@ -11,9 +12,9 @@ pub(in crate::panel) struct ApprovalGroup {
     selected: Option<String>,
     expanded: HashSet<String>,
     scroll: gpui::ScrollHandle,
-    /// The command's own viewport, so a long call scrolls without moving the
-    /// rest of the card.
-    command: gpui::ScrollHandle,
+    /// Each approval's own command viewport, so a long call scrolls without
+    /// moving another card's command or the card's fact list.
+    command: RefCell<HashMap<String, gpui::ScrollHandle>>,
     attempts: HashMap<String, u64>,
     error: Option<String>,
     /// What each fact painted, so a test reads the layout the owner reads.
@@ -22,9 +23,25 @@ pub(in crate::panel) struct ApprovalGroup {
 }
 
 impl ApprovalGroup {
+    /// The command viewport belonging to one approval. Two expanded hooks
+    /// never share a handle, so their offsets and geometry stay independent.
+    pub(super) fn command_scroll(&self, id: &str) -> gpui::ScrollHandle {
+        self.command
+            .borrow_mut()
+            .entry(id.to_owned())
+            .or_default()
+            .clone()
+    }
+
+    #[cfg(test)]
+    pub(super) fn expand(&mut self, id: &str) {
+        self.expanded.insert(id.to_owned());
+    }
+
     pub(super) fn forget(&mut self, id: &str) {
         self.attempts.remove(id);
         self.expanded.remove(id);
+        self.command.get_mut().remove(id);
     }
 
     pub(super) fn reconnect(&mut self) {
@@ -249,7 +266,7 @@ impl Panel {
                 selected: None,
                 expanded: HashSet::new(),
                 scroll: gpui::ScrollHandle::new(),
-                command: gpui::ScrollHandle::new(),
+                command: RefCell::new(HashMap::new()),
                 attempts: HashMap::new(),
                 error: None,
                 #[cfg(test)]
@@ -498,7 +515,7 @@ impl Panel {
                         .flex_none()
                         .min_w_0()
                         .px_1()
-                        .child(hook_facts(group, row)),
+                        .child(hook_facts(self, group, row, window, cx)),
                 );
                 continue;
             }
@@ -608,7 +625,7 @@ impl Panel {
                 && expanded
             {
                 item = item.child(if row.kind == AskKind::HookApproval {
-                    hook_facts(group, row)
+                    hook_facts(self, group, row, window, cx)
                 } else {
                     div()
                         .px_2()
@@ -874,7 +891,15 @@ const COMMAND_HEIGHT: f32 = 132.;
 
 /// A hook approval's arguments as readable rows, each laid out once and in
 /// full: nothing is cut to a summary the owner would have to expand again.
-fn hook_facts(_group: &ApprovalGroup, row: &Row<'_>) -> gpui::Div {
+/// Every value is selectable, so the guarded command and its working
+/// directory can be copied for inspection before deciding.
+fn hook_facts(
+    panel: &Panel,
+    group: &ApprovalGroup,
+    row: &Row<'_>,
+    window: &Window,
+    cx: &App,
+) -> gpui::Div {
     let theme = Theme::global();
     let mut facts = div()
         .debug_selector(|| "approval-facts".into())
@@ -908,6 +933,18 @@ fn hook_facts(_group: &ApprovalGroup, row: &Row<'_>) -> gpui::Div {
             .map(str::to_owned)
             .unwrap_or_else(|| serde_json::to_string_pretty(value).unwrap_or_default());
         let command = key == "command";
+        let (leaf, layout) = selectable_fact(
+            panel.applet_selection.clone(),
+            format!("approval-fact-{}-{key}", row.id),
+            text,
+            command,
+            window,
+            cx,
+        );
+        #[cfg(test)]
+        group.record_fact(key, &layout);
+        #[cfg(not(test))]
+        let _ = layout;
         let mut block = div()
             .min_w_0()
             .whitespace_normal()
@@ -915,16 +952,12 @@ fn hook_facts(_group: &ApprovalGroup, row: &Row<'_>) -> gpui::Div {
             .bg(theme.QUOTE_BG)
             .px_2()
             .py_1()
-            .text_size(px(12.))
-            .when(command, |el| el.font_family(theme.FONT_MONO))
-            .child({
-                let styled = StyledText::new(text);
-                #[cfg(test)]
-                _group.record_fact(key, styled.layout());
-                styled
-            });
+            .child(leaf);
         if command {
+            let viewport = format!("approval-command-{}", row.id);
+            let handle = group.command_scroll(row.id);
             block = div()
+                .debug_selector(move || viewport)
                 .relative()
                 .flex()
                 .flex_col()
@@ -932,15 +965,15 @@ fn hook_facts(_group: &ApprovalGroup, row: &Row<'_>) -> gpui::Div {
                 .max_h(px(COMMAND_HEIGHT))
                 .child(crate::transcript_scroll::tracked_vertical(
                     div()
-                        .id(format!("approval-command-{}", row.id))
+                        .id(format!("approval-command-scroll-{}", row.id))
                         .flex()
                         .flex_col()
                         .min_w_0()
                         .child(block),
-                    &_group.command,
+                    &handle,
                 ))
                 .child(crate::scrollbar::vertical(
-                    &_group.command,
+                    &handle,
                     "approval-command-scrollbar",
                 ));
         }
@@ -962,6 +995,33 @@ fn hook_facts(_group: &ApprovalGroup, row: &Row<'_>) -> gpui::Div {
         );
     }
     facts
+}
+
+/// A fact leaf drawn through the selection controller, so dragging or
+/// double-clicking copies exactly the guarded text the owner sees.
+fn selectable_fact(
+    selection: gpui::Entity<crate::text_selection::TextSelection>,
+    key: String,
+    text: String,
+    monospace: bool,
+    window: &Window,
+    cx: &App,
+) -> (gpui::AnyElement, gpui::TextLayout) {
+    let theme = Theme::global();
+    let mut style = window.text_style();
+    if monospace {
+        style.font_family = theme.FONT_MONO.into();
+    }
+    style.font_size = px(12.).into();
+    style.color = crate::theme::to_hsla(theme.TEXT);
+    let mut highlights = Vec::new();
+    if let Some(highlight) = selection.read(cx).highlight(&key, text.len()) {
+        highlights.push(highlight);
+    }
+    let styled = StyledText::new(text.clone()).with_default_highlights(&style, highlights);
+    let layout = styled.layout().clone();
+    let leaf = text_selection::selectable(selection, key, text, layout.clone(), styled, cx);
+    (leaf, layout)
 }
 
 fn fact_slug(key: &str) -> String {
