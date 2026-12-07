@@ -348,10 +348,10 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("codemode-call-1").is_some());
         assert!(vcx.debug_bounds("codemode-call-2").is_some());
-        assert!(vcx.debug_bounds("tool-duration").is_none());
         let text = text(&panel, vcx);
         assert!(text.contains("2 calls"), "{text}");
         assert!(!text.contains("{}"), "{text}");
+        assert!(vcx.debug_bounds("tool-duration").is_none());
 
         let (panel, vcx) = self::panel(cx, 900.);
         panel.update(vcx, |panel, cx| {
@@ -391,6 +391,79 @@ mod tests {
         assert!(vcx.debug_bounds("codemode-result").is_some());
         assert!(vcx.debug_bounds("codemode-source").is_some());
         assert!(vcx.debug_bounds("codemode-section-heading").is_none());
+    }
+
+    #[gpui::test]
+    fn a_subsecond_duration_is_not_rendered(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(
+                history(serde_json::json!([wrapper(
+                    "quick",
+                    "Check",
+                    serde_json::json!([
+                        {"tool": "bash", "status": "success", "duration_ms": 900}
+                    ])
+                )])),
+                vec![],
+                cx,
+            );
+            panel.toggle_line("quick", cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("tool-duration").is_none());
+    }
+
+    #[gpui::test]
+    fn an_empty_call_detail_has_no_placeholder(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(
+                history(serde_json::json!([wrapper(
+                    "empty",
+                    "Check",
+                    serde_json::json!([
+                        {"tool": "todo", "status": "success", "duration_ms": 0},
+                        {"tool": "bash", "status": "success", "duration_ms": 0}
+                    ])
+                )])),
+                vec![],
+                cx,
+            );
+            panel.toggle_line("empty", cx);
+            panel.toggle_line("codemode-call:empty:0", cx);
+        });
+        vcx.run_until_parked();
+        assert!(!text(&panel, vcx).contains("No additional details"));
+    }
+
+    #[gpui::test]
+    fn trailing_result_newlines_add_no_blank_rows(cx: &mut gpui::TestAppContext) {
+        let mut heights = Vec::new();
+        for content in ["result:\ndone", "result:\ndone\n\n"] {
+            let (panel, vcx) = panel(cx, 900.);
+            let mut row = wrapper(
+                "result",
+                "Check",
+                serde_json::json!([
+                    {"tool": "bash", "status": "success", "duration_ms": 1500}
+                ]),
+            );
+            row["content"] = content.into();
+            panel.update(vcx, |panel, cx| {
+                panel.load_history(history(serde_json::json!([row])), vec![], cx);
+                panel.toggle_line("result", cx);
+                panel.toggle_line("codemode-result:result", cx);
+            });
+            vcx.run_until_parked();
+            heights.push(
+                vcx.debug_bounds("codemode-result")
+                    .expect("result")
+                    .size
+                    .height,
+            );
+        }
+        assert_eq!(heights[0], heights[1]);
     }
 
     /// A script stored on one line is read as statements.
