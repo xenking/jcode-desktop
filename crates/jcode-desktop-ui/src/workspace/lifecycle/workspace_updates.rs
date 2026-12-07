@@ -665,6 +665,12 @@ impl Workspace {
                         .update_chat(cx, |panel, cx| panel.load_history_image(key, result, cx));
                 }
             }
+            Update::SessionUsage { session_id, totals } => {
+                if let Some(slot) = self.history_recipient(&session_id, cx) {
+                    slot.panel
+                        .update_chat(cx, |panel, cx| panel.set_session_usage(totals, cx));
+                }
+            }
             Update::Event { session_id, event } => {
                 if let jcode_sdk::ApiEvent::SwarmStatus {
                     session_id: source,

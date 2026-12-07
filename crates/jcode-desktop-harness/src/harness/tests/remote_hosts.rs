@@ -66,9 +66,18 @@ impl Server {
     }
 
     fn with_pending_asks(
+        history_failures: usize,
+        attach_failures: usize,
+        pending_ask_ids: Option<Vec<String>>,
+    ) -> (JcodeClient, Self) {
+        Self::with_ledger(history_failures, attach_failures, pending_ask_ids, None)
+    }
+
+    fn with_ledger(
         mut history_failures: usize,
         mut attach_failures: usize,
         pending_ask_ids: Option<Vec<String>>,
+        ledger: Option<Arc<Mutex<jcode_sdk::UsageTotals>>>,
     ) -> (JcodeClient, Self) {
         let (socket, server) = UnixStream::pair().unwrap();
         let mut reader = BufReader::new(server.try_clone().unwrap());
@@ -84,9 +93,26 @@ impl Server {
                         runtime_identity: None,
                         version: jcode_sdk::api::API_VERSION_MAJOR,
                         server: "remote-test".into(),
-                        capabilities: vec!["runtime_commands".into()],
+                        capabilities: std::iter::once("runtime_commands".into())
+                            .chain(ledger.as_ref().map(|_| jcode_sdk::USAGE_STATS_CAPABILITY.into()))
+                            .collect(),
                     },
                     ApiRequest::Ping => ApiEvent::Pong,
+                    ApiRequest::GetUsageStats { query } => {
+                        assert_eq!(query.session_ids, ["same-id"]);
+                        assert!(query.group_by_session);
+                        ApiEvent::UsageStats {
+                            stats: jcode_sdk::UsageStats {
+                                by_session: vec![jcode_sdk::SessionUsageStats {
+                                    session_id: "same-id".into(),
+                                    totals: ledger.as_ref().unwrap().lock().unwrap().clone(),
+                                    provider: "anthropic".into(),
+                                    model: "model".into(),
+                                }],
+                                ..Default::default()
+                            },
+                        }
+                    }
                     ApiRequest::ListSessions { .. } => ApiEvent::Sessions {
                         sessions: vec![info("same-id")],
                         workers: Default::default(),
@@ -726,6 +752,66 @@ fn restored_remote_address_reconnects_to_same_host_without_blocking_local_worker
     local.join().unwrap();
     replacement.disconnect();
     local_server.disconnect();
+}
+
+#[test]
+fn session_usage_queries_the_owning_daemon_on_attach_after_usage_and_on_reconnect() {
+    let ui_id = remote::namespace("desktop", "same-id");
+    let (commands, rx) = channel();
+    let (tx, updates) = update_channel();
+    let (connections_tx, connections) = channel();
+    let ledger = Arc::new(Mutex::new(jcode_sdk::UsageTotals {
+        requests: 5,
+        input_tokens: 10,
+        cache_read_tokens: 30,
+        cache_hit_ratio: Some(0.75),
+        ..Default::default()
+    }));
+    let worker_id = ui_id.clone();
+    let worker_ledger = ledger.clone();
+    let worker = std::thread::spawn(move || {
+        session_worker_with_connector(worker_id, rx, tx, None, |address| {
+            assert_eq!(address.host.as_deref(), Some("desktop"));
+            assert_eq!(address.session_id, "same-id");
+            let (client, server) = Server::with_ledger(0, 0, None, Some(worker_ledger.clone()));
+            connections_tx.send(server).unwrap();
+            Ok(client)
+        })
+    });
+    let wait_for_totals = |expected: &jcode_sdk::UsageTotals| {
+        wait_update(&updates, |update| {
+            matches!(update, Update::SessionUsage { session_id, totals: Some(totals) }
+                if session_id == &ui_id && totals == expected)
+        });
+    };
+    let server = connections.recv_timeout(Duration::from_secs(3)).unwrap();
+    let initial = ledger.lock().unwrap().clone();
+    wait_for_totals(&initial);
+    let refreshed = jcode_sdk::UsageTotals {
+        requests: 6,
+        input_tokens: 20,
+        cache_read_tokens: 80,
+        cache_hit_ratio: Some(0.8),
+        ..initial
+    };
+    *ledger.lock().unwrap() = refreshed.clone();
+    server.event(ApiEvent::RequestUsage {
+        session_id: "same-id".into(),
+        request_id: "request-6".into(),
+        provider: "anthropic".into(),
+        model: "model".into(),
+        input: Some(10),
+        output: Some(3),
+        cache_read_input: Some(50),
+        cache_creation_input: None,
+    });
+    wait_for_totals(&refreshed);
+    server.disconnect();
+    let replacement = connections.recv_timeout(Duration::from_secs(3)).unwrap();
+    wait_for_totals(&refreshed);
+    commands.send(SessionCommand::Stop).unwrap();
+    worker.join().unwrap();
+    replacement.disconnect();
 }
 
 #[test]
