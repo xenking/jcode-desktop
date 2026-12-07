@@ -263,17 +263,7 @@ mod tests {
     use super::*;
 
     fn detail(model: &str, provider: &str, method: &str) -> ModelDetails {
-        ModelDetails {
-            model: model.into(),
-            recommended: false,
-            provider: provider.into(),
-            api_method: method.into(),
-            usage: None,
-            speed_options: Vec::new(),
-            account_name: None,
-            account: None,
-            icon: None,
-        }
+        ModelDetails::new(model, provider, method)
     }
 
     fn catalog() -> (Vec<String>, HashMap<String, ModelDetails>) {

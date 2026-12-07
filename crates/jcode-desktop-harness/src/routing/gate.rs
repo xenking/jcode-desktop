@@ -1,7 +1,7 @@
 //! The spending-limit gate card: the shared state machine plus the answer in flight.
 
 use jcode_session_types::routing::{
-    RoutingGateChoice, RoutingGateLimit, RoutingGateOption, RoutingGateWait,
+    RoutingGateChoice, RoutingGateLimit, RoutingGateModelChoice, RoutingGateOption, RoutingGateWait,
 };
 use jcode_session_types::routing_gate::{GateKey, GateOutcome, RoutingGateModel};
 
@@ -13,10 +13,37 @@ pub struct GateSnapshot {
     pub wait: Option<RoutingGateWait>,
 }
 
+fn split_model_choices(
+    mut options: Vec<RoutingGateOption>,
+) -> (
+    Vec<RoutingGateOption>,
+    Vec<(String, RoutingGateModelChoice)>,
+) {
+    let mut choices = Vec::new();
+    options.retain_mut(|option| match option {
+        RoutingGateOption::Switch {
+            account,
+            target: Some(target),
+            ..
+        } if !target.model_choices.is_empty() => {
+            choices.extend(
+                target
+                    .model_choices
+                    .drain(..)
+                    .map(|model| (account.clone(), model)),
+            );
+            false
+        }
+        _ => true,
+    });
+    (options, choices)
+}
+
 /// An open gate: the shared state machine plus the answer in flight.
 #[derive(Debug, Clone)]
 pub struct GateCard {
     model: RoutingGateModel,
+    model_choices: Vec<(String, RoutingGateModelChoice)>,
     /// Attempt number of the answer sent and not yet settled.
     pub attempt: Option<u64>,
     pending_wait: bool,
@@ -51,8 +78,10 @@ pub struct GateView<'a> {
 
 impl GateCard {
     pub fn new(gate_id: String, snapshot: GateSnapshot) -> Self {
+        let (options, model_choices) = split_model_choices(snapshot.options);
         Self {
-            model: RoutingGateModel::new(gate_id, snapshot.reason, snapshot.options),
+            model: RoutingGateModel::new(gate_id, snapshot.reason, options),
+            model_choices,
             attempt: None,
             pending_wait: false,
             delivered: false,
@@ -62,6 +91,28 @@ impl GateCard {
             options_revision: 0,
             error: None,
         }
+    }
+
+    pub fn has_model_choices(&self) -> bool {
+        !self.model_choices.is_empty()
+    }
+
+    pub fn selectable_models(&self) -> impl Iterator<Item = (&str, &RoutingGateModelChoice)> {
+        self.model_choices
+            .iter()
+            .map(|(account, choice)| (account.as_str(), choice))
+    }
+
+    pub fn selected_model(&self, route_id: usize) -> Option<(&str, &RoutingGateModelChoice)> {
+        self.selectable_models()
+            .find(|(_, choice)| choice.route_id == route_id)
+    }
+
+    pub fn choose_model(&self, route_id: usize, revision: u64) -> Option<RoutingGateChoice> {
+        (!self.submitting()
+            && revision == self.options_revision
+            && self.selected_model(route_id).is_some())
+        .then_some(RoutingGateChoice::SwitchModel { route_id })
     }
 
     /// What the card shows right now.
@@ -147,15 +198,14 @@ impl GateCard {
 
     /// Refresh a same-gate snapshot without discarding an in-flight answer.
     pub fn refresh(&mut self, snapshot: GateSnapshot) {
-        if self.model.options != snapshot.options {
+        let (options, model_choices) = split_model_choices(snapshot.options);
+        if self.model.options != options || self.model_choices != model_choices {
             self.options_revision = self.options_revision.wrapping_add(1);
         }
+        self.model_choices = model_choices;
         let previous = self.model.choice_at(self.model.cursor);
-        let mut updated = RoutingGateModel::new(
-            self.model.gate_id.clone(),
-            snapshot.reason,
-            snapshot.options,
-        );
+        let mut updated =
+            RoutingGateModel::new(self.model.gate_id.clone(), snapshot.reason, options);
         if let Some(row) = (0..updated.row_count()).find(|&row| updated.choice_at(row) == previous)
         {
             updated.cursor = row;

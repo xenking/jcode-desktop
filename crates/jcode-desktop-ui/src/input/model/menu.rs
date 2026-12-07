@@ -20,10 +20,37 @@ pub(super) struct ModelDetails {
     pub account_name: Option<String>,
     /// The routing account (`provider:label`) behind the route, and its icon.
     pub account: Option<String>,
+    /// This offer binds the account explicitly, rather than exposing a pooled route.
+    group_by_account: bool,
     pub icon: Option<String>,
 }
 
 impl ModelDetails {
+    pub(super) fn new(model: &str, provider: &str, api_method: &str) -> Self {
+        Self {
+            model: model.into(),
+            recommended: false,
+            provider: provider.into(),
+            api_method: api_method.into(),
+            usage: None,
+            speed_options: Vec::new(),
+            account_name: None,
+            account: None,
+            group_by_account: false,
+            icon: None,
+        }
+    }
+
+    pub(super) fn gate_offer(account: &str, route: &jcode_sdk::RoutingGateModelChoice) -> Self {
+        Self {
+            recommended: true,
+            account_name: account.split_once(':').map(|(_, label)| label.to_owned()),
+            account: Some(account.into()),
+            group_by_account: true,
+            ..Self::new(&route.model, &route.provider, &route.api_method)
+        }
+    }
+
     /// The icon that leads the route's account group: the daemon's resolved
     /// one, which it sends only where the provider has several accounts (or the
     /// user set one). `None` for routes that name no account.
@@ -99,6 +126,7 @@ pub(super) fn from_routes(routes: &[ModelRouteInfo]) -> HashMap<String, ModelDet
             speed_options: route.speed_options.clone(),
             account_name: route_account_name(&route.api_method, &route.detail),
             account: route.account.clone(),
+            group_by_account: false,
             icon: route.icon.clone(),
         };
         match details.get(&spec) {
@@ -1344,6 +1372,7 @@ mod tests {
                     speed_options: Vec::new(),
                     account_name: None,
                     account: None,
+                    group_by_account: false,
                     icon: None,
                 },
             )
@@ -1368,7 +1397,15 @@ pub(super) struct GroupRow {
 pub(super) fn group_key(model: &str, details: &HashMap<String, ModelDetails>) -> String {
     details
         .get(model)
-        .map(|d| format!("{} · {}", d.provider, d.api_method))
+        .map(|d| {
+            if d.group_by_account
+                && let Some(account) = &d.account
+            {
+                format!("{} · {} · {account}", d.provider, d.api_method)
+            } else {
+                format!("{} · {}", d.provider, d.api_method)
+            }
+        })
         .unwrap_or_else(|| "Other models".into())
 }
 
@@ -1716,6 +1753,7 @@ mod grouping_performance_tests {
                         speed_options: Vec::new(),
                         account_name: None,
                         account: None,
+                        group_by_account: false,
                         icon: None,
                     },
                 )

@@ -224,6 +224,8 @@ mod decision;
 mod decision_tests;
 #[path = "panel/composer/panel_fork_prompt.rs"]
 mod fork_prompt;
+#[path = "panel/activity/routing/panel_gate_picker.rs"]
+mod gate_picker;
 #[path = "panel/transcript/cards/integrations/panel_rig_hud.rs"]
 mod rig_hud;
 #[path = "panel/activity/session/panel_session_status.rs"]
@@ -552,6 +554,7 @@ pub struct Panel {
     routing_trigger_focus: FocusHandle,
     /// A spending limit holds the turn until the person answers.
     routing_gate: Option<crate::routing::gate::GateCard>,
+    gate_picker: gate_picker::GatePicker,
     rewind_selection: Option<history_paging::rewind::Selection>,
     transcript_viewport: gpui::Size<gpui::Pixels>,
     transcript_row_count: usize,

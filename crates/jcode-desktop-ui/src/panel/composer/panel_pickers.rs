@@ -87,7 +87,7 @@ impl Panel {
                 });
             });
             input.apply_picker_settings(settings, cx);
-            input.account_session_id.clone_from(&self.session_id);
+            input.scope_account_usage_to(&self.session_id);
             input.set_pending_session(deferred, cx);
             input.set_speed_picker(self.speed_picker(), cx);
             input.start_picker_search(

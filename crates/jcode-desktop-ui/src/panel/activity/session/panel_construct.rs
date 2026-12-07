@@ -377,6 +377,7 @@ impl Panel {
                 Some("routing-structured" | "routing-confirmed" | "routing-journey")
             );
             let confirmed = fixture.as_deref() == Some("routing-confirmed");
+            let model_choices = fixture.as_deref() == Some("routing-structured");
             cx.defer(move |cx| {
                 let mut event = serde_json::json!({
                     "ev": "routing_gate", "session_id": "screenshot-fixture", "gate_id": "fixture-gate",
@@ -399,6 +400,21 @@ impl Panel {
                 }
                 if confirmed {
                     event["wait"] = serde_json::json!({"resets_at": 1900000000_i64, "recheck_at": 1899998200_i64});
+                }
+                if model_choices {
+                    event["reason"] = serde_json::json!("Every account for this model is unavailable.");
+                    event["limit"] = serde_json::json!({"account": "claude:team", "model": "claude-fable-5-2", "provider": "Anthropic"});
+                    event["options"][0]["target"]["model_choices"] = serde_json::json!([
+                        {"route_id": 0, "model": "deepseek-v4.1-flash", "provider": "OpenCode Go", "api_method": "opencode-go", "paid": true},
+                        {"route_id": 1, "model": "deepseek-v4-pro", "provider": "OpenCode Go", "api_method": "opencode-go", "paid": true}
+                    ]);
+                    event["options"].as_array_mut().expect("fixture options").insert(1, serde_json::json!({
+                        "kind": "switch", "account": "openai:work", "detail": "subscription",
+                        "target": {"model": "gpt-6.2-astra", "provider": "OpenAI", "paid": false, "model_choices": [
+                            {"route_id": 2, "model": "gpt-6.2-astra", "provider": "OpenAI", "api_method": "openai-oauth@work", "paid": false},
+                            {"route_id": 3, "model": "gpt-6.2-sol", "provider": "OpenAI", "api_method": "openai-oauth@work", "paid": false}
+                        ]}
+                    }));
                 }
                 if let Ok(event) = serde_json::from_value::<ApiEvent>(event) {
                     let _ = panel.update(cx, |panel, cx| {
@@ -634,6 +650,7 @@ impl Panel {
             routing_popover_focus: cx.focus_handle(),
             routing_trigger_focus: cx.focus_handle(),
             routing_gate: None,
+            gate_picker: gate_picker::GatePicker::new(cx),
             transcript_viewport: Default::default(),
             transcript_row_count: 0,
             transcript_measurements: Default::default(),

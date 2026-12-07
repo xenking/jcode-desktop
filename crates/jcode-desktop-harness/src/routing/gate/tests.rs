@@ -105,6 +105,7 @@ fn paid_model_target_is_visible_and_keeps_the_offered_account() {
                 account: "openai:work".into(),
                 detail: "Metered route".into(),
                 target: Some(jcode_session_types::routing::RoutingGateTarget {
+                    model_choices: Vec::new(),
                     model: "gpt-example".into(),
                     provider: "OpenAI".into(),
                     paid: true,

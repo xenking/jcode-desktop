@@ -151,6 +151,7 @@ pub struct PromptInput {
     context_picker: Option<context_picker::Picker>,
     /// A standalone picker owns plain query text rather than a slash command.
     picker_prefix: Option<&'static str>,
+    select_model_only: bool,
     command_completion: bool,
     standalone_btw: bool,
     command_menu_closed: Option<(SharedString, CommandMenuClose)>,
@@ -169,7 +170,7 @@ pub struct PromptInput {
     /// The account serving the session (`provider:label`): tells apart the
     /// same model offered by several accounts.
     current_account: Option<String>,
-    pub(crate) account_session_id: String,
+    account_session_id: String,
     /// Levels the serving model accepts, for the `/effort` menu.
     effort_ladder: Vec<&'static str>,
     current_effort: Option<String>,

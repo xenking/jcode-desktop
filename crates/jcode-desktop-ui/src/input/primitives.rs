@@ -58,17 +58,7 @@ mod provider_route_spec_tests {
             .map(|(model, provider, method)| {
                 (
                     format!("{method}:{model}"),
-                    model_menu::ModelDetails {
-                        model: (*model).into(),
-                        recommended: false,
-                        provider: (*provider).into(),
-                        api_method: (*method).into(),
-                        usage: None,
-                        speed_options: Vec::new(),
-                        account_name: None,
-                        account: None,
-                        icon: None,
-                    },
+                    model_menu::ModelDetails::new(model, provider, method),
                 )
             })
             .collect()
@@ -387,6 +377,7 @@ impl PromptInput {
             command_skills: Vec::new(),
             context_picker: None,
             picker_prefix: None,
+            select_model_only: false,
             command_completion: true,
             standalone_btw: false,
             command_menu_closed: None,
@@ -660,6 +651,12 @@ impl PromptInput {
             self.current_model = model;
             self.suggestions_revision += 1;
             cx.notify();
+        }
+    }
+
+    pub(crate) fn scope_account_usage_to(&mut self, session_id: &str) {
+        if self.account_session_id != session_id {
+            self.account_session_id = session_id.to_owned();
         }
     }
 
