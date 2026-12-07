@@ -50,41 +50,49 @@ pub(super) fn active_error(items: &[Item]) -> Option<usize> {
     None
 }
 
-/// Whether a row belongs to the assistant's side of the conversation. An
-/// answered `ask` is the person's reply, not assistant work.
-fn is_assistant_row(item: &Item) -> bool {
-    match item {
+/// An answered `ask` is the person's reply, not assistant work.
+fn is_user_reply(item: &Item) -> bool {
+    matches!(
+        item,
         Item::Tool {
             name,
             done: true,
             ask,
             error,
             ..
-        } if name == "ask" && classify::answered(ask.as_deref(), error.as_deref()) => false,
-        Item::Assistant(_)
-        | Item::AssistantOutput { .. }
-        | Item::Reasoning(_)
-        | Item::Tool { .. }
-        | Item::BackgroundTask { .. } => true,
-        _ => false,
-    }
+        } if name == "ask" && classify::answered(ask.as_deref(), error.as_deref())
+    )
+}
+
+/// Whether a row belongs to the assistant's side of the conversation.
+fn is_assistant_row(item: &Item) -> bool {
+    !is_user_reply(item)
+        && matches!(
+            item,
+            Item::Assistant(_)
+                | Item::AssistantOutput { .. }
+                | Item::Reasoning(_)
+                | Item::Tool { .. }
+                | Item::BackgroundTask { .. }
+        )
 }
 
 /// A row that ends the previous turn and starts the next one.
 fn is_turn_boundary(item: &Item) -> bool {
-    matches!(
-        item,
-        Item::User(_)
-            | Item::InterruptionNotice { .. }
-            | Item::SwarmWorkerNotice(_)
-            | Item::Error(_)
-            | Item::Stopped(_)
-            | Item::CacheMiss(_)
-            | Item::ProviderGuardrailRetry { .. }
-            | Item::ClientDecision(_)
-            | Item::AgentMessage { .. }
-            | Item::SideQuestion(_)
-    )
+    is_user_reply(item)
+        || matches!(
+            item,
+            Item::User(_)
+                | Item::InterruptionNotice { .. }
+                | Item::SwarmWorkerNotice(_)
+                | Item::Error(_)
+                | Item::Stopped(_)
+                | Item::CacheMiss(_)
+                | Item::ProviderGuardrailRetry { .. }
+                | Item::ClientDecision(_)
+                | Item::AgentMessage { .. }
+                | Item::SideQuestion(_)
+        )
 }
 
 /// The assistant row that opens its turn: no visible assistant row has
@@ -554,6 +562,35 @@ mod tests {
         assert!(vcx.debug_bounds(model_selector()).is_some());
         assert!(vcx.debug_bounds("clean-chat-user").is_none());
         assert!(vcx.debug_bounds("clean-chat-final").is_none());
+    }
+
+    #[test]
+    fn answered_ask_is_a_turn_boundary() {
+        let answer = "User answers:\n1. Which? -> B";
+        let items: Transcript = vec![
+            Item::User("Ask".into()),
+            Item::Assistant("Before".into()),
+            Item::Tool {
+                call_id: "ask-1".into(),
+                name: "ask".into(),
+                input: r#"{"questions":[]}"#.into(),
+                output: answer.into(),
+                done: true,
+                error: None,
+                ask: ask::resolve_record("ask", None, answer),
+            },
+            Item::Assistant("After".into()),
+        ]
+        .into();
+        let rows: Vec<TranscriptRenderRow> = (0..items.len())
+            .map(|index| TranscriptRenderRow {
+                index,
+                source: TranscriptRowSource::Settled(index),
+                role: None,
+                show_label: false,
+            })
+            .collect();
+        assert!(assistant_turn_start(&rows, 3, &items, None));
     }
 
     #[gpui::test]

@@ -84,33 +84,37 @@ impl HistoryPaging {
             window
                 .iter()
                 .zip(&self.anchor)
-                .all(|(left, right)| match (left, right) {
-                    (Item::Image(left), Item::Image(right))
-                        if matches!(
-                            left.anchor,
-                            Some(jcode_sdk::RenderedImageAnchor::UserPrompt { .. })
-                        ) && matches!(
-                            right.anchor,
-                            Some(jcode_sdk::RenderedImageAnchor::UserPrompt { .. })
-                        ) =>
-                    {
-                        left.media_type == right.media_type
-                            && left.data == right.data
-                            && left.label == right.label
-                            && left.source == right.source
-                    }
-                    (Item::Compaction(left), Item::Compaction(right)) => {
-                        left.content == right.content
-                    }
-                    (Item::Memory(left), Item::Memory(right)) => {
-                        left.row.content == right.row.content
-                    }
-                    (Item::Wake(left), Item::Wake(right)) => {
-                        left.kinds == right.kinds && left.divider.detail() == right.divider.detail()
-                    }
-                    _ => left == right,
-                })
+                .all(|(left, right)| anchors_match(left, right))
         })
+    }
+}
+
+/// Whether two items can stand for the same history anchor. A coalesced
+/// interruption-notice run grows when older pages load, so its counts are not
+/// part of its identity.
+fn anchors_match(left: &Item, right: &Item) -> bool {
+    match (left, right) {
+        (Item::Image(left), Item::Image(right))
+            if matches!(
+                left.anchor,
+                Some(jcode_sdk::RenderedImageAnchor::UserPrompt { .. })
+            ) && matches!(
+                right.anchor,
+                Some(jcode_sdk::RenderedImageAnchor::UserPrompt { .. })
+            ) =>
+        {
+            left.media_type == right.media_type
+                && left.data == right.data
+                && left.label == right.label
+                && left.source == right.source
+        }
+        (Item::Compaction(left), Item::Compaction(right)) => left.content == right.content,
+        (Item::Memory(left), Item::Memory(right)) => left.row.content == right.row.content,
+        (Item::Wake(left), Item::Wake(right)) => {
+            left.kinds == right.kinds && left.divider.detail() == right.divider.detail()
+        }
+        (Item::InterruptionNotice { .. }, Item::InterruptionNotice { .. }) => true,
+        _ => left == right,
     }
 }
 
@@ -1357,5 +1361,18 @@ mod tests {
             assert_eq!(panel.items.to_vec(), vec![Item::User("recent".into())]);
             assert_eq!(panel.history_paging.as_ref().unwrap().visible, INITIAL_WINDOW);
         });
+    }
+
+    #[test]
+    fn coalesced_notice_counts_do_not_break_paging_anchors() {
+        let anchor = Item::InterruptionNotice {
+            notices: 1,
+            skipped_tools: 1,
+        };
+        let grown = Item::InterruptionNotice {
+            notices: 4,
+            skipped_tools: 4,
+        };
+        assert!(anchors_match(&anchor, &grown));
     }
 }
