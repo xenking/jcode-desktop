@@ -3744,6 +3744,7 @@ dependencies = [
 name = "jcode-config-types"
 version = "0.1.0"
 dependencies = [
+ "jcode-env",
  "jcode-message-types",
  "serde",
  "serde_json",
@@ -4223,7 +4224,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
- "dirs 5.0.1",
  "futures",
  "jcode-core",
  "jcode-env",
@@ -4265,7 +4265,6 @@ dependencies = [
 name = "jcode-schema-dialect"
 version = "0.1.0"
 dependencies = [
- "dirs 5.0.1",
  "jcode-env",
  "serde",
  "serde_json",
@@ -4342,11 +4341,9 @@ name = "jcode-storage"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "dirs 5.0.1",
  "jcode-core",
  "jcode-env",
  "jcode-sys",
- "libc",
  "rand 0.9.5",
  "serde",
  "serde_json",
@@ -4375,7 +4372,6 @@ name = "jcode-telemetry-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "jcode-env",
  "jcode-provider-core",
  "serde_json",
 ]
@@ -4393,7 +4389,6 @@ name = "jcode-terminal-launch"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "dirs 5.0.1",
  "jcode-env",
 ]
 
