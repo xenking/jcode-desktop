@@ -13,9 +13,9 @@ const INDENT: &str = "  ";
 
 /// The laid-out text and, for every rewritten whitespace run, the stored
 /// range and the range that replaces it in `text`.
-pub(crate) struct Reflow {
-    pub(crate) text: String,
-    pub(crate) replacements: Vec<(Range<usize>, Range<usize>)>,
+pub struct Reflow {
+    pub text: String,
+    pub replacements: Vec<(Range<usize>, Range<usize>)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,7 +36,7 @@ struct Token {
     kind: Kind,
 }
 
-pub(crate) fn reflow(source: &str) -> Option<Reflow> {
+pub fn reflow(source: &str) -> Option<Reflow> {
     if source.len() > MAX_SOURCE {
         return None;
     }
@@ -75,6 +75,12 @@ fn tokenize(source: &str) -> Option<Vec<Token>> {
             b'`' => {
                 i = skip_template(bytes, i)?;
                 Kind::Opaque
+            }
+            b'/' if tokens
+                .last()
+                .is_some_and(|token| matches!(token.kind, Kind::Close(b')' | b'}'))) =>
+            {
+                return None;
             }
             b'/' if starts_regex(source, tokens.last()) => {
                 i = skip_regex(bytes, i)?;
@@ -161,6 +167,7 @@ fn skip_substitution(bytes: &[u8], start: usize) -> Option<usize> {
         match bytes[i] {
             b'\'' | b'"' => i = skip_string(bytes, i)?,
             b'`' => i = skip_template(bytes, i)?,
+            b'/' => return None,
             b'{' => {
                 depth += 1;
                 i += 1;
@@ -549,12 +556,6 @@ mod tests {
     fn existing_line_breaks_stay_and_blank_runs_shrink() {
         let source = "a();\n\n\n\nb();\n";
         assert_eq!(run(source), "a();\n\nb();\n");
-        let laid_out = reflow(source).expect("source is laid out");
-        let offsets = crate::text_selection::LayoutOffsets::new(0, laid_out.replacements);
-        assert_eq!(
-            offsets.source_index(laid_out.text.len(), source.len()),
-            source.len()
-        );
     }
 
     #[test]
@@ -577,5 +578,19 @@ mod tests {
         let source = "const s = 'Έτοιμο 🐪'; log(s);";
         assert_eq!(run(source), "const s = 'Έτοιμο 🐪';\nlog(s);");
         assert_maps_back(source);
+    }
+
+    #[test]
+    fn regex_after_control_flow_keeps_its_bytes() {
+        let source = "if (ok) /a;b/.test(text); next();";
+        assert!(run(source).contains("/a;b/"));
+    }
+
+    #[test]
+    fn regex_in_template_substitution_keeps_nested_templates() {
+        let source = "const t = `${ /}/.test(x) ? `a;b` : `c;d` }`; next();";
+        let result = run(source);
+        assert!(result.contains("`a;b`"));
+        assert!(result.contains("`c;d`"));
     }
 }

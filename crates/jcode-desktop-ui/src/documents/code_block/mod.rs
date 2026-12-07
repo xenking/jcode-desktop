@@ -9,7 +9,7 @@ use crate::prompt_images::{self, project_prompt_images};
 use crate::text_selection::{self, TextSelection};
 use crate::theme::{Theme, to_hsla};
 
-mod reflow;
+use jcode_desktop_model::source_reflow as reflow;
 mod syntax;
 pub(crate) use syntax::{LineHighlighter, MAX_HIGHLIGHT_LINE, token_color};
 
@@ -323,4 +323,18 @@ pub(crate) fn hash(text: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn reflow_selection_reaches_the_end_of_the_stored_source() {
+        let source = "a();\n\n\n\nb();\n";
+        let layout = super::reflow::reflow(source).expect("source is laid out");
+        let offsets = crate::text_selection::LayoutOffsets::new(0, layout.replacements);
+        assert_eq!(
+            offsets.source_index(layout.text.len(), source.len()),
+            source.len()
+        );
+    }
 }
