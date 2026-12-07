@@ -454,16 +454,14 @@ fn node(
                                 .text_color(theme.TEXT_DIM)
                                 .child(row.key.clone()),
                         )
-                        .child(
-                            div().flex_1().min_w_0().truncate().child(text_el(
-                                cx,
-                                format!("{key}:kv{index}"),
-                                &row.value,
-                                true,
-                                window,
-                                app,
-                            )),
-                        ),
+                        .child(div().flex_1().min_w_0().truncate().child(text_el(
+                            cx,
+                            format!("{key}:kv{index}"),
+                            &row.value,
+                            true,
+                            window,
+                            app,
+                        ))),
                 );
             }
             grid.into_any_element()
