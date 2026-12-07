@@ -270,7 +270,10 @@ impl Panel {
             crate::harness::screenshot_mode() && fixture.as_deref() == Some("tokens");
         let effort_fixture = usage_fixture
             || (crate::fixture_control_targets::enabled()
-                && matches!(fixture.as_deref(), Some("mode-picker" | "context-usage" | "context-usage-mcp")));
+                && matches!(
+                    fixture.as_deref(),
+                    Some("mode-picker" | "context-usage" | "context-usage-mcp")
+                ));
         let activity_status = if crate::harness::screenshot_mode() {
             match fixture.as_deref() {
                 Some("orb-working" | "orb-todos") => "running",
