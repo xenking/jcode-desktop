@@ -3,7 +3,7 @@
 //! capability check, the daemon's state and other Desktops' changes forwarded,
 //! and writes routed with their outcome.
 use super::*;
-use crate::harness::machine_link::MachineLinks;
+use crate::harness::machine_link::{MachineLinks, poll_accounts};
 use crate::harness::protocol::{LinkStatus, MachineStateEvent, Update};
 use crate::harness::updates::update_channel;
 use jcode_sdk::api::{
@@ -252,10 +252,36 @@ impl FakeDaemon {
                     })).unwrap();
                     reply(ApiEvent::TodoState { session_id, state });
                 }
+                ApiRequest::GetAccountUsage => reply(ApiEvent::AccountUsage {
+                    anthropic: Vec::new(),
+                    openai: Vec::new(),
+                    providers: None,
+                }),
                 _ => {}
             }
         }
     }
+}
+
+#[test]
+fn account_polls_reuse_connection_and_reconnect_after_closure() {
+    let daemon = FakeDaemon::new(true);
+    let connect: Arc<dyn Fn() -> jcode_sdk::Result<jcode_sdk::JcodeClient> + Send + Sync> = {
+        let daemon = daemon.clone();
+        Arc::new(move || daemon.connect())
+    };
+    let mut client = None;
+    for _ in 0..12 {
+        assert!(poll_accounts(&mut client, &connect).is_some());
+    }
+    assert_eq!(daemon.store.lock().unwrap().next_connection, 1);
+    daemon.drop_connections();
+    assert!(poll_accounts(&mut client, &connect).is_none());
+    assert!(client.is_none());
+    for _ in 0..12 {
+        assert!(poll_accounts(&mut client, &connect).is_some());
+    }
+    assert_eq!(daemon.store.lock().unwrap().next_connection, 2);
 }
 
 fn fast() -> SyncOptions {

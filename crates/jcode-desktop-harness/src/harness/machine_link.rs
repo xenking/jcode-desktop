@@ -136,22 +136,9 @@ impl MachineLinks {
             std::thread::Builder::new()
                 .name("jcode-machine-accounts".into())
                 .spawn(move || {
+                    let mut client = None;
                     while !accounts_stop.load(Ordering::Acquire) {
-                        let accounts = accounts_connect().ok().and_then(|client| {
-                            let reply = client
-                                .request(jcode_sdk::api::ApiRequest::GetAccountUsage)
-                                .ok()?;
-                            match reply.event {
-                                jcode_sdk::ApiEvent::AccountUsage {
-                                    anthropic,
-                                    openai,
-                                    providers,
-                                } => Some(crate::accounts::from_remote_usage(
-                                    anthropic, openai, providers,
-                                )),
-                                _ => None,
-                            }
-                        });
+                        let accounts = poll_accounts(&mut client, &accounts_connect);
                         if accounts_updates
                             .send(Update::MachineAccounts {
                                 host: accounts_host.clone(),
@@ -221,6 +208,37 @@ impl MachineLinks {
                 result,
             });
         });
+    }
+}
+
+pub(super) fn poll_accounts(
+    client: &mut Option<JcodeClient>,
+    connect: &Connector,
+) -> Option<Vec<crate::accounts::Account>> {
+    if client.is_none() {
+        *client = connect().ok();
+    }
+    let reply = client
+        .as_ref()?
+        .request(jcode_sdk::api::ApiRequest::GetAccountUsage);
+    match reply {
+        Ok(reply) => match reply.event {
+            jcode_sdk::ApiEvent::AccountUsage {
+                anthropic,
+                openai,
+                providers,
+            } => Some(crate::accounts::from_remote_usage(
+                anthropic, openai, providers,
+            )),
+            _ => {
+                *client = None;
+                None
+            }
+        },
+        Err(_) => {
+            *client = None;
+            None
+        }
     }
 }
 
