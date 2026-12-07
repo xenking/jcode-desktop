@@ -193,12 +193,12 @@ fn an_approval_closed_elsewhere_says_whether_it_was_answered_or_withdrawn(
     );
 }
 
-/// The bash call from the owner's report: a force-push with a lease.
-const HOOK_COMMAND: &str = "cd ~/Projects/gitlab.com/spend-card/platform-core && git ls-remote origin docs/vlad-financial-core-plan && git push --force-with-lease=docs/vlad-financial-core-plan:b728ac92a80d5ede71ccf11b531f44c1331a1f82 origin mr1-rebuilt:docs/vlad-financial-core-plan 2>&1 | grep -v 'remote:' | tail -3; git ls-remote origin docs/vlad-financial-core-plan";
+/// A long guarded command used only as display text.
+const HOOK_COMMAND: &str = "cd work/example && git ls-remote origin docs/example && git push --force-with-lease=docs/example:0123456789abcdef0123456789abcdef01234567 origin reviewed:docs/example 2>&1 | grep -v 'remote:' | tail -3; git ls-remote origin docs/example";
 const HOOK_REASON: &str =
     "git-guardrails: destructive git command (git push[^;&|]*(--force|--force-with-lease))";
-const HOOK_CWD: &str = "/Users/xenking/Projects/playground";
-const HOOK_JUSTIFICATION: &str = "Пользователь велел вынести API-доку из MR !1 в отдельные MR; ветку MR !1 нужно переписать без 370k строк снапшотов, lease на b728ac9.";
+const HOOK_CWD: &str = "work/example";
+const HOOK_JUSTIFICATION: &str = "Publish the reviewed documentation branch with the expected remote lease. Do not overwrite changes published after review.";
 
 /// A hook approval as the daemon sends it. Core offers only Deny and Allow
 /// once for a guarded bash call (`jcode-app-core/src/tool/ui/hook_approval.rs`).
@@ -423,12 +423,12 @@ fn a_hook_approval_keeps_the_command_readable_in_a_narrow_panel(cx: &mut gpui::T
 /// A command taller than the 132pt viewport even at 700pt, so its scroll
 /// offset has somewhere to move.
 const LONG_HOOK_COMMAND: &str = concat!(
-    "git push --force-with-lease=docs/plan:b728ac92a80d5ede71ccf11b531f44c1331a1f82 origin mr1:docs/plan\n",
-    "git push --force-with-lease=docs/plan:b728ac92a80d5ede71ccf11b531f44c1331a1f82 origin mr2:docs/plan\n",
-    "git push --force-with-lease=docs/plan:b728ac92a80d5ede71ccf11b531f44c1331a1f82 origin mr3:docs/plan\n",
-    "git push --force-with-lease=docs/plan:b728ac92a80d5ede71ccf11b531f44c1331a1f82 origin mr4:docs/plan\n",
-    "git push --force-with-lease=docs/plan:b728ac92a80d5ede71ccf11b531f44c1331a1f82 origin mr5:docs/plan\n",
-    "git push --force-with-lease=docs/plan:b728ac92a80d5ede71ccf11b531f44c1331a1f82 origin mr6:docs/plan",
+    "git push --force-with-lease=docs/plan:0123456789abcdef0123456789abcdef01234567 origin mr1:docs/plan\n",
+    "git push --force-with-lease=docs/plan:0123456789abcdef0123456789abcdef01234567 origin mr2:docs/plan\n",
+    "git push --force-with-lease=docs/plan:0123456789abcdef0123456789abcdef01234567 origin mr3:docs/plan\n",
+    "git push --force-with-lease=docs/plan:0123456789abcdef0123456789abcdef01234567 origin mr4:docs/plan\n",
+    "git push --force-with-lease=docs/plan:0123456789abcdef0123456789abcdef01234567 origin mr5:docs/plan\n",
+    "git push --force-with-lease=docs/plan:0123456789abcdef0123456789abcdef01234567 origin mr6:docs/plan",
 );
 
 /// Two hook approvals open together, both expanded, at `width`.
