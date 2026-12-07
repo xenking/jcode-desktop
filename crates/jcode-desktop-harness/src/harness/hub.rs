@@ -304,6 +304,15 @@ pub(super) fn run_with_transports(
                 }
             }
             Command::Watch { session_id } => {
+                if let Some(host) = remote::remote_host(&session_id)
+                    && crate::remote_targets::paired_id(&host).is_none()
+                {
+                    let (transports, target) = (transports.clone(), host.clone());
+                    machine_links.attach_accounts(
+                        host,
+                        std::sync::Arc::new(move || transports.connect(&target)),
+                    );
+                }
                 watched_sessions.insert(session_id.clone());
                 ensure_session_worker(&mut workers, session_id, &updates, &transports);
             }

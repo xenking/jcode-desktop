@@ -1251,12 +1251,6 @@ impl Workspace {
             }
             Update::SessionConnected { session_id } => {
                 self.set_cloud_transport_connected(&session_id, true);
-                if let Some(host) = harness::remote_host(&session_id)
-                    && crate::remote_targets::paired_id(&host).is_none()
-                {
-                    self.bridge
-                        .send(Command::AttachMachine { host: Some(host) });
-                }
                 for slot in &self.slots {
                     if slot.panel.session_id(cx) == session_id {
                         slot.panel.update_chat(cx, |panel, cx| {
