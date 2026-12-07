@@ -17,6 +17,8 @@ pub(super) struct Node<'a> {
     color: gpui::Rgba,
     branch: Option<Branch>,
     children: Vec<Node<'a>>,
+    /// A dim line under this row that is not a share of the bar.
+    note: Option<String>,
 }
 
 impl<'a> Node<'a> {
@@ -27,7 +29,13 @@ impl<'a> Node<'a> {
             color,
             branch: None,
             children: Vec::new(),
+            note: None,
         }
+    }
+
+    fn with_note(mut self, note: Option<String>) -> Self {
+        self.note = note;
+        self
     }
 
     fn with_children(mut self, branch: Branch, mut children: Vec<Self>) -> Self {
@@ -158,6 +166,20 @@ impl<'a> Node<'a> {
             Some(branch) => decorate(row, branch, &label, expanded),
             None => row.into_any_element(),
         });
+        if let Some(note) = &self.note {
+            let selector = format!("context-usage-note-{}", self.label);
+            out.push(
+                div()
+                    .debug_selector(move || selector.clone())
+                    .pl(px(8. + 14. * depth as f32 + 18.))
+                    .pr(px(8.))
+                    .pb_1()
+                    .text_size(px(11.))
+                    .text_color(theme.TEXT_FAINT)
+                    .child(note.clone())
+                    .into_any_element(),
+            );
+        }
         if expanded {
             for child in &self.children {
                 child.push_rows(depth + 1, opened, out, decorate);
@@ -225,6 +247,11 @@ pub(super) fn categories(snapshot: Option<&ContextBreakdown>) -> Vec<Node<'_>> {
             };
             let color = gpui::rgb(swatch);
             let node = Node::leaf(label, bucket.tokens, color);
+            let node = if bucket.kind == DynamicTools {
+                node.with_note(on_demand_note(snapshot, bucket.tokens))
+            } else {
+                node
+            };
             if bucket.kind != Conversation {
                 return Some(node);
             }
@@ -256,6 +283,111 @@ pub(super) fn categories(snapshot: Option<&ContextBreakdown>) -> Vec<Node<'_>> {
             Some(node.with_children(Branch::Category(Conversation), children))
         })
         .collect()
+}
+
+/// What is waiting outside the request. A zero in the MCP row means nothing
+/// loaded, which says nothing about what the session can still reach, so say
+/// that separately and never fold it into the bar.
+pub(super) fn on_demand_note(
+    snapshot: &ContextBreakdown,
+    in_request: Option<u64>,
+) -> Option<String> {
+    let Some(waiting) = snapshot.on_demand_tools else {
+        // Only a zero is ambiguous. Without a count there is nothing to explain.
+        return in_request
+            .is_some_and(|tokens| tokens == 0)
+            .then(|| "On-demand tools: not reported by this session.".into());
+    };
+    let plural = |count: u32, noun: &str| {
+        format!("{count} {noun} tool{}", if count == 1 { "" } else { "s" })
+    };
+    let names = match (waiting.mcp_tools, waiting.other_tools) {
+        (0, 0) => return None,
+        (mcp, 0) => plural(mcp, "MCP"),
+        (0, other) => plural(other, "other"),
+        (mcp, other) => format!("{} and {}", plural(mcp, "MCP"), plural(other, "other")),
+    };
+    Some(format!(
+        "On demand, not in the request: {names}. About {} if all were loaded.",
+        format_context_tokens(waiting.estimated_tokens)
+    ))
+}
+
+/// The owner's report: 98 deferred MCP tools, provider-reported occupancy
+/// below the sum of the local estimates, and a Conversation row larger than
+/// the reported total.
+pub(super) fn mcp_on_demand_fixture() -> ContextBreakdown {
+    use jcode_sdk::api::{
+        ContextBreakdownCategory, ContextConversationBreakdown, ContextConversationPart,
+        ContextConversationTool, ContextOnDemandTools,
+    };
+
+    let totals = [
+        (ContextBreakdownKind::SystemPrompt, 1_600),
+        (ContextBreakdownKind::BuiltinTools, 9_700),
+        (ContextBreakdownKind::SkillsModes, 10_000),
+        (ContextBreakdownKind::DynamicTools, 0),
+        (ContextBreakdownKind::Agents, 109),
+        (ContextBreakdownKind::Conversation, 363_300),
+    ];
+    let parts = [
+        (ConversationPart::ToolResults, 212_000),
+        (ConversationPart::Reasoning, 71_000),
+        (ConversationPart::ToolCalls, 44_000),
+        (ConversationPart::AssistantText, 22_300),
+        (ConversationPart::UserMessages, 14_000),
+    ];
+    ContextBreakdown {
+        session_id: None,
+        model: None,
+        total_tokens: Some(352_200),
+        limit_tokens: Some(1_000_000),
+        estimated: true,
+        categories: totals
+            .into_iter()
+            .map(|(kind, tokens)| ContextBreakdownCategory {
+                kind,
+                tokens: Some(tokens),
+            })
+            .collect(),
+        meter: Some(ContextMeter {
+            state: ContextMeterState::Live,
+            occupied_tokens: Some(352_200),
+            model_window_tokens: Some(1_000_000),
+            effective_budget_tokens: Some(1_000_000),
+            compaction_threshold_tokens: Some(400_000),
+            source: ContextOccupancySource::ProviderReported,
+            ..Default::default()
+        }),
+        residual_tokens: Some(-32_509),
+        on_demand_tools: Some(ContextOnDemandTools {
+            mcp_tools: 98,
+            other_tools: 11,
+            estimated_tokens: 23_000,
+        }),
+        action_forecast: None,
+        conversation: Some(ContextConversationBreakdown {
+            total_tokens: Some(363_300),
+            parts: parts
+                .into_iter()
+                .map(|(kind, tokens)| ContextConversationPart {
+                    kind,
+                    tokens,
+                    tools: if kind == ConversationPart::ToolResults {
+                        [("bash", 98_000), ("exec", 71_000), ("read", 30_000)]
+                            .into_iter()
+                            .map(|(name, tokens)| ContextConversationTool {
+                                name: name.into(),
+                                tokens,
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    },
+                })
+                .collect(),
+        }),
+    }
 }
 
 pub(super) fn fixture() -> ContextBreakdown {
@@ -302,6 +434,7 @@ pub(super) fn fixture() -> ContextBreakdown {
             ..Default::default()
         }),
         residual_tokens: Some(30_900),
+        on_demand_tools: None,
         action_forecast: None,
         conversation: Some(ContextConversationBreakdown {
             total_tokens: Some(206_000),

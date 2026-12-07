@@ -1310,6 +1310,7 @@ mod tests {
                     ..Default::default()
                 }),
                 residual_tokens: None,
+                on_demand_tools: None,
                 action_forecast: status.map(ContextActionForecast::unavailable),
                 conversation: None,
             }),
@@ -1454,6 +1455,7 @@ mod tests {
                         ..Default::default()
                     }),
                     residual_tokens: Some(-3_000),
+                    on_demand_tools: None,
                     conversation: Some(jcode_sdk::api::ContextConversationBreakdown {
                         total_tokens: Some(25_000),
                         parts: vec![
@@ -1825,6 +1827,7 @@ mod tests {
                 limit_tokens: Some(200_000),
                 estimated: true,
                 residual_tokens: None,
+                on_demand_tools: None,
                 action_forecast: None,
                 conversation: None,
                 categories: vec![],

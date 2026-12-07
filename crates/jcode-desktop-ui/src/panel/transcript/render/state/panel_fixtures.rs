@@ -743,6 +743,7 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
                 "empty"
                     | "compaction"
                     | "context-usage"
+                    | "context-usage-mcp"
                     | "mode-picker"
                     | "draft-session"
                     | "voice-rt"

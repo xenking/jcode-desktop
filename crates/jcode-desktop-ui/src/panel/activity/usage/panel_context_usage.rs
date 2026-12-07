@@ -241,6 +241,31 @@ fn material_residual(occupied: u64, estimated: u64) -> Option<u64> {
     (residual > (occupied * 2 / 25).max(4_000)).then_some(residual)
 }
 
+/// How far the local estimates run past the provider-reported occupancy, if
+/// it is more than estimator noise. The estimator never overshoots by design,
+/// so a gap above the noise band is shown rather than rescaled in silence.
+fn material_overshoot(occupied: u64, estimated: u64) -> Option<u64> {
+    let over = estimated.saturating_sub(occupied);
+    (over > (occupied * 2 / 25).max(4_000)).then_some(over)
+}
+
+/// Which figure is observed and which is local arithmetic.
+fn estimate_basis(source: ContextOccupancySource) -> &'static str {
+    match source {
+        ContextOccupancySource::ProviderReported => {
+            "Total is reported by the provider. Rows are local estimates."
+        }
+        ContextOccupancySource::HistoricalReport => {
+            "Total is from the provider's last report. Rows are local estimates."
+        }
+        ContextOccupancySource::CompactionEstimate => {
+            "Total is estimated after compaction. Rows are local estimates."
+        }
+        ContextOccupancySource::LocalEstimate => "Total and rows are local estimates.",
+        ContextOccupancySource::Unknown => "Rows are local estimates.",
+    }
+}
+
 fn action_forecast_label(action: Action, forecast: ContextActionForecast) -> Option<String> {
     if action == Action::Compact
         && let Some(ContextActionMeasurement {
@@ -710,7 +735,11 @@ impl Panel {
 
     pub(crate) fn refresh_context_usage(&mut self, cx: &mut Context<Self>) {
         if crate::fixture_control_targets::context_usage_fixture() {
-            let snapshot = breakdown_view::fixture();
+            let snapshot = if crate::fixture_control_targets::context_usage_mcp_fixture() {
+                breakdown_view::mcp_on_demand_fixture()
+            } else {
+                breakdown_view::fixture()
+            };
             self.context_usage.meter = snapshot.meter.clone();
             self.context_usage.breakdown = Some(snapshot);
             cx.notify();
@@ -975,8 +1004,35 @@ impl Panel {
                     }))
                     .into_any_element()
             };
+            let note = |selector: &'static str, text: String| {
+                div()
+                    .debug_selector(move || selector.into())
+                    .px(px(8.))
+                    .pb_1()
+                    .text_size(px(11.))
+                    .text_color(theme.TEXT_FAINT)
+                    .child(text)
+                    .into_any_element()
+            };
+            rows.push(note(
+                "context-usage-basis",
+                estimate_basis(display.meter.source).into(),
+            ));
             for node in &categories {
                 node.push_rows(0, opened, &mut rows, &mut decorate);
+            }
+            if let Some((used, over)) =
+                used.zip(used.and_then(|used| material_overshoot(used, sum)))
+            {
+                rows.push(note(
+                    "context-usage-estimate-over-note",
+                    format!(
+                        "Estimates add up to {}, {} above the reported {}. The bar scales them to fit.",
+                        format_context_tokens(sum),
+                        format_context_tokens(over),
+                        format_context_tokens(used)
+                    ),
+                ));
             }
             if let Some(tokens) = unmatched {
                 Node::leaf("Provider-side content", Some(tokens), residual_color).push_rows(
@@ -1811,5 +1867,174 @@ mod threshold_drag_tests {
         assert_eq!(session_id, "drag-session");
         assert_eq!(threshold_tokens, Some(300_000));
         assert!(vcx.debug_bounds("context-usage-threshold-ghost").is_none());
+    }
+}
+
+#[cfg(test)]
+mod mcp_accounting_tests {
+    use super::*;
+    use crate::harness::Command;
+    use jcode_sdk::api::{ContextBreakdown, ContextOnDemandTools};
+
+    #[test]
+    fn estimates_past_the_reported_total_are_named_only_beyond_noise() {
+        // The owner's screen: 384.7K of estimates against 352.2K reported.
+        assert_eq!(material_overshoot(352_200, 384_709), Some(32_509));
+        // Under 8% and under the 4k floor is estimator rounding.
+        assert_eq!(material_overshoot(100_000, 104_000), None);
+        assert_eq!(material_overshoot(30_000, 33_900), None);
+        // An estimate below the total is provider-side content, not overshoot.
+        assert_eq!(material_overshoot(352_200, 300_000), None);
+    }
+
+    #[test]
+    fn captions_say_which_figure_is_observed() {
+        use ContextOccupancySource::*;
+        assert!(estimate_basis(ProviderReported).starts_with("Total is reported by the provider"));
+        assert!(estimate_basis(HistoricalReport).contains("last report"));
+        assert!(estimate_basis(CompactionEstimate).contains("after compaction"));
+        assert_eq!(
+            estimate_basis(LocalEstimate),
+            "Total and rows are local estimates."
+        );
+        for source in [
+            ProviderReported,
+            HistoricalReport,
+            CompactionEstimate,
+            Unknown,
+        ] {
+            assert!(estimate_basis(source).ends_with("Rows are local estimates."));
+        }
+    }
+
+    fn waiting(mcp: u32, other: u32, tokens: u64) -> Option<ContextOnDemandTools> {
+        Some(ContextOnDemandTools {
+            mcp_tools: mcp,
+            other_tools: other,
+            estimated_tokens: tokens,
+        })
+    }
+
+    #[test]
+    fn on_demand_note_separates_waiting_none_and_unknown() {
+        let mut breakdown = breakdown_view::mcp_on_demand_fixture();
+        let note = |breakdown: &ContextBreakdown, in_request| {
+            breakdown_view::on_demand_note(breakdown, in_request)
+        };
+        assert_eq!(
+            note(&breakdown, Some(0)).as_deref(),
+            Some(
+                "On demand, not in the request: 98 MCP tools and 11 other tools. \
+                 About 23K if all were loaded."
+            )
+        );
+        breakdown.on_demand_tools = waiting(1, 0, 900);
+        assert!(note(&breakdown, Some(0)).unwrap().contains("1 MCP tool."));
+        // Nothing waiting is a fact, not a gap: no line at all.
+        breakdown.on_demand_tools = waiting(0, 0, 0);
+        assert_eq!(note(&breakdown, Some(0)), None);
+        // A session that does not report the count cannot claim zero is the whole story.
+        breakdown.on_demand_tools = None;
+        assert_eq!(
+            note(&breakdown, Some(0)).as_deref(),
+            Some("On-demand tools: not reported by this session.")
+        );
+        assert_eq!(note(&breakdown, Some(4_000)), None);
+        assert_eq!(note(&breakdown, None), None);
+    }
+
+    /// Open the popover on `breakdown` and return bounds lookups.
+    fn open(
+        cx: &mut gpui::TestAppContext,
+        breakdown: ContextBreakdown,
+    ) -> &mut gpui::VisualTestContext {
+        cx.update(crate::bind_workspace_keys);
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new("mcp-session".into(), None, None, bridge, cx));
+        vcx.update(|_, cx| Panel::connect_input(&panel, cx));
+        panel.update(vcx, |panel, cx| {
+            panel.model = Some("gpt-6.2-astra".into());
+            panel.apply(
+                &ApiEvent::ContextOccupancy {
+                    session_id: "mcp-session".into(),
+                    prompt_tokens: 352_200,
+                },
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        let meter = vcx.debug_bounds("panel-context-meter").unwrap();
+        vcx.simulate_click(meter.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        let Ok(Command::ReadContextBreakdown { reply, .. }) = commands.try_recv() else {
+            panic!("the popover did not read the breakdown");
+        };
+        reply
+            .try_send(crate::harness::ContextInspection {
+                breakdown: Some(breakdown),
+                ..Default::default()
+            })
+            .unwrap();
+        vcx.run_until_parked();
+        vcx
+    }
+
+    #[gpui::test]
+    fn the_owners_screen_names_what_is_estimated_and_what_waits_on_demand(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let vcx = open(cx, breakdown_view::mcp_on_demand_fixture());
+        assert!(vcx.debug_bounds("context-usage-basis").is_some());
+        assert!(
+            vcx.debug_bounds("context-usage-note-MCP & dynamic tools")
+                .is_some()
+        );
+        assert!(
+            vcx.debug_bounds("context-usage-estimate-over-note")
+                .is_some()
+        );
+        // The MCP row still reads zero: nothing is loaded into the request.
+        assert!(
+            vcx.debug_bounds("context-usage-count-MCP & dynamic tools-0")
+                .is_some()
+        );
+        // The bar stays inside its track even though the rows sum past the total.
+        let bar = vcx.debug_bounds("context-usage-bar").unwrap();
+        let occupied = vcx.debug_bounds("context-usage-occupied").unwrap();
+        assert!(occupied.size.width <= bar.size.width);
+        let share = occupied.size.width / bar.size.width;
+        assert!((share - 0.352).abs() < 0.01, "occupied share {share}");
+        let conversation = vcx
+            .debug_bounds("context-usage-segment-Conversation")
+            .unwrap();
+        // Estimates are scaled to the reported total, not drawn past it:
+        // Conversation is 363.3K of the 384.7K estimated. Slivers keep a
+        // minimum width, so allow a few pixels either way.
+        let scaled = conversation.size.width / occupied.size.width;
+        assert!((scaled - 0.944).abs() < 0.02, "conversation share {scaled}");
+        assert!(conversation.right() <= occupied.right() + gpui::px(12.));
+    }
+
+    #[gpui::test]
+    fn an_unreported_zero_and_a_consistent_total_stay_quiet(cx: &mut gpui::TestAppContext) {
+        let mut legacy = breakdown_view::mcp_on_demand_fixture();
+        legacy.on_demand_tools = None;
+        // Rows that add up to the reported total need no overshoot note.
+        for category in &mut legacy.categories {
+            if category.kind == jcode_sdk::api::ContextBreakdownKind::Conversation {
+                category.tokens = Some(352_200 - 1_600 - 9_700 - 10_000 - 109);
+            }
+        }
+        let vcx = open(cx, legacy);
+        assert!(vcx.debug_bounds("context-usage-basis").is_some());
+        assert!(
+            vcx.debug_bounds("context-usage-note-MCP & dynamic tools")
+                .is_some()
+        );
+        assert!(
+            vcx.debug_bounds("context-usage-estimate-over-note")
+                .is_none()
+        );
     }
 }

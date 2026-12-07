@@ -36,7 +36,17 @@ pub(crate) fn context_overlay_fixture() -> bool {
 
 pub(crate) fn context_usage_fixture() -> bool {
     enabled()
-        && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref() == Ok("context-usage")
+        && matches!(
+            std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref(),
+            Ok("context-usage" | "context-usage-mcp")
+        )
+}
+
+/// The owner's report: provider total below the estimates, MCP waiting on demand.
+pub(crate) fn context_usage_mcp_fixture() -> bool {
+    enabled()
+        && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref()
+            == Ok("context-usage-mcp")
 }
 
 fn gallery_preload() -> bool {
