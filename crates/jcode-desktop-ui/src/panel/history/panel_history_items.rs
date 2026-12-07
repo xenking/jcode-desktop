@@ -134,6 +134,19 @@ pub(super) fn build(
             push_interruption_notice(&mut items, skipped);
             continue;
         }
+        if message.role == "user"
+            && let Some(label) = message.author.as_ref().and_then(|author| author.label())
+        {
+            assistant_before_tool = None;
+            items.push(Item::AgentMessage {
+                from_session: String::new(),
+                from_name: Some(label),
+                message: message.content,
+                timestamp_ms: message.timestamp_ms,
+            });
+            user_ordinal += 1;
+            continue;
+        }
         match message.role.as_str() {
             "user" => {
                 assistant_before_tool = None;
@@ -269,7 +282,7 @@ mod client_decision_tests {
     use super::*;
 
     fn system_row(ask: Option<Box<jcode_session_types::AskRecord>>) -> jcode_sdk::HistoryMessage {
-        jcode_sdk::HistoryMessage {
+        jcode_sdk::HistoryMessage { author: None,
             memory: None,
             timestamp_ms: None,
             response_stats: None,

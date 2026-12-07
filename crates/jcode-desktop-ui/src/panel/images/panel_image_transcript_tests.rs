@@ -104,7 +104,7 @@ fn session_gallery_appears_only_after_older_images_are_known(cx: &mut gpui::Test
 }
 
 fn image_marker_history_message() -> jcode_sdk::HistoryMessage {
-    jcode_sdk::HistoryMessage {
+    jcode_sdk::HistoryMessage { author: None,
         memory: None,
         attachments: Vec::new(),
         role: "user".into(),
@@ -374,7 +374,7 @@ fn raw_image_references_in_paged_history_remain_compact(cx: &mut gpui::TestAppCo
         cx.add_window_view(|_, cx| Panel::new("raw-paged-images".into(), None, None, bridge, cx));
     let mut message = image_marker_history_message();
     message.content = source.clone();
-    let reply = |index| jcode_sdk::HistoryMessage {
+    let reply = |index| jcode_sdk::HistoryMessage { author: None,
         role: "assistant".into(),
         content: format!("Offline reply {index}"),
         ..message.clone()
@@ -1176,7 +1176,7 @@ fn tool(call: &str) -> Item {
 }
 
 fn message(role: &str, content: &str) -> jcode_sdk::HistoryMessage {
-    jcode_sdk::HistoryMessage {
+    jcode_sdk::HistoryMessage { author: None,
         memory: None,
         attachments: Vec::new(),
         response_stats: None,

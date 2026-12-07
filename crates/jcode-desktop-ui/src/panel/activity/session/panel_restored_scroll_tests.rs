@@ -17,7 +17,7 @@ fn a_few_tall_restored_messages_keep_their_measured_scroll(cx: &mut gpui::TestAp
         panel.restore_snapshot(snapshot, cx);
         panel.load_history(
             vec![
-                jcode_sdk::HistoryMessage {
+                jcode_sdk::HistoryMessage { author: None,
                     memory: None,
                     attachments: Vec::new(),
                     response_stats: None,
@@ -30,7 +30,7 @@ fn a_few_tall_restored_messages_keep_their_measured_scroll(cx: &mut gpui::TestAp
                         .join("\n\n"),
                     ask: None,
                 },
-                jcode_sdk::HistoryMessage {
+                jcode_sdk::HistoryMessage { author: None,
                     memory: None,
                     attachments: Vec::new(),
                     response_stats: None,
@@ -80,7 +80,7 @@ fn short_restored_history_discards_stale_offscreen_scroll(cx: &mut gpui::TestApp
         panel.restore_snapshot(snapshot, cx);
         panel.load_history(
             vec![
-                jcode_sdk::HistoryMessage {
+                jcode_sdk::HistoryMessage { author: None,
                     memory: None,
                     attachments: Vec::new(),
                     response_stats: None,
@@ -90,7 +90,7 @@ fn short_restored_history_discards_stale_offscreen_scroll(cx: &mut gpui::TestApp
                     content: "Fix the rendering".into(),
                     ask: None,
                 },
-                jcode_sdk::HistoryMessage {
+                jcode_sdk::HistoryMessage { author: None,
                     memory: None,
                     attachments: Vec::new(),
                     response_stats: None,

@@ -936,13 +936,21 @@ impl Panel {
                 }
             }
             ApiEvent::SoftInterruptInjected {
+                author,
                 content,
                 display_role,
                 timestamp_ms,
                 ..
             } => {
                 self.settle_assistant_output(AssistantOutputPhase::Update);
-                if let Some(row) = display_role.as_deref().and_then(|role| {
+                if let Some(label) = author.as_ref().and_then(|author| author.label()) {
+                    self.items.push(Item::AgentMessage {
+                        from_session: String::new(),
+                        from_name: Some(label),
+                        message: content.clone().unwrap_or_default(),
+                        timestamp_ms: *timestamp_ms,
+                    });
+                } else if let Some(row) = display_role.as_deref().and_then(|role| {
                     compaction::WakeRow::new(role, content.as_deref()?, *timestamp_ms)
                 }) && Item::wake_position(&self.items, &row).is_none()
                 {
