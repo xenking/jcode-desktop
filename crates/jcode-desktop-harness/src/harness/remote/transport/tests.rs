@@ -9,6 +9,30 @@ fn cloud_account(key: &str, base: &str) -> crate::managed_cloud::Account {
 }
 
 #[test]
+fn account_poll_connector_never_initializes_cold_or_stale_cloud() {
+    let transports = RemoteTransports::default();
+    let host = "cloud:poll-regression";
+    assert!(transports.connect_for_accounts(host).is_err());
+    assert!(transports.cloud.lock().unwrap().targets.is_empty());
+
+    let destination = Destination::parse(host).unwrap();
+    let state = transports.cloud.lock().unwrap().target(destination);
+    let stale = crate::managed_cloud::parity::Snapshot::collect()
+        .fingerprint()
+        .wrapping_add(1);
+    {
+        let mut cloud = state.lock().unwrap();
+        cloud.fingerprint = stale;
+        cloud.account = managed_cloud::account().ok();
+        cloud.generation = 42;
+    }
+    assert!(transports.connect_for_accounts(host).is_err());
+    let cloud = state.lock().unwrap();
+    assert_eq!(cloud.fingerprint, stale);
+    assert_eq!(cloud.generation, 42);
+}
+
+#[test]
 fn managed_cloud_reuses_only_exact_authenticated_account() {
     let mut cloud = CloudTransport::<_, ()>::default();
     let account = cloud_account("first", "https://api.example/v1");

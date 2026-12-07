@@ -18,6 +18,11 @@ const SOURCE_ROW: f32 = 28.0;
 /// Width kept for a row's quota hint (`100%` at 11px), drawn or not, so the
 /// account name never re-truncates when a hint comes or goes.
 const SOURCE_HINT_WIDTH: f32 = 30.0;
+const SOURCE_LIST_INSET: f32 = 4.0;
+const SOURCE_ROW_INSET: f32 = 8.0;
+const SOURCE_ROW_GAP: f32 = 8.0;
+const SOURCE_LOGO_WIDTH: f32 = 14.0;
+const SOURCE_ACCOUNT_WIDTH: f32 = 16.0;
 
 /// Source rows derived from the catalog, kept until the catalog, the serving
 /// route or the Sources filter changes. Rendering reads them every frame.
@@ -45,9 +50,13 @@ impl SourcePane {
     /// The group key the model list is narrowed to, if any.
     pub(super) fn group(&self) -> Option<&str> {
         match &self.filter {
-            SourceFilter::All => None,
+            SourceFilter::All | SourceFilter::Favorites => None,
             SourceFilter::Group(key) => Some(key),
         }
+    }
+
+    pub(super) fn favorites(&self) -> bool {
+        self.filter == SourceFilter::Favorites
     }
 
     #[cfg(test)]
@@ -124,13 +133,34 @@ impl PromptInput {
         let serving = self
             .current_model_spec()
             .or_else(|| self.current_model.clone());
-        model_menu::sources_for_models(
+        let mut items = model_menu::sources_for_models(
             &models,
             &self.model_details,
             serving.as_deref(),
             self.current_account.as_deref(),
             &self.model_sources.query,
-        )
+        );
+        let query = self.model_sources.query.trim().to_ascii_lowercase();
+        if "favorites".contains(&query) {
+            let favorites = crate::config::favorite_models();
+            items.insert(
+                0,
+                SourceItem {
+                    filter: SourceFilter::Favorites,
+                    label: "Favorites".into(),
+                    provider: String::new(),
+                    logo: None,
+                    account_icon: None,
+                    sample_spec: None,
+                    active: false,
+                    model_count: models
+                        .iter()
+                        .filter(|model| favorites.contains(model))
+                        .count(),
+                },
+            );
+        }
+        items
     }
 
     /// Tab: move the keyboard to the other column. False when the picker has
@@ -413,7 +443,7 @@ impl PromptInput {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.model_sources.scroll)
-                    .p_1()
+                    .p(px(SOURCE_LIST_INSET))
                     .flex()
                     .flex_col()
                     .gap_0p5()
@@ -460,25 +490,55 @@ impl PromptInput {
         } else {
             theme.TEXT_DIM
         };
+        let logo_ink = if item.active { theme.ACCENT } else { ink };
         let icon = match item.logo {
-            Some(logo) => model_picker::provider_logo(logo, &item.provider, 14.0, ink),
+            Some(logo) => {
+                model_picker::provider_logo(logo, &item.provider, SOURCE_LOGO_WIDTH, logo_ink)
+            }
+            None if item.filter == SourceFilter::Favorites => div()
+                .debug_selector(|| "model-source-favorites-icon".into())
+                .w(px(SOURCE_LOGO_WIDTH))
+                .flex_none()
+                .text_color(ink)
+                .child("★")
+                .into_any_element(),
             None => gpui::svg()
                 .data(include_bytes!("../../../../../assets/icons/list.svg").as_slice())
-                .size(px(14.0))
+                .size(px(SOURCE_LOGO_WIDTH))
                 .flex_none()
                 .text_color(ink)
                 .into_any_element(),
         };
         let filter = item.filter.clone();
+        // GPUI needs a definite width on every measure pass to lay out the ellipsis.
+        let slots = [
+            Some(SOURCE_LOGO_WIDTH),
+            item.account_icon.as_ref().map(|_| SOURCE_ACCOUNT_WIDTH),
+            item.sample_spec.as_ref().map(|_| SOURCE_HINT_WIDTH),
+        ];
+        let label_width = SOURCES_WIDTH
+            - 2.0 * (SOURCE_LIST_INSET + SOURCE_ROW_INSET)
+            - slots
+                .into_iter()
+                .flatten()
+                .map(|width| width + SOURCE_ROW_GAP)
+                .sum::<f32>();
         div()
             .id(("model-source", index))
             .debug_selector(move || format!("model-source-row-{index}"))
+            .when(item.filter == SourceFilter::Favorites, |row| {
+                row.relative()
+                    .children(crate::fixture_control_targets::marker(
+                        || "model-source-favorites".into(),
+                        || None,
+                    ))
+            })
             .flex_none()
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(SOURCE_ROW_GAP))
             .h(px(SOURCE_ROW))
-            .px_2()
+            .px(px(SOURCE_ROW_INSET))
             .rounded_full()
             .when(highlighted, |row| {
                 row.bg(theme.wash(crate::theme::Ink::Text, 0.08))
@@ -490,24 +550,44 @@ impl PromptInput {
             .text_size(px(12.5))
             .font_family(theme.FONT_UI)
             .text_color(ink)
-            .when(chosen, |row| row.font_weight(gpui::FontWeight::MEDIUM))
             .cursor_pointer()
+            .when(item.sample_spec.is_some(), |row| {
+                let (label, provider, active) =
+                    (item.label.clone(), item.provider.clone(), item.active);
+                row.tooltip(move |_, cx| {
+                    let label_includes_provider = label == provider
+                        || label
+                            .strip_prefix(provider.as_str())
+                            .is_some_and(|rest| rest.starts_with(" · "));
+                    let mut text = if label_includes_provider {
+                        label.clone()
+                    } else {
+                        format!("{provider} · {label}")
+                    };
+                    if active {
+                        text.push_str(" · Active");
+                    }
+                    cx.new(|_| crate::components::Tooltip::header_text(text))
+                        .into()
+                })
+            })
             .child(icon)
+            .children(item.account_icon.as_ref().map(|icon| {
+                div()
+                    .debug_selector(move || format!("model-source-account-icon-{index}"))
+                    .w(px(SOURCE_ACCOUNT_WIDTH))
+                    .flex_none()
+                    .text_center()
+                    .child(icon.clone())
+            }))
             .child(
                 div()
                     .debug_selector(move || format!("model-source-label-{index}"))
-                    .flex_1()
-                    .min_w_0()
+                    .flex_none()
+                    .w(px(label_width))
                     .truncate()
                     .child(item.label.clone()),
             )
-            .children(item.active.then(|| {
-                div()
-                    .flex_none()
-                    .text_size(px(11.0))
-                    .text_color(theme.ACCENT)
-                    .child("active")
-            }))
             .when(item.sample_spec.is_some(), |row| {
                 row.child(
                     div()
@@ -553,13 +633,9 @@ impl PromptInput {
         )
     }
 
-    /// Below the list: reopen a collapsed Sources column, and either widen a
-    /// narrowed list back to every model or move the keyboard to the
-    /// Sources filter.
     fn render_models_footer(&self, sources_open: bool, cx: &mut Context<Self>) -> gpui::Div {
         let expand = cx.entity().downgrade();
         let action = cx.entity().downgrade();
-        let narrowed = self.model_sources.group().is_some();
         div()
             .flex()
             .items_center()
@@ -578,29 +654,23 @@ impl PromptInput {
             }))
             .child(div().flex_1())
             .child(
-                Button::new(
-                    "model-picker-filter",
-                    if narrowed {
-                        "Show all models"
-                    } else {
-                        "Filter model list"
-                    },
-                )
-                .button_style(ButtonStyle::Subtle)
-                .debug_selector("model-picker-filter")
-                .keep_focus()
-                .on_click(move |_, _, cx| {
-                    let _ = action.update(cx, |this, cx| {
-                        if narrowed {
-                            this.choose_source(SourceFilter::All, cx);
-                        } else {
-                            this.model_sources.collapsed = false;
-                            if !this.model_sources.focused {
-                                this.toggle_source_focus(cx);
-                            }
-                        }
-                    });
-                }),
+                div()
+                    .relative()
+                    .children(crate::fixture_control_targets::marker(
+                        || "model-picker-filter".into(),
+                        || None,
+                    ))
+                    .child(
+                        Button::new("model-picker-filter", "Filter model list")
+                            .button_style(ButtonStyle::Subtle)
+                            .debug_selector("model-picker-filter")
+                            .keep_focus()
+                            .on_click(move |_, _, cx| {
+                                let _ = action.update(cx, |this, cx| {
+                                    this.go_to_model_stage(model_stage::ModelStage::Manage, cx);
+                                });
+                            }),
+                    ),
             )
     }
 }

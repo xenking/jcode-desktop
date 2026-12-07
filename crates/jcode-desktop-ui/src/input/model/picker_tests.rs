@@ -829,6 +829,33 @@ fn two_provider_routes() -> Vec<jcode_sdk::ModelRouteInfo> {
 }
 
 #[gpui::test]
+fn favorites_source_shows_only_favorite_routes(cx: &mut gpui::TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    let input = cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {}));
+    input.update(cx, |input, cx| {
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        let favorite = input.command_models[0].clone();
+        crate::config::set_favorite_models(std::slice::from_ref(&favorite)).unwrap();
+        input.start_picker_search("/model", Vec::new(), cx);
+        assert!(input.toggle_source_focus(cx));
+        assert!(input.step_source_selection(-1, cx));
+        assert!(input.accept_source_row(cx));
+        let rows = input.command_suggestions();
+        let models: Vec<_> = rows
+            .iter()
+            .filter_map(|row| row.value.strip_prefix("/model "))
+            .collect();
+        assert_eq!(models, [favorite.as_str()]);
+        assert!(
+            rows.iter()
+                .filter(|row| row.value.starts_with("/model "))
+                .all(|row| row.detail.is_none())
+        );
+    });
+    crate::config::set_favorite_models(&[]).unwrap();
+}
+
+#[gpui::test]
 fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAppContext) {
     crate::config::set_hidden_models(&[]).unwrap();
     let input = cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {}));
@@ -846,11 +873,11 @@ fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAp
             .iter()
             .map(|item| item.label.clone())
             .collect();
-        assert_eq!(sources.first().map(String::as_str), Some("All"));
+        assert_eq!(sources.first().map(String::as_str), Some("Favorites"));
         assert_eq!(
             sources.len(),
-            3,
-            "All plus one source per provider: {sources:?}"
+            4,
+            "Favorites, All, and one source per provider: {sources:?}"
         );
 
         // Down, Enter: the list narrows to that source, headerless (its
@@ -867,10 +894,7 @@ fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAp
         let prefix = models[0].split(':').next().unwrap().to_owned();
         assert!(models.iter().all(|model| model.starts_with(&prefix)));
         assert!(narrowed.iter().all(|row| row.header.is_none()));
-        assert_eq!(
-            narrowed.last().map(|row| row.value.as_str()),
-            Some("Manage models")
-        );
+        assert!(!narrowed.iter().any(|row| row.value == "Filter models"));
         // Arrows drive the model list again.
         assert!(!input.step_source_selection(1, cx));
 
@@ -881,10 +905,58 @@ fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAp
         assert_eq!(input.content, content);
         let filtered = input.model_source_items();
         assert_eq!(filtered.len(), 1);
-        assert!(filtered[0].label.to_ascii_lowercase().contains("anthropic"));
+        assert_eq!(filtered[0].provider, "Anthropic");
         assert!(input.type_into_sources("", cx));
         assert_eq!(input.model_sources.query_for_test(), "anthr");
     });
+}
+
+#[gpui::test]
+fn filter_footer_and_switches_change_visibility(cx: &mut gpui::TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    crate::config::set_favorite_models(&[]).unwrap();
+    cx.update(crate::input::bind_keys);
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("model-source-favorites-icon").is_some());
+    let star = vcx
+        .debug_bounds("model-favorite-0")
+        .expect("favorite button");
+    vcx.simulate_click(star.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(crate::config::favorite_models().len(), 1);
+    let footer = vcx
+        .debug_bounds("model-picker-filter")
+        .expect("filter button");
+    vcx.simulate_click(footer.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(input.read_with(vcx, |input, _| input.model_stage
+        == model_stage::ModelStage::Manage));
+    let toggle = vcx
+        .debug_bounds("model-filter-switch-1-on")
+        .expect("model switch");
+    vcx.simulate_click(toggle.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(crate::config::hidden_models().len(), 1);
+    assert!(vcx.debug_bounds("model-filter-switch-1-off").is_some());
+    let bulk = vcx
+        .debug_bounds("model-filter-switch-0-off")
+        .expect("show all switch");
+    vcx.simulate_click(bulk.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(crate::config::hidden_models().is_empty());
+    crate::config::set_hidden_models(&[]).unwrap();
+    crate::config::set_favorite_models(&[]).unwrap();
 }
 
 #[gpui::test]
@@ -927,7 +999,7 @@ fn two_pane_picker_renders_sources_beside_models_and_pins_the_chosen_header(
     assert!(vcx.debug_bounds("model-picker-pinned-header").is_none());
 
     let row = vcx
-        .debug_bounds("model-source-row-1")
+        .debug_bounds("model-source-row-2")
         .expect("a source row");
     vcx.simulate_click(row.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
@@ -1171,6 +1243,7 @@ fn multi_account_routes(busy: usize) -> Vec<jcode_sdk::ModelRouteInfo> {
         route("gpt-a", "OpenAI", "openai-api-key", "openai-api:work", ""),
         route("gpt-b", "OpenAI", "openai-api-key", "openai-api:home", ""),
     ];
+    routes[0].icon = Some("🦊".into());
     routes[2 + busy].usage = Some(jcode_sdk::ModelUsage {
         count: 5,
         last_used_unix_secs: Some(100),
@@ -1252,24 +1325,24 @@ fn source_rows_keep_their_account_and_width_across_frames_and_usage_ticks(
     };
     let first = rows(vcx);
     let labels: Vec<_> = first.iter().map(|(label, ..)| label.as_str()).collect();
-    assert!(labels.contains(&"OpenAI · m***x@example.com"), "{labels:?}");
+    assert!(labels.contains(&"m***x@example.com"), "{labels:?}");
+    assert!(labels.contains(&"x***g@example.com"), "{labels:?}");
     assert!(
-        labels.contains(&"Anthropic · x***g@example.com"),
-        "{labels:?}"
-    );
-    assert!(
-        labels.contains(&"OpenAI · API key"),
+        labels.contains(&"API key"),
         "a group billed to two keys names neither: {labels:?}"
     );
     let oauth = first
         .iter()
-        .position(|(label, ..)| label == "OpenAI · m***x@example.com")
+        .position(|(label, ..)| label == "m***x@example.com")
         .unwrap();
     assert!(first[oauth].1, "the serving login is active");
     let label_selector =
         Box::leak(format!("model-source-label-{oauth}").into_boxed_str()) as &'static str;
     let quota_selector =
         Box::leak(format!("model-source-quota-{oauth}").into_boxed_str()) as &'static str;
+    let icon_selector =
+        Box::leak(format!("model-source-account-icon-{oauth}").into_boxed_str()) as &'static str;
+    assert!(vcx.debug_bounds(icon_selector).is_some());
     assert!(vcx.debug_bounds(quota_selector).is_some(), "8% left");
     let width = vcx.debug_bounds(label_selector).expect("label").size.width;
 

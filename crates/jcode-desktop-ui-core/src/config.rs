@@ -24,6 +24,7 @@ pub struct ModelsConfig {
     /// Route specs (`openai-oauth:gpt-5.6-sol`) hidden from the Desktop model
     /// picker. The "Manage models" view lists them again so they can be shown.
     pub hidden: Vec<String>,
+    pub favorites: Vec<String>,
     pub draft_defaults: DraftModelDefaults,
 }
 
@@ -221,6 +222,7 @@ impl DesktopConfig {
         self.workspace.remote_hosts = normalized_remote_hosts(&self.workspace.remote_hosts);
         self.terminal.scrollback_lines = self.terminal.scrollback_lines.clamp(100, 1_000_000);
         self.models.hidden = normalized_hidden_models(&self.models.hidden);
+        self.models.favorites = normalized_hidden_models(&self.models.favorites);
         self
     }
 
@@ -685,6 +687,65 @@ fn persist_hidden_models_at(
             .collect(),
     );
     persist_value_at(path, standalone, "models", "hidden", &value.to_string())
+}
+
+#[cfg(not(any(test, feature = "test-support")))]
+static FAVORITE_MODELS: OnceLock<std::sync::RwLock<Vec<String>>> = OnceLock::new();
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static FAVORITE_MODELS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(not(any(test, feature = "test-support")))]
+pub fn favorite_models() -> Vec<String> {
+    FAVORITE_MODELS
+        .get_or_init(|| std::sync::RwLock::new(get().models.favorites.clone()))
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn favorite_models() -> Vec<String> {
+    FAVORITE_MODELS.with(|favorites| favorites.borrow().clone())
+}
+
+#[cfg(not(any(test, feature = "test-support")))]
+pub fn set_favorite_models(models: &[String]) -> std::io::Result<()> {
+    let models = normalized_hidden_models(models);
+    let state =
+        FAVORITE_MODELS.get_or_init(|| std::sync::RwLock::new(get().models.favorites.clone()));
+    let mut state = state
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    persist_favorite_models_at(
+        &path(),
+        std::env::var_os("JCODE_DESKTOP_CONFIG").is_some(),
+        &models,
+    )?;
+    *state = models;
+    Ok(())
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn set_favorite_models(models: &[String]) -> std::io::Result<()> {
+    FAVORITE_MODELS.with(|favorites| *favorites.borrow_mut() = normalized_hidden_models(models));
+    Ok(())
+}
+
+fn persist_favorite_models_at(
+    path: &std::path::Path,
+    standalone: bool,
+    models: &[String],
+) -> std::io::Result<()> {
+    let value = toml::Value::Array(
+        normalized_hidden_models(models)
+            .into_iter()
+            .map(toml::Value::String)
+            .collect(),
+    );
+    persist_value_at(path, standalone, "models", "favorites", &value.to_string())
 }
 
 /// Save the default SSH target, or an empty string to explicitly select local.
@@ -1851,5 +1912,21 @@ mod persist_tolerance_tests {
         assert_eq!(hidden_models(), ["a:m", "z:m"]);
         set_hidden_models(&[]).unwrap();
         assert!(hidden_models().is_empty());
+    }
+
+    #[test]
+    fn favorites_persist_alongside_hidden_models() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        persist_hidden_models_at(&path, false, &["a:1".into()]).unwrap();
+        persist_favorite_models_at(&path, false, &[" b:2 ".into(), "b:2".into()]).unwrap();
+        let config = parse(&fs::read_to_string(path).unwrap(), false)
+            .unwrap()
+            .normalize();
+        assert_eq!(config.models.hidden, ["a:1"]);
+        assert_eq!(config.models.favorites, ["b:2"]);
+        set_favorite_models(&["b:2".into()]).unwrap();
+        assert_eq!(favorite_models(), ["b:2"]);
+        set_favorite_models(&[]).unwrap();
     }
 }

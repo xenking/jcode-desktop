@@ -241,7 +241,9 @@ impl PromptInput {
         suggestions
             .into_iter()
             .map(|mut suggestion| {
-                if let Some(model) = suggestion.value.strip_prefix("/model ") {
+                if self.picker_prefix != Some("/model")
+                    && let Some(model) = suggestion.value.strip_prefix("/model ")
+                {
                     suggestion.detail = Some(
                         self.model_details
                             .get(model)
@@ -297,6 +299,24 @@ impl PromptInput {
         match step {
             model_stage::StageStep::Goto(stage) => self.go_to_model_stage(stage, cx),
             model_stage::StageStep::ToggleHidden(spec) => self.toggle_model_hidden(&spec, cx),
+            model_stage::StageStep::ShowAll => {
+                let mut hidden = crate::config::hidden_models();
+                if self
+                    .command_models
+                    .iter()
+                    .any(|model| hidden.contains(model))
+                {
+                    hidden.retain(|model| !self.command_models.contains(model));
+                } else {
+                    hidden.extend(self.command_models.iter().cloned());
+                }
+                if let Err(error) = crate::config::set_hidden_models(&hidden) {
+                    self.set_transient_notice(format!("Could not save hidden models: {error}"), cx);
+                } else {
+                    self.suggestions_revision += 1;
+                    cx.notify();
+                }
+            }
             model_stage::StageStep::Submit(command) => {
                 self.submit_command(command, queued, window, cx)
             }
@@ -347,7 +367,11 @@ impl PromptInput {
             .into_iter()
             .filter(|hidden| Some(hidden.as_str()) != current)
             .collect();
-        let models = model_stage::visible_models(&self.command_models, &hidden);
+        let mut models = model_stage::visible_models(&self.command_models, &hidden);
+        if self.model_two_pane() && self.model_sources.favorites() {
+            let favorites = crate::config::favorite_models();
+            models.retain(|model| favorites.contains(model));
+        }
         // A source picked in the Sources pane narrows the list to its group,
         // fully expanded. Its header is pinned above the list instead.
         let source = self
@@ -362,6 +386,13 @@ impl PromptInput {
                     .collect();
                 let mut expanded = self.expanded_model_groups.clone();
                 expanded.insert(key.to_owned());
+                (models, std::borrow::Cow::Owned(expanded))
+            }
+            None if self.model_two_pane() && self.model_sources.favorites() => {
+                let expanded = models
+                    .iter()
+                    .map(|model| model_menu::group_key(model, &self.model_details))
+                    .collect();
                 (models, std::borrow::Cow::Owned(expanded))
             }
             None => (
@@ -407,9 +438,9 @@ impl PromptInput {
             }
         })
         .collect();
-        if !searching && !self.select_model_only {
+        if !searching && !self.select_model_only && !self.model_two_pane() {
             rows.push(CommandSuggestion {
-                value: "Manage models".into(),
+                value: "Filter models".into(),
                 active_choice: false,
                 help: match hidden.len() {
                     0 => String::new(),
@@ -597,7 +628,7 @@ impl PromptInput {
         let serving = self
             .current_model_spec()
             .or_else(|| self.current_model.clone());
-        model_menu::grouped_rows(
+        let mut rows: Vec<CommandSuggestion> = model_menu::grouped_rows(
             &self.command_models,
             &self.model_details,
             serving.as_deref(),
@@ -623,7 +654,23 @@ impl PromptInput {
                 context_action: None,
             })
         })
-        .collect()
+        .collect();
+        if query.trim().is_empty() {
+            rows.insert(
+                0,
+                CommandSuggestion {
+                    value: "Show all models".into(),
+                    help: String::new(),
+                    active_choice: false,
+                    detail: None,
+                    header: None,
+                    toggle: None,
+                    context_action: None,
+                    action: Some(model_stage::StageStep::ShowAll),
+                },
+            );
+        }
+        rows
     }
 
     /// Move between picker steps, keeping the highlight sensible: step two
@@ -686,6 +733,16 @@ impl PromptInput {
         let next = model_stage::toggled(&crate::config::hidden_models(), spec);
         if let Err(error) = crate::config::set_hidden_models(&next) {
             self.set_transient_notice(format!("Could not save hidden models: {error}"), cx);
+            return;
+        }
+        self.suggestions_revision += 1;
+        cx.notify();
+    }
+
+    fn toggle_model_favorite(&mut self, spec: &str, cx: &mut Context<Self>) {
+        let next = model_stage::toggled(&crate::config::favorite_models(), spec);
+        if let Err(error) = crate::config::set_favorite_models(&next) {
+            self.set_transient_notice(format!("Could not save favorite models: {error}"), cx);
             return;
         }
         self.suggestions_revision += 1;
@@ -881,6 +938,20 @@ impl PromptInput {
                 })
             });
         let stage_row = suggestion.action.is_some() && model.is_none();
+        let visibility = match &suggestion.action {
+            Some(model_stage::StageStep::ToggleHidden(spec)) => {
+                Some(!crate::config::hidden_models().contains(spec))
+            }
+            Some(model_stage::StageStep::ShowAll) => {
+                let hidden = crate::config::hidden_models();
+                Some(
+                    self.command_models
+                        .iter()
+                        .all(|model| !hidden.contains(model)),
+                )
+            }
+            _ => None,
+        };
         let label = if let Some(speed) = speed {
             crate::speed_icon::label(speed).into()
         } else {
@@ -906,6 +977,12 @@ impl PromptInput {
                 div()
                     .id(("slash-command", index))
                     .relative()
+                    .children(visibility.and_then(|_| {
+                        crate::fixture_control_targets::marker(
+                            || format!("model-visibility:{}", model.unwrap_or("all")),
+                            || None,
+                        )
+                    }))
                     .children(
                         draft_target
                             .and_then(|id| crate::fixture_control_targets::marker(|| id, || None)),
@@ -1069,22 +1146,86 @@ impl PromptInput {
                             })
                             .child(text)
                     }))
-                    .children((!grid && !suggestion.help.is_empty()).then(|| {
+                    .children(
+                        (visibility.is_none() && !grid && !suggestion.help.is_empty()).then(|| {
+                            div()
+                                .debug_selector(move || format!("picker-help-{index}"))
+                                .max_w(relative(0.4))
+                                .min_w_0()
+                                .when(mode.is_none(), |help| help.truncate())
+                                .when(mode.is_some(), |help| {
+                                    help.whitespace_nowrap().overflow_hidden()
+                                })
+                                .text_color(if selected {
+                                    ink
+                                } else {
+                                    Theme::global().TEXT_FAINT
+                                })
+                                .child(suggestion.help)
+                        }),
+                    )
+                    .children(visibility.map(|on| {
                         div()
-                            .debug_selector(move || format!("picker-help-{index}"))
-                            .max_w(relative(0.4))
-                            .min_w_0()
-                            .when(mode.is_none(), |help| help.truncate())
-                            .when(mode.is_some(), |help| {
-                                help.whitespace_nowrap().overflow_hidden()
+                            .debug_selector(move || {
+                                format!(
+                                    "model-filter-switch-{index}-{}",
+                                    if on { "on" } else { "off" }
+                                )
                             })
-                            .text_color(if selected {
-                                ink
+                            .w(px(30.))
+                            .h(px(18.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .when(on, |track| track.justify_end())
+                            .rounded_full()
+                            .p(px(2.))
+                            .bg(if on {
+                                theme.ACCENT
                             } else {
-                                Theme::global().TEXT_FAINT
+                                theme.TEXT_FAINT.opacity(0.35)
                             })
-                            .child(suggestion.help)
+                            .child(div().size(px(14.)).rounded_full().bg(theme.TEXT))
                     }))
+                    .children(
+                        model
+                            .filter(|_| {
+                                self.model_stage == model_stage::ModelStage::Models
+                                    && self.picker_prefix == Some("/model")
+                            })
+                            .map(|spec| {
+                                let spec = spec.to_owned();
+                                let favorite = crate::config::favorite_models().contains(&spec);
+                                div()
+                                    .id(("model-favorite", index))
+                                    .debug_selector(move || format!("model-favorite-{index}"))
+                                    .size(px(22.))
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .relative()
+                                    .children(crate::fixture_control_targets::marker(
+                                        || format!("model-favorite:{spec}"),
+                                        || None,
+                                    ))
+                                    .hover(|button| button.bg(ink.opacity(0.25)))
+                                    .cursor_pointer()
+                                    .child(if favorite { "★" } else { "☆" })
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |_, _, _, cx| cx.stop_propagation()),
+                                    )
+                                    .on_mouse_up(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.toggle_model_favorite(&spec, cx);
+                                        }),
+                                    )
+                            }),
+                    )
                     .children(
                         model
                             .filter(|_| self.model_stage == model_stage::ModelStage::Models)

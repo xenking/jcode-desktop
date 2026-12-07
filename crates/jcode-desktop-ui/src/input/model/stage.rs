@@ -46,6 +46,7 @@ pub(super) enum StageStep {
     Submit(String),
     /// Flip whether this route is hidden.
     ToggleHidden(String),
+    ShowAll,
 }
 
 impl ModelStage {

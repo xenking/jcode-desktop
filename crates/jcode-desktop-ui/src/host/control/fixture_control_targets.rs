@@ -226,9 +226,11 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || ((voice_recording() || voice_soniox()) && selector == "composer.voice")
         || (model_speed_picker()
             && (selector.starts_with("model-speed:")
+                || selector.starts_with("model-favorite:")
+                || selector.starts_with("model-visibility:")
                 || matches!(
                     selector,
-                    "panel-model-effort" | "panel-model-speed"
+                    "panel-model-effort" | "panel-model-speed" | "model-picker-filter" | "model-source-favorites"
                 )))
         || (draft_session()
             && (selector.starts_with("draft-model-row:")

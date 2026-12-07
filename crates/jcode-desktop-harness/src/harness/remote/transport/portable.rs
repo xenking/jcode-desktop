@@ -13,6 +13,19 @@ impl RemoteTransports {
             .map(|(client, _)| client)
     }
 
+    pub(in crate::harness) fn connect_for_accounts(
+        &self,
+        host: &str,
+    ) -> jcode_sdk::Result<jcode_sdk::JcodeClient> {
+        if crate::managed_cloud::Destination::parse(host).is_some() {
+            return Err(jcode_sdk::Error::new(
+                jcode_sdk::ErrorKind::ConnectFailed,
+                "No established Jcode Cloud connection for account polling",
+            ));
+        }
+        self.connect(host)
+    }
+
     pub(in crate::harness) fn connect_with_progress(
         &self,
         host: &str,

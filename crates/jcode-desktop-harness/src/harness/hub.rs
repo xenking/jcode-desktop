@@ -95,14 +95,23 @@ pub(super) fn run_with_transports(
                     dyn Fn() -> jcode_sdk::Result<jcode_sdk::JcodeClient> + Send + Sync,
                 > = match &host {
                     None => std::sync::Arc::new(|| connect("state")),
-                    Some(paired) if crate::remote_targets::paired_id(paired).is_some() => {
-                        let (transports, paired) = (transports.clone(), paired.clone());
-                        std::sync::Arc::new(move || transports.connect(&paired))
+                    Some(host) => {
+                        let (transports, host) = (transports.clone(), host.clone());
+                        std::sync::Arc::new(move || {
+                            if crate::remote_targets::paired_id(&host).is_some() {
+                                transports.connect(&host)
+                            } else {
+                                transports.connect_for_accounts(&host)
+                            }
+                        })
                     }
-                    // SSH and Cloud destinations have no workspaces of their own.
-                    Some(_) => continue,
                 };
-                machine_links.attach(host, connect_machine);
+                match host {
+                    Some(host) if crate::remote_targets::paired_id(&host).is_none() => {
+                        machine_links.attach_accounts(host, connect_machine);
+                    }
+                    host => machine_links.attach(host, connect_machine),
+                }
             }
             Command::PutMachineState {
                 host,
@@ -301,6 +310,15 @@ pub(super) fn run_with_transports(
                 }
             }
             Command::Watch { session_id } => {
+                if let Some(host) = remote::remote_host(&session_id)
+                    && crate::remote_targets::paired_id(&host).is_none()
+                {
+                    let (transports, target) = (transports.clone(), host.clone());
+                    machine_links.attach_accounts(
+                        host,
+                        std::sync::Arc::new(move || transports.connect_for_accounts(&target)),
+                    );
+                }
                 watched_sessions.insert(session_id.clone());
                 ensure_session_worker(&mut workers, session_id, &updates, &transports);
             }

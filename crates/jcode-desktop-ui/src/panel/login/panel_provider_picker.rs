@@ -48,10 +48,9 @@ impl Panel {
         let rows =
             super::accounts::picker_rows(state.account_rows(&state.providers), &query, serving_key);
         let visible = Rc::new(Vec::new());
-        let remote = self.login_is_remote();
         let mut body = div().flex().flex_col().gap_1();
-        if remote {
-            body = body.child("Select a remote provider through the model picker. Local sign-ins are not available on this machine.");
+        if let Some(host) = self.login_remote_host() {
+            body = body.child(self.render_remote_account_catalog(&host, &query, cx));
         } else if rows.is_empty() {
             body = body.child(
                 if state.status_loading || state.accounts.accounts.is_none() {

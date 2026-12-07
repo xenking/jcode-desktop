@@ -483,10 +483,131 @@ mod tests {
         );
         assert!(vcx.debug_bounds("sidebar-quota-cursor").is_some());
         assert!(vcx.debug_bounds("sidebar-quota-claude").is_none());
+        let slots_before = workspace.read_with(vcx, |w, _| w.slots.len());
+        let remote_account = vcx.debug_bounds("sidebar-quota-cursor").unwrap();
+        vcx.simulate_click(remote_account.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        workspace.read_with(vcx, |w, _| {
+            assert_eq!(w.slots.len(), slots_before, "never open the local account");
+        });
         let local = vcx.debug_bounds("space-workspace-0").unwrap();
         vcx.simulate_click(local.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("sidebar-account-machine").is_none());
+    }
+
+    #[gpui::test]
+    fn account_footer_opens_the_remote_session_accounts_without_usage(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (workspace, vcx) = sectioned_workspace(cx, &["WORK"]);
+        let remote_session = workspace.update(vcx, |w, cx| {
+            let host = w.remotes.paired[0].host();
+            let remote_session = harness::remote_session_id(&host, "session_work");
+            let local =
+                crate::accounts::parse(r#"{"providers":[{"id":"claude","status":"available"}]}"#)
+                    .unwrap();
+            let remote =
+                crate::accounts::parse(r#"{"providers":[{"id":"cursor","status":"available"}]}"#)
+                    .unwrap();
+            cx.set_global(crate::account_status::StatusAccounts(local));
+            w.apply(
+                Update::MachineAccounts {
+                    host,
+                    accounts: Some(remote),
+                },
+                cx,
+            );
+            w.select_row(ROWS_PER_SPACE, 0);
+            w.push_test_panel(&remote_session, cx);
+            w.set_active(w.slots.len() - 1, cx);
+            cx.notify();
+            remote_session
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sidebar-quota-claude").is_none());
+        let chip = vcx
+            .debug_bounds("sidebar-quota-cursor")
+            .expect("remote account");
+        vcx.simulate_click(chip.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        workspace.read_with(vcx, |w, cx| {
+            assert_eq!(
+                w.slots[w.active].panel.session_id(cx),
+                format!("accounts://{remote_session}")
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn account_footer_opens_remote_accounts_when_no_report_arrived(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) = sectioned_workspace(cx, &["WORK"]);
+        let remote_session = workspace.update(vcx, |w, cx| {
+            let session = harness::remote_session_id(&w.remotes.paired[0].host(), "session_work");
+            w.select_row(ROWS_PER_SPACE, 0);
+            w.push_test_panel(&session, cx);
+            w.set_active(w.slots.len() - 1, cx);
+            cx.notify();
+            session
+        });
+        vcx.run_until_parked();
+        let button = vcx
+            .debug_bounds("remote-quota-no-report")
+            .expect("remote accounts button");
+        vcx.simulate_click(button.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        workspace.read_with(vcx, |w, cx| {
+            assert_eq!(
+                w.slots[w.active].panel.session_id(cx),
+                format!("accounts://{remote_session}")
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn account_footer_follows_ssh_and_cloud_sessions_on_local_rows(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) = sectioned_workspace(cx, &[]);
+        for (host, provider, selector) in [
+            ("user@work", "cursor", "sidebar-quota-cursor"),
+            (
+                machines::MANAGED_CLOUD_HOST,
+                "openai",
+                "sidebar-quota-openai",
+            ),
+        ] {
+            workspace.update(vcx, |w, cx| {
+                let local = crate::accounts::parse(
+                    r#"{"providers":[{"id":"claude","status":"available"}]}"#,
+                )
+                .unwrap();
+                let remote = crate::accounts::parse(&format!(
+                    r#"{{"providers":[{{"id":"{provider}","status":"available"}}]}}"#
+                ))
+                .unwrap();
+                cx.set_global(crate::account_status::StatusAccounts(local));
+                w.apply(
+                    Update::MachineAccounts {
+                        host: host.into(),
+                        accounts: Some(remote),
+                    },
+                    cx,
+                );
+                let session = harness::remote_session_id(host, "session_work");
+                w.push_test_panel(&session, cx);
+                w.set_active(w.slots.len() - 1, cx);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            assert!(vcx.debug_bounds("sidebar-quota-claude").is_none());
+            let chip = vcx
+                .debug_bounds(selector)
+                .expect("remote account without a quota");
+            assert!(vcx.debug_bounds("sidebar-account-machine").is_some());
+            vcx.simulate_click(chip.center(), gpui::Modifiers::default());
+            vcx.run_until_parked();
+            assert!(vcx.debug_bounds("sidebar-quota-claude").is_none());
+            assert!(vcx.debug_bounds(selector).is_some());
+        }
     }
 
     #[gpui::test]

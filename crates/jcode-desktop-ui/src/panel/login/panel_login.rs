@@ -26,6 +26,7 @@ mod steps;
 use steps::{StepAction, StepView};
 
 pub(super) struct LoginState {
+    _remote_accounts: Option<gpui::Subscription>,
     /// Composer account selection never starts a sign-in flow.
     selection_only: bool,
     client: AuthClient,
@@ -193,8 +194,7 @@ impl Panel {
     /// The machine a remote session runs on, by the name its owner gave it.
     /// Never the internal destination id.
     pub(crate) fn remote_machine_label(&self) -> Option<String> {
-        let host = crate::harness::remote_host(&self.session_id)
-            .or_else(|| crate::panel::remote_draft_host(&self.session_id).map(str::to_owned))?;
+        let host = self.login_remote_host()?;
         Some(
             jcode_desktop_harness::paired::label(&host).unwrap_or_else(|| {
                 crate::managed_cloud::Destination::parse(&host)
@@ -318,12 +318,17 @@ impl Panel {
         .then(|| state.input.read(cx).focus_handle.clone())
     }
 
-    fn login_is_remote(&self) -> bool {
+    fn login_remote_host(&self) -> Option<String> {
         let source = self
             .session_id
             .strip_prefix("accounts://")
             .unwrap_or(&self.session_id);
-        crate::harness::remote_host(source).is_some()
+        crate::harness::remote_host(source)
+            .or_else(|| crate::panel::remote_draft_host(source).map(str::to_owned))
+    }
+
+    fn login_is_remote(&self) -> bool {
+        self.login_remote_host().is_some()
     }
 
     pub(super) fn open_login_picker(&mut self, cx: &mut Context<Self>) {
@@ -335,7 +340,10 @@ impl Panel {
             binary: crate::platform::companion_executable("jcode"),
             ..Default::default()
         });
-        let providers = if self.preview_state.is_some() {
+        let remote = self.login_is_remote();
+        let providers = if remote {
+            Vec::new()
+        } else if self.preview_state.is_some() {
             vec![
                 LoginProvider {
                     id: "openai",
@@ -387,6 +395,11 @@ impl Panel {
             search
         });
         self.login = Some(LoginState {
+            _remote_accounts: remote.then(|| {
+                cx.observe_global::<crate::account_status::RemoteStatusAccounts>(|_, cx| {
+                    cx.notify()
+                })
+            }),
             selection_only: false,
             client,
             providers,
@@ -418,17 +431,7 @@ impl Panel {
             live_errors: HashMap::new(),
             live_tasks: Vec::new(),
         });
-        // Logins belong to each machine, and Desktop signs in on this computer
-        // only. Never start a local sign-in for a remote session, and never
-        // copy credentials across: say what to run on the machine instead.
-        if self.login_is_remote() {
-            let machine = self
-                .remote_machine_label()
-                .unwrap_or_else(|| "another machine".into());
-            self.login.as_mut().unwrap().error = Some(format!(
-                "This session runs on {machine}. Logins belong to each machine, and Desktop signs in on this computer only. To add an account on {machine}, run `{REMOTE_LOGIN_COMMAND}` there. Nothing was changed on either machine."
-            ));
-        } else {
+        if !remote {
             self.refresh_login_status(cx);
         }
         // Offline screenshot fixture: an OAuth sign-in waiting for the
@@ -640,6 +643,9 @@ impl Panel {
             return false;
         }
         self.open_login_picker(cx);
+        if self.login_is_remote() {
+            return true;
+        }
         if let Some(provider) = words.next() {
             if words.next().is_some() {
                 self.login.as_mut().unwrap().error =
@@ -1013,6 +1019,97 @@ impl Panel {
         );
     }
 
+    fn render_remote_account_catalog(&self, host: &str, query: &str, cx: &App) -> gpui::Div {
+        let theme = Theme::global();
+        let machine = self
+            .remote_machine_label()
+            .unwrap_or_else(|| host.to_owned());
+        let snapshot = crate::account_status::accounts_for_host(cx, Some(host));
+        let accounts = snapshot
+            .unwrap_or_default()
+            .iter()
+            .filter(|account| account.status != "not_configured" && !account.account_only());
+        let query = query.trim().to_lowercase();
+        let row = |account: &crate::accounts::Account, name: &str, icon: Option<&str>| {
+            if !query.is_empty()
+                && !name.to_lowercase().contains(&query)
+                && !account.display_name.to_lowercase().contains(&query)
+            {
+                return None;
+            }
+            let leading = icon.map_or_else(
+                || crate::provider_mark::render(Some(&account.id), None, 14., theme.TEXT_DIM),
+                |icon| div().flex_none().child(icon.to_owned()).into_any_element(),
+            );
+            Some(
+                div()
+                    .debug_selector({
+                        let id = account.id.clone();
+                        move || format!("remote-login-provider-{id}")
+                    })
+                    .rounded_full()
+                    .bg(theme.INLINE_CODE_BG)
+                    .px_3()
+                    .py_1p5()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(leading)
+                    .child(div().flex_1().min_w_0().truncate().child(name.to_owned()))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(11.))
+                            .text_color(theme.TEXT_DIM)
+                            .child(account.status_label()),
+                    ),
+            )
+        };
+        let mut rows = accounts
+            .flat_map(|account| match account.login_entries() {
+                Some(entries) => entries
+                    .into_iter()
+                    .filter_map(|entry| {
+                        let identity = entry.report.identity.as_ref();
+                        let name = identity
+                            .map(|item| item.display_name.as_str())
+                            .or(entry.label)
+                            .unwrap_or(&account.display_name);
+                        row(
+                            account,
+                            name,
+                            identity.and_then(|item| item.icon.as_deref()),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+                None => row(account, &account.display_name, None)
+                    .into_iter()
+                    .collect(),
+            })
+            .peekable();
+        let empty = rows.peek().is_none();
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .debug_selector(|| "remote-login-catalog".into())
+            .child(div().text_color(theme.TEXT_DIM).child(format!(
+                "{machine} · Read only. To add an account, run {REMOTE_LOGIN_COMMAND} there."
+            )))
+            .when(empty, |body| {
+                body.child(div().text_color(theme.TEXT_DIM).child(
+                    if !query.is_empty() && snapshot.is_some() {
+                        "No accounts match your search."
+                    } else if snapshot.is_some() {
+                        "No accounts reported."
+                    } else {
+                        "Account data unavailable."
+                    },
+                ))
+            })
+            .children(rows)
+    }
+
     pub(super) fn render_login_picker(
         &mut self,
         window: &mut Window,
@@ -1054,8 +1151,8 @@ impl Panel {
         }
         let state = self.login.as_ref()?;
         let theme = Theme::global();
-        let remote = self.login_is_remote();
-        let show_catalog = state.provider.is_none() && !state.complete && !remote;
+        let remote_host = self.login_remote_host();
+        let show_catalog = state.provider.is_none() && !state.complete && remote_host.is_none();
         let mut body = div().flex().flex_col().gap_2();
         // An in-progress sign-in shows its error inside the failed step.
         if let Some(error) = state
@@ -1149,7 +1246,9 @@ impl Panel {
                 Self::handle_login_step,
                 cx,
             ));
-        } else if !remote {
+        } else if let Some(host) = remote_host.as_deref() {
+            body = body.child(self.render_remote_account_catalog(host, "", cx));
+        } else {
             let providers = catalog::filtered_providers(
                 &state.providers,
                 &state.search.read(cx).text(),
@@ -1420,9 +1519,10 @@ mod tests {
             panel.session_id = "accounts://ssh://test-host/session".into();
             panel.open_login_picker(cx);
             let state = panel.login.as_ref().unwrap();
-            assert!(state.error.as_ref().unwrap().contains("another machine"));
+            assert!(state.error.is_none());
             assert!(state.status_task.is_none());
         });
+        assert!(vcx.debug_bounds("remote-login-catalog").is_some());
         assert!(vcx.debug_bounds("login-provider-openai").is_none());
     }
 
@@ -1599,18 +1699,34 @@ mod tests {
             )
         });
         panel.update(vcx, |panel, cx| {
+            cx.set_global(crate::account_status::StatusAccounts(
+                crate::accounts::parse(r#"{"providers":[{"id":"openai","status":"available"}]}"#)
+                    .unwrap(),
+            ));
             assert!(panel.handle_slash_command("/login openai", cx));
             let state = panel.login.as_ref().unwrap();
-            assert!(
-                state.error.as_ref().unwrap().contains("test-host")
-                    && state.error.as_ref().unwrap().contains("jcode login")
-            );
+            assert!(state.error.is_none());
             assert!(state.provider.is_none());
             assert!(state.flow.is_none());
             assert!(state.task.is_none());
             assert!(!panel.login_command("/login-custom", cx));
         });
         assert!(vcx.debug_bounds("login-dialog").is_some());
+        assert!(vcx.debug_bounds("remote-login-provider-claude").is_none());
+        vcx.update(|_, cx| {
+            cx.set_global(crate::account_status::RemoteStatusAccounts(HashMap::from(
+                [(
+                    "test-host".into(),
+                    crate::accounts::parse(
+                        r#"{"providers":[{"id":"claude","status":"available"}]}"#,
+                    )
+                    .unwrap(),
+                )],
+            )));
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("remote-login-provider-claude").is_some());
+        assert!(vcx.debug_bounds("remote-login-provider-openai").is_none());
         assert!(vcx.debug_bounds("login-provider-openai").is_none());
     }
 

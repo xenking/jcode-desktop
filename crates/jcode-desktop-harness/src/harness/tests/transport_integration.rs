@@ -53,6 +53,10 @@ impl Fixture {
     }
 
     fn with_capabilities(capabilities: Vec<&'static str>) -> Self {
+        Self::with_reported_accounts(capabilities, false)
+    }
+
+    fn with_reported_accounts(capabilities: Vec<&'static str>, report_accounts: bool) -> Self {
         let (connections_tx, connections) = channel();
         let (requests_tx, requests) = channel();
         let (closed_tx, closed) = channel();
@@ -60,16 +64,31 @@ impl Fixture {
         let pool = transport::RemoteTransports::testing(move |host| {
             let index = count.fetch_add(1, Ordering::SeqCst);
             let (socket, server) = UnixStream::pair().unwrap();
-            connections_tx
-                .send((host.to_owned(), index, server.try_clone().unwrap()))
-                .unwrap();
+            let connections = connections_tx.clone();
+            let host = host.to_owned();
             let requests = requests_tx.clone();
             let closed = closed_tx.clone();
             let capabilities = capabilities.clone();
             std::thread::spawn(move || {
                 let mut reader = BufReader::new(server.try_clone().unwrap());
                 let mut writer = server;
+                let mut classified = false;
+                let mut report = false;
                 while let Ok(frame) = read_frame::<_, ClientFrame>(&mut reader) {
+                    if !classified
+                        && !matches!(frame.request, ApiRequest::Hello { .. } | ApiRequest::Ping)
+                    {
+                        classified = true;
+                        report = report_accounts
+                            || !matches!(frame.request, ApiRequest::GetAccountUsage);
+                        if report {
+                            let _ = connections.send((
+                                host.clone(),
+                                index,
+                                writer.try_clone().unwrap(),
+                            ));
+                        }
+                    }
                     let event = match &frame.request {
                         ApiRequest::Hello { .. } => ApiEvent::HelloOk {
                             runtime_identity: None,
@@ -78,6 +97,27 @@ impl Fixture {
                             capabilities: capabilities.iter().map(|cap| (*cap).into()).collect(),
                         },
                         ApiRequest::Ping => ApiEvent::Pong,
+                        ApiRequest::GetAccountUsage => ApiEvent::AccountUsage {
+                            anthropic: vec![jcode_sdk::api::AccountUsageSnapshot {
+                                label: "work".into(),
+                                email: None,
+                                exhausted: false,
+                                primary_label: None,
+                                five_hour_ratio: Some(0.4),
+                                secondary_label: None,
+                                seven_day_ratio: None,
+                                resets_at: None,
+                                error: None,
+                                additional_windows: vec![],
+                                banked_resets: None,
+                                banked_usable: None,
+                                banked_cached_source: None,
+                                banked_expires_at: None,
+                                banked_next_at: None,
+                            }],
+                            openai: vec![],
+                            providers: Some(vec![]),
+                        },
                         ApiRequest::CreateSession { .. } => ApiEvent::Attached {
                             pending_ask_ids: None,
                             session: session(&format!("created-{index}")),
@@ -139,14 +179,18 @@ impl Fixture {
                         },
                         _ => ApiEvent::Ok,
                     };
-                    if !matches!(frame.request, ApiRequest::Hello { .. } | ApiRequest::Ping) {
+                    if report
+                        && !matches!(frame.request, ApiRequest::Hello { .. } | ApiRequest::Ping)
+                    {
                         let _ = requests.send((index, frame.request));
                     }
                     if write_frame(&mut writer, &ServerFrame::reply(frame.id, event)).is_err() {
                         break;
                     }
                 }
-                let _ = closed.send(index);
+                if report {
+                    let _ = closed.send(index);
+                }
             });
             JcodeClient::connect_with(
                 Box::new(SocketTransport(socket)),
@@ -188,6 +232,90 @@ fn until(updates: &UpdateReceiver, predicate: impl Fn(&Update) -> bool) -> Updat
             std::thread::sleep(Duration::from_millis(5));
         }
     }
+}
+
+#[test]
+fn ssh_and_cloud_accounts_use_read_only_remote_connections() {
+    let fixture = Fixture::with_reported_accounts(vec!["runtime_commands"], true);
+    let (commands, updates, bridge) = bridge_loop(fixture.pool);
+    for host in ["example-ssh", "cloud:ai-core"] {
+        commands
+            .send(Command::AttachMachine {
+                host: Some(host.into()),
+            })
+            .unwrap();
+        commands
+            .send(Command::AttachMachine {
+                host: Some(host.into()),
+            })
+            .unwrap();
+        let (connected_host, index, _server) = fixture
+            .connections
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap();
+        assert_eq!(connected_host, host);
+        let (request_index, request) = fixture
+            .requests
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap();
+        assert_eq!(request_index, index);
+        assert!(matches!(request, ApiRequest::GetAccountUsage));
+        let update = until(
+            &updates,
+            |update| matches!(update, Update::MachineAccounts { host: found, accounts: Some(_) } if found == host),
+        );
+        let Update::MachineAccounts {
+            accounts: Some(accounts),
+            ..
+        } = update
+        else {
+            unreachable!();
+        };
+        assert_eq!(
+            accounts[0].usage_reports[0].account_label.as_deref(),
+            Some("work")
+        );
+        assert_eq!(accounts[0].usage_reports[0].limits[0].usage_percent, 40.0);
+    }
+    assert!(
+        fixture
+            .connections
+            .recv_timeout(Duration::from_millis(200))
+            .is_err()
+    );
+    assert!(fixture.requests.try_recv().is_err());
+    commands.send(Command::Shutdown).unwrap();
+    bridge.join().unwrap();
+}
+
+#[test]
+fn watching_a_remote_session_loads_its_accounts() {
+    let fixture = Fixture::new();
+    let (commands, updates, bridge) = bridge_loop(fixture.pool);
+    for host in ["example-ssh", "cloud:ai-core"] {
+        commands
+            .send(Command::Watch {
+                session_id: remote::remote_session_id(host, "session"),
+            })
+            .unwrap();
+        let update = until(
+            &updates,
+            |update| matches!(update, Update::MachineAccounts { host: found, accounts: Some(_) } if found == host),
+        );
+        let Update::MachineAccounts {
+            accounts: Some(accounts),
+            ..
+        } = update
+        else {
+            unreachable!();
+        };
+        assert_eq!(
+            accounts[0].usage_reports[0].account_label.as_deref(),
+            Some("work")
+        );
+    }
+    commands.send(Command::Shutdown).unwrap();
+    bridge.join().unwrap();
 }
 
 #[test]

@@ -528,19 +528,22 @@ fn a_finished_turn_cannot_leave_a_gate_open(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
-fn the_chip_shows_only_for_a_warning_or_after_a_move(cx: &mut gpui::TestAppContext) {
+fn the_route_badge_shows_only_for_a_warning_or_after_a_move(cx: &mut gpui::TestAppContext) {
     let (panel, vcx, _commands) = panel_with_bridge(cx);
     assert!(
-        vcx.debug_bounds("composer-routing-chip").is_none(),
-        "no chip before a decision"
+        vcx.debug_bounds("panel-model-route").is_none(),
+        "no routing control before the runtime reports routing"
     );
 
-    // Running on the one account with nothing to say: no chip.
+    // Running on the one account with nothing to say: the route control
+    // shows, without a badge, and no separate chip repeats the account.
     panel.update(vcx, |panel, cx| {
         panel.apply(&decision("claude:team", &[], None), cx)
     });
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("composer-routing-chip").is_none());
+    assert!(vcx.debug_bounds("panel-model-route").is_some());
+    assert!(vcx.debug_bounds("panel-model-account-badge").is_none());
+    assert!(vcx.debug_bounds("composer-serving-account").is_none());
     panel.read_with(vcx, |panel, _| {
         assert_eq!(
             panel.routing_chip.as_ref().unwrap().account,
@@ -549,12 +552,21 @@ fn the_chip_shows_only_for_a_warning_or_after_a_move(cx: &mut gpui::TestAppConte
         );
     });
 
-    // A warning brings it up, named without the provider prefix.
+    // A warning badges the route control, named without the provider prefix.
     panel.update(vcx, |panel, cx| {
         panel.apply(&decision("claude:team", &["budget hf 90 of 100"], None), cx)
     });
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("composer-routing-warning").is_some());
+    let route = vcx
+        .debug_bounds("panel-model-route")
+        .expect("route control");
+    let badge = vcx
+        .debug_bounds("panel-model-account-badge")
+        .expect("a warning badges the route");
+    assert!(
+        route.contains(&badge.center()) || badge.intersects(&route),
+        "the badge sits on the route: {badge:?} {route:?}"
+    );
     panel.read_with(vcx, |panel, _| {
         let chip = panel.routing_chip.as_ref().unwrap();
         assert_eq!(chip.account_text(), "team");
@@ -661,7 +673,7 @@ fn acct_sends_the_parsed_intent_and_a_bad_command_explains_itself(cx: &mut gpui:
 }
 
 #[gpui::test]
-fn after_a_move_the_chip_opens_a_short_popover_and_goes_once_it_was_seen(
+fn after_a_move_the_route_opens_a_short_popover_and_its_badge_goes_once_seen(
     cx: &mut gpui::TestAppContext,
 ) {
     let (panel, vcx, commands) = panel_with_bridge(cx);
@@ -673,8 +685,12 @@ fn after_a_move_the_chip_opens_a_short_popover_and_goes_once_it_was_seen(
     assert!(vcx.debug_bounds("routing-panel").is_none());
 
     let chip = vcx
-        .debug_bounds("composer-routing-chip")
-        .expect("a move shows the chip");
+        .debug_bounds("panel-model-route")
+        .expect("the route control opens routing");
+    assert!(
+        vcx.debug_bounds("panel-model-account-badge").is_some(),
+        "a move badges the route"
+    );
     vcx.simulate_click(chip.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     assert!(
@@ -704,7 +720,9 @@ fn after_a_move_the_chip_opens_a_short_popover_and_goes_once_it_was_seen(
         );
     });
 
-    let chip = vcx.debug_bounds("composer-routing-chip").expect("chip");
+    let chip = vcx
+        .debug_bounds("panel-model-route")
+        .expect("route control");
     vcx.simulate_click(chip.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     assert!(
@@ -712,8 +730,8 @@ fn after_a_move_the_chip_opens_a_short_popover_and_goes_once_it_was_seen(
         "a second click closes it"
     );
     assert!(
-        vcx.debug_bounds("composer-routing-chip").is_none(),
-        "a move that was looked at no longer needs the chip"
+        vcx.debug_bounds("panel-model-account-badge").is_none(),
+        "a move that was looked at no longer needs the badge"
     );
 }
 
@@ -868,11 +886,22 @@ fn the_model_chips_account_icon_opens_the_routing_panel(cx: &mut gpui::TestAppCo
     );
 }
 
-/// A paired session is served by the other machine: the icon stays part of
-/// the model chip, and no pin or auto-switch control from this machine shows.
+/// A paired session shows its host's accounts without local routing controls.
 #[gpui::test]
 fn a_paired_session_keeps_the_local_routing_controls_out(cx: &mut gpui::TestAppContext) {
     let (panel, vcx, _commands) = paired_panel_with_bridge(cx);
+    vcx.update(|_, cx| {
+        let accounts = crate::accounts::parse(
+            r#"{"providers":[{"id":"remote-provider","status":"available"}]}"#,
+        )
+        .unwrap();
+        cx.set_global(crate::account_status::RemoteStatusAccounts(
+            std::collections::HashMap::from([(
+                "paired:0123456789abcdef0123456789abcdef".into(),
+                accounts,
+            )]),
+        ));
+    });
     panel.update(vcx, |panel, cx| {
         panel.set_routing_view(Some(super::popover_tests::two_account_view()), cx);
         panel.apply(
@@ -912,8 +941,9 @@ fn a_paired_session_keeps_the_local_routing_controls_out(cx: &mut gpui::TestAppC
         .expect("the serving account's icon still leads the model chip");
     vcx.simulate_click(icon.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
+    assert!(vcx.debug_bounds("routing-panel").is_some());
+    assert!(vcx.debug_bounds("routing-panel-remote-account-0").is_some());
     for control in [
-        "routing-panel",
         "routing-panel-controls",
         "routing-panel-choice-0",
         "routing-panel-choice-1",
@@ -924,14 +954,10 @@ fn a_paired_session_keeps_the_local_routing_controls_out(cx: &mut gpui::TestAppC
             "{control} belongs to this machine and must not appear on a paired session"
         );
     }
-    assert!(
-        panel.read_with(vcx, |panel, _| panel.picker_search.is_some()),
-        "the icon is decoration, so the click falls through to the model picker"
-    );
+    assert!(panel.read_with(vcx, |panel, _| panel.picker_search.is_none()));
 }
 
-/// A paired session's own daemon can still move it. That account stays a
-/// passive name on the model chip: no alert pill to click, no routing panel.
+/// A paired session's own daemon can still move it and report an alert.
 #[gpui::test]
 fn a_paired_sessions_moved_account_keeps_a_passive_name(cx: &mut gpui::TestAppContext) {
     let (panel, vcx, _commands) = paired_panel_with_bridge(cx);
@@ -960,19 +986,11 @@ fn a_paired_sessions_moved_account_keeps_a_passive_name(cx: &mut gpui::TestAppCo
         );
     });
     vcx.run_until_parked();
-    assert!(
-        vcx.debug_bounds("composer-routing-chip").is_none(),
-        "the other machine's alert has no local pill to click"
-    );
-    let pill = vcx
-        .debug_bounds("composer-serving-account")
-        .expect("the moved account stays named");
+    assert!(vcx.debug_bounds("panel-model-route-icon").is_some());
+    let pill = vcx.debug_bounds("panel-model-route").unwrap();
     vcx.simulate_click(pill.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
-    assert!(
-        vcx.debug_bounds("routing-panel").is_none(),
-        "the name is decoration, not a routing control"
-    );
+    assert!(vcx.debug_bounds("routing-panel").is_some());
     panel.read_with(vcx, |panel, _| {
         assert!(
             panel
@@ -982,6 +1000,26 @@ fn a_paired_sessions_moved_account_keeps_a_passive_name(cx: &mut gpui::TestAppCo
             "the other machine's decision is still recorded"
         );
     });
+}
+
+#[gpui::test]
+fn remote_routing_opens_without_a_view_or_cached_accounts(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, commands) = paired_panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.model = Some("claude-opus-4-8".into());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let route = vcx.debug_bounds("panel-model-route").unwrap();
+    vcx.simulate_click(route.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("routing-panel-remote-waiting").is_some());
+    assert!(vcx.debug_bounds("routing-panel-controls").is_none());
+    assert!(
+        !commands
+            .try_iter()
+            .any(|command| matches!(command, Bridge::RoutingIntent { .. }))
+    );
 }
 
 /// The other machine's `/acct` answer still reaches the panel, while this

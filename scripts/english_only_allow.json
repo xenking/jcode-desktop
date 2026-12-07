@@ -60,6 +60,108 @@
     "reason": "Transcript reveal uses the same Cyrillic yo normalization as the search index."
   },
   {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_tests.rs",
+    "sha256": "078ba64824de2377f781b81ad04046f99230fe50d0e9a8d386ac9db82333f3db",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_tests.rs",
+    "sha256": "1d51e799341e8ac241993dfa4b8ef30e5228823626a04977a0e76e982e64ded3",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_tests.rs",
+    "sha256": "b815b717c2781395ebf6ad417d1d8568d5a047718d434fa9f92752235ed12775",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_tests.rs",
+    "sha256": "f8fc12513689a0968329a7590f7260c198cf79d4e992e5d1ec85a134440f68d8",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_tests.rs",
+    "sha256": "e1615deeb6ac8dc025305f2c3900b784a55d10124530a21b0e56fab700ba36b6",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_tests.rs",
+    "sha256": "93a57985eeb1c7da71b59e38d853d81034d3c635c4a4358c3027d4004177514a",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_tests.rs",
+    "sha256": "6c0565945f48d8bec18bbfa2bd6563899e5155949e50609c3f5498143150326d",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_tests.rs",
+    "sha256": "61c6822d60088e94315f8db932f8a8594358a5ec187aaae4562f5d3e560f87b5",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_tests.rs",
+    "sha256": "5b016fc9e7d92e543db38a7b3118c2a76e6c1ca948cb10b860c70d3bb18e1c4a",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_tests.rs",
+    "sha256": "48c9f376d28ceb02b3afeeb48900ddefbe6be7367fb4772c9dac294d5a282d81",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_ux_tests.rs",
+    "sha256": "7f4ba3c4e013a90f25b37c6d417763ab87ada37a41ee463819a1ec0575def16c",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_ux_tests.rs",
+    "sha256": "a6053794ccbef6ace9facbde19517a835d4f1b505ea4556e83794dc0dfdd6b1c",
+    "count": 2,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_ux_tests.rs",
+    "sha256": "c561b227fcf303e6da698e2f975ef861c302a2d6d721ef8fd0597a583668e0ae",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_ux_tests.rs",
+    "sha256": "8a69e21f78263336b2a8050f66a4bc5f55b04df76a824aeeb033e27e6433aa64",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_ux_tests.rs",
+    "sha256": "4e73bbbbd5f3b9f4c3d48b9647385d219a381765f8b58bba84044d096360692e",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_ux_tests.rs",
+    "sha256": "c176dbce03b518f120e3b59ea474d4ae03478c71aecbff1bc1917c599e80fa3b",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
+    "path": "crates/jcode-desktop-ui/src/panel/ask/panel_ask_ux_tests.rs",
+    "sha256": "9f62f91cae0b5c15db2bd08c398160781b0e36b11ff40686c96c8cc0f2a7d6b5",
+    "count": 1,
+    "reason": "Cyrillic transcript fixtures exercise timecode correction and punctuation handling in ask questions."
+  },
+  {
     "path": "scripts/accept-soniox-rt.py",
     "sha256": "29fbd32d69a55343b36518a4574c3f961c865bcb1ae14b92c936d4de01f67d47",
     "count": 1,
