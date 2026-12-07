@@ -115,6 +115,11 @@ impl Tokens {
             written: sum(self.written, next.written),
         }
     }
+
+    /// No token field is known, so this attempt reported nothing at all.
+    fn is_unreported(self) -> bool {
+        self.prompt.is_none() && self.read.is_none() && self.written.is_none()
+    }
 }
 
 #[derive(Clone, Default)]
@@ -122,6 +127,10 @@ pub struct Usage {
     requests: HashSet<String>,
     pub session: Option<Tokens>,
     pub last: Option<Tokens>,
+    /// The newest recorded request settled without provider usage (for example
+    /// a cancelled attempt). `last` and `session` still describe the requests
+    /// that did report any, so one unreported attempt cannot erase them.
+    last_unreported: bool,
 }
 
 impl Usage {
@@ -130,6 +139,14 @@ impl Usage {
         if !self.requests.insert(request_id.to_owned()) {
             return false;
         }
+        if tokens.is_unreported() {
+            // A cancelled or interrupted attempt reports no usage, which is not
+            // a zero-token request. Summing that absence would make every
+            // prior figure unknown for the rest of the session.
+            self.last_unreported = true;
+            return true;
+        }
+        self.last_unreported = false;
         self.session = Some(self.session.map_or(tokens, |sum| sum.add(tokens)));
         self.last = Some(tokens);
         true
@@ -137,6 +154,11 @@ impl Usage {
 
     pub fn count(&self) -> usize {
         self.requests.len()
+    }
+
+    /// The newest recorded request settled without reporting usage.
+    pub fn last_unreported(&self) -> bool {
+        self.last_unreported
     }
 
     /// How much of the latest request's prompt the cache served.
@@ -324,6 +346,18 @@ mod tests {
         assert_eq!(usage.last.unwrap().percent(), Some(0.0));
         assert_eq!(usage.session.unwrap().percent(), Some(81.0));
         assert_eq!(usage.session.unwrap().uncached(), Some(110));
+    }
+
+    #[test]
+    fn an_attempt_without_usage_does_not_erase_the_session_totals() {
+        let mut usage = Usage::default();
+        let reported = Tokens::new(Some(100_000), Some(90_000), Some(0));
+        assert!(usage.record("first", reported));
+        // A cancelled attempt settles with no provider usage at all.
+        assert!(usage.record("cancelled", Tokens::new(None, None, None)));
+        assert_eq!(usage.count(), 2);
+        assert_eq!(usage.session.unwrap().percent(), Some(90.0));
+        assert_eq!(usage.last.unwrap().percent(), Some(90.0));
     }
 
     #[test]
