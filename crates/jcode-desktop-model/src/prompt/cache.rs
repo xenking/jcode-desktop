@@ -115,11 +115,6 @@ impl Tokens {
             written: sum(self.written, next.written),
         }
     }
-
-    /// No token field is known, so this attempt reported nothing at all.
-    fn is_unreported(self) -> bool {
-        self.prompt.is_none() && self.read.is_none() && self.written.is_none()
-    }
 }
 
 #[derive(Clone, Default)]
@@ -139,16 +134,22 @@ impl Usage {
         if !self.requests.insert(request_id.to_owned()) {
             return false;
         }
-        if tokens.is_unreported() {
-            // A cancelled or interrupted attempt reports no usage, which is not
-            // a zero-token request. Summing that absence would make every
-            // prior figure unknown for the rest of the session.
-            self.last_unreported = true;
-            return true;
-        }
         self.last_unreported = false;
         self.session = Some(self.session.map_or(tokens, |sum| sum.add(tokens)));
         self.last = Some(tokens);
+        true
+    }
+
+    /// An attempt that settled without reporting any usage, for example a
+    /// cancelled request. That is not a zero-token request: it says nothing
+    /// about the cache, so the session sum and the last reported request stay.
+    /// Callers decide this from the event's own fields, not from normalized
+    /// counters that a provider may leave unknown for other reasons.
+    pub fn record_unreported(&mut self, request_id: &str) -> bool {
+        if !self.requests.insert(request_id.to_owned()) {
+            return false;
+        }
+        self.last_unreported = true;
         true
     }
 
@@ -354,10 +355,15 @@ mod tests {
         let reported = Tokens::new(Some(100_000), Some(90_000), Some(0));
         assert!(usage.record("first", reported));
         // A cancelled attempt settles with no provider usage at all.
-        assert!(usage.record("cancelled", Tokens::new(None, None, None)));
+        assert!(usage.record_unreported("cancelled"));
         assert_eq!(usage.count(), 2);
+        assert!(usage.last_unreported());
         assert_eq!(usage.session.unwrap().percent(), Some(90.0));
         assert_eq!(usage.last.unwrap().percent(), Some(90.0));
+        // A later reported request clears the interrupted reading.
+        assert!(usage.record("next", Tokens::new(Some(1_000), Some(500), Some(0))));
+        assert!(!usage.last_unreported());
+        assert_eq!(usage.session.unwrap().read, Some(90_500));
     }
 
     #[test]
