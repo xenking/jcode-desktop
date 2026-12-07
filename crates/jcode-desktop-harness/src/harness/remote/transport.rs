@@ -42,6 +42,49 @@ impl RemoteTransports {
             .map(|(client, _)| client)
     }
 
+    pub(in crate::harness) fn connect_for_accounts(
+        &self,
+        host: &str,
+    ) -> jcode_sdk::Result<JcodeClient> {
+        #[cfg(test)]
+        if let Some(connector) = &self.connector {
+            return connector(host);
+        }
+        let Some(destination) = Destination::parse(host) else {
+            return self.connect(host);
+        };
+        let state = self
+            .cloud
+            .lock()
+            .unwrap()
+            .targets
+            .get(&destination.preference())
+            .cloned();
+        let unavailable = || {
+            jcode_sdk::Error::new(
+                jcode_sdk::ErrorKind::ConnectFailed,
+                "No established Jcode Cloud connection for account polling",
+            )
+        };
+        let state = state.ok_or_else(unavailable)?;
+        let mut cloud = state.lock().unwrap();
+        let account = managed_cloud::account().map_err(|_| unavailable())?;
+        if !cloud.matches_account(&account) {
+            return Err(unavailable());
+        }
+        if let Some(client) = cloud
+            .take_spare(Instant::now())
+            .filter(|client| !client.is_closed())
+        {
+            return Ok(client);
+        }
+        let owner = cloud
+            .reserve(WeakSharedSshTransport::upgrade)
+            .ok_or_else(unavailable)?;
+        drop(cloud);
+        owner.connect()
+    }
+
     /// Connect, reporting managed-cloud provisioning phases as they happen.
     pub(in crate::harness) fn connect_with_progress(
         &self,
@@ -309,6 +352,12 @@ impl<W, S> CloudTransport<W, S> {
         self.spare = None;
         self.owner = None;
         self.reservations = 0;
+    }
+
+    fn matches_account(&self, account: &crate::managed_cloud::Account) -> bool {
+        self.account
+            .as_ref()
+            .is_some_and(|current| same_cloud_account(current, account))
     }
 
     fn select_account(

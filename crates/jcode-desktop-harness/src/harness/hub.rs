@@ -97,7 +97,13 @@ pub(super) fn run_with_transports(
                     None => std::sync::Arc::new(|| connect("state")),
                     Some(host) => {
                         let (transports, host) = (transports.clone(), host.clone());
-                        std::sync::Arc::new(move || transports.connect(&host))
+                        std::sync::Arc::new(move || {
+                            if crate::remote_targets::paired_id(&host).is_some() {
+                                transports.connect(&host)
+                            } else {
+                                transports.connect_for_accounts(&host)
+                            }
+                        })
                     }
                 };
                 match host {
@@ -310,7 +316,7 @@ pub(super) fn run_with_transports(
                     let (transports, target) = (transports.clone(), host.clone());
                     machine_links.attach_accounts(
                         host,
-                        std::sync::Arc::new(move || transports.connect(&target)),
+                        std::sync::Arc::new(move || transports.connect_for_accounts(&target)),
                     );
                 }
                 watched_sessions.insert(session_id.clone());
