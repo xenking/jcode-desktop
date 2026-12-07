@@ -54,7 +54,8 @@ if SUPPORTED:
     _actions_addopen = _signature("posix_spawn_file_actions_addopen", ctypes.c_int,
                                   ctypes.POINTER(ctypes.c_void_p), ctypes.c_int,
                                   ctypes.c_char_p, ctypes.c_int, ctypes.c_ushort)
-    _actions_addchdir = _signature("posix_spawn_file_actions_addchdir", ctypes.c_int,
+    # macOS 13+ has the _np form; the plain name only exists from macOS 26.
+    _actions_addchdir = _signature("posix_spawn_file_actions_addchdir_np", ctypes.c_int,
                                    ctypes.POINTER(ctypes.c_void_p), ctypes.c_char_p)
     _setdisclaim = _signature("responsibility_spawnattrs_setdisclaim", ctypes.c_int,
                               ctypes.POINTER(ctypes.c_void_p), ctypes.c_int)
@@ -171,7 +172,7 @@ def launch(argv, *, env, cwd, log):
                 (lambda: _actions_adddup2(ctypes.byref(actions), log.fileno(), 2),
                  "posix_spawn_file_actions_adddup2"),
                 (lambda: _actions_addchdir(ctypes.byref(actions), os.fsencode(cwd)),
-                 "posix_spawn_file_actions_addchdir"),
+                 "posix_spawn_file_actions_addchdir_np"),
             ):
                 error = call()
                 if error != 0:
