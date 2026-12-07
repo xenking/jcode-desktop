@@ -12,7 +12,7 @@ pub(super) struct GatePicker {
 }
 
 impl GatePicker {
-    pub(super) fn new(cx: &mut Context<Panel>) -> Self {
+    pub(super) fn new(cx: &mut App) -> Self {
         Self {
             search: None,
             selected: None,
@@ -52,7 +52,7 @@ impl Panel {
             return;
         };
         let view = gate.view();
-        if view.submitting || !gate.has_model_choices() {
+        if view.submitting || gate.selectable_models().next().is_none() {
             return;
         }
         if self.gate_picker.search.take().is_some() {
@@ -147,10 +147,9 @@ impl Panel {
     ) -> bool {
         if key == GateKey::Tab
             && self.focus_handle.is_focused(window)
-            && self
-                .routing_gate
-                .as_ref()
-                .is_some_and(|gate| !gate.view().submitting && gate.has_model_choices())
+            && self.routing_gate.as_ref().is_some_and(|gate| {
+                !gate.view().submitting && gate.selectable_models().next().is_some()
+            })
         {
             window.focus(&self.gate_picker.trigger, cx);
             return true;
@@ -174,13 +173,13 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
         let gate = self.routing_gate.as_ref()?;
-        if !gate.has_model_choices() {
+        if gate.selectable_models().next().is_none() {
             return None;
         }
-        let selected = self
-            .gate_picker
-            .selected
-            .and_then(|id| gate.selected_model(id));
+        let selected = self.gate_picker.selected.and_then(|id| {
+            gate.selectable_models()
+                .find(|(_, choice)| choice.route_id == id)
+        });
         let label = selected.map_or_else(
             || "Choose model…".to_owned(),
             |(account, model)| {

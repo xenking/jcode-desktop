@@ -93,25 +93,18 @@ impl GateCard {
         }
     }
 
-    pub fn has_model_choices(&self) -> bool {
-        !self.model_choices.is_empty()
-    }
-
     pub fn selectable_models(&self) -> impl Iterator<Item = (&str, &RoutingGateModelChoice)> {
         self.model_choices
             .iter()
             .map(|(account, choice)| (account.as_str(), choice))
     }
 
-    pub fn selected_model(&self, route_id: usize) -> Option<(&str, &RoutingGateModelChoice)> {
-        self.selectable_models()
-            .find(|(_, choice)| choice.route_id == route_id)
-    }
-
     pub fn choose_model(&self, route_id: usize, revision: u64) -> Option<RoutingGateChoice> {
         (!self.submitting()
             && revision == self.options_revision
-            && self.selected_model(route_id).is_some())
+            && self
+                .selectable_models()
+                .any(|(_, choice)| choice.route_id == route_id))
         .then_some(RoutingGateChoice::SwitchModel { route_id })
     }
 

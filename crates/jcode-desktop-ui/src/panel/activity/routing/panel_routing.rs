@@ -1001,7 +1001,7 @@ impl Panel {
                             )
                         } else if view.wait_requested {
                             "Wait requested · Esc cancel".to_owned()
-                        } else if gate.has_model_choices() {
+                        } else if gate.selectable_models().next().is_some() {
                             "Tab choose model · Esc cancel".to_owned()
                         } else {
                             "↑↓ move · Enter choose · Esc cancel".to_owned()
