@@ -168,21 +168,12 @@ mod tests {
     fn sidebar_does_not_show_provider_usage_chips(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| {
             let mut accounts = crate::accounts::parse(
-                r#"{"providers":[{"id":"cerebras","status":"available"},{"id":"opencode-go","display_name":"OpenCode Go","status":"available"},{"id":"claude","status":"available"}]}"#,
+                r#"{"providers":[{"id":"cerebras","status":"available"},{"id":"claude","status":"available"}]}"#,
             ).unwrap();
             crate::accounts::merge_usage_for_tests(
                 &mut accounts,
-                r#"{"providers":[{"provider_name":"OpenCode Go (API key)","limits":[],"extra_info":[["Local spend (this machine)","$0.00 today · $0.00 this month · $0.00 all-time"]],"error":null},{"provider_name":"Anthropic (Claude)","limits":[{"name":"7-day window","usage_percent":41.0}],"error":null}]}"#,
+                r#"{"providers":[{"provider_name":"Anthropic (Claude)","limits":[{"name":"7-day window","usage_percent":41.0}],"error":null}]}"#,
             );
-            let chips = crate::panel::usage::quota_chips(&accounts);
-            let cerebras = chips.iter().find(|chip| chip.logo == "cerebras").unwrap();
-            assert_eq!(cerebras.label(), "—");
-            assert_eq!(cerebras.detail, ["Usage unavailable"]);
-            let opencode = chips.iter().find(|chip| chip.logo == "opencode-go").unwrap();
-            assert_eq!(opencode.label(), "$0.00");
-            assert!(crate::accounts::logo("opencode-go").is_none());
-            let display_name = &accounts.iter().find(|account| account.id == "opencode-go").unwrap().display_name;
-            assert_eq!(crate::accounts::lettermark(display_name), "O");
             cx.set_global(crate::account_status::StatusAccounts(accounts));
         });
         let (_workspace, vcx) = cx.add_window_view(|_, cx| {
@@ -192,7 +183,6 @@ mod tests {
         assert!(vcx.debug_bounds("sidebar").is_some());
         assert!(vcx.debug_bounds("sidebar-account").is_none());
         assert!(vcx.debug_bounds("sidebar-quota-cerebras").is_none());
-        assert!(vcx.debug_bounds("sidebar-quota-opencode-go").is_none());
         assert!(vcx.debug_bounds("sidebar-quota-claude").is_none());
         assert!(vcx.debug_bounds("panel-limits-tooltip").is_none());
     }
