@@ -141,6 +141,7 @@ pub(super) fn build(
             items.push(Item::AgentMessage {
                 from_session: String::new(),
                 from_name: Some(label),
+                is_prompt: true,
                 message: message.content,
                 timestamp_ms: message.timestamp_ms,
             });

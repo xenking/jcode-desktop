@@ -303,6 +303,7 @@ impl Panel {
                 self.items.push(Item::AgentMessage {
                     from_session: from_session.clone(),
                     from_name: from_name.clone(),
+                    is_prompt: false,
                     message: message.clone(),
                     timestamp_ms: response_stats::now_ms(),
                 });
@@ -947,6 +948,7 @@ impl Panel {
                     self.items.push(Item::AgentMessage {
                         from_session: String::new(),
                         from_name: Some(label),
+                        is_prompt: true,
                         message: content.clone().unwrap_or_default(),
                         timestamp_ms: *timestamp_ms,
                     });

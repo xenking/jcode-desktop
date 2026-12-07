@@ -201,6 +201,7 @@ fn transcript_file_mentions_open_native_previews(cx: &mut gpui::TestAppContext) 
             crate::panel::Item::AgentMessage {
                 from_session: "peer".into(),
                 from_name: None,
+                is_prompt: false,
                 message: "docs/dm.md.".into(),
                 timestamp_ms: None,
             },

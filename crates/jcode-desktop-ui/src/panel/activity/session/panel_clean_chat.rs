@@ -27,7 +27,7 @@ pub(super) fn conversation_item(item: &Item) -> bool {
                 && *done
                 && (ask.is_some() || error.is_some() || !decision::management_receipt(input))
         }
-        Item::AgentMessage { message, .. } => classify::is_external(message),
+        Item::AgentMessage { is_prompt, message, .. } => *is_prompt || classify::is_external(message),
         Item::SideQuestion(_) => true,
         Item::Reasoning(_)
         | Item::BackgroundTask { .. }

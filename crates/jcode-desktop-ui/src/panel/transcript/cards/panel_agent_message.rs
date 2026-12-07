@@ -27,6 +27,7 @@ pub(super) fn history_user_item(
             // Old history stores a display name, not a signed session ID.
             from_session: String::new(),
             from_name: Some(sender.to_owned()),
+            is_prompt: false,
             message: content,
             timestamp_ms,
         };

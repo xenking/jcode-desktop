@@ -845,6 +845,7 @@ impl Panel {
                 from_name,
                 message,
                 timestamp_ms,
+                ..
             } => self.render_agent_message(
                 index,
                 from_session,

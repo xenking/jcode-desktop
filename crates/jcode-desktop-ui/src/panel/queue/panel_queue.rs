@@ -987,30 +987,6 @@ impl Panel {
         self.transcript_list.scroll_to_end();
     }
 
-    fn observe_steered_prompts(&mut self, event: &ApiEvent) {
-        if self.prompt_queue.steered.is_empty() {
-            return;
-        }
-        match event {
-            // An acceptance ack only proves the daemon took some `message`
-            // command. Our text left as a steering interrupt, so the ack says
-            // nothing about it: it stays queued until an injection reports it.
-            // The runtime drains its whole interrupt queue when it injects, and
-            // user messages carry no display role.
-            ApiEvent::SoftInterruptInjected {
-                display_role: None, ..
-            } => {
-                // Output before the injection belongs above the prompt.
-                self.flush_reasoning();
-                self.flush_streaming();
-                self.deliver_steered_prompts();
-            }
-            // An ended or failed turn is not a delivery receipt. Keep the
-            // unconfirmed text visible and persisted for an explicit resend.
-            _ => {}
-        }
-    }
-
     /// Screenshot fixture: `JCODE_DESKTOP_SCREENSHOT_QUEUED=N` seeds N messages
     /// the runtime has not delivered yet, so the queued rows can be looked at
     /// offline in the real app. `round` labels later seeds, because the demo
@@ -1685,15 +1661,15 @@ impl Panel {
     }
 
     pub(super) fn observe_prompt_queue(&mut self, event: &ApiEvent, cx: &mut Context<Self>) {
-        let users_before = matches!(
+        let human_injection = matches!(
             event,
             ApiEvent::SoftInterruptInjected {
-                content: Some(_),
+                author: None | Some(jcode_session_types::MessageAuthor::Human),
                 display_role: None,
                 ..
             }
-        )
-        .then(|| {
+        );
+        let users_before = human_injection.then(|| {
             self.items
                 .iter()
                 .filter(|item| matches!(item, Item::User(_)))
@@ -1707,7 +1683,7 @@ impl Panel {
                 content: Some(_),
                 display_role: None,
                 ..
-            } => client_ids.iter().any(|id| {
+            } if human_injection => client_ids.iter().any(|id| {
                 !self.prompt_queue.delivered_ids.contains(id)
                     && !self
                         .prompt_queue
@@ -1817,6 +1793,9 @@ impl Panel {
                         .pending_remote_history_counts
                         .remove(&prompt.client_id)
                         .unwrap_or(0);
+                    if !human_injection {
+                        continue;
+                    }
                     let current = self
                         .items
                         .iter()
@@ -1833,14 +1812,18 @@ impl Panel {
             }
             _ => {}
         }
-        self.observe_steered_prompts(event);
-        if let ApiEvent::SoftInterruptInjected {
-            client_ids,
-            content: Some(content),
-            display_role: None,
-            point,
-            ..
-        } = event
+        if human_injection && !self.prompt_queue.steered.is_empty() {
+            self.flush_reasoning();
+            self.flush_streaming();
+            self.deliver_steered_prompts();
+        }
+        if human_injection
+            && let ApiEvent::SoftInterruptInjected {
+                client_ids,
+                content: Some(content),
+                point,
+                ..
+            } = event
         {
             let already_seen = !client_ids.is_empty()
                 && client_ids
