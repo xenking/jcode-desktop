@@ -915,7 +915,13 @@ impl Workspace {
             // The spawn grant has no visible line on the row; this is where it
             // stays reachable, and only while the session may still edit it.
             .children(grant.filter(|_| grant_editable).map(|target| {
+                let marker_session = target.session.clone();
+                let marker_owner = target.session.clone();
                 row("sidebar-grant-edit".into(), "sidebar-grant-edit".into())
+                    .children(crate::fixture_control_targets::marker(
+                        move || format!("spawn-grant:menu:{marker_session}"),
+                        move || Some(marker_owner),
+                    ))
                     .child(div().w(px(11.0)).flex_none().child("✎"))
                     .child("Edit spawn grant")
                     .on_mouse_down(

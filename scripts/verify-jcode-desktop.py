@@ -1722,6 +1722,18 @@ class Instance:
         save(self.run / "swarm-dm-proof.json", report)
         return report
 
+    def open_spawn_grant_editor(self, session, worker=False):
+        """Open the editor the way a person does now: right-click the row.
+
+        A coordinator keeps its editor behind the row's right-click menu; a
+        worker row opens the editor directly.
+        """
+        if worker:
+            self.drive("click", {"selector": f"right:spawn-grant:worker:{session}"})
+        else:
+            self.drive("click", {"selector": f"right:spawn-grant:session:{session}"})
+            self.drive("click", {"selector": f"spawn-grant:menu:{session}"})
+
     def spawn_grant_live_journey(self):
         if self.manifest["fixture"] != "background-jobs":
             raise RuntimeError("spawn-grant-live needs --fixture background-jobs and private runtime binaries")
@@ -1756,7 +1768,7 @@ class Instance:
             raise RuntimeError(f"initial spawn failed: {first}")
         self.runtime_wait(lambda: self.drive("state")["panel"]["workers"], "live worker row")
         self.drive("click", {"selector": "compact-sidebar-toggle"})
-        self.drive("click", {"selector": f"spawn-grant:{owner}"})
+        self.open_spawn_grant_editor(owner)
         before = self.screenshot("grant-live-before.png")
 
         def published_cap():
@@ -1775,7 +1787,7 @@ class Instance:
         if denied["type"] != "error" or "spawn rights" not in denied.get("message", "").replace("`", "").lower():
             raise RuntimeError(f"daemon did not enforce the new grant: {denied}")
         narrowed = self.screenshot("grant-live-narrowed.png")
-        self.drive("click", {"selector": f"spawn-grant:{owner}"})
+        self.open_spawn_grant_editor(owner)
         edit_cap(4)
         allowed = spawn(4, "Allowed worker")
         if allowed["type"] != "comm_spawn_response":
@@ -1857,10 +1869,10 @@ class Instance:
         if source == "grant":
             self.drive("click", {"selector": "compact-sidebar-toggle"})
             sidebar = self.screenshot("grant-sidebar.png")
-            self.drive("click", {"selector": f"spawn-grant:{self.target['session_id']}"})
+            self.open_spawn_grant_editor(self.target['session_id'])
             editor = self.screenshot("grant-coordinator.png")
             self.drive("click", {"selector": "spawn-grant:cancel"})
-            self.drive("click", {"selector": f"spawn-grant:{leaf}"})
+            self.open_spawn_grant_editor(leaf, worker=True)
             worker = self.screenshot("grant-worker.png")
             if len({frame["sha256"] for frame in (sidebar, editor, worker)}) != 3:
                 raise RuntimeError("coordinator and worker must render their own grant editors")

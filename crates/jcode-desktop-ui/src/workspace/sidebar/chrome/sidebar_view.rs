@@ -871,6 +871,7 @@ impl Workspace {
                             let release_id = session.session_id.clone();
                             let release_out_id = session.session_id.clone();
                             let context_id = session.session_id.clone();
+                            let grant_row_id = session.session_id.clone();
                             let menu_open = this.collection_menu.is_open_for(&session.session_id);
                             let menu_session = session.session_id.clone();
                             let coordinator_grant = session.spawn_grant.clone().map(|grant| super::spawn_grant_editor::GrantTarget {
@@ -916,6 +917,15 @@ impl Workspace {
                                         }
                                     }))
                                     .group("sidebar-session-row")
+                                    // Secondary-click target for the "Edit spawn
+                                    // grant" menu entry in fixture journeys.
+                                    .children(crate::fixture_control_targets::marker(
+                                        {
+                                            let id = grant_row_id.clone();
+                                            move || format!("spawn-grant:session:{id}")
+                                        },
+                                        || Some(grant_row_id.clone()),
+                                    ))
                                     .when_some(directory, |el, directory| el.tooltip(
                                         crate::components::Tooltip::text(directory).builder()
                                     ))

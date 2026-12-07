@@ -8,7 +8,7 @@ The sidebar is window-scoped: it lists the sessions this window has open and the
 
 A coordinator that owns at least one live worker (running, queued or blocked) is therefore always a row, in the Live section, whichever client drives it and whichever window opened it. Its workers nest under it exactly as they do for an opened coordinator, and a live worker whose coordinator has left the catalog stays visible on its own. A swarm whose workers have all finished is history like any other session: it appears only when this window opened it, a client is attached to it, or the user closed it here.
 
-A worker sits under its direct parent. Sorting moves sibling branches without separating a worker from its descendants. Clicking a row opens or focuses that worker's conversation. A granted worker has a second line for its modes, profile, and remaining spawn depth. Hover over the row for tool restrictions and limits.
+A worker sits under its direct parent. Sorting moves sibling branches without separating a worker from its descendants. Clicking a row opens or focuses that worker's conversation. Every row is one line: grants do not add a line under a coordinator or a worker. Hover over a worker for its modes, profile, tool restrictions and limits. A coordinator's grant editor sits in the row's right-click menu while the session can still edit it; right-clicking a worker row opens its editor directly.
 
 ## Status glyphs
 

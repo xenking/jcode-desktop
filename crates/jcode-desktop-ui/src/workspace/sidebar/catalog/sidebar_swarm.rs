@@ -286,6 +286,10 @@ pub(super) fn render_workers<T: 'static>(
                     || format!("sidebar-worker:{}", worker.session_id),
                     || None,
                 ))
+                .children(crate::fixture_control_targets::marker(
+                    || format!("spawn-grant:worker:{}", worker.session_id),
+                    || None,
+                ))
                 .child(
                     div()
                         .flex_none()
