@@ -74,7 +74,7 @@ fn interleaved_notifications_do_not_split_or_merge_assistant_markdown(
                     TranscriptRowSource::Owned(item) => item,
                 };
                 match item {
-                    Item::AgentMessage { message, .. } => Some(message.clone()),
+                    Item::AgentMessage { message, .. } => Some(message.as_str().to_owned()),
                     Item::Memory(_) => Some("One recalled memory".into()),
                     _ => item.assistant_text().map(str::to_owned),
                 }

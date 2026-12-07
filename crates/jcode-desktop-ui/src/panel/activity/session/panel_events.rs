@@ -304,7 +304,7 @@ impl Panel {
                     from_session: from_session.clone(),
                     from_name: from_name.clone(),
                     is_prompt: false,
-                    message: message.clone(),
+                    message: message.clone().into(),
                     timestamp_ms: response_stats::now_ms(),
                 });
             }
@@ -949,7 +949,7 @@ impl Panel {
                         from_session: String::new(),
                         from_name: Some(label),
                         is_prompt: true,
-                        message: content.clone().unwrap_or_default(),
+                        message: content.clone().unwrap_or_default().into(),
                         timestamp_ms: *timestamp_ms,
                     });
                 } else if let Some(row) = display_role.as_deref().and_then(|role| {

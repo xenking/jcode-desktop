@@ -134,20 +134,6 @@ pub(super) fn build(
             push_interruption_notice(&mut items, skipped);
             continue;
         }
-        if message.role == "user"
-            && let Some(label) = message.author.as_ref().and_then(|author| author.label())
-        {
-            assistant_before_tool = None;
-            items.push(Item::AgentMessage {
-                from_session: String::new(),
-                from_name: Some(label),
-                is_prompt: true,
-                message: message.content,
-                timestamp_ms: message.timestamp_ms,
-            });
-            user_ordinal += 1;
-            continue;
-        }
         match message.role.as_str() {
             "user" => {
                 assistant_before_tool = None;
@@ -156,16 +142,17 @@ pub(super) fn build(
                     message.attachments,
                     images_by_prompt.contains_key(&user_ordinal),
                     message.timestamp_ms,
+                    message.author.as_ref(),
                 );
                 if let Some(at) = message.timestamp_ms
                     && matches!(prompt, Item::User(_))
                 {
                     user_times.insert(items.len(), at);
                 }
-                let is_prompt = classify::is_pinnable_prompt(&prompt);
+                let has_image_owner = classify::accepts_prompt_images(&prompt);
                 items.push(prompt);
                 if let Some(images) = images_by_prompt.remove(&user_ordinal)
-                    && is_prompt
+                    && has_image_owner
                 {
                     items.extend(
                         images

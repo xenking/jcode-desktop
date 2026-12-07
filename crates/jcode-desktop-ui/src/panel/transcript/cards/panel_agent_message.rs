@@ -28,7 +28,7 @@ pub(super) fn history_user_item(
             from_session: String::new(),
             from_name: Some(sender.to_owned()),
             is_prompt: false,
-            message: content,
+            message: content.into(),
             timestamp_ms,
         };
     }
@@ -40,8 +40,17 @@ pub(super) fn history_user_item_with_attachments(
     attachments: Vec<jcode_session_types::StoredAttachment>,
     has_images: bool,
     timestamp_ms: Option<i64>,
+    author: Option<&jcode_session_types::MessageAuthor>,
 ) -> Item {
-    if attachments.is_empty() {
+    if let Some(label) = author.and_then(jcode_session_types::MessageAuthor::label) {
+        Item::AgentMessage {
+            from_session: String::new(),
+            from_name: Some(label),
+            is_prompt: true,
+            message: super::items::UserPrompt::from_history(content, attachments),
+            timestamp_ms,
+        }
+    } else if attachments.is_empty() {
         history_user_item(content, has_images, timestamp_ms)
     } else {
         Item::User(super::items::UserPrompt::from_history(content, attachments))
@@ -192,15 +201,21 @@ impl Panel {
                         .ml(px(24.0))
                         .min_w_0()
                         .text_color(theme.TEXT)
-                        .child(markdown::render_interactive(
-                            body,
-                            index,
-                            &self.transcript_selection,
-                            window,
-                            cx,
-                            false,
-                            self.media_preview_handler(cx),
-                        )),
+                        .child(
+                            self.render_attached_prompt(index, body, theme.PANEL_BG, window, cx)
+                                .unwrap_or_else(|| {
+                                    markdown::render_interactive(
+                                        body,
+                                        index,
+                                        &self.transcript_selection,
+                                        window,
+                                        cx,
+                                        false,
+                                        self.media_preview_handler(cx),
+                                    )
+                                    .into_any_element()
+                                }),
+                        ),
                 )
             })
             .into_any_element()

@@ -401,12 +401,10 @@ impl Panel {
                     }
                 }
             }
+            if classify::accepts_prompt_images(item) {
+                user_attachments_end = self.user_attachment_range(index).end;
+            }
             if matches!(item, Item::User(_)) {
-                user_attachments_end = if classify::is_pinnable_prompt(item) {
-                    self.user_attachment_range(index).end
-                } else {
-                    index + 1
-                };
                 inline_images = self
                     .user_image_markers(index)
                     .into_iter()

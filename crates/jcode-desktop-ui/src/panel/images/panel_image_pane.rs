@@ -68,27 +68,53 @@ impl Panel {
             // The ordinal belongs to the returned window, not the live panel.
             // Timestamps distinguish repeated prompts; otherwise merge only an
             // unambiguous text match (normally including stable image IDs).
-            let mut matches = self.items.iter().enumerate().filter_map(|(index, item)| {
-                let Item::User(text) = item else { return None };
-                (text == &prompt.content && classify::is_pinnable_prompt(item)).then_some(index)
-            });
+            let sender = prompt
+                .author
+                .as_ref()
+                .and_then(jcode_session_types::MessageAuthor::label);
+            let mut matches =
+                self.items
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, item)| match item {
+                        Item::User(text)
+                            if sender.is_none()
+                                && text == &prompt.content
+                                && classify::is_pinnable_prompt(item) =>
+                        {
+                            Some((index, self.user_times.get(&index).copied()))
+                        }
+                        Item::AgentMessage {
+                            from_name,
+                            is_prompt: true,
+                            message,
+                            timestamp_ms,
+                            ..
+                        } if sender.is_some()
+                            && from_name == &sender
+                            && message == &prompt.content =>
+                        {
+                            Some((index, *timestamp_ms))
+                        }
+                        _ => None,
+                    });
             let Some(first) = matches.next() else {
                 continue;
             };
             let owner = if let Some(second) = matches.next() {
-                let mut timed = [first, second].into_iter().chain(matches).filter(|index| {
-                    self.user_times
-                        .get(index)
-                        .copied()
-                        .is_some_and(|at| Some(at) == prompt.timestamp_ms)
-                });
-                let Some(owner) = timed.next() else { continue };
+                let mut timed = [first, second]
+                    .into_iter()
+                    .chain(matches)
+                    .filter(|(_, at)| at.is_some() && *at == prompt.timestamp_ms);
+                let Some((owner, _)) = timed.next() else {
+                    continue;
+                };
                 if timed.next().is_some() {
                     continue;
                 }
                 owner
             } else {
-                first
+                first.0
             };
             let range = self.user_attachment_range(owner);
             let offset = next_slot.entry(ordinal).or_default();

@@ -227,6 +227,7 @@ impl Panel {
                         message.attachments.clone(),
                         false,
                         message.timestamp_ms,
+                        message.author.as_ref(),
                     )
                 } else {
                     Item::Wake(compaction::WakeRow::new(
