@@ -38,6 +38,8 @@ pub struct Account {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct UsageReport {
+    /// Whether this account backend serves LLM routes, when reported.
+    pub models: Option<bool>,
     pub provider_name: String,
     pub account_label: Option<String>,
     pub limits: Vec<UsageLimit>,
@@ -524,6 +526,15 @@ impl Account {
         }
     }
 
+    /// An account backend is an LLM provider only after it confirms model routes.
+    pub fn is_llm_provider(&self) -> bool {
+        self.id != "jcode"
+            || self
+                .usage_reports
+                .iter()
+                .any(|report| report.models == Some(true))
+    }
+
     pub fn available(&self) -> bool {
         self.status == "available"
     }
@@ -695,6 +706,7 @@ pub fn spawn() -> Feed {
                 };
                 vec![
                     UsageReport {
+                        models: None,
                         identity: login("claude-otter", "team · Max 20x", LoginKind::Subscription, true),
                         credits: None,
                         provider_name: "Anthropic - team · Max 20x ✦".into(),
@@ -707,6 +719,7 @@ pub fn spawn() -> Feed {
                         banked_reset: resets(None, 2, Some(1), Some(true), true, false),
                     },
                     UsageReport {
+                        models: None,
                         identity: login(
                             "claude-fox",
                             "m***x@example.com · Max",
@@ -724,6 +737,7 @@ pub fn spawn() -> Feed {
                         banked_reset: resets(Some("claude-fox"), 1, Some(1), Some(false), false, true),
                     },
                     UsageReport {
+                        models: None,
                         identity: login("claude-panda", "ent · Enterprise", LoginKind::Credits, false),
                         credits: Some(Credits {
                             known: true,
@@ -744,7 +758,7 @@ pub fn spawn() -> Feed {
                     },
                 ]
             } else if id == "openai" {
-                vec![UsageReport { identity: None, credits: None,
+                vec![UsageReport { models: None, identity: None, credits: None,
                     provider_name: "OpenAI (ChatGPT)".into(),
                     account_label: Some("personal".into()),
                     limits: vec![UsageLimit { name: "5 hour".into(), usage_percent: 25., reset_in: Some("2h".into()) }],
@@ -755,7 +769,7 @@ pub fn spawn() -> Feed {
                     ],
                 }]
             } else if id == "opencode-go" {
-                vec![UsageReport { identity: None, credits: None,
+                vec![UsageReport { models: None, identity: None, credits: None,
                     provider_name: "OpenCode Go (API key)".into(),
                     account_label: None,
                     limits: vec![
@@ -952,6 +966,7 @@ pub fn from_remote_usage(
                 .map(|error| vec![(USAGE_ERROR_KEY.into(), error)])
                 .unwrap_or_default();
             account.usage_reports.push(UsageReport {
+                models: None,
                 provider_name: snapshot
                     .email
                     .map_or_else(|| name.to_owned(), |email| format!("{name} ({email})")),
@@ -1058,6 +1073,7 @@ pub fn from_remote_usage(
                     .position(|report| report.account_label.as_ref() == Some(label))
             });
             let report = UsageReport {
+                models: None,
                 provider_name: provider.provider_name,
                 account_label: label,
                 limits,
@@ -1224,6 +1240,7 @@ fn merge_usage(accounts: &mut [Account], json: &str) {
             extra_info.push((USAGE_ERROR_KEY.into(), error.trim().to_owned()));
         }
         account.usage_reports.push(UsageReport {
+            models: provider.get("models").and_then(|value| value.as_bool()),
             identity,
             credits: provider.get("credits").and_then(Credits::parse),
             provider_name: provider_name.to_owned(),
@@ -1367,6 +1384,31 @@ pub fn lettermark(display_name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jcode_model_capability_is_distinct_from_account_availability() {
+        for (field, expected) in [("true", true), ("false", false), ("null", false)] {
+            let mut accounts = parse(r#"{"providers":[{"id":"jcode","display_name":"Jcode Subscription","status":"available"},{"id":"cerebras","display_name":"cerebras","status":"available"}]}"#).unwrap();
+            merge_usage(
+                &mut accounts,
+                &format!(
+                    r#"{{"providers":[{{"provider_name":"Jcode Subscription","models":{field}}}]}}"#
+                ),
+            );
+            let jcode = &accounts[0];
+            assert!(jcode.available());
+            assert_eq!(jcode.is_llm_provider(), expected, "models={field}");
+            assert!(accounts[1].is_llm_provider());
+        }
+        let mut accounts = parse(r#"{"providers":[{"id":"jcode","display_name":"Jcode Subscription","status":"available"}]}"#).unwrap();
+        assert!(!accounts[0].is_llm_provider());
+        merge_usage(
+            &mut accounts,
+            r#"{"providers":[{"provider_name":"Jcode Subscription","error":"unavailable"}]}"#,
+        );
+        assert!(!accounts[0].is_llm_provider());
+        assert!(accounts[0].available());
+    }
 
     #[test]
     fn unreadable_credit_summary_is_unknown_even_if_provider_marks_it_known() {
@@ -2330,6 +2372,7 @@ mod tests {
         let other = accounts.iter().position(|a| a.id == "openrouter").unwrap();
         for index in [jcode, other] {
             accounts[index].usage_reports.push(UsageReport {
+                models: None,
                 identity: None,
                 credits: None,
                 provider_name: "Jcode subscription".into(),

@@ -319,9 +319,22 @@ pub(crate) fn quota_chips(accounts: &[Account]) -> Vec<QuotaChip> {
     )
 }
 
+fn usage_report_label(report: &crate::accounts::UsageReport) -> Option<String> {
+    report.account_label.clone().or_else(|| {
+        report
+            .provider_name
+            .rsplit_once(" (API key) [")
+            .and_then(|(_, suffix)| suffix.strip_suffix(']'))
+            .map(str::to_owned)
+    })
+}
+
 fn quota_chips_with(accounts: &[Account], show_used: bool) -> Vec<QuotaChip> {
     let mut chips = Vec::new();
-    for account in accounts.iter().filter(|account| account.available()) {
+    for account in accounts
+        .iter()
+        .filter(|account| account.available() && account.is_llm_provider())
+    {
         let reports: Vec<_> = if account.usage_reports.is_empty() {
             vec![(None, None)]
         } else {
@@ -332,6 +345,11 @@ fn quota_chips_with(accounts: &[Account], show_used: bool) -> Vec<QuotaChip> {
                 .map(|(i, report)| (Some(i), Some(report)))
                 .collect()
         };
+        let has_labelled_report = account.id == "opencode-go"
+            && account
+                .usage_reports
+                .iter()
+                .any(|report| usage_report_label(report).is_some());
         for (report_index, report) in reports {
             let credit_billed =
                 report.is_some_and(|report| {
@@ -339,15 +357,7 @@ fn quota_chips_with(accounts: &[Account], show_used: bool) -> Vec<QuotaChip> {
                         identity.kind == crate::accounts::LoginKind::Credits
                     }) || (account.id == "cursor" && report.credits.is_some())
                 });
-            let label = report.and_then(|report| {
-                report.account_label.clone().or_else(|| {
-                    report
-                        .provider_name
-                        .rsplit_once(" (API key) [")
-                        .and_then(|(_, suffix)| suffix.strip_suffix(']'))
-                        .map(str::to_owned)
-                })
-            });
+            let label = report.and_then(usage_report_label);
             let cached = report.is_some_and(|report| {
                 report
                     .extra_info
@@ -403,6 +413,17 @@ fn quota_chips_with(accounts: &[Account], show_used: bool) -> Vec<QuotaChip> {
                     .find(|(name, _)| name == key)
                     .map(|(_, value)| value.as_str())
             };
+            // The provider-wide local tally is not a third login. Keep any
+            // individual report, quota, credit or stated balance intact.
+            if has_labelled_report
+                && label.is_none()
+                && !credit_billed
+                && report.is_some_and(|report| report.credits.is_none())
+                && field("Balance").is_none()
+                && field("Local spend (this machine)").is_some()
+            {
+                continue;
+            }
             let mut cycle_percent = None;
             let (value, detail) = if let Some(credits) = report
                 .and_then(|report| report.credits.as_ref())
@@ -1970,6 +1991,52 @@ mod tests {
             workspace
         });
         vcx.run_until_parked();
+    }
+
+    #[test]
+    fn labelled_opencode_go_quotas_hide_only_the_unlabelled_local_tally() {
+        let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"opencode-go","display_name":"OpenCode Go","status":"available"}]}"#).unwrap();
+        crate::accounts::merge_usage_for_tests(
+            &mut accounts,
+            r#"{"providers":[
+            {"provider_name":"OpenCode Go (API key)","limits":[],"extra_info":[["Local spend (this machine)","$0.00 today"]]},
+            {"provider_name":"OpenCode Go (API key) [first]","limits":[{"name":"Weekly","usage_percent":25.0}]},
+            {"provider_name":"OpenCode Go (API key) [second]","limits":[{"name":"Weekly","usage_percent":60.0}]}
+        ]}"#,
+        );
+        let chips = quota_chips_with(&accounts, false);
+        assert_eq!(chips.len(), 2);
+        assert_eq!(chips[0].account.as_deref(), Some("first"));
+        assert_eq!(chips[0].percent, Some(25.0));
+        assert_eq!(chips[1].account.as_deref(), Some("second"));
+        assert_eq!(chips[1].percent, Some(60.0));
+        // A real unlabelled quota remains visible and no labelled report means
+        // the standalone local tally remains unchanged.
+        accounts[0].usage_reports[0].limits.push(UsageLimit {
+            name: "Weekly".into(),
+            usage_percent: 10.0,
+            reset_in: None,
+        });
+        assert_eq!(quota_chips_with(&accounts, false).len(), 3);
+        accounts[0].usage_reports.truncate(1);
+        accounts[0].usage_reports[0].limits.clear();
+        assert_eq!(quota_chips_with(&accounts, false)[0].label(), "$0.00");
+    }
+
+    #[test]
+    fn provider_strip_requires_confirmed_jcode_models_without_hiding_other_providers() {
+        for (field, visible) in [("true", true), ("false", false), ("null", false)] {
+            let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"jcode","display_name":"Jcode Subscription","status":"available"},{"id":"cerebras","display_name":"cerebras","status":"available"}]}"#).unwrap();
+            crate::accounts::merge_usage_for_tests(
+                &mut accounts,
+                &format!(
+                    r#"{{"providers":[{{"provider_name":"Jcode Subscription","models":{field}}}]}}"#
+                ),
+            );
+            let chips = quota_chips_with(&accounts, false);
+            assert_eq!(chips.iter().any(|chip| chip.logo == "jcode"), visible);
+            assert!(chips.iter().any(|chip| chip.logo == "cerebras"));
+        }
     }
 
     #[test]
