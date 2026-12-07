@@ -60,6 +60,11 @@ jobs:
           path: jcode-desktop
           persist-credentials: false
           fetch-depth: 2
+      - name: Fetch the pull request base
+        working-directory: jcode-desktop
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git fetch --depth=1 origin "$BASE_SHA"
       - name: Select core master or the new paired runtime pin
         id: core
         working-directory: jcode-desktop
