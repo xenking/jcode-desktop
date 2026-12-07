@@ -98,6 +98,7 @@ impl super::Panel {
             row,
             DividerLine {
                 kind: Divider::ModelSwitch,
+                label: row.label(),
                 time: None,
             },
             false,
