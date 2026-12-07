@@ -526,6 +526,13 @@ impl PromptInput {
         div()
             .id(("model-source", index))
             .debug_selector(move || format!("model-source-row-{index}"))
+            .when(item.filter == SourceFilter::Favorites, |row| {
+                row.relative()
+                    .children(crate::fixture_control_targets::marker(
+                        || "model-source-favorites".into(),
+                        || None,
+                    ))
+            })
             .flex_none()
             .flex()
             .items_center()
@@ -626,9 +633,6 @@ impl PromptInput {
         )
     }
 
-    /// Below the list: reopen a collapsed Sources column, and either widen a
-    /// narrowed list back to every model or move the keyboard to the
-    /// Sources filter.
     fn render_models_footer(&self, sources_open: bool, cx: &mut Context<Self>) -> gpui::Div {
         let expand = cx.entity().downgrade();
         let action = cx.entity().downgrade();
@@ -650,15 +654,23 @@ impl PromptInput {
             }))
             .child(div().flex_1())
             .child(
-                Button::new("model-picker-filter", "Filter model list")
-                    .button_style(ButtonStyle::Subtle)
-                    .debug_selector("model-picker-filter")
-                    .keep_focus()
-                    .on_click(move |_, _, cx| {
-                        let _ = action.update(cx, |this, cx| {
-                            this.go_to_model_stage(model_stage::ModelStage::Manage, cx);
-                        });
-                    }),
+                div()
+                    .relative()
+                    .children(crate::fixture_control_targets::marker(
+                        || "model-picker-filter".into(),
+                        || None,
+                    ))
+                    .child(
+                        Button::new("model-picker-filter", "Filter model list")
+                            .button_style(ButtonStyle::Subtle)
+                            .debug_selector("model-picker-filter")
+                            .keep_focus()
+                            .on_click(move |_, _, cx| {
+                                let _ = action.update(cx, |this, cx| {
+                                    this.go_to_model_stage(model_stage::ModelStage::Manage, cx);
+                                });
+                            }),
+                    ),
             )
     }
 }

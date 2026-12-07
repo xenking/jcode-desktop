@@ -942,11 +942,14 @@ impl PromptInput {
             Some(model_stage::StageStep::ToggleHidden(spec)) => {
                 Some(!crate::config::hidden_models().contains(spec))
             }
-            Some(model_stage::StageStep::ShowAll) => Some(
-                self.command_models
-                    .iter()
-                    .all(|model| !crate::config::hidden_models().contains(model)),
-            ),
+            Some(model_stage::StageStep::ShowAll) => {
+                let hidden = crate::config::hidden_models();
+                Some(
+                    self.command_models
+                        .iter()
+                        .all(|model| !hidden.contains(model)),
+                )
+            }
             _ => None,
         };
         let label = if let Some(speed) = speed {
@@ -974,6 +977,12 @@ impl PromptInput {
                 div()
                     .id(("slash-command", index))
                     .relative()
+                    .children(visibility.and_then(|_| {
+                        crate::fixture_control_targets::marker(
+                            || format!("model-visibility:{}", model.unwrap_or("all")),
+                            || None,
+                        )
+                    }))
                     .children(
                         draft_target
                             .and_then(|id| crate::fixture_control_targets::marker(|| id, || None)),
@@ -1195,7 +1204,12 @@ impl PromptInput {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .rounded(crate::components::styles::Radius::SM)
+                                    .rounded_full()
+                                    .relative()
+                                    .children(crate::fixture_control_targets::marker(
+                                        || format!("model-favorite:{spec}"),
+                                        || None,
+                                    ))
                                     .hover(|button| button.bg(ink.opacity(0.25)))
                                     .cursor_pointer()
                                     .child(if favorite { "★" } else { "☆" })
