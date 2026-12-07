@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Observe descendant MCP approval before and after root Stop with a fake provider.
 
-No approval is answered and no real account, daemon, or filesystem is used.
+No approval is answered and no real account, user daemon, or user session is used.
 """
 import argparse
 import importlib.util
+from datetime import datetime, timezone
 import hashlib
 import json
 import pathlib
@@ -78,6 +79,7 @@ def main():
                 client.send(type="cancel", id=77)
                 marker = run.root / "jcode" / "stopped-sessions" / (hashlib.sha256(session.encode()).hexdigest() + ".json")
                 typed.wait_for(marker.exists, "persistent Stop marker", 10)
+                stop_at = datetime.now(timezone.utc).isoformat()
                 stop_index = len(client.seen)
                 print(f"{mode}: stop marker persisted", flush=True)
                 with lock:
@@ -132,7 +134,7 @@ def main():
                 with lock:
                     calls_final = len(provider_calls)
                     root_calls_final = sum(not c["worker"] for c in provider_calls)
-                results[mode] = {"initial_card": initial_id, "post_stop_cards": [c.get("request_id") for c in cards],
+                results[mode] = {"stop_marker_observed_utc": stop_at, "initial_card": initial_id, "post_stop_cards": [c.get("request_id") for c in cards],
                                  "reattach_cards": [c.get("request_id") for c in replay],
                                  "restart_cards": [c.get("request_id") for c in restart_cards],
                                  "worker_tool_after_stop": saw_worker_tool,
