@@ -1041,6 +1041,46 @@ fn pasting_while_sources_has_focus_filters_sources_not_models(cx: &mut gpui::Tes
 }
 
 #[gpui::test]
+fn the_model_picker_keeps_a_usable_models_column_in_a_narrow_window(cx: &mut gpui::TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    cx.update(crate::input::bind_keys);
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    for width in [420.0_f32, 600.0, 900.0, 1400.0] {
+        vcx.simulate_window_resize(handle, size(px(width), px(800.)));
+        input.update_in(vcx, |input, window, cx| {
+            window.focus(&input.focus_handle, cx);
+            input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+            input.start_picker_search("/model", Vec::new(), cx);
+        });
+        vcx.run_until_parked();
+        let models = vcx
+            .debug_bounds("model-picker-models-pane")
+            .expect("Models column");
+        assert!(
+            models.size.width >= px(300.0),
+            "the model list stays readable at {width} pt: {models:?}"
+        );
+        let popup = vcx
+            .debug_bounds("slash-command-overlay")
+            .expect("picker popup");
+        assert!(
+            popup.right() <= px(width),
+            "the picker stays inside the window at {width} pt: {popup:?}"
+        );
+        // Sources only sit beside the list when both columns fit.
+        assert_eq!(
+            vcx.debug_bounds("model-picker-sources-pane").is_some(),
+            width >= 600.0,
+            "Sources column at {width} pt"
+        );
+    }
+}
+
+#[gpui::test]
 fn deleting_while_sources_has_focus_edits_sources_not_models(cx: &mut gpui::TestAppContext) {
     crate::config::set_hidden_models(&[]).unwrap();
     cx.update(crate::input::bind_keys);

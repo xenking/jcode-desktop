@@ -11,6 +11,8 @@ use std::rc::Rc;
 const SOURCES_WIDTH: f32 = 210.0;
 /// Narrowest model column the picker keeps beside the Sources column.
 const MODELS_MIN_WIDTH: f32 = 340.0;
+/// Widest the two-pane picker grows, however wide the composer is.
+pub(super) const PICKER_MAX_WIDTH: f32 = 760.0;
 /// Height of one source row.
 const SOURCE_ROW: f32 = 28.0;
 /// Width kept for a row's quota hint (`100%` at 11px), drawn or not, so the
@@ -70,10 +72,9 @@ impl PromptInput {
     /// Whether the Sources column is showing: not collapsed, and the picker
     /// is wide enough to keep a usable model column beside it.
     fn sources_open(&self) -> bool {
-        let wide = self
-            .composer_bounds
-            .get()
-            .is_none_or(|bounds| bounds.size.width >= px(SOURCES_WIDTH + MODELS_MIN_WIDTH));
+        let wide = self.composer_bounds.get().is_none_or(|bounds| {
+            bounds.size.width.min(px(PICKER_MAX_WIDTH)) >= px(SOURCES_WIDTH + MODELS_MIN_WIDTH)
+        });
         self.model_two_pane() && !self.model_sources.collapsed && wide
     }
 

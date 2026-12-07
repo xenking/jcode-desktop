@@ -1690,6 +1690,9 @@ impl Render for PromptInput {
                                 .id("slash-command-suggestions")
                                 .debug_selector(|| "slash-command-overlay".into())
                                 .w_full()
+                                .when(two_pane, |overlay| {
+                                    overlay.max_w(px(model_sources::PICKER_MAX_WIDTH))
+                                })
                                 .max_h_full()
                                 // Opaque from the first frame. The entrance only
                                 // slides: a fade let the transcript show through
@@ -1732,7 +1735,11 @@ impl Render for PromptInput {
                             px(4.0 + 6.0 * (1.0 - menu_progress)),
                         )
                         .dismiss_outside(self.on_picker_outside.clone())
-                        .when(search_hosted, |popup| popup.with_sidecar(detail)),
+                        // Only the context picker has a detail card. The model picker
+                        // would lose its width to a sidecar that never shows.
+                        .when(self.standalone_context(), |popup| {
+                            popup.with_sidecar(detail)
+                        }),
                     )
                     .with_priority(1),
                 )
