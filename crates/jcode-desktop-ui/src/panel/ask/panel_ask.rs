@@ -651,8 +651,8 @@ fn presentation_clocks(text: &str) -> Vec<(usize, usize)> {
             return true;
         }
         if index != 0 {
-            // A label inside prose: `Tech call, 18:57:43. Паша: ...` or
-            // `Часть 2, 20:15:47, про модули Django. ...`. The clock follows a
+            // A label inside prose: `Tech call, 18:57:43. Alex: ...` or
+            // `Part 2, 20:15:47, about Django modules. ...`. The clock follows a
             // comma and ends its clause. `Deploy at 19:57?` does not.
             let follows_comma = raw
                 .get(index - 1)
