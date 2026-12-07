@@ -78,6 +78,13 @@ impl CacheTelemetry {
         self.usage.last
     }
 
+    /// The newest request settled without provider usage, so the session row is
+    /// the only reading left and the last-request row must name that, not draw
+    /// the previous request's figures under it.
+    fn last_unreported(&self) -> bool {
+        self.usage.last_unreported()
+    }
+
     pub(in crate::panel) fn request_count(&self) -> usize {
         self.usage.count()
     }
@@ -426,9 +433,17 @@ impl Render for CacheTooltip {
             .child(usage_row(
                 "last-request",
                 "Last request",
-                telemetry.last_tokens(),
+                if telemetry.last_unreported() {
+                    None
+                } else {
+                    telemetry.last_tokens()
+                },
                 usize::from(telemetry.has_requests()),
-                telemetry.last_rewrite,
+                if telemetry.last_unreported() {
+                    Some(INTERRUPTED_NO_USAGE)
+                } else {
+                    telemetry.last_rewrite
+                },
                 theme,
             ))
             .child(retention_row(
@@ -477,6 +492,9 @@ fn one_line(text: &str) -> String {
 }
 
 const NOT_REPORTED: &str = "not reported";
+/// The newest attempt settled with no provider usage at all. It is not a
+/// zero-token request: the session row keeps the requests that did report.
+const INTERRUPTED_NO_USAGE: &str = "interrupted · no usage";
 
 fn meter_ids(id: &str, value: &str) -> meter::MeterIds {
     meter::MeterIds {
@@ -848,6 +866,57 @@ mod tests {
             "panel-cache-miss-0",
             "panel-cache-miss-1",
             "panel-cache-miss-2",
+        ] {
+            assert!(vcx.debug_bounds(selector).is_some(), "missing {selector}");
+        }
+    }
+
+    /// `2026-12-07 16:48`: the owner interrupted the turn, the cancelled attempt
+    /// settled with no usage, and the card showed "not reported" for both the
+    /// session and the last request. The session must keep the requests that
+    /// reported, and the last row must name the interruption.
+    #[gpui::test]
+    fn an_interrupted_request_without_usage_keeps_the_session_reading(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut workspace =
+                crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+            workspace.push_test_panel("cache-card", cx);
+            workspace
+        });
+        let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0).unwrap());
+        panel.update(vcx, |panel, cx| {
+            panel.apply_cache_card_fixture(false, cx);
+        });
+        panel.update(vcx, |panel, cx| {
+            panel.apply(
+                &ApiEvent::RequestUsage {
+                    session_id: panel.session_id.clone(),
+                    request_id: "cache-fixture-interrupted".into(),
+                    provider: "anthropic".into(),
+                    model: "claude-opus-5-5".into(),
+                    input: None,
+                    output: None,
+                    cache_read_input: None,
+                    cache_creation_input: None,
+                },
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        let position = vcx
+            .debug_bounds("panel-cache")
+            .expect("cache pill")
+            .center();
+        vcx.simulate_mouse_move(position, None, Default::default());
+        vcx.run_until_parked();
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        vcx.run_until_parked();
+        for selector in [
+            "panel-cache-session-value-90% cached",
+            "panel-cache-last-request-value-interrupted · no usage",
         ] {
             assert!(vcx.debug_bounds(selector).is_some(), "missing {selector}");
         }
