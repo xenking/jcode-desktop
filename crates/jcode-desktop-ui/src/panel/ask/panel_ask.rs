@@ -40,11 +40,76 @@ pub struct AskDraft {
     other_inputs: Vec<PromptInputSnapshot>,
     #[serde(default)]
     comment_inputs: Vec<Vec<PromptInputSnapshot>>,
+    #[serde(default)]
+    held: Vec<HeldAnswer>,
 }
 
 impl AskDraft {
     pub(super) fn matches_questions(&self, questions: &[AskQuestion]) -> bool {
         self.questions == questions
+    }
+
+    /// Every answer this draft holds, one per question, followed by the ones
+    /// an earlier update had no question for.
+    fn answers(&self) -> Vec<HeldAnswer> {
+        let mut answers: Vec<HeldAnswer> = self
+            .questions
+            .iter()
+            .enumerate()
+            .map(|(q, question)| HeldAnswer {
+                question: question.clone(),
+                chosen: self.chosen[q].clone(),
+                other: self.other[q].clone(),
+                comments: self.comments[q].clone(),
+                other_input: self.other_inputs.get(q).cloned(),
+                comment_inputs: self.comment_inputs.get(q).cloned().unwrap_or_default(),
+            })
+            .collect();
+        answers.extend(self.held.iter().cloned());
+        answers
+    }
+}
+
+/// What a person entered for a question that an update removed or replaced.
+/// It is never sent. It stays on the card, named by its question, and returns
+/// to that question if an update brings it back.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct HeldAnswer {
+    question: AskQuestion,
+    chosen: Vec<usize>,
+    other: Option<String>,
+    comments: Vec<String>,
+    other_input: Option<PromptInputSnapshot>,
+    comment_inputs: Vec<PromptInputSnapshot>,
+}
+
+impl HeldAnswer {
+    fn has_content(&self) -> bool {
+        let attached = |input: &PromptInputSnapshot| !input.attachments.is_empty();
+        !self.chosen.is_empty()
+            || self.other.is_some()
+            || self.comments.iter().any(|note| !note.is_empty())
+            || self.other_input.as_ref().is_some_and(attached)
+            || self.comment_inputs.iter().any(attached)
+    }
+
+    /// The notes to show the person, with the count of attached images.
+    fn summary(&self) -> String {
+        let attached = |input: &PromptInputSnapshot| input.attachments.len();
+        let images = self.other_input.iter().map(attached).sum::<usize>()
+            + self.comment_inputs.iter().map(attached).sum::<usize>();
+        let mut parts: Vec<String> = self
+            .chosen
+            .iter()
+            .filter_map(|&i| self.question.options.get(i))
+            .map(|option| option.label.clone())
+            .collect();
+        parts.extend(self.other.clone());
+        parts.extend(self.comments.iter().filter(|c| !c.is_empty()).cloned());
+        if images > 0 {
+            parts.push(format!("{images} image(s)"));
+        }
+        parts.join(" · ")
     }
 }
 
@@ -56,6 +121,8 @@ pub(crate) struct AskCard {
     body: Option<Box<jcode_applet_types::View>>,
     form: form::FormDraft,
     legacy_draft_reset: bool,
+    /// Answers whose question an update removed. See [`HeldAnswer`].
+    held: Vec<HeldAnswer>,
     /// Who may answer; only a plain question may be answered by automation.
     pub kind: AskKind,
     /// The worker that asked, when this is a descendant's question shown on its
@@ -131,6 +198,7 @@ impl AskCard {
             body: None,
             form: form::FormDraft::default(),
             legacy_draft_reset: false,
+            held: Vec::new(),
             kind: AskKind::default(),
             requester_label: None,
             comments: questions
@@ -235,6 +303,7 @@ impl AskCard {
                         .collect()
                 })
                 .collect(),
+            held: self.held.clone(),
         }
     }
 
@@ -263,6 +332,7 @@ impl AskCard {
         self.chosen = draft.chosen;
         self.other = draft.other;
         self.comments = draft.comments;
+        self.held = draft.held;
         for (q, comments) in self.comments.iter().enumerate() {
             for (o, comment) in comments.iter().enumerate() {
                 self.comment_open[q][o] = !comment.is_empty();
@@ -297,93 +367,60 @@ impl AskCard {
         }
     }
 
-    /// Which old question each question of this card continues. Questions
-    /// match by content, never by position, so a question added, removed or
-    /// moved leaves the others' answers where they belong. Identical
-    /// questions come first, then the same wording with changed options, then
-    /// the same options under reworded text.
-    fn continued_questions(&self, old: &AskDraft) -> Vec<Option<usize>> {
+    /// Move what the user entered into a card whose questions changed.
+    ///
+    /// An answer follows its question only on proof: the identical question,
+    /// or the same wording with other options. Matching by position or by
+    /// shared option labels such as Yes/No would put one question's note or
+    /// image under another. Whatever has no proven question is held on the
+    /// card instead. Returns whether any choice was cleared or answer held.
+    fn carry_over_answers(&mut self, old: &AskDraft, cx: &mut App) -> bool {
+        let mut pool: Vec<Option<HeldAnswer>> = old.answers().into_iter().map(Some).collect();
         type Same = fn(&AskQuestion, &AskQuestion) -> bool;
-        fn labels(question: &AskQuestion) -> impl Iterator<Item = &str> {
-            question.options.iter().map(|option| option.label.as_str())
-        }
-        let passes: [Same; 3] = [
+        let passes: [Same; 2] = [
             |new, old| new == old,
             |new, old| new.question == old.question,
-            |new, old| {
-                new.multi_select == old.multi_select
-                    && !new.options.is_empty()
-                    && labels(new).eq(labels(old))
-            },
         ];
-        let mut taken = vec![false; old.questions.len()];
-        let mut continued = vec![None; self.questions.len()];
+        let mut lost = false;
+        let mut continued: Vec<Option<HeldAnswer>> = vec![None; self.questions.len()];
         for same in passes {
             for (q, new) in self.questions.iter().enumerate() {
                 if continued[q].is_some() {
                     continue;
                 }
-                let free = |i: &usize| !taken[*i] && same(new, &old.questions[*i]);
+                let fits = |entry: &Option<HeldAnswer>| {
+                    entry.as_ref().is_some_and(|held| same(new, &held.question))
+                };
                 let found = Some(q)
-                    .filter(|&i| i < old.questions.len() && free(&i))
-                    .or_else(|| (0..old.questions.len()).find(free));
+                    .filter(|&i| i < pool.len() && fits(&pool[i]))
+                    .or_else(|| pool.iter().position(fits));
                 if let Some(i) = found {
-                    taken[i] = true;
-                    continued[q] = Some(i);
+                    continued[q] = pool[i].take();
                 }
             }
         }
-        continued
-    }
-
-    /// Move what the user entered into a card whose questions changed: choices
-    /// of an unchanged question, and the answers, comments and attached images
-    /// that still have a place. Returns whether anything could not move.
-    fn carry_over_answers(&mut self, old: &AskDraft, cx: &mut App) -> bool {
-        let continued = self.continued_questions(old);
-        let entered = |from: usize| {
-            !old.chosen[from].is_empty()
-                || old.other[from].is_some()
-                || old.comments[from].iter().any(|note| !note.is_empty())
-                || old
-                    .other_inputs
-                    .get(from)
-                    .is_some_and(|input| !input.attachments.is_empty())
-                || old
-                    .comment_inputs
-                    .get(from)
-                    .is_some_and(|inputs| inputs.iter().any(|input| !input.attachments.is_empty()))
-        };
-        let mut lost = (0..old.questions.len())
-            .filter(|from| !continued.contains(&Some(*from)))
-            .any(entered);
-        for (q, from) in continued.iter().enumerate() {
-            let Some(from) = *from else { continue };
-            let same = old.questions[from] == self.questions[q];
-            if same {
-                self.chosen[q].clone_from(&old.chosen[from]);
+        for (q, held) in continued.into_iter().enumerate() {
+            let Some(held) = held else { continue };
+            if held.question == self.questions[q] {
+                self.chosen[q].clone_from(&held.chosen);
             } else {
-                lost |= !old.chosen[from].is_empty();
+                lost |= !held.chosen.is_empty();
             }
             if self.questions[q].allow_other {
-                self.other[q].clone_from(&old.other[from]);
-                if let Some(snapshot) = old.other_inputs.get(from) {
-                    self.other_inputs[q]
-                        .update(cx, |input, cx| input.restore(snapshot.clone(), cx));
+                self.other[q].clone_from(&held.other);
+                if let Some(snapshot) = held.other_input {
+                    self.other_inputs[q].update(cx, |input, cx| input.restore(snapshot, cx));
                 }
             } else {
-                lost |= old.other[from].is_some()
-                    || old
-                        .other_inputs
-                        .get(from)
-                        .is_some_and(|input| !input.attachments.is_empty());
+                lost |= held.other.is_some()
+                    || held
+                        .other_input
+                        .as_ref()
+                        .is_some_and(|i| !i.attachments.is_empty());
             }
-            for (o, option) in old.questions[from].options.iter().enumerate() {
-                let snapshot = old
-                    .comment_inputs
-                    .get(from)
-                    .and_then(|inputs| inputs.get(o));
-                let has_note = !old.comments[from][o].is_empty()
+            for (o, option) in held.question.options.iter().enumerate() {
+                let snapshot = held.comment_inputs.get(o);
+                let has_note = held.comments.get(o).is_some_and(|note| !note.is_empty())
                     || snapshot.is_some_and(|input| !input.attachments.is_empty());
                 if !has_note {
                     continue;
@@ -396,7 +433,7 @@ impl AskCard {
                     lost = true;
                     continue;
                 };
-                self.comments[q][target].clone_from(&old.comments[from][o]);
+                self.comments[q][target].clone_from(&held.comments[o]);
                 self.comment_open[q][target] = true;
                 if let Some(snapshot) = snapshot {
                     self.comment_inputs[q][target]
@@ -404,7 +441,12 @@ impl AskCard {
                 }
             }
         }
-        lost
+        self.held = pool
+            .into_iter()
+            .flatten()
+            .filter(HeldAnswer::has_content)
+            .collect();
+        lost || !self.held.is_empty()
     }
 
     pub(super) fn open_comment(&mut self, question: usize, option: usize) {
@@ -2102,7 +2144,18 @@ impl Panel {
                         .text_color(theme.TEXT_DIM)
                         .child("The questions changed. Review your cleared answers."),
                 )
-            });
+            })
+            .children(card.held.iter().enumerate().map(|(index, held)| {
+                div()
+                    .id(("ask-held-answer", index))
+                    .debug_selector(move || format!("ask-held-answer-{index}"))
+                    .text_color(theme.TEXT_DIM)
+                    .child(format!(
+                        "Not sent. Your earlier answer to \u{201c}{}\u{201d}: {}",
+                        held.question.question,
+                        held.summary()
+                    ))
+            }));
         if let Some(approval) = card.approval() {
             return Some(card.render_approval(self, body, approval, window, cx));
         }

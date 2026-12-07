@@ -901,3 +901,134 @@ fn a_reworded_question_keeps_notes_on_options_that_remain(cx: &mut gpui::TestApp
         );
     });
 }
+
+/// Choose option `o` of question `q`, type a note on it and attach an image.
+fn answer_with_note_and_image(
+    panel: &Entity<Panel>,
+    vcx: &mut gpui::VisualTestContext,
+    q: usize,
+    o: usize,
+    note: &str,
+) {
+    panel.update(vcx, |panel, cx| {
+        let card = panel.ask_card.as_mut().unwrap();
+        card.toggle(q, o);
+        card.open_comment(q, o);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let input = comment_input(panel, vcx, q, o);
+    vcx.update(|window, cx| window.focus(&input.read(cx).editor_focus(), cx));
+    vcx.simulate_input(note);
+    input.update(vcx, |input, cx| {
+        input.attach_image(
+            crate::clipboard_image::ClipboardImage {
+                media_type: "image/png".into(),
+                bytes: vec![9],
+                width: 1,
+                height: 1,
+            },
+            cx,
+        )
+    });
+}
+
+fn nothing_entered(panel: &Entity<Panel>, vcx: &gpui::VisualTestContext) {
+    panel.read_with(vcx, |panel, cx| {
+        let card = panel.ask_card.as_ref().unwrap();
+        for q in 0..card.questions.len() {
+            assert!(card.chosen[q].is_empty(), "choice leaked into question {q}");
+            assert!(card.other[q].is_none());
+            assert!(card.comments[q].iter().all(String::is_empty), "note leaked");
+            for input in &card.comment_inputs[q] {
+                assert!(
+                    input.read(cx).snapshot().attachments.is_empty(),
+                    "image leaked"
+                );
+            }
+        }
+    });
+}
+
+const YES_NO: [(&str, &str); 2] = [("Yes", ""), ("No", "")];
+
+#[gpui::test]
+fn a_replaced_question_with_the_same_options_does_not_inherit_the_answer(
+    cx: &mut gpui::TestAppContext,
+) {
+    let deploy = question_named("Deploy to production?", &YES_NO);
+    let delete = question_named("Delete the database?", &YES_NO);
+    let (panel, vcx) = open(cx, None, vec![deploy.clone()]);
+    answer_with_note_and_image(&panel, vcx, 0, 0, "after the freeze");
+    let typed = entered(&panel, vcx, "Deploy to production?");
+
+    show(&panel, vcx, "ask-1", vec![delete.clone()]);
+    nothing_entered(&panel, vcx);
+    let response = card(&panel, vcx, |card| {
+        serde_json::to_string(&card.response()).unwrap()
+    });
+    assert!(!response.contains("after the freeze"), "{response}");
+    assert!(
+        !response.contains("CQ=="),
+        "the image must not be sent: {response}"
+    );
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("ask-held-answer-0").is_some(),
+        "the held answer is shown"
+    );
+    card(&panel, vcx, |card| {
+        assert!(card.legacy_draft_reset);
+        assert_eq!(card.held.len(), 1);
+        assert_eq!(
+            card.held[0].question,
+            serde_json::from_value(deploy.clone()).unwrap()
+        );
+    });
+
+    // Another update keeps it held, and bringing its question back returns it.
+    show(
+        &panel,
+        vcx,
+        "ask-1",
+        vec![delete.clone(), question_named("Which?", &AB)],
+    );
+    nothing_entered(&panel, vcx);
+    show(&panel, vcx, "ask-1", vec![delete.clone(), deploy.clone()]);
+    assert_eq!(entered(&panel, vcx, "Deploy to production?"), typed);
+    card(&panel, vcx, |card| assert!(card.held.is_empty()));
+}
+
+#[gpui::test]
+fn a_reworded_question_with_a_new_neighbour_holds_the_answer_instead_of_guessing(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (panel, vcx) = open(cx, None, vec![question_named("Which database?", &AB)]);
+    answer_with_note_and_image(&panel, vcx, 0, 1, "needs replicas");
+    show(
+        &panel,
+        vcx,
+        "ask-1",
+        vec![
+            question_named("Which cache?", &AB),
+            question_named("Which DB engine?", &AB),
+        ],
+    );
+    nothing_entered(&panel, vcx);
+    card(&panel, vcx, |card| {
+        assert_eq!(card.held.len(), 1);
+        assert!(card.held[0].summary().contains("needs replicas"));
+    });
+}
+
+#[gpui::test]
+fn identical_questions_keep_their_own_answers_when_reordered(cx: &mut gpui::TestAppContext) {
+    let deploy = question_named("Deploy?", &YES_NO);
+    let delete = question_named("Delete?", &YES_NO);
+    let (panel, vcx) = open(cx, None, vec![deploy.clone(), delete.clone()]);
+    answer_with_note_and_image(&panel, vcx, 1, 1, "never");
+    let typed = entered(&panel, vcx, "Delete?");
+    show(&panel, vcx, "ask-1", vec![delete, deploy]);
+    assert_eq!(entered(&panel, vcx, "Delete?"), typed);
+    assert_eq!(entered(&panel, vcx, "Deploy?"), (vec![], String::new(), 0));
+}
