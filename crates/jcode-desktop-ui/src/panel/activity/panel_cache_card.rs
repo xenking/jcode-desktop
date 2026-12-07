@@ -980,6 +980,46 @@ mod tests {
         });
     }
 
+    #[gpui::test]
+    fn first_unreported_attempt_preserves_matching_keepalive(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut workspace =
+                crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+            workspace.push_test_panel("keepalive", cx);
+            workspace
+        });
+        let panel = workspace.read_with(vcx, |w, _| w.test_panel(0).unwrap());
+        panel.update(vcx, |p, cx| {
+            p.provider = Some("anthropic".into());
+            p.model = Some("claude-opus-5-5".into());
+            let at = cache_timer::now_ms();
+            let keepalive = |at| ApiEvent::CacheKeepalive {
+                session_id: "keepalive".into(),
+                usage: kept_warm(at),
+            };
+            p.apply(&keepalive(at - 1000), cx);
+            assert_eq!(p.cache_facts().and_then(|f| f.cached_tokens), Some(900_000));
+            p.apply(
+                &ApiEvent::RequestUsage {
+                    session_id: "keepalive".into(),
+                    request_id: "unreported".into(),
+                    provider: "anthropic".into(),
+                    model: "claude-opus-5-5".into(),
+                    input: None,
+                    output: None,
+                    cache_read_input: None,
+                    cache_creation_input: None,
+                },
+                cx,
+            );
+            assert_eq!(p.cache_facts().and_then(|f| f.cached_tokens), Some(900_000));
+            p.apply(&keepalive(at), cx);
+            assert_eq!(p.cache_facts().and_then(|f| f.cached_tokens), Some(900_000));
+            p.model = Some("different-model".into());
+            assert!(p.cache_facts().is_none());
+        });
+    }
+
     fn compaction_notice(missed_tokens: u64) -> CacheMissNotice {
         CacheMissNotice {
             reason: "compaction".into(),

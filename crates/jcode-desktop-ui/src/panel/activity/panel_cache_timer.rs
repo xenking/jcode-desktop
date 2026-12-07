@@ -83,7 +83,7 @@ impl Panel {
     /// Match the popover's latest request route once telemetry is available.
     /// Without it, restored turns and in-flight usage can still seed retention.
     pub(crate) fn cache_facts(&self) -> Option<CacheFacts> {
-        if self.cache_telemetry.has_requests() {
+        if self.cache_telemetry.reported_count() != 0 {
             let on_route = self
                 .cache_telemetry
                 .is_on_route(self.provider.as_deref(), self.model.as_deref());
