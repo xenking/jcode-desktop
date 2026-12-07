@@ -6,6 +6,8 @@ Arguments are the same as context_usage_acceptance.py.
 """
 from datetime import datetime, timedelta, timezone
 import os
+import re
+import subprocess
 
 from context_usage_acceptance import ContextUsage, VERIFY, main
 
@@ -15,7 +17,7 @@ SESSION = "session_owl_1795279000000_history_recovery"
 def seed(directory, working_dir):
     start = datetime.now(timezone.utc) - timedelta(hours=1)
     messages = []
-    for index in range(80):
+    for index in range(320):
         role = "user" if index % 2 == 0 else "assistant"
         messages.append({
             "id": f"message-{index}", "role": role,
@@ -71,19 +73,32 @@ class HistoryRecovery(ContextUsage):
             return state if len(set(map(str, users))) >= 2 and len(set(map(str, assistants))) >= 2 else None
 
         def verify_scroll(label):
-            self.screenshot(f"{label}-before.png")
-            before = panel()["visible_transcript_items"]
-            assert before, "no painted transcript rows"
-            self.drive("click", {"selector": "history:scroll-up"})
-            self.screenshot(f"{label}-after.png")
-            after = self.runtime_wait(lambda: panel()["visible_transcript_items"], "painted scrolled transcript")
-            first = [row["row"] for row in before]
-            second = [row["row"] for row in after]
-            assert first != second, "wheel did not change viewport"
-            return {"before": first, "after": second}
+            def visible_turns(frame):
+                text = subprocess.check_output(["tesseract", frame["path"], "stdout", "--psm", "11"],
+                                               text=True, stderr=subprocess.DEVNULL)
+                return {(role, int(index)) for role, index in
+                        re.findall(r"Synthetic (user|assistant) turn (\d+)", text) if int(index) != 0}
 
-        self.runtime_wait(conversation, "multiple distinct user and assistant rows")
+            before = visible_turns(self.screenshot(f"{label}-before.png"))
+            assert all(sum(role == expected for role, _ in before) >= 2 for expected in ("user", "assistant")), \
+                "fewer than two distinct painted user or assistant turns"
+            for attempt in range(8):
+                self.drive("click", {"selector": "history:scroll-up"})
+                after = visible_turns(self.screenshot(f"{label}-after-{attempt}.png"))
+                if all(sum(role == expected for role, _ in after) >= 2 for expected in ("user", "assistant")) and before != after:
+                    return {"before": sorted(before), "after": sorted(after)}
+            raise AssertionError("wheel did not change the painted viewport")
+
+        initial = self.runtime_wait(conversation, "multiple distinct user and assistant rows")
+        initial_count = len(initial["loaded_transcript_items"])
         original_scroll = verify_scroll("original")
+        for attempt in range(40):
+            if len(panel()["loaded_transcript_items"]) > initial_count:
+                break
+            self.drive("click", {"selector": "history:scroll-up"})
+            self.screenshot(f"page-progress-{attempt}.png")
+        self.runtime_wait(lambda: len(panel()["loaded_transcript_items"]) > initial_count,
+                          "older page loaded through the history bridge")
         self.runtime_stop(self.process)
         self.start_desktop(self.desktop_env, self.desktop_modes, suffix="-reopened")
         self.runtime_wait(conversation, "conversation after reopening Desktop")

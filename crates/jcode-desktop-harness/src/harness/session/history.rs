@@ -25,7 +25,7 @@ impl HistoryRecovery {
         updates: &UpdateSender,
     ) {
         if client.supports("bounded_history_v1") {
-            match client.get_history_page(real_id, None) {
+            match client.get_history_page_compact_errors(real_id, None) {
                 Ok(page) => {
                     self.loaded();
                     let _ = updates.send(Update::BoundedHistory {

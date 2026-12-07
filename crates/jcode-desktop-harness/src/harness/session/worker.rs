@@ -668,7 +668,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                     }
                     SessionCommand::GetHistoryPage(before) => {
                         let result = client
-                            .get_history_page(real_id, before)
+                            .get_history_page_compact_errors(real_id, before)
                             .map_err(|error| error.to_string());
                         let _ = updates.send(Update::BoundedHistoryPage {
                             session_id: session_id.clone(),
@@ -1640,7 +1640,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                         if rewinds && result.is_ok() {
                             let bounded = client.supports("bounded_history_v1");
                             let page = if bounded {
-                                client.get_history_page(real_id, None)
+                                client.get_history_page_compact_errors(real_id, None)
                             } else {
                                 client
                                     .get_history_with_images(real_id)
