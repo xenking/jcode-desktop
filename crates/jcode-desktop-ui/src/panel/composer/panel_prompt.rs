@@ -44,6 +44,39 @@ pub(super) fn prompt_number(items: &[Item], index: usize) -> Option<usize> {
     )
 }
 
+/// The absolute prompt number. It lives inside the prompt block so the block
+/// names its speaker without a separate labelled line; the pinned copy keeps
+/// it in the gutter, clear of the overlay preview.
+fn prompt_number_badge(
+    index: usize,
+    number: usize,
+    width: f32,
+    pinned: bool,
+    background: gpui::Rgba,
+) -> gpui::AnyElement {
+    div()
+        .debug_selector(move || {
+            if pinned {
+                format!("pinned-prompt-number-{index}-{number}")
+            } else {
+                format!("prompt-number-{index}-{number}")
+            }
+        })
+        .flex_none()
+        .mt(px(0.))
+        .w(px(width))
+        .h(px(20.))
+        .rounded_full()
+        .bg(background)
+        .font_family(Theme::global().FONT_MONO)
+        .text_center()
+        .text_size(px(10.))
+        .line_height(px(20.))
+        .text_color(Theme::global().TEXT_DIM)
+        .child(number.to_string())
+        .into_any_element()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum PromptPosition {
     /// Completely above the viewport, or its card top has reached/crossed y = 0.
@@ -350,6 +383,23 @@ impl Panel {
                 }
             })
             .child(body);
+        // The number belongs to the block it numbers, pinned copy included.
+        let body = match number {
+            Some(number) => div()
+                .flex()
+                .items_start()
+                .gap(px(6.))
+                .child(prompt_number_badge(
+                    index,
+                    number,
+                    number_width,
+                    pinned,
+                    background,
+                ))
+                .child(div().min_w_0().flex_shrink_1().child(body))
+                .into_any_element(),
+            None => body.into_any_element(),
+        };
         let body = if toggle == Some(true) {
             let height = self.transcript_list.viewport_bounds().size.height;
             crate::transcript_scroll::vertical(
@@ -428,30 +478,6 @@ impl Panel {
             .items_start()
             .relative()
             .left(px(offset))
-            .when_some(number, |row, number| {
-                row.gap(px(6.)).child(
-                    div()
-                        .debug_selector(move || {
-                            if pinned {
-                                format!("pinned-prompt-number-{index}-{number}")
-                            } else {
-                                format!("prompt-number-{index}-{number}")
-                            }
-                        })
-                        .flex_none()
-                        .mt(px(4.))
-                        .w(px(number_width))
-                        .h(px(20.))
-                        .rounded_full()
-                        .bg(background)
-                        .font_family(Theme::global().FONT_MONO)
-                        .text_center()
-                        .text_size(px(10.))
-                        .line_height(px(20.))
-                        .text_color(Theme::global().TEXT_DIM)
-                        .child(number.to_string()),
-                )
-            })
             .child(card)
             .when_some(clock, |row, clock| {
                 // A quiet arrival time beside the card, from the message record.
@@ -1035,12 +1061,6 @@ mod tests {
                 "prompt-number-0-1"
             })
             .expect("genuine prompt is numbered");
-        assert_eq!(
-            card.left() - number.right(),
-            px(6.),
-            "badge sits left of card"
-        );
-        assert_eq!(number.top(), card.top() + px(4.));
         assert_eq!(number.size, gpui::size(px(20.), px(20.)));
         assert!(number.left() >= vcx.debug_bounds("transcript").unwrap().left());
         let content = vcx
@@ -1054,15 +1074,22 @@ mod tests {
             number.right() < content.left(),
             "number never overlaps prompt content"
         );
+        assert!(
+            number.left() >= card.left() && number.right() <= card.right(),
+            "the number is part of the block: {number:?} inside {card:?}"
+        );
+        assert_eq!(number.top(), card.top() + px(4.));
         assert_eq!(
             card.size.height,
-            content.size.height + px(8.),
-            "number adds no footer height"
+            content.size.height.max(px(20.)) + px(8.),
+            "the block holds the number without extra footer height"
         );
+        let badge_width = number.size.width + px(6.);
         assert_eq!(
             card.size.width,
             content.size.width
                 + px(16.)
+                + badge_width
                 + vcx
                     .debug_bounds("prompt-expand-0")
                     .map_or(px(0.), |toggle| {
@@ -1370,7 +1397,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn multi_digit_prompt_numbers_stay_in_left_badges(cx: &mut gpui::TestAppContext) {
+    fn multi_digit_prompt_numbers_stay_inside_the_block(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| {
             Panel::new(
                 "pinned-prompt-number-gutter".into(),
@@ -1419,7 +1446,10 @@ mod tests {
                         number.right() < content.left(),
                         "multi-digit number never overlaps markdown"
                     );
-                    assert_eq!(number.right() + px(6.), card.left());
+                    assert!(
+                        number.left() >= card.left() && number.right() <= card.right(),
+                        "multi-digit number stays inside the block"
+                    );
                     assert_eq!(number.top(), card.top() + px(4.));
                     assert_eq!(number.size.width, px(if count == 99 { 22. } else { 29. }));
                     assert!(number.left() >= vcx.debug_bounds("transcript").unwrap().left());
@@ -1433,10 +1463,13 @@ mod tests {
                     } else {
                         0.
                     };
-                    assert_eq!(card.size.width, content.size.width + px(16. + disclosure));
+                    assert_eq!(
+                        card.size.width,
+                        content.size.width + px(16. + disclosure) + number.size.width + px(6.)
+                    );
                     assert_eq!(
                         card.size.height,
-                        content.size.height + px(8.),
+                        content.size.height.max(px(20.)) + px(8.),
                         "no numbered footer"
                     );
                     assert!(card.right() <= vcx.debug_bounds("transcript").unwrap().right());

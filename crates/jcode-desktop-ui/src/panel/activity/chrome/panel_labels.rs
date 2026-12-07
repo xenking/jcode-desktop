@@ -31,6 +31,7 @@ pub(super) fn role_of(item: &Item) -> Option<&'static str> {
         | Item::Todos(_)
         | Item::Stopped(_)
         | Item::SwarmWorkerNotice(_)
+        | Item::InterruptionNotice { .. }
         | Item::ProviderGuardrailRetry { .. }
         | Item::Compaction(_)
         | Item::Memory(_)

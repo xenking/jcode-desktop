@@ -274,6 +274,10 @@ fn fingerprint(
         }
         Item::ProviderGuardrailRetry { text, .. } => text.hash(&mut state),
         Item::SwarmWorkerNotice(text) => text.hash(&mut state),
+        Item::InterruptionNotice {
+            notices,
+            skipped_tools,
+        } => (notices, skipped_tools).hash(&mut state),
         // A divider's text is selectable, so its state participates in the
         // document hash: expanding it must invalidate the cached document.
         Item::Compaction(row) | Item::Memory(compaction::MemoryRow { row, .. }) => {
@@ -633,6 +637,8 @@ fn segments_with_regions(
         }
         // Pinned todos and non-text chrome are outside the transcript document.
         Item::Todos(_) | Item::Image(_) | Item::ResponseStats(_) | Item::Applet(_) => {}
+        // The notice row registers its own plain-text selection.
+        Item::InterruptionNotice { .. } => {}
     }
     result
 }

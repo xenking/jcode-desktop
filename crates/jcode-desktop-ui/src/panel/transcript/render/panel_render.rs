@@ -580,10 +580,10 @@ impl Render for Panel {
                                     }
                                     _ => render_item(),
                                 };
-                                let heading = clean_chat.then(|| {
-                                    let previous = row_index.checked_sub(1).map(|index| list_rows[index].source.item(&panel.items));
-                                    clean_chat::message_heading(item, previous)
-                                }).flatten();
+                                let heading = {
+                                    let owned = (row.index >= panel.items.len()).then_some(item);
+                                    panel.turn_header(&panel.items, row.index, owned)
+                                };
                                 let padded = div()
                                     .debug_selector(move || format!("transcript-row-{row_index}"))
                                     .relative()
