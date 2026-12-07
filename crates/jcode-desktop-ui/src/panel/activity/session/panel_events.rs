@@ -944,17 +944,11 @@ impl Panel {
                 ..
             } => {
                 self.settle_assistant_output(AssistantOutputPhase::Update);
-                if let Some(label) = author.as_ref().and_then(|author| author.label()) {
-                    self.items.push(Item::AgentMessage {
-                        from_session: String::new(),
-                        from_name: Some(label),
-                        is_prompt: true,
-                        message: content.clone().unwrap_or_default().into(),
-                        timestamp_ms: *timestamp_ms,
-                    });
-                } else if let Some(row) = display_role.as_deref().and_then(|role| {
-                    compaction::WakeRow::new(role, content.as_deref()?, *timestamp_ms)
-                }) && Item::wake_position(&self.items, &row).is_none()
+                if matches!(author, None | Some(jcode_session_types::MessageAuthor::Human))
+                    && let Some(row) = display_role.as_deref().and_then(|role| {
+                        compaction::WakeRow::new(role, content.as_deref()?, *timestamp_ms)
+                    })
+                    && Item::wake_position(&self.items, &row).is_none()
                 {
                     self.items.push(Item::Wake(row));
                 }

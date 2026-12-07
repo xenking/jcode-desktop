@@ -893,6 +893,13 @@ fn already_delivered_automation_receipt_does_not_duplicate_restored_history(
         assert_automation_rows(panel, 1);
         panel.apply(&automation_receipt("review-1", "already_delivered"), cx);
         assert_automation_rows(panel, 1);
+
+        let mut later = automation_receipt("review-2", "already_delivered");
+        if let ApiEvent::SoftInterruptInjected { timestamp_ms, .. } = &mut later {
+            *timestamp_ms = Some(1_800_000_001_000);
+        }
+        panel.apply(&later, cx);
+        assert_automation_rows(panel, 2);
     });
 }
 

@@ -1661,14 +1661,15 @@ impl Panel {
     }
 
     pub(super) fn observe_prompt_queue(&mut self, event: &ApiEvent, cx: &mut Context<Self>) {
-        let human_injection = matches!(
-            event,
-            ApiEvent::SoftInterruptInjected {
-                author: None | Some(jcode_session_types::MessageAuthor::Human),
-                display_role: None,
-                ..
-            }
-        );
+        let sender = match event {
+            ApiEvent::SoftInterruptInjected { author, .. } => author
+                .as_ref()
+                .and_then(jcode_session_types::MessageAuthor::label),
+            _ => None,
+        };
+        let prompt_delivery = matches!(event, ApiEvent::SoftInterruptInjected { display_role, .. }
+            if display_role.is_none() || sender.is_some());
+        let human_injection = prompt_delivery && sender.is_none();
         let users_before = human_injection.then(|| {
             self.items
                 .iter()
@@ -1681,7 +1682,6 @@ impl Panel {
             ApiEvent::SoftInterruptInjected {
                 client_ids,
                 content: Some(_),
-                display_role: None,
                 ..
             } if human_injection => client_ids.iter().any(|id| {
                 !self.prompt_queue.delivered_ids.contains(id)
@@ -1758,11 +1758,8 @@ impl Panel {
                 self.queue_reconnected(cx);
             }
             ApiEvent::SoftInterruptInjected {
-                client_ids,
-                display_role: None,
-                point,
-                ..
-            } if !client_ids.is_empty() => {
+                client_ids, point, ..
+            } if prompt_delivery && !client_ids.is_empty() => {
                 let queue = &mut self.prompt_queue;
                 let delivered: Vec<_> = queue
                     .remote
@@ -1817,11 +1814,12 @@ impl Panel {
             self.flush_streaming();
             self.deliver_steered_prompts();
         }
-        if human_injection
+        if prompt_delivery
             && let ApiEvent::SoftInterruptInjected {
                 client_ids,
-                content: Some(content),
+                content,
                 point,
+                timestamp_ms,
                 ..
             } = event
         {
@@ -1829,32 +1827,49 @@ impl Panel {
                 && client_ids
                     .iter()
                     .all(|id| self.prompt_queue.delivered_ids.contains(id));
-            let users_after = self
-                .items
-                .iter()
-                .filter(|item| matches!(item, Item::User(_)))
-                .count();
+            let no_local_echo = users_before.is_none_or(|before| {
+                before
+                    == self
+                        .items
+                        .iter()
+                        .filter(|item| matches!(item, Item::User(_)))
+                        .count()
+            });
+            let text = content.as_deref().unwrap_or_default();
             let history_contains_retry = point == "already_delivered"
-                && self
-                    .items
-                    .iter()
-                    .any(|item| matches!(item, Item::User(text) if text == content));
-            if !already_seen
-                && users_before == Some(users_after)
-                && !history_contains_retry
-                && !content.trim().is_empty()
-            {
-                self.flush_reasoning();
-                self.flush_streaming();
-                self.push_user_prompt(content.clone(), mixed_images, Vec::new());
+                && self.items.iter().any(|item| match (&sender, item) {
+                    (None, Item::User(prompt)) => prompt == text,
+                    (
+                        Some(sender),
+                        Item::AgentMessage {
+                            from_name: Some(name),
+                            is_prompt: true,
+                            message,
+                            timestamp_ms: stored_at,
+                            ..
+                        },
+                    ) => {
+                        name == sender
+                            && message == text
+                            && stored_at.zip(*timestamp_ms).is_none_or(|(a, b)| a == b)
+                    }
+                    _ => false,
+                });
+            if !already_seen && no_local_echo && !history_contains_retry {
+                if let Some(sender) = sender {
+                    self.items.push(Item::AgentMessage {
+                        from_session: String::new(),
+                        from_name: Some(sender),
+                        is_prompt: true,
+                        message: text.into(),
+                        timestamp_ms: *timestamp_ms,
+                    });
+                } else if !text.trim().is_empty() {
+                    self.flush_reasoning();
+                    self.flush_streaming();
+                    self.push_user_prompt(text.to_owned(), mixed_images, Vec::new());
+                }
             }
-        }
-        if let ApiEvent::SoftInterruptInjected {
-            client_ids,
-            display_role: None,
-            ..
-        } = event
-        {
             if self.prompt_queue.delivered_ids.len() > 4096 {
                 self.prompt_queue.delivered_ids.clear();
             }
