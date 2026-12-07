@@ -120,6 +120,8 @@ impl Tokens {
 #[derive(Clone, Default)]
 pub struct Usage {
     requests: HashSet<String>,
+    /// Attempts that reported a cache reading and can end first-write warming.
+    reported: usize,
     pub session: Option<Tokens>,
     pub last: Option<Tokens>,
     /// The newest recorded request settled without provider usage (for example
@@ -135,6 +137,9 @@ impl Usage {
             return false;
         }
         self.last_unreported = false;
+        if tokens.percent().is_some() {
+            self.reported = self.reported.saturating_add(1);
+        }
         self.session = Some(self.session.map_or(tokens, |sum| sum.add(tokens)));
         self.last = Some(tokens);
         true
@@ -155,6 +160,13 @@ impl Usage {
 
     pub fn count(&self) -> usize {
         self.requests.len()
+    }
+
+    /// Requests that reported a cache reading, not attempts. The first-write
+    /// warming reading must not end because an interrupted attempt or one with
+    /// unknown counters was recorded.
+    pub fn reported_count(&self) -> usize {
+        self.reported
     }
 
     /// The newest recorded request settled without reporting usage.
@@ -189,7 +201,8 @@ pub struct CacheStatus {
     pub hit_rate: Option<f32>,
     /// The rate is carried over: the latest request was an expected rewrite.
     pub rewritten: bool,
-    /// At most one request seen: its rate is the first write, not a miss.
+    /// At most one reported request seen: its rate is the first write, not a
+    /// miss. An attempt with no usage does not count.
     pub warming: bool,
 }
 
@@ -357,12 +370,14 @@ mod tests {
         // A cancelled attempt settles with no provider usage at all.
         assert!(usage.record_unreported("cancelled"));
         assert_eq!(usage.count(), 2);
+        assert_eq!(usage.reported_count(), 1);
         assert!(usage.last_unreported());
         assert_eq!(usage.session.unwrap().percent(), Some(90.0));
         assert_eq!(usage.last.unwrap().percent(), Some(90.0));
         // A later reported request clears the interrupted reading.
         assert!(usage.record("next", Tokens::new(Some(1_000), Some(500), Some(0))));
         assert!(!usage.last_unreported());
+        assert_eq!(usage.reported_count(), 2);
         assert_eq!(usage.session.unwrap().read, Some(90_500));
     }
 

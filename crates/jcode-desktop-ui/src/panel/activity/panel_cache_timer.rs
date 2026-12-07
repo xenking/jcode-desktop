@@ -118,7 +118,7 @@ impl Panel {
             retention,
             hit_rate: self.cache_telemetry.last_hit_rate(),
             rewritten: self.cache_telemetry.last_was_rewrite(),
-            warming: self.cache_telemetry.request_count() <= 1,
+            warming: self.cache_telemetry.reported_count() <= 1,
         })
     }
 

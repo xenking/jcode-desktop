@@ -107,6 +107,12 @@ impl CacheTelemetry {
         self.usage.count()
     }
 
+    /// Requests that carried a cache reading; an attempt with no usage or no
+    /// cache counters does not end first-write warming.
+    pub(in crate::panel) fn reported_count(&self) -> usize {
+        self.usage.reported_count()
+    }
+
     fn keepalive_text(&self) -> Option<String> {
         keepalive_label(&self.keepalive)
     }
@@ -938,6 +944,40 @@ mod tests {
         ] {
             assert!(vcx.debug_bounds(selector).is_some(), "missing {selector}");
         }
+    }
+
+    /// The first cold write is the warming reading, not a miss. An interrupted
+    /// attempt adds an attempt but no cache reading, so warming must survive it.
+    #[gpui::test]
+    fn an_unreported_attempt_does_not_end_first_write_warming(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut workspace =
+                crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+            workspace.push_test_panel("cache-warming", cx);
+            workspace
+        });
+        let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0).unwrap());
+        panel.update(vcx, |panel, cx| {
+            panel.apply(&usage("first-write", 0, 0, 5_000), cx);
+            assert!(panel.cache_pill_value().expect("cache status").warming);
+            panel.apply(
+                &ApiEvent::RequestUsage {
+                    session_id: panel.session_id.clone(),
+                    request_id: "interrupted".into(),
+                    provider: "anthropic".into(),
+                    model: "claude-fable-5-2".into(),
+                    input: None,
+                    output: None,
+                    cache_read_input: None,
+                    cache_creation_input: None,
+                },
+                cx,
+            );
+            assert!(
+                panel.cache_pill_value().expect("cache status").warming,
+                "an interrupted attempt must not end first-write warming"
+            );
+        });
     }
 
     fn compaction_notice(missed_tokens: u64) -> CacheMissNotice {
