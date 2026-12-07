@@ -614,6 +614,16 @@ impl PromptInput {
         self.content.is_empty()
     }
 
+    /// Submit the current draft as an immediate (non-queued) prompt.
+    pub(crate) fn submit_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit_prompt(false, window, cx);
+    }
+
+    /// Queue the current draft behind the running turn, as Ctrl+Enter does.
+    pub(crate) fn submit_queued(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit_prompt(true, window, cx);
+    }
+
     pub(super) fn submit_prompt(
         &mut self,
         queued: bool,
@@ -897,6 +907,7 @@ impl PromptInput {
         self.picker_prefix = Some(prefix);
         self.command_scroll = model_picker::picker_list();
         self.model_stage = Default::default();
+        self.model_sources = Default::default();
         self.picker_effort = None;
         self.suggestions_revision += 1;
         self.set_content(String::new(), cx);

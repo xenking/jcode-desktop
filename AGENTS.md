@@ -26,12 +26,14 @@
 
 ## Visual Design
 
-- Do not add decorative status dots beside text labels or inside status pills. Labels such as Connected, Untested, or Needs attention already convey the state. Use text and subtle color instead of redundant dots.
-- Never use decorative left-hand vertical lines, accent bars, or tree rails to mark or group content, including sidebar swarm agents. Use indentation, spacing, typography, or subtle background fills instead.
-- This rule does not prohibit functional scrollbars, pane dividers, or complete control outlines.
-- Prefer pills over boxy cards. Buttons, chips, toggles, list rows, and small grouped items use fully rounded (`rounded_full`) shapes. Do not default to square or lightly rounded (`rounded_sm`/`rounded_md`) boxes.
-- Buttons are always pills: primary actions get a filled accent pill, secondary actions a subtle filled or outlined pill. Small inline actions (Skip, Copy link) are compact pills, not bare text.
-- Lists of simple items (logins, choices, settings rows) render as pill rows on a subtle fill, not as stacked rectangular cards. Reserve larger rounded containers (`rounded_xl` or more) for genuinely multi-line content such as dialogs, panels, and previews, and avoid nesting boxes inside boxes.
+- Do not add decorative status dots beside text labels or inside status badges. Labels such as Connected, Untested, or Needs attention already convey the state. Use text and subtle color instead of redundant dots.
+- Avoid decorative left-hand vertical accent bars or rails to mark or group content cards or sidebar swarm agents; use indentation, spacing, typography, or subtle background fills instead.
+- This rule does not prohibit functional scrollbars, pane dividers, complete control outlines, subtle `indent_guides` in file trees, or vertical category indicators in the Context Window breakdown.
+- Follow Delta/Zed compact geometry from `jcode-desktop-ui-core::components` rather than mandatory `rounded_full` pills everywhere:
+  - `Radius::SM` (4px) for inline badges, keycaps, list rows, and tight toolbar chips.
+  - `Radius::MD` (6px) for `Button`, compact square `IconButton`, inputs, and segmented controls.
+  - `Radius::LG` (8px) for `Popover`, `ContextMenu`, and floating cards.
+- Reserve `Pill` for cases where a pill shape is explicitly desired, keep small inline actions as compact `Button` or `IconButton` controls rather than bare text, and avoid nesting boxes inside boxes.
 
 ## Testing
 

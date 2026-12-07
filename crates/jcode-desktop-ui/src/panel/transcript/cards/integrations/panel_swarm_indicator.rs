@@ -1,6 +1,10 @@
 //! The composer bar's worker and background-job picker.
 
 use super::*;
+use crate::components::styles::{
+    Elevation, Radius, TextSize, accent_tint_bg, hover_bg, selected_bg,
+};
+use crate::components::{Divider, ListHeader};
 use crate::input::popup::{self, Popup};
 use crate::swarm_glyph::{Icon, Mark, Motion};
 use crate::swarm_view::Worker;
@@ -237,15 +241,26 @@ impl Panel {
         let panel = cx.weak_entity();
         let open = self.swarm_list_open;
         let workers = tally.running + tally.waiting;
+        // Quiet ink unless something needs a look: a failed worker or a
+        // stalled job reads ERROR or WARN.
+        let failed = self
+            .swarm_workers
+            .iter()
+            .any(|worker| worker.state == crate::swarm_view::WorkerState::Failed);
+        let worker_ink = if failed {
+            theme.ERROR
+        } else if tally.waiting > 0 {
+            theme.WARN
+        } else {
+            theme.composer_secondary()
+        };
         let worker_chip = (workers > 0 || jobs == 0).then(|| {
-            let (color, motion) = if tally.running > 0 {
-                (theme.ACCENT, Motion::Pulse(Duration::from_millis(1600)))
-            } else if workers > 0 {
-                (theme.WARN, Motion::Still)
+            let motion = if tally.running > 0 {
+                Motion::Pulse(Duration::from_millis(1600))
             } else {
-                (theme.composer_secondary(), Motion::Still)
+                Motion::Still
             };
-            work_count_chip(open)
+            work_count_button("composer-workers-chip", open, worker_ink)
                 .child(
                     div()
                         .debug_selector(|| "composer-workers-icon".into())
@@ -254,8 +269,8 @@ impl Panel {
                             "workers-cluster",
                             Mark {
                                 icon: Icon::Workers,
-                                color,
-                                size: super::chrome::BAR_ICON,
+                                color: worker_ink,
+                                size: WORK_ICON,
                                 motion,
                             },
                             cx,
@@ -270,11 +285,20 @@ impl Panel {
                 })
         });
         let job_chip = (jobs > 0).then(|| {
-            work_count_chip(open)
+            let stalled = self.background_jobs.tasks[..jobs]
+                .iter()
+                .any(|job| job.stalled);
+            let ink = if stalled {
+                theme.WARN
+            } else {
+                theme.composer_secondary()
+            };
+            work_count_button("composer-background-chip", open, ink)
                 .child(
                     div()
                         .debug_selector(|| "composer-background-icon".into())
-                        .child(crate::tool_icon::render_colored("bg", theme.ACCENT)),
+                        .flex_none()
+                        .child(crate::tool_icon::render_colored("bg", ink)),
                 )
                 .child(
                     div()
@@ -284,13 +308,18 @@ impl Panel {
         });
         Some(
             crate::keyboard::popover_trigger(
-                super::chrome::composer_button("composer-workers", true),
+                div()
+                    .id("composer-workers")
+                    .debug_selector(|| "composer-workers".into())
+                    .flex_none()
+                    .h(px(super::chrome::TAB_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .gap(px(2.0))
+                    .rounded(Radius::MD)
+                    .cursor_pointer(),
                 &self.swarm_trigger_focus,
             )
-            .flex_none()
-            .px_0()
-            .gap(px(2.0))
-            .when(open, |el| el.text_color(theme.TEXT))
             .tooltip(move |_, cx| {
                 cx.new(|cx| {
                     active_work_tooltip::WorkTooltip::new(
@@ -414,21 +443,21 @@ impl Panel {
                 )
                 .debug_selector(move || format!("swarm-list-worker-{index}"))
                 .flex_none()
-                .min_h(px(22.0))
+                .min_h(px(24.0))
                 .w_full()
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
-                .px_2()
+                .px(px(8.0))
                 .when(worker.depth() > 1, |el| el.pl(px(8.0 + indent)))
                 .flex()
                 .items_center()
-                .gap(px(5.0))
-                .rounded_full()
+                .gap(px(6.0))
+                .rounded(Radius::SM)
                 .cursor_pointer()
-                .hover(|el| el.bg(theme.USER_BG))
-                .text_size(px(11.0))
-                .text_color(theme.composer_secondary())
+                .hover(|el| el.bg(hover_bg()))
+                .text_size(TextSize::XSmall.px())
+                .text_color(theme.TEXT_DIM)
                 .tooltip(move |_, cx| {
                     cx.new(|_| {
                         super::meter::RowsTooltip::separated(
@@ -523,7 +552,7 @@ impl Panel {
                                 .min_w_0()
                                 .truncate()
                                 .text_size(px(10.0))
-                                .text_color(theme.composer_secondary())
+                                .text_color(theme.TEXT_DIM)
                                 .child(grant),
                         )
                         .into_any_element()
@@ -535,36 +564,26 @@ impl Panel {
         let mut rows = Vec::new();
         let mut row_focus = Vec::new();
         let mut scroll_indices = Vec::new();
-        if active_count + finished_count > 0 {
-            rows.push(
-                work_section("Workers", format!("Workers · {active_count}"), false)
-                    .into_any_element(),
-            );
+        let has_workers = active_count + finished_count > 0;
+        let has_jobs = !running_jobs.is_empty() || finished_count_jobs > 0;
+        if has_workers {
+            rows.push(work_section_header("Workers", "Workers", active_count).into_any_element());
             scroll_indices.extend(rows.len()..rows.len() + primary_count);
             row_focus.extend_from_slice(&self.swarm_picker_rows[..primary_count]);
             rows.extend(worker_rows.drain(..primary_count));
         }
         if finished_count > 0 {
-            let arrow = if self.swarm_finished_open {
-                '▾'
-            } else {
-                '▸'
-            };
             scroll_indices.push(rows.len());
             row_focus.push(self.swarm_finished_focus.clone());
             rows.push(
-                crate::keyboard::tracked_button(
-                    work_section(
-                        "Finished workers",
-                        format!("{arrow} Finished workers · {finished_count}"),
-                        active_count > 0,
-                    )
-                    .id("swarm-finished-toggle"),
+                work_section_toggle(
+                    "swarm-finished-toggle",
+                    "Finished workers",
+                    self.swarm_finished_open,
+                    finished_count,
                     &self.swarm_finished_focus,
                 )
-                .cursor_pointer()
-                .rounded_full()
-                .hover(|el| el.bg(theme.USER_BG))
+                .when(active_count > 0, |el| el.mt(px(2.0)))
                 .on_click(cx.listener(|this, _, _, cx| {
                     cx.stop_propagation();
                     this.swarm_finished_open = !this.swarm_finished_open;
@@ -580,14 +599,19 @@ impl Panel {
             row_focus.extend_from_slice(&self.swarm_picker_rows[primary_count..]);
             rows.extend(worker_rows);
         }
+        if has_workers && has_jobs {
+            rows.push(
+                div()
+                    .flex_none()
+                    .py(px(3.0))
+                    .child(Divider::horizontal())
+                    .into_any_element(),
+            );
+        }
         if !running_jobs.is_empty() {
             rows.push(
-                work_section(
-                    "Background tasks",
-                    format!("Background tasks · {}", running_jobs.len()),
-                    !rows.is_empty(),
-                )
-                .into_any_element(),
+                work_section_header("Background tasks", "Background tasks", running_jobs.len())
+                    .into_any_element(),
             );
         }
         for (index, job) in running_jobs.iter().enumerate() {
@@ -597,11 +621,6 @@ impl Panel {
             row_focus.push(focus);
         }
         if finished_count_jobs > 0 {
-            let arrow = if self.background_jobs.finished_open {
-                '▾'
-            } else {
-                '▸'
-            };
             let focus = self
                 .background_jobs
                 .finished_focus
@@ -610,18 +629,14 @@ impl Panel {
             scroll_indices.push(rows.len());
             row_focus.push(focus.clone());
             rows.push(
-                crate::keyboard::tracked_button(
-                    work_section(
-                        "Finished tasks",
-                        format!("{arrow} Finished tasks · {finished_count_jobs}"),
-                        !rows.is_empty(),
-                    )
-                    .id("finished-tasks-toggle"),
+                work_section_toggle(
+                    "finished-tasks-toggle",
+                    "Finished tasks",
+                    self.background_jobs.finished_open,
+                    finished_count_jobs,
                     &focus,
                 )
-                .cursor_pointer()
-                .rounded_full()
-                .hover(|el| el.bg(theme.USER_BG))
+                .when(!running_jobs.is_empty(), |el| el.mt(px(2.0)))
                 .on_click(cx.listener(|this, _, _, cx| {
                     cx.stop_propagation();
                     this.toggle_finished_background_jobs(cx);
@@ -733,14 +748,15 @@ impl Panel {
                         .w_full()
                         .min_w_0()
                         .max_h_full()
-                        .p_1()
+                        .p(px(4.0))
                         .flex()
                         .flex_col()
-                        .rounded_xl()
-                        .bg(theme.HEADER_BG)
+                        .rounded(Radius::LG)
+                        .bg(Elevation::Elevated.bg(theme))
                         .border_1()
-                        .border_color(theme.PANEL_BORDER_FOCUS)
-                        .shadow_lg()
+                        .border_color(Elevation::Elevated.border(theme))
+                        .shadow(Elevation::Elevated.shadow())
+                        .text_color(theme.TEXT)
                         .occlude()
                         .child(self.swarm_list_resize.handle(
                             "active-work-resize",
@@ -776,42 +792,82 @@ impl Panel {
     }
 }
 
-fn work_count_chip(open: bool) -> gpui::Div {
-    let theme = Theme::global();
+/// Icon size inside the workers and background-task buttons.
+const WORK_ICON: f32 = 14.;
+/// Tabular figures, so a ticking count never shifts the icon beside it.
+/// Built once: the bar re-renders on every streamed token.
+static TABULAR_NUMBERS: std::sync::LazyLock<gpui::FontFeatures> =
+    std::sync::LazyLock::new(|| gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])));
+
+/// One kind of live work in the bar, Delta's Background Terminals button: a
+/// small icon and its count on a subtle fill, accent-tinted while the list is
+/// open. Both kinds open the same list, so the click lives on their row.
+fn work_count_button(selector: &'static str, open: bool, ink: gpui::Rgba) -> gpui::Div {
     div()
+        .debug_selector(move || selector.into())
         .h_full()
-        .px(px(5.0))
         .flex_none()
         .flex()
         .items_center()
         .gap(px(2.0))
-        .rounded_full()
-        .bg(if open {
-            theme.chip_active_background()
-        } else {
-            theme.chip_background()
-        })
-        .group_hover("composer-workers", |chip| {
-            chip.bg(theme.chip_active_background())
-        })
+        .px(px(4.0))
+        .rounded(Radius::MD)
+        .text_size(px(11.0))
+        .font_features(TABULAR_NUMBERS.clone())
+        .text_color(if open { Theme::global().ACCENT } else { ink })
+        .bg(if open { accent_tint_bg() } else { hover_bg() })
+        .when(!open, |el| el.hover(|el| el.bg(selected_bg())))
 }
 
-fn work_section(label: &'static str, title: String, separated: bool) -> gpui::Div {
+fn work_section_header(label: &'static str, title: &'static str, count: usize) -> gpui::Div {
     let theme = Theme::global();
     div()
         .debug_selector(move || format!("work-section-{label}"))
         .flex_none()
         .min_w_0()
-        .px_2()
-        .py(px(3.0))
-        .when(separated, |header| {
-            header.mt_1().border_t_1().border_color(theme.PANEL_BORDER)
-        })
-        .text_size(px(11.0))
+        .child(
+            ListHeader::new(title).end_slot(
+                div()
+                    .text_size(TextSize::XSmall.px())
+                    .text_color(theme.TEXT_FAINT)
+                    .child(count.to_string()),
+            ),
+        )
+}
+
+fn work_section_toggle(
+    id: &'static str,
+    label: &'static str,
+    open: bool,
+    count: usize,
+    focus: &FocusHandle,
+) -> gpui::Stateful<gpui::Div> {
+    let theme = Theme::global();
+    let arrow = if open { '▾' } else { '▸' };
+    crate::keyboard::tracked_button(div().id(id), focus)
+        .debug_selector(move || format!("work-section-{label}"))
+        .flex_none()
+        .w_full()
+        .min_w_0()
+        .px(px(8.0))
+        .py(px(4.0))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(6.0))
+        .rounded(Radius::SM)
+        .cursor_pointer()
+        .text_size(TextSize::XSmall.px())
         .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(theme.composer_secondary())
-        .truncate()
-        .child(title)
+        .text_color(theme.TEXT_DIM)
+        .hover(|el| el.bg(hover_bg()).text_color(theme.TEXT))
+        .child(div().min_w_0().truncate().child(format!("{arrow} {label}")))
+        .child(
+            div()
+                .flex_none()
+                .text_color(theme.TEXT_FAINT)
+                .child(count.to_string()),
+        )
 }
 
 #[cfg(test)]
@@ -860,7 +916,7 @@ mod tests {
         let (panel, vcx) = setup(cx);
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("session-status-idle").is_some());
-        let slot_size = gpui::size(px(18.), px(super::super::chrome::TAB_HEIGHT));
+        let bar = px(super::super::chrome::TAB_HEIGHT);
         for (frame, expected) in [
             (
                 serde_json::json!({"ev":"reasoning_delta","text":"hm"}),
@@ -901,11 +957,11 @@ mod tests {
             vcx.run_until_parked();
             assert!(vcx.debug_bounds(expected).is_some(), "{frame}");
             let after = vcx.debug_bounds("session-status").unwrap();
-            assert_eq!(
-                after.size, slot_size,
-                "{expected} must fit the icon-only slot"
-            );
+            assert_eq!(after.size.height, bar, "{expected} keeps the bar height");
             assert_eq!(after.top(), before.top());
+            // Every state is a square mark; the words live in the tooltip.
+            assert!(vcx.debug_bounds("session-status-label").is_none());
+            assert_eq!(after.size.width, bar, "{expected} is a square mark");
         }
     }
 
@@ -1180,11 +1236,16 @@ mod tests {
             ("panel-model-effort", PickerKind::Effort),
             ("panel-mode", PickerKind::Context),
         ] {
+            // Effort opens its Thinking Effort menu; mode opens a search.
             let is_open = |panel: &Panel, _app: &App| {
-                panel
-                    .picker_search
-                    .as_ref()
-                    .is_some_and(|(open, _)| *open == kind)
+                if kind == PickerKind::Effort {
+                    panel.effort_menu.is_some()
+                } else {
+                    panel
+                        .picker_search
+                        .as_ref()
+                        .is_some_and(|(open, _)| *open == kind)
+                }
             };
             let pill = vcx.debug_bounds(selector).unwrap();
             vcx.simulate_click(pill.center(), Default::default());

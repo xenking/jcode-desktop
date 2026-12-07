@@ -149,10 +149,8 @@ impl Panel {
         let theme = Theme::global();
         let selector = format!("panel-openrig:{}", self.session_id);
         Some(
-            chrome::composer_pill("panel-openrig")
+            super::chrome::bar_icon_button("panel-openrig", false)
                 .relative()
-                .flex_none()
-                .px_2()
                 .debug_selector(|| "panel-openrig".into())
                 .children(crate::fixture_control_targets::marker(
                     || "hover:panel-openrig".into(),

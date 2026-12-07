@@ -615,6 +615,13 @@ pub enum Command {
         action: jcode_sdk::api::ShakeToolsAction,
         reply: async_channel::Sender<Result<jcode_sdk::api::ShakeToolsResult, String>>,
     },
+    /// Set this session's auto-compaction limit. `None` restores the
+    /// configured limit. The reply carries the limit now in effect.
+    SetCompactionThreshold {
+        session_id: String,
+        threshold_tokens: Option<u64>,
+        reply: async_channel::Sender<Result<Option<u64>, String>>,
+    },
     /// Apply the persistent effects of a follow-up decision.
     AckTodoFollowUp {
         session_id: String,

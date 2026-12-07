@@ -73,6 +73,9 @@ impl PromptInput {
     }
 
     pub(super) fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
+        if self.type_into_sources("", cx) {
+            return;
+        }
         if self.sel.range.is_empty() {
             let prev = self.previous_boundary(self.sel.cursor());
             if self.sel.cursor() == prev {
@@ -84,6 +87,9 @@ impl PromptInput {
     }
 
     pub(super) fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sources_swallow_edit() {
+            return;
+        }
         if self.sel.range.is_empty() {
             let next = self.next_boundary(self.sel.cursor());
             if self.sel.cursor() == next {
@@ -103,6 +109,9 @@ impl PromptInput {
     }
 
     pub(super) fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sources_swallow_edit() {
+            return;
+        }
         if !self.sel.range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.sel.range.clone()].to_string(),
@@ -117,6 +126,9 @@ impl PromptInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.delete_word_back_in_sources(cx) {
+            return;
+        }
         if self.sel.range.is_empty() {
             self.select_to(previous_word_boundary(&self.content, self.sel.cursor()), cx);
         }
@@ -129,6 +141,9 @@ impl PromptInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.sources_swallow_edit() {
+            return;
+        }
         if self.sel.range.is_empty() {
             self.select_to(next_word_boundary(&self.content, self.sel.cursor()), cx);
         }

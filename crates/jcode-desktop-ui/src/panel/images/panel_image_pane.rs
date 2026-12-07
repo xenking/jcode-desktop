@@ -365,27 +365,16 @@ impl Panel {
         }
         let theme = Theme::global();
         let color = if self.image_pane_open {
-            theme.TEXT
+            theme.ACCENT
         } else {
-            theme.TEXT_DIM
+            theme.composer_secondary()
         };
-        div()
-            .id("panel-images")
-            .debug_selector(|| "panel-images".into())
+        super::chrome::bar_icon_button("panel-images", self.image_pane_open)
             .relative()
             .children(crate::fixture_control_targets::marker(
                 || "composer:images".into(),
                 || Some(self.session_id.clone()),
             ))
-            .flex_none()
-            .size(px(22.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_md()
-            .cursor_pointer()
-            .when(self.image_pane_open, |el| el.bg(theme.ACCENT_DIM))
-            .hover(|el| el.bg(theme.QUOTE_BG))
             .tooltip(|_, cx| {
                 cx.new(|_| super::meter::MeterTooltip("Session images".into()))
                     .into()
@@ -394,7 +383,7 @@ impl Panel {
                 gpui::svg()
                     .data(include_bytes!("../../../../../assets/icons/image.svg") as &'static [u8])
                     .text_color(color)
-                    .size(px(13.)),
+                    .size(px(super::chrome::BAR_ICON)),
             )
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _, window, cx| {

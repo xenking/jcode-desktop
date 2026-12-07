@@ -82,7 +82,7 @@ fn each_row_is_one_line_with_its_description_right_after_the_name(cx: &mut gpui:
                 );
                 assert_eq!(
                     row.size.height,
-                    px(32.),
+                    px(28.),
                     "row {index} at {width} is not one line"
                 );
                 assert!(

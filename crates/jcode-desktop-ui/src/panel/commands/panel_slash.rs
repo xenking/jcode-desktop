@@ -228,6 +228,7 @@ impl Panel {
                     self.image_pane_selected = None;
                     self.items.clear();
                     self.user_times.clear();
+                    self.rail_bookmarks.clear();
                     self.response_stats = response_stats::Tracker::default();
                     self.streaming_text.clear();
                     self.live_assistant_output = None;

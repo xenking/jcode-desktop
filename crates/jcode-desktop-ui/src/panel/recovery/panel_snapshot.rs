@@ -159,6 +159,7 @@ impl Panel {
         let offset = prefix.len();
         self.offscreen_prompt = self.offscreen_prompt.map(|index| index + offset);
         self.expanded_pinned_prompt = self.expanded_pinned_prompt.map(|index| index + offset);
+        self.rail_bookmarks.insert_items(0, offset);
         prefix.append(&mut self.items);
         *self.items = prefix;
         for index in &mut self.pending_users {

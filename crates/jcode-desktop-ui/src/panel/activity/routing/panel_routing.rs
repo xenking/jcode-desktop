@@ -776,7 +776,7 @@ impl Panel {
                 .or_else(|| self.account_label.clone())?;
             let account = account.trim();
             return (!account.is_empty()).then(|| {
-                super::chrome::composer_pill("composer-serving-account")
+                super::chrome::bar_button("composer-serving-account", false)
                     .cursor_default()
                     .min_w_0()
                     .max_w(px(220.))
@@ -796,7 +796,7 @@ impl Panel {
         let account = chip.account_text();
         Some(
             crate::keyboard::popover_trigger(
-                super::chrome::composer_pill("composer-routing-chip"),
+                super::chrome::bar_button("composer-routing-chip", self.routing_popover.is_some()),
                 &self.routing_trigger_focus,
             )
             .relative()
@@ -808,8 +808,6 @@ impl Panel {
             .min_w_0()
             .max_w(px(220.))
             .overflow_hidden()
-            .px_2()
-            .gap_1()
             .on_click(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();
                 this.toggle_routing_panel(window, cx);

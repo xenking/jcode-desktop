@@ -124,7 +124,7 @@ impl gpui::Render for CacheClock {
                         }
                         .render(None),
                     )
-                    .children((!cold).then(|| crate::panel::cache_timer::label(seconds)))
+                    .children((!cold).then(|| jcode_desktop_model::prompt_cache::label(seconds)))
             }))
     }
 }

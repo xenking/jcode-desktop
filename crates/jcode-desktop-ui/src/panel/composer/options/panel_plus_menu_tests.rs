@@ -99,7 +99,8 @@ fn three_modes_toggle_in_one_visit_without_losing_search_or_selection(
             > px(18.)
     );
     let detail = vcx.debug_bounds("context-picker-detail").unwrap();
-    assert!(detail.left() > list.right());
+    // The detail card sits left of the list, clear of the right-hand controls.
+    assert!(detail.right() < list.left());
 
     let mut active = Vec::new();
     for (index, selector, detail_title, checkmark) in [

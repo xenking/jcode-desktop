@@ -714,6 +714,10 @@ impl Render for Panel {
             && !self.tail_gliding()
             && !startup_growing;
 
+        let user_message_rail = (!fresh_session && !startup_growing)
+            .then(|| self.render_user_message_rail(&rows, dock_pad, window, cx))
+            .flatten();
+
         let chat = div()
             .flex()
             .flex_col()
@@ -1004,6 +1008,10 @@ impl Render for Panel {
                             },
                         ))
                     })
+                    // Above the scrollbar's wide invisible hit target, so the
+                    // stack keeps the pointer over its dashes; it stays clear of
+                    // the painted thumb, and the strip is only as tall as the stack.
+                    .children(user_message_rail)
                     // Float catch-up activity above the composer, centered in the
                     // transcript rather than tucked into the scrollbar corner.
                     .when(show_jump_chip, |el| {
