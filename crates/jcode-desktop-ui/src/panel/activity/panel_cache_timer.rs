@@ -8,151 +8,26 @@ use super::*;
 pub(super) mod card;
 
 use crate::components::styles::{TextSize, hover_bg};
-use jcode_desktop_model::prompt_cache::CacheFacts;
+use jcode_desktop_model::prompt_cache::{CacheFacts, CacheLevel, CacheReading, CacheStatus, label};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Once the countdown is visible, only the leaf view repaints.
-const TICK: Duration = Duration::from_secs(15);
-/// Below this share of the last prompt read from cache, the rate is poor: the
-/// hover card's red band.
-const POOR_HIT_RATE: f32 = 25.;
-/// Below this the rate is fair, not healthy: the hover card's amber band.
-const FAIR_HIT_RATE: f32 = 60.;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct CachePillValue {
-    retention: Option<CacheFacts>,
-    hit_rate: Option<f32>,
-    /// The rate is carried over: the latest request was an expected rewrite.
-    rewritten: bool,
-    /// At most one request seen: its rate is the first write, not a miss.
-    warming: bool,
-}
-
-/// How loudly the bar speaks about the cache.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Level {
-    /// Warm and hitting well (or nothing measured yet): the icon alone.
-    Quiet,
-    /// The window closes soon, or the rate is only fair: amber figure.
-    Warn,
-    /// The latest request rewrote the cache by design: the rate before it, in
-    /// the accent.
-    Rewritten,
-    /// Expired or poorly hit: red figure.
-    Alarm,
-}
-
-impl Level {
-    fn ink(self, theme: &Palette) -> gpui::Rgba {
-        match self {
-            Self::Quiet => theme.composer_secondary(),
-            Self::Warn => theme.WARN,
-            Self::Rewritten => theme.ACCENT,
-            Self::Alarm => theme.ERROR,
-        }
-    }
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Quiet => "quiet",
-            Self::Warn => "warn",
-            Self::Rewritten => "rewritten",
-            Self::Alarm => "alarm",
-        }
+/// The bar's ink for a level.
+fn ink(level: CacheLevel, theme: &Palette) -> gpui::Rgba {
+    match level {
+        CacheLevel::Quiet => theme.composer_secondary(),
+        CacheLevel::Warn => theme.WARN,
+        CacheLevel::Rewritten => theme.ACCENT,
+        CacheLevel::Alarm => theme.ERROR,
     }
 }
 
-/// What the bar shows: a level, and a short figure unless it is quiet.
-#[derive(Clone, Debug, PartialEq)]
-struct Reading {
-    level: Level,
-    text: Option<String>,
-    caption: &'static str,
-    cold: bool,
-}
-
-impl Reading {
-    fn quiet() -> Self {
-        Self {
-            level: Level::Quiet,
-            text: None,
-            caption: "Footer: icon only while the cache is warm and hitting well",
-            cold: false,
-        }
-    }
-
-    fn rate(level: Level, rate: f32, caption: &'static str) -> Self {
-        Self {
-            level,
-            text: Some(format!("{rate:.0}%")),
-            caption,
-            cold: false,
-        }
-    }
-}
-
-impl CachePillValue {
-    /// Retention wins over the rate: an expired or lapsing window is what the
-    /// next prompt pays for. Otherwise the last request's rate speaks only when
-    /// it is not healthy.
-    fn reading(self) -> Reading {
-        if let Some(facts) = self.retention {
-            if facts.is_cold() {
-                return Reading {
-                    level: Level::Alarm,
-                    text: Some(label(0)),
-                    caption: "Footer: cache expired, the next prompt writes it again",
-                    cold: true,
-                };
-            }
-            if facts.expiring_soon() {
-                return Reading {
-                    level: Level::Warn,
-                    text: Some(label(facts.remaining_secs)),
-                    caption: "Footer: time left before cache expiry",
-                    cold: false,
-                };
-            }
-        }
-        const RATE: &str = "Footer: % of last prompt read from cache";
-        match self.hit_rate {
-            Some(rate) if self.rewritten => Reading::rate(
-                Level::Rewritten,
-                rate,
-                "Footer: % read before the latest rewrite",
-            ),
-            Some(_) if self.warming => Reading::quiet(),
-            Some(rate) if rate.round() < POOR_HIT_RATE => Reading::rate(Level::Alarm, rate, RATE),
-            Some(rate) if rate.round() < FAIR_HIT_RATE => Reading::rate(Level::Warn, rate, RATE),
-            _ => Reading::quiet(),
-        }
-    }
-
-    /// When the reading can next change on its own. A visible countdown ticks;
-    /// a quiet icon sleeps until the warning boundary (or expiry, for
-    /// estimated windows that never warn); an expired window never wakes.
-    fn next_refresh(self) -> Option<Duration> {
-        let facts = self.retention?;
-        if facts.is_cold() {
-            None
-        } else if facts.expiring_soon() {
-            Some(TICK.min(Duration::from_secs(facts.remaining_secs)))
-        } else {
-            let until = facts.secs_until_warning().unwrap_or(facts.remaining_secs);
-            Some(Duration::from_secs(until))
-        }
-    }
-}
-
-/// `47m`, `40s`, `cold`. Minutes past the first minute, so a long window
-/// reads as one number instead of a clock face. The word "cache" is the drawn
-/// timer (snowflake once cold) in front of it, never text.
-pub(crate) fn label(remaining_secs: u64) -> String {
-    match remaining_secs {
-        0 => "cold".into(),
-        secs if secs >= 60 => format!("{}m", secs.div_ceil(60)),
-        secs => format!("{secs}s"),
+/// The level's name in the bar's debug selectors.
+fn level_key(level: CacheLevel) -> &'static str {
+    match level {
+        CacheLevel::Quiet => "quiet",
+        CacheLevel::Warn => "warn",
+        CacheLevel::Rewritten => "rewritten",
+        CacheLevel::Alarm => "alarm",
     }
 }
 
@@ -236,10 +111,10 @@ impl Panel {
         ))
     }
 
-    fn cache_pill_value(&self) -> Option<CachePillValue> {
+    fn cache_pill_value(&self) -> Option<CacheStatus> {
         let retention = self.cache_facts();
         let known_ttl = retention.is_some() || self.cache_retention().is_some();
-        (known_ttl || self.cache_telemetry.has_requests()).then(|| CachePillValue {
+        (known_ttl || self.cache_telemetry.has_requests()).then(|| CacheStatus {
             retention,
             hit_rate: self.cache_telemetry.last_hit_rate(),
             rewritten: self.cache_telemetry.last_was_rewrite(),
@@ -339,14 +214,14 @@ impl CacheSource {
 /// A leaf view that wakes at the warning boundary, then ticks only while
 /// displaying a live countdown.
 pub(crate) struct CachePill {
-    value: CachePillValue,
+    value: CacheStatus,
     source: CacheSource,
     anchor: Instant,
     tick: Option<Task<()>>,
 }
 
 impl CachePill {
-    pub(crate) fn new(value: CachePillValue, source: CacheSource, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(value: CacheStatus, source: CacheSource, cx: &mut Context<Self>) -> Self {
         Self {
             value,
             source,
@@ -355,7 +230,7 @@ impl CachePill {
         }
     }
 
-    pub(crate) fn set(&mut self, value: CachePillValue, cx: &mut Context<Self>) {
+    pub(crate) fn set(&mut self, value: CacheStatus, cx: &mut Context<Self>) {
         if self.value != value {
             self.value = value;
             self.anchor = cx.background_executor().now();
@@ -372,9 +247,9 @@ impl CachePill {
         self.live(now).retention
     }
 
-    fn live(&self, now: Instant) -> CachePillValue {
+    fn live(&self, now: Instant) -> CacheStatus {
         let elapsed = now.saturating_duration_since(self.anchor).as_secs();
-        CachePillValue {
+        CacheStatus {
             retention: self.value.retention.map(|facts| facts.after(elapsed)),
             ..self.value
         }
@@ -412,8 +287,8 @@ impl Render for CachePill {
         } else {
             Icon::Timer
         };
-        let ink = reading.level.ink(theme);
-        let level = reading.level.key();
+        let ink = ink(reading.level, theme);
+        let level = level_key(reading.level);
         // Cold is said by the red snowflake alone; only a countdown or a
         // poor hit rate carries a figure.
         let text = reading.text.filter(|_| !reading.cold);
@@ -523,14 +398,6 @@ mod tests {
         });
     }
 
-    #[test]
-    fn countdown_reads_in_minutes_and_says_when_it_is_cold() {
-        assert_eq!(label(47 * 60 + 12), "48m");
-        assert_eq!(label(60), "1m");
-        assert_eq!(label(59), "59s");
-        assert_eq!(label(0), "cold");
-    }
-
     #[gpui::test]
     fn one_hour_cache_warns_at_twelve_minutes_even_with_a_high_hit_rate(
         cx: &mut gpui::TestAppContext,
@@ -556,8 +423,8 @@ mod tests {
             assert_eq!(panel.cache_telemetry.last_hit_rate(), Some(98.0));
             let reading = panel.cache_pill_value().unwrap().reading();
             assert_eq!(reading.text.as_deref(), Some("12m"));
-            assert_eq!(reading.level, Level::Warn);
-            assert_eq!(reading.level.ink(Theme::global()), Theme::global().WARN);
+            assert_eq!(reading.level, CacheLevel::Warn);
+            assert_eq!(ink(reading.level, Theme::global()), Theme::global().WARN);
             let facts = panel.cache_facts().unwrap();
             assert_eq!(facts.written_ago_secs, 48 * 60);
         });
@@ -574,7 +441,7 @@ mod tests {
         ] {
             let (_, vcx) = cx.add_window_view(|_, cx| {
                 let panel = cx.new(|cx| Panel::new_preview(PreviewState::Empty, cx));
-                let value = CachePillValue {
+                let value = CacheStatus {
                     retention: Some(CacheFacts::new(
                         ttl,
                         false,
@@ -607,61 +474,13 @@ mod tests {
         }
     }
 
-    /// A healthy reading never ticks: it sleeps until the warning boundary.
-    /// Only a visible countdown repaints every few seconds.
     #[test]
-    fn only_a_visible_countdown_ticks() {
-        let value = |remaining: u64| CachePillValue {
-            retention: Some(CacheFacts::new(
-                3600,
-                false,
-                0,
-                (3600 - remaining) as i64 * 1000,
-                None,
-            )),
-            hit_rate: Some(98.0),
-            rewritten: false,
-            warming: false,
-        };
-        assert_eq!(value(3000).next_refresh(), Some(Duration::from_secs(1801)));
-        assert_eq!(value(600).next_refresh(), Some(TICK));
-        assert_eq!(value(5).next_refresh(), Some(Duration::from_secs(5)));
-        assert_eq!(value(0).next_refresh(), None);
-    }
-
-    /// Poor rates are red, fair ones amber, a carried-over rate after an
-    /// expected rewrite is in the accent, and the first write is no miss.
-    #[test]
-    fn the_rate_speaks_only_when_it_is_not_healthy() {
-        let value = |hit_rate, rewritten, warming| CachePillValue {
-            retention: None,
-            hit_rate,
-            rewritten,
-            warming,
-        };
-        let shown = |value: CachePillValue| {
-            let reading = value.reading();
-            (reading.level, reading.text)
-        };
-        assert_eq!(shown(value(Some(92.), false, false)), (Level::Quiet, None));
-        assert_eq!(shown(value(None, false, false)), (Level::Quiet, None));
-        assert_eq!(
-            shown(value(Some(40.), false, false)),
-            (Level::Warn, Some("40%".into()))
-        );
-        assert_eq!(
-            shown(value(Some(3.), false, false)),
-            (Level::Alarm, Some("3%".into()))
-        );
-        assert_eq!(shown(value(Some(0.), false, true)), (Level::Quiet, None));
-        assert_eq!(
-            shown(value(Some(83.), true, false)),
-            (Level::Rewritten, Some("83%".into()))
-        );
+    fn each_level_has_its_ink() {
         let theme = Theme::global();
-        assert_eq!(Level::Quiet.ink(theme), theme.composer_secondary());
-        assert_eq!(Level::Alarm.ink(theme), theme.ERROR);
-        assert_eq!(Level::Rewritten.ink(theme), theme.ACCENT);
+        assert_eq!(ink(CacheLevel::Quiet, theme), theme.composer_secondary());
+        assert_eq!(ink(CacheLevel::Warn, theme), theme.WARN);
+        assert_eq!(ink(CacheLevel::Alarm, theme), theme.ERROR);
+        assert_eq!(ink(CacheLevel::Rewritten, theme), theme.ACCENT);
     }
 
     #[gpui::test]
@@ -673,7 +492,7 @@ mod tests {
             panel.apply_bar_fixture("high", cx);
             let value = panel.cache_pill_value().unwrap();
             assert_eq!(value.hit_rate, None);
-            assert_eq!(value.reading(), Reading::quiet());
+            assert_eq!(value.reading(), CacheReading::quiet());
             panel.apply_cache_card_fixture(false, cx);
             let rate = |panel: &Panel| panel.cache_pill_value().unwrap().hit_rate.map(f32::round);
             assert_eq!(rate(panel), Some(83.0));
@@ -704,14 +523,6 @@ mod tests {
                 assert_eq!(value.reading().text.as_deref(), expected, "{request_id}");
             }
         });
-    }
-
-    /// No pill state spells out "cache": the drawn icon carries the word.
-    #[test]
-    fn the_label_never_spells_cache() {
-        for secs in [0, 1, 59, 60, 300, 3600] {
-            assert!(!label(secs).contains("cache"), "{}", label(secs));
-        }
     }
 
     #[test]
@@ -786,7 +597,7 @@ mod tests {
         );
         assert_eq!(icon.center(), pill.center());
         let reading = panel.read_with(vcx, |panel, _| panel.cache_pill_value().unwrap().reading());
-        assert_eq!(reading, Reading::quiet());
+        assert_eq!(reading, CacheReading::quiet());
         let facts = panel
             .read_with(vcx, |panel, _| panel.cache_facts())
             .expect("facts");
