@@ -47,8 +47,8 @@ class NestedProvider(Provider):
         request = json.loads(self.rfile.read(int(self.headers["content-length"])))
         messages = request.get("messages", [])
         self.requests.append(messages)
-        text = json.dumps(messages)
-        worker = WORKER_PROMPT in text
+        worker = any(message.get("role") == "user" and WORKER_PROMPT in json.dumps(message)
+                     for message in messages)
         has_result = any(message.get("role") == "tool" for message in messages)
         if worker and not has_result:
             arguments = {"intent": "fixture", "questions": [{
@@ -56,7 +56,7 @@ class NestedProvider(Provider):
             call = ("call-worker-ask", "ask", arguments)
         elif not worker and not has_result:
             arguments = {"action": "spawn", "prompt": WORKER_PROMPT, "label": WORKER_LABEL,
-                         "spawn": {"depth": 2, "max_agents": 4}}
+                         "isolation": "shared", "spawn": {"depth": 2, "max_agents": 4}}
             call = ("call-root-spawn", "swarm", arguments)
         else:
             call = None
@@ -149,7 +149,7 @@ class Fixture(VERIFY.Instance):
     def exercise(self):
         self.runtime_wait(lambda: not self.drive("state")["panel"]["status"].startswith("lost:"), "Desktop attached")
         self.drive("set_composer", {"text": ROOT_PROMPT})
-        self.drive("press_key", {"key": "fixture:enter"})
+        self.drive("click", {"selector": "composer.send"})
 
         depth = self.card("premium_spawn", "Swarm depth")
         question = depth["questions"][0]
