@@ -431,22 +431,30 @@ fn node(
             .child(icon_glyph(name))
             .into_any_element(),
         NodeKind::KeyValue { rows } => {
-            let mut grid = div().flex().flex_col().gap_1();
+            // Each fact is one line. The grid and its rows take the full width so
+            // the value column can grow even when the parent leaves its own
+            // width indefinite, and the value truncates instead of wrapping into
+            // a column of single characters over the nodes below.
+            let mut grid = div().flex().flex_col().gap_1().w_full().min_w_0();
             for (index, row) in rows.iter().enumerate() {
                 grid = grid.child(
                     div()
                         .flex()
                         .flex_row()
+                        .items_center()
                         .gap_3()
+                        .w_full()
+                        .min_w_0()
                         .text_size(px(13.))
                         .child(
                             div()
                                 .w(px(120.))
                                 .flex_none()
+                                .truncate()
                                 .text_color(theme.TEXT_DIM)
                                 .child(row.key.clone()),
                         )
-                        .child(div().flex_1().min_w_0().child(text_el(
+                        .child(div().flex_1().min_w_0().truncate().child(text_el(
                             cx,
                             format!("{key}:kv{index}"),
                             &row.value,

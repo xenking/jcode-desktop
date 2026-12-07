@@ -283,6 +283,7 @@ fn headers_show_quota_and_the_highlighted_row_offers_effort(cx: &mut gpui::TestA
                 method: String::new(),
                 limits: Vec::new(),
                 usage_reports: vec![crate::accounts::UsageReport {
+                    models: None,
                     identity: None,
                     credits: None,
                     provider_name: "OpenAI (ChatGPT) (a@x)".into(),
@@ -417,6 +418,7 @@ fn credit_billed_headers_draw_a_bar_with_amount_and_reset(cx: &mut gpui::TestApp
                 method: String::new(),
                 limits: Vec::new(),
                 usage_reports: vec![crate::accounts::UsageReport {
+                    models: None,
                     identity: None,
                     credits: Some(crate::accounts::Credits {
                         known: true,
@@ -1189,6 +1191,7 @@ fn quota_accounts(used: Option<f32>) -> Vec<crate::accounts::Account> {
         limits: Vec::new(),
         usage_reports: used
             .map(|used| crate::accounts::UsageReport {
+                models: None,
                 identity: None,
                 credits: None,
                 provider_name: "OpenAI (ChatGPT)".into(),

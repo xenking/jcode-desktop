@@ -1066,6 +1066,7 @@ mod tests {
         info: &[(&str, &str)],
     ) -> crate::accounts::UsageReport {
         crate::accounts::UsageReport {
+            models: None,
             identity: None,
             credits: None,
             provider_name: name.into(),

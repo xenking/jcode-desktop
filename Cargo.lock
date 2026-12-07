@@ -3615,6 +3615,7 @@ dependencies = [
  "jcode-compaction-core",
  "jcode-config-types",
  "jcode-core",
+ "jcode-env",
  "jcode-gateway-types",
  "jcode-import-core",
  "jcode-logging",
@@ -3638,6 +3639,7 @@ dependencies = [
  "jcode-session-types",
  "jcode-side-panel-types",
  "jcode-storage",
+ "jcode-sys",
  "jcode-task-types",
  "jcode-telemetry-core",
  "jcode-terminal-image",
@@ -3683,6 +3685,9 @@ dependencies = [
 [[package]]
 name = "jcode-build-meta"
 version = "0.1.0"
+dependencies = [
+ "jcode-env",
+]
 
 [[package]]
 name = "jcode-build-support"
@@ -3691,8 +3696,10 @@ dependencies = [
  "anyhow",
  "chrono",
  "jcode-core",
+ "jcode-env",
  "jcode-selfdev-types",
  "jcode-storage",
+ "jcode-sys",
  "jcode-transport",
  "libc",
  "serde",
@@ -3721,6 +3728,7 @@ dependencies = [
  "core-foundation 0.9.4",
  "core-graphics 0.23.2",
  "jcode-base",
+ "jcode-env",
  "jcode-tool-types",
  "libc",
  "objc2 0.6.4",
@@ -3736,6 +3744,7 @@ dependencies = [
 name = "jcode-config-types"
 version = "0.1.0"
 dependencies = [
+ "jcode-env",
  "jcode-message-types",
  "serde",
  "serde_json",
@@ -3746,16 +3755,17 @@ name = "jcode-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "jcode-env",
+ "jcode-sys",
  "libc",
  "rand 0.9.5",
  "unicode-properties",
  "unicode-segmentation",
- "windows-sys 0.59.0",
 ]
 
 [[package]]
 name = "jcode-desktop"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3767,6 +3777,7 @@ dependencies = [
  "jcode-desktop-api",
  "jcode-desktop-harness",
  "jcode-desktop-model",
+ "jcode-desktop-sys",
  "jcode-desktop-ui",
  "libc",
  "libloading",
@@ -3778,7 +3789,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-accounts-ui"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "gpui",
  "jcode-desktop-harness",
@@ -3791,14 +3802,14 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-api"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "gpui",
 ]
 
 [[package]]
 name = "jcode-desktop-harness"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-channel",
  "base64",
@@ -3808,6 +3819,7 @@ dependencies = [
  "jcode-base",
  "jcode-build-support",
  "jcode-desktop-model",
+ "jcode-desktop-sys",
  "jcode-sdk",
  "jcode-session-types",
  "libc",
@@ -3825,7 +3837,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-model"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "anyhow",
  "base64",
@@ -3844,7 +3856,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-motion"
-version = "0.7.3"
+version = "0.7.4"
 
 [[package]]
 name = "jcode-desktop-openrig"
@@ -3859,8 +3871,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "jcode-desktop-sys"
+version = "0.1.0"
+dependencies = [
+ "jcode-sys",
+ "libc",
+ "tempfile",
+]
+
+[[package]]
 name = "jcode-desktop-ui"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3886,6 +3907,7 @@ dependencies = [
  "jcode-desktop-model",
  "jcode-desktop-motion",
  "jcode-desktop-openrig",
+ "jcode-desktop-sys",
  "jcode-desktop-ui-core",
  "jcode-desktop-updater",
  "jcode-desktop-voice",
@@ -3922,7 +3944,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-ui-core"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "gpui",
  "image",
@@ -3942,7 +3964,7 @@ version = "0.7.0"
 dependencies = [
  "anyhow",
  "flate2",
- "libc",
+ "jcode-desktop-sys",
  "reqwest 0.12.28",
  "semver",
  "serde",
@@ -3955,15 +3977,24 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-voice"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "anyhow",
  "async-io",
  "gpui",
  "jcode-desktop-model",
+ "jcode-desktop-sys",
  "jcode-desktop-ui-core",
  "libc",
  "zbus",
+]
+
+[[package]]
+name = "jcode-env"
+version = "0.1.0"
+dependencies = [
+ "dirs 5.0.1",
+ "tokio",
 ]
 
 [[package]]
@@ -3986,14 +4017,15 @@ version = "0.1.0"
 dependencies = [
  "jcode-applet-types",
  "jcode-background-types",
+ "jcode-env",
  "jcode-message-types",
  "jcode-protocol",
  "jcode-selfdev-types",
  "jcode-session-types",
  "jcode-side-panel-types",
+ "jcode-sys",
  "jcode-todo-policy",
  "jcode-usage-types",
- "libc",
  "serde",
  "serde_json",
 ]
@@ -4015,6 +4047,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "jcode-core",
+ "jcode-env",
  "jcode-storage",
  "serde_json",
  "tokio",
@@ -4070,6 +4103,7 @@ name = "jcode-provider-antigravity"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "jcode-env",
  "jcode-provider-gemini",
  "jcode-schema-dialect",
  "serde",
@@ -4086,6 +4120,7 @@ dependencies = [
  "chrono",
  "futures",
  "jcode-core",
+ "jcode-env",
  "jcode-logging",
  "jcode-message-types",
  "jcode-provider-core",
@@ -4117,6 +4152,7 @@ dependencies = [
  "flate2",
  "futures",
  "httpdate",
+ "jcode-env",
  "jcode-logging",
  "jcode-message-types",
  "jcode-schema-dialect",
@@ -4139,6 +4175,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "jcode-core",
+ "jcode-env",
  "jcode-logging",
  "jcode-provider-metadata",
  "jcode-storage",
@@ -4149,6 +4186,7 @@ name = "jcode-provider-gemini"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "jcode-env",
  "jcode-message-types",
  "jcode-schema-dialect",
  "serde",
@@ -4186,9 +4224,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
- "dirs 5.0.1",
  "futures",
  "jcode-core",
+ "jcode-env",
  "jcode-logging",
  "jcode-message-types",
  "jcode-schema-dialect",
@@ -4227,7 +4265,7 @@ dependencies = [
 name = "jcode-schema-dialect"
 version = "0.1.0"
 dependencies = [
- "dirs 5.0.1",
+ "jcode-env",
  "serde",
  "serde_json",
 ]
@@ -4241,10 +4279,12 @@ dependencies = [
  "futures",
  "jcode-applet-types",
  "jcode-build-support",
+ "jcode-env",
  "jcode-gateway-types",
  "jcode-harness-api",
  "jcode-provider-metadata",
  "jcode-session-types",
+ "jcode-sys",
  "jcode-todo-policy",
  "jcode-transport",
  "jsonschema",
@@ -4267,6 +4307,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "jcode-env",
  "serde",
  "toml 0.8.23",
 ]
@@ -4300,12 +4341,20 @@ name = "jcode-storage"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "dirs 5.0.1",
  "jcode-core",
- "libc",
+ "jcode-env",
+ "jcode-sys",
  "rand 0.9.5",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "jcode-sys"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4332,6 +4381,7 @@ name = "jcode-terminal-image"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "jcode-env",
 ]
 
 [[package]]
@@ -4339,7 +4389,7 @@ name = "jcode-terminal-launch"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "dirs 5.0.1",
+ "jcode-env",
 ]
 
 [[package]]
@@ -4380,6 +4430,7 @@ name = "jcode-transport"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "jcode-sys",
  "sha2 0.10.9",
  "tokio",
  "windows-sys 0.59.0",
@@ -4402,7 +4453,9 @@ dependencies = [
  "cpal",
  "futures",
  "jcode-base",
+ "jcode-env",
  "jcode-provider-env",
+ "jcode-sys",
  "libc",
  "rand 0.9.5",
  "regex",

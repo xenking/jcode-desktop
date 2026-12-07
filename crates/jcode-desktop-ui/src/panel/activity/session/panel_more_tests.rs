@@ -1421,6 +1421,7 @@ fn update_command_submits_through_the_prompt_and_reports_platform_availability(
                 message: "Update failed: checksum mismatch.".into(),
             });
         }
+        // SAFETY: The test callback has the required C ABI and a static lifetime.
         unsafe { crate::updates::jcode_update_register_actions(current, current) };
         vcx.simulate_input("/update");
         vcx.simulate_keystrokes("enter");
@@ -1429,6 +1430,7 @@ fn update_command_submits_through_the_prompt_and_reports_platform_availability(
             assert!(matches!(panel.items.last(), Some(Item::Assistant(message))
                 if message == "Jcode Desktop is already current."));
         });
+        // SAFETY: The test callback has the required C ABI and a static lifetime.
         unsafe { crate::updates::jcode_update_register_actions(failed, failed) };
         vcx.simulate_input("/update");
         vcx.simulate_keystrokes("enter");

@@ -431,10 +431,6 @@ impl Worker {
         self.spawn_grant.as_ref()
     }
 
-    pub fn has_grant(&self) -> bool {
-        self.spawn_grant.is_some()
-    }
-
     /// Everything the row had to leave out, for the hover tooltip.
     pub fn tooltip(&self) -> String {
         let mut parts = vec![self.name.clone()];

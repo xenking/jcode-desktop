@@ -151,6 +151,8 @@ pub(crate) fn marker(
 }
 
 pub(crate) fn is_selector(selector: &str) -> bool {
+    // A `right:` prefix turns the same target into a secondary click.
+    let selector = selector.strip_prefix("right:").unwrap_or(selector);
     selector == "swarm-status"
         || selector.starts_with("spawn-grant:")
         || selector == "hover:swarm-status"
@@ -292,6 +294,10 @@ pub(crate) fn is_selector(selector: &str) -> bool {
 }
 
 pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &mut App) -> bool {
+    let (button, selector) = match selector.strip_prefix("right:") {
+        Some(selector) => (MouseButton::Right, selector),
+        None => (MouseButton::Left, selector),
+    };
     if let Some(coordinates) = selector.strip_prefix("proof-pointer:") {
         let Some((x, y)) = coordinates.split_once(',') else {
             return false;
@@ -490,7 +496,7 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
     };
     window.dispatch_event(
         PlatformInput::MouseDown(MouseDownEvent {
-            button: MouseButton::Left,
+            button,
             position,
             click_count,
             ..Default::default()
@@ -520,7 +526,7 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
     };
     window.dispatch_event(
         PlatformInput::MouseUp(MouseUpEvent {
-            button: MouseButton::Left,
+            button,
             position: release_position,
             click_count,
             ..Default::default()
@@ -547,5 +553,20 @@ pub(crate) fn locate(
     match capture.matches.as_slice() {
         [bounds] => Some(bounds.center()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The grant editor moved to right-click gestures, so the fixture
+    /// transport has to accept a secondary click on a known target.
+    #[test]
+    fn right_prefix_keeps_a_known_fixture_selector_valid() {
+        assert!(is_selector("spawn-grant:menu:session_x"));
+        assert!(is_selector("right:spawn-grant:session:session_x"));
+        assert!(is_selector("right:spawn-grant:worker:session_x"));
+        assert!(!is_selector("right:not-a-selector"));
     }
 }

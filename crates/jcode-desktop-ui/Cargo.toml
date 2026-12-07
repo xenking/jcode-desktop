@@ -1,6 +1,6 @@
 [package]
 name = "jcode-desktop-ui"
-version = "0.7.3"
+version = "0.7.4"
 edition.workspace = true
 license.workspace = true
 build = "build.rs"
@@ -9,6 +9,7 @@ build = "build.rs"
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
+jcode-desktop-sys.workspace = true
 gpui.workspace = true
 gpui-thinking-orbs = { git = "https://github.com/FrancoEscob/gpui-thinking-orbs", rev = "8bb92031040688bfd24e4d6bd96c76b61ed86ad1" }
 gpui_platform.workspace = true
@@ -99,3 +100,6 @@ hdrhistogram = { version = "7.6", default-features = false }
 # Declared so `cfg(feature = "test-support")` is a valid, checkable condition.
 # Test builds set it themselves; nothing else enables it.
 test-support = []
+
+[lints]
+workspace = true

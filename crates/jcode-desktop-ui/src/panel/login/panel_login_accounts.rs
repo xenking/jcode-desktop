@@ -243,6 +243,10 @@ pub(super) fn build_rows(
             .accounts
             .as_ref()
             .and_then(|accounts| accounts.iter().find(|a| a.id == provider.id));
+        // A Jcode account credential can serve non-model features only.
+        if provider.id == "jcode" && !account.is_some_and(Account::is_llm_provider) {
+            continue;
+        }
         // Auth status saw a credential the health report did not check.
         if status == ConnectionStatus::NotConnected
             && account.is_some_and(|a| a.status == "available")
@@ -400,6 +404,7 @@ fn usage_connection_status(report: Option<&UsageReport>) -> ConnectionStatus {
 #[test]
 fn credit_only_usage_confirms_connection_but_cached_or_failed_usage_does_not() {
     let mut report = UsageReport {
+        models: None,
         provider_name: "Anthropic (Claude)".into(),
         account_label: None,
         limits: vec![],
@@ -584,7 +589,8 @@ pub(super) fn offline_data() -> AccountsData {
         })
     };
     let report = |label: &str, limits: Vec<UsageLimit>, today: &str| {
-        UsageReport { identity: None, credits: None,
+        UsageReport {
+                models: None, identity: None, credits: None,
         provider_name: format!("OpenAI (ChatGPT) ({label})"),
         account_label: Some(label.into()),
         limits,
@@ -637,6 +643,7 @@ pub(super) fn offline_data() -> AccountsData {
                     ),
                     // A workspace seat: plan windows and a monthly credit cap.
                     UsageReport {
+                        models: None,
                         credits: Some(crate::accounts::Credits {
                             known: true,
                             summary: "48031.65 credits left · 1968.35 of 50000 credits used".into(),
@@ -663,6 +670,7 @@ pub(super) fn offline_data() -> AccountsData {
                 "claude",
                 "Anthropic/Claude",
                 vec![UsageReport {
+                    models: None,
                     identity: None,
                     credits: None,
                     provider_name: "Anthropic (Claude) (claude-otter)".into(),
@@ -691,6 +699,7 @@ pub(super) fn offline_data() -> AccountsData {
                 usage_reports: go_keys
                     .iter()
                     .map(|(label, rolling, weekly, monthly)| UsageReport {
+                        models: None,
                         identity: None,
                         credits: None,
                         provider_name: format!("OpenCode Go (API key) [{label}]"),
@@ -713,6 +722,7 @@ pub(super) fn offline_data() -> AccountsData {
                 method: "Offline fixture".into(),
                 limits: Vec::new(),
                 usage_reports: vec![UsageReport {
+                    models: None,
                     identity: None,
                     credits: None,
                     provider_name: "OpenAI API key".into(),
@@ -788,6 +798,7 @@ pub(super) fn offline_budgets() -> AccountsData {
     };
     let report =
         |provider: &str, label: &str, display_name: &str, plan: &str, credits| UsageReport {
+            models: None,
             provider_name: provider.into(),
             account_label: Some(label.into()),
             limits: vec![],
@@ -812,6 +823,7 @@ pub(super) fn offline_budgets() -> AccountsData {
         usage_reports,
     };
     let untested = UsageReport {
+        models: None,
         provider_name: "Anthropic (Claude) (claude-panda)".into(),
         account_label: Some("claude-panda".into()),
         limits: vec![],
@@ -1208,6 +1220,36 @@ mod tests {
         for query in ["opencode", "OPENCODE-GO", "api key"] {
             let rows = build_rows(&providers, None, false, &|_| false, &data);
             assert_eq!(picker_rows(rows, query, None).len(), 1, "query {query}");
+        }
+    }
+
+    #[test]
+    fn jcode_rows_require_confirmed_model_capability() {
+        let providers = [
+            provider("jcode", LoginMethod::ApiKey),
+            provider("cerebras", LoginMethod::ApiKey),
+        ];
+        for (field, visible) in [("true", true), ("false", false), ("null", false)] {
+            let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"jcode","display_name":"Jcode Subscription","status":"available"},{"id":"cerebras","display_name":"cerebras","status":"available"}]}"#).unwrap();
+            crate::accounts::merge_usage_for_tests(
+                &mut accounts,
+                &format!(
+                    r#"{{"providers":[{{"provider_name":"Jcode Subscription","models":{field}}}]}}"#
+                ),
+            );
+            let data = AccountsData {
+                accounts: Some(accounts),
+                ..Default::default()
+            };
+            let rows = build_rows(&providers, None, false, &|_| false, &data);
+            assert_eq!(rows.iter().any(|row| row.provider.id == "jcode"), visible);
+            assert!(rows.iter().any(|row| row.provider.id == "cerebras"));
+            assert_eq!(
+                picker_rows(rows, "", None)
+                    .iter()
+                    .any(|row| row.provider.id == "jcode"),
+                visible
+            );
         }
     }
 
@@ -1712,6 +1754,7 @@ mod tests {
     #[test]
     fn the_usage_line_leads_with_a_stated_balance_and_never_says_n_a() {
         let report = |credits: Option<Credits>, extra: &[(&str, &str)]| UsageReport {
+            models: None,
             identity: None,
             credits,
             provider_name: "x".into(),

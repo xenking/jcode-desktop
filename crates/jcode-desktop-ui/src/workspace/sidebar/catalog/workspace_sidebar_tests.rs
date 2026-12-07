@@ -1142,7 +1142,8 @@ fn accounts_oauth_history_renders_named_periods_and_unavailable_state(
     );
     workspace.update(vcx, |w, cx| {
         w.accounts[0].usage_reports = ["personal", "work"].into_iter().map(|label| {
-            accounts::UsageReport { identity: None, credits: None,
+            accounts::UsageReport {
+                models: None, identity: None, credits: None,
                 limits: Vec::new(),
                 banked_reset: None,
                 provider_name: format!("OpenAI (ChatGPT) {label}"),

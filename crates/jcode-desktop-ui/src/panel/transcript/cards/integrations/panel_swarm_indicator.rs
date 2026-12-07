@@ -540,25 +540,7 @@ impl Panel {
                         .truncate()
                         .child(worker.status_text()),
                 );
-                if let Some(grant) = worker.grant_text() {
-                    div()
-                        .flex_none()
-                        .min_w_0()
-                        .child(row)
-                        .child(
-                            div()
-                                .ml(px(24.0 + indent))
-                                .mr_2()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(10.0))
-                                .text_color(theme.TEXT_DIM)
-                                .child(grant),
-                        )
-                        .into_any_element()
-                } else {
-                    row.into_any_element()
-                }
+                row.into_any_element()
             })
             .collect::<Vec<_>>();
         let mut rows = Vec::new();
