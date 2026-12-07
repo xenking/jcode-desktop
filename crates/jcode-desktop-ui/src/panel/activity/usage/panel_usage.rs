@@ -601,33 +601,64 @@ fn ring_path(
     builder.build().ok()
 }
 
-/// Circular context gauge: a faint full track with a colored used arc.
-fn context_ring(used: Option<f32>) -> gpui::AnyElement {
-    const SIZE: f32 = super::chrome::BAR_ICON;
+/// Ring diameter: a hair over the other bar icons, since a thin ring reads
+/// smaller than a filled glyph of the same box.
+const RING_SIZE: f32 = 14.;
+/// Ring stroke.
+const RING_STROKE: f32 = 2.;
+/// Context share (of the compaction threshold, or of the window when no
+/// threshold is known) where the ring warms: compaction is close.
+const RING_WARN_PERCENT: f32 = 80.;
+/// Where the ring turns red: at the threshold, give or take rounding and the
+/// runtime's headroom.
+const RING_FULL_PERCENT: f32 = 95.;
+
+/// Arc ink: the bar's quiet grey until compaction nears, then amber, then red.
+fn context_ring_color(used: f32, theme: &Palette) -> gpui::Rgba {
+    let used = used.round();
+    if used >= RING_FULL_PERCENT {
+        theme.ERROR
+    } else if used >= RING_WARN_PERCENT {
+        theme.WARN
+    } else {
+        theme.composer_secondary()
+    }
+}
+
+/// Circular context gauge: a muted full track with an arc filled to the used
+/// share. No number in the bar; the reading lives in the tooltip and the
+/// Context Window popover. `reading` tags the ring for tests.
+fn context_ring(used: Option<f32>, reading: String) -> gpui::AnyElement {
     let theme = Theme::global();
     let used = used.filter(|p| p.is_finite()).map(|p| p.clamp(0., 100.));
+    let track = theme.wash(Ink::Text, 0.16);
     div()
-        .debug_selector(|| "panel-context-ring".into())
+        .debug_selector(move || format!("context-meter-value-{reading}"))
         .flex_none()
-        .size(px(SIZE))
+        .size(px(RING_SIZE))
         .child(
-            gpui::canvas(
-                |_, _, _| (),
-                move |bounds, _, window, _| {
-                    let center = bounds.center();
-                    let outer = SIZE / 2.;
-                    let inner = outer - 2.6;
-                    if let Some(track) = ring_path(center, outer, inner, 1.) {
-                        window.paint_path(track, theme.INLINE_CODE_BG);
-                    }
-                    if let Some(used) = used
-                        && let Some(arc) = ring_path(center, outer, inner, used / 100.)
-                    {
-                        window.paint_path(arc, usage_color(used, theme));
-                    }
-                },
-            )
-            .size_full(),
+            div()
+                .debug_selector(|| "panel-context-ring".into())
+                .size_full()
+                .child(
+                    gpui::canvas(
+                        |_, _, _| (),
+                        move |bounds, _, window, _| {
+                            let center = bounds.center();
+                            let outer = RING_SIZE / 2.;
+                            let inner = outer - RING_STROKE;
+                            if let Some(path) = ring_path(center, outer, inner, 1.) {
+                                window.paint_path(path, track);
+                            }
+                            if let Some(used) = used
+                                && let Some(arc) = ring_path(center, outer, inner, used / 100.)
+                            {
+                                window.paint_path(arc, context_ring_color(used, theme));
+                            }
+                        },
+                    )
+                    .size_full(),
+                ),
         )
         .into_any_element()
 }
@@ -730,16 +761,22 @@ impl Panel {
         Some((total, turns))
     }
 
+    /// The bar's context gauge: a ring alone on a square Delta bar button.
+    /// Hover names the reading; a click toggles the Context Window popover.
     pub(super) fn render_context_meter(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        use crate::components::styles::{Radius, accent_tint_bg, hover_bg};
         if self.model.is_none() && self.provider.is_none() {
             return None;
         }
-        let theme = Theme::global();
         let display = self.context_display();
         let percent = display.percent();
         let label = display.pill_label();
-        let selector = format!("context-pill-value-{label}");
-        let tooltip = format!("Context usage · {}", display.description());
+        let tooltip = if percent.is_some() {
+            format!("Context usage · {label} · {}", display.description())
+        } else {
+            format!("Context usage · {}", display.description())
+        };
+        let open = self.context_usage.is_open();
         Some(
             crate::keyboard::button(div().id("panel-context-meter"))
                 .debug_selector(|| "panel-context-meter".into())
@@ -748,22 +785,21 @@ impl Panel {
                     || "panel-context-meter".into(),
                     || Some(self.session_id.clone()),
                 ))
+                .role(gpui::Role::Button)
+                .aria_label("Context window")
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap_1()
-                .h(px(22.))
-                .px_1()
-                .text_size(px(10.5))
-                .font_family(theme.FONT_MONO)
-                .text_color(theme.TEXT_DIM)
+                .justify_center()
+                .size(px(super::chrome::TAB_HEIGHT))
+                .rounded(Radius::MD)
                 .cursor_pointer()
-                .hover(|el| el.text_color(theme.TEXT))
-                .when(!self.context_usage.is_open(), |el| {
-                    el.tooltip(move |_, cx| cx.new(|_| MeterTooltip(tooltip.clone())).into())
+                .when(open, |el| el.bg(accent_tint_bg()))
+                .when(!open, |el| {
+                    el.hover(|el| el.bg(hover_bg()))
+                        .tooltip(move |_, cx| cx.new(|_| MeterTooltip(tooltip.clone())).into())
                 })
-                .child(context_ring(percent))
-                .child(div().debug_selector(move || selector).child(label))
+                .child(context_ring(percent, label))
                 .on_click(cx.listener(|panel, _, window, cx| {
                     panel.toggle_context_usage(window, cx);
                     cx.stop_propagation();
@@ -864,6 +900,22 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The ring stays the bar's quiet grey until compaction nears, warms to
+    /// amber close to the threshold and turns red at it.
+    #[test]
+    fn context_ring_warns_only_near_the_compaction_threshold() {
+        let theme = Theme::global();
+        for used in [0., 41., 79.4] {
+            assert_eq!(context_ring_color(used, theme), theme.composer_secondary());
+        }
+        for used in [79.5, 80., 94.] {
+            assert_eq!(context_ring_color(used, theme), theme.WARN, "{used}");
+        }
+        for used in [95., 100.] {
+            assert_eq!(context_ring_color(used, theme), theme.ERROR, "{used}");
+        }
+    }
 
     #[gpui::test]
     fn quota_tooltip_uses_shared_bar_and_tui_labels(cx: &mut gpui::TestAppContext) {
@@ -1193,7 +1245,7 @@ mod tests {
             })
             .unwrap();
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("context-pill-value-59%").is_some());
+        assert!(vcx.debug_bounds("context-meter-value-59%").is_some());
         assert!(vcx.debug_bounds("context-usage").is_none());
         panel.read_with(vcx, |p, _| {
             assert!(p.context_display().description().ends_with("model window"))
@@ -1250,7 +1302,7 @@ mod tests {
             .try_send(inspection(300_000, ContextMeterState::Live, None))
             .unwrap();
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("context-pill-value-75%").is_some());
+        assert!(vcx.debug_bounds("context-meter-value-75%").is_some());
 
         let status = |status: &str| ApiEvent::SessionStatus {
             session_id: session_id.clone(),
@@ -1275,7 +1327,7 @@ mod tests {
         });
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("context-usage").is_none());
-        assert!(vcx.debug_bounds("context-pill-value-96%").is_some());
+        assert!(vcx.debug_bounds("context-meter-value-96%").is_some());
         assert!(commands.try_recv().is_err(), "usage pushes must not poll");
 
         let meter = vcx.debug_bounds("panel-context-meter").unwrap();
@@ -1439,13 +1491,18 @@ mod tests {
             vcx.debug_bounds("context-usage-provider-side-note")
                 .is_none()
         );
-        assert!(vcx.debug_bounds("context-usage-value-41K / 65K").is_some());
-        let percent = vcx.debug_bounds("context-pill-value-63%").unwrap();
+        assert!(vcx.debug_bounds("context-usage-value-41K / 200K").is_some());
+        assert!(vcx.debug_bounds("context-usage-threshold-label").is_some());
+        // The bar shows the ring alone: a 14pt gauge centered on a square
+        // 22pt button, tagged with the reading the tooltip spells out.
+        let reading = vcx.debug_bounds("context-meter-value-63%").unwrap();
         let ring = vcx.debug_bounds("panel-context-ring").unwrap();
-        assert_eq!(ring.size, gpui::size(px(13.), px(13.)));
-        assert!(px(3.) <= percent.left() - ring.right());
-        assert!(percent.left() - ring.right() <= px(5.));
-        assert!(vcx.debug_bounds("context-pill-value-41k / 65k").is_none());
+        let meter = vcx.debug_bounds("panel-context-meter").unwrap();
+        assert_eq!(ring.size, gpui::size(px(14.), px(14.)));
+        assert_eq!(reading, ring, "no text beside the ring");
+        assert_eq!(meter.size, gpui::size(px(22.), px(22.)));
+        assert_eq!(ring.center(), meter.center());
+        assert!(vcx.debug_bounds("context-meter-value-41k / 65k").is_none());
         let bar = vcx.debug_bounds("context-usage-bar").unwrap();
         let tools = vcx
             .debug_bounds("context-usage-segment-Tool definitions")
@@ -1458,18 +1515,22 @@ mod tests {
             .debug_bounds("context-usage-segment-Snapcompact checkpoint")
             .unwrap();
         assert!((1. ..=3.).contains(&f32::from(checkpoint.left() - chat.right())));
-        let occupied_width = f32::from(bar.size.width) * (41. / 65.);
+        let occupied_width = f32::from(bar.size.width) * (41. / 200.);
         assert!((f32::from(checkpoint.right() - bar.left()) - occupied_width + 2.).abs() <= 1.);
         let marker = vcx.debug_bounds("context-usage-billing-marker").unwrap();
-        let marker_offset = f32::from(bar.size.width) * (30. / 65.);
+        let marker_offset = f32::from(bar.size.width) * (30. / 200.);
         assert!((f32::from(marker.left() - bar.left()) - marker_offset).abs() <= 1.);
         assert!(vcx.debug_bounds("context-usage-billing-label").is_some());
         let compact = vcx.debug_bounds("context-usage-compact").unwrap();
         let shake = vcx.debug_bounds("context-usage-shake").unwrap();
         let status = vcx.debug_bounds("context-usage-compact-savings").unwrap();
         assert!(compact.contains(&status.center()));
-        assert_eq!(compact.top(), shake.top());
-        assert!(shake.bottom() < bar.top());
+        assert!(compact.bottom() <= shake.top());
+        assert_eq!(compact.left(), shake.left());
+        assert!(bar.bottom() < compact.top());
+        let threshold = vcx.debug_bounds("context-usage-threshold-marker").unwrap();
+        let threshold_offset = f32::from(bar.size.width) * (65. / 200.);
+        assert!((f32::from(threshold.left() - bar.left()) - threshold_offset).abs() <= 1.);
         let tool_row = vcx
             .debug_bounds("context-usage-row-Tool definitions")
             .unwrap();

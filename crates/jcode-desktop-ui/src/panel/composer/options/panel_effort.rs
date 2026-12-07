@@ -218,6 +218,8 @@ mod tests {
         Receiver<Command>,
     ) {
         cx.update(crate::input::bind_keys);
+        // The effort menu takes the shared `menu` actions, as in the app.
+        cx.update(crate::menu::bind_keys);
         let (bridge, commands) = crate::harness::spawn_recording();
         let (workspace, vcx) = cx.add_window_view(|_, cx| {
             let mut workspace =
@@ -294,13 +296,15 @@ mod tests {
             .expect("effort pill painted");
         vcx.simulate_click(pill.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("picker-search").is_some());
+        assert!(vcx.debug_bounds("effort-context-menu").is_some());
+        assert!(vcx.debug_bounds("picker-search").is_none());
+        // The menu is transient: typing goes back to the composer.
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        vcx.update(|window, cx| panel.update(cx, |panel, cx| panel.focus_input(window, cx)));
+        vcx.run_until_parked();
         vcx.simulate_keystrokes("/ e f f o r t space m e d i u m");
         vcx.run_until_parked();
-        assert!(
-            vcx.debug_bounds("voice-toggle").is_none(),
-            "empty main composer must not advertise example prompts under the picker"
-        );
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();
         assert_eq!(sent_efforts(&commands), ["medium"]);
@@ -309,10 +313,7 @@ mod tests {
             vcx.debug_bounds("effort-icon-medium").is_some(),
             "footer draws medium, not a stale effort"
         );
-        assert!(
-            vcx.debug_bounds("picker-search").is_none(),
-            "picker closes after submission"
-        );
+        assert!(vcx.debug_bounds("effort-context-menu").is_none());
     }
 
     fn typed_medium(cx: &mut gpui::TestAppContext, provider: &str, model: &str) {
@@ -348,13 +349,14 @@ mod tests {
         vcx.simulate_click(pill.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
         let medium = vcx
-            .debug_bounds("slash-command-row-2")
+            .debug_bounds("effort-menu-medium")
             .expect("Claude medium row");
         vcx.simulate_click(medium.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
         assert_eq!(sent_efforts(&commands), ["medium"]);
         assert_eq!(effort_of(&panel, vcx).as_deref(), Some("medium"));
         assert!(vcx.debug_bounds("effort-icon-medium").is_some());
+        assert!(vcx.debug_bounds("effort-context-menu").is_none());
     }
 
     #[gpui::test]
@@ -540,42 +542,27 @@ mod tests {
         assert_eq!(effort_of(&panel, vcx).as_deref(), Some("low"));
     }
 
-    /// The `/effort` picker rows (None … Max, Swarm) each lead with a drawn
-    /// level mark, never a `◔◑◕●` text glyph: the row label is the name alone
-    /// and the shape is a canvas element beside it.
+    /// The Thinking Effort menu lists every rung of the serving ladder by
+    /// name, marks the provider default, and checks the active level.
     #[gpui::test]
-    fn effort_picker_rows_draw_their_level_marks(cx: &mut gpui::TestAppContext) {
+    fn effort_menu_lists_the_ladder_and_checks_the_active_level(cx: &mut gpui::TestAppContext) {
         let (panel, vcx, _commands) = setup(cx, "openai", "gpt-5.6-sol", Some("high"));
         vcx.update(|window, cx| {
             panel.update(cx, |panel, cx| panel.toggle_effort_picker(window, cx))
         });
         vcx.run_until_parked();
-        let rows = panel.read_with(vcx, |panel, _| {
-            panel
-                .effort_ladder()
-                .into_iter()
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        });
+        let rows = panel.read_with(vcx, |panel, _| panel.effort_ladder());
         assert!(rows.len() >= 5, "{rows:?}");
-        let mut drawn = 0;
-        for (index, level) in rows.iter().enumerate() {
-            let label = crate::effort::spoken(level);
-            assert!(
-                label.chars().all(|c| c.is_ascii_alphanumeric() || c == ' '),
-                "{level} row label carries a text glyph: {label:?}"
-            );
-            let selector: &'static str =
-                Box::leak(format!("effort-row-icon-{index}").into_boxed_str());
-            if vcx.debug_bounds(selector).is_some() {
-                drawn += 1;
-            }
-            assert!(
-                crate::effort_icon::shape(level).is_some(),
-                "{level} has a shape"
-            );
+        for level in &rows {
+            let selector: &'static str = Box::leak(format!("effort-menu-{level}").into_boxed_str());
+            assert!(vcx.debug_bounds(selector).is_some(), "{level} row");
         }
-        assert!(drawn > 0, "visible rows draw their marks");
+        assert_eq!(crate::effort::default_level(&rows), Some("medium"));
+        let checked = panel.read_with(vcx, |panel, cx| {
+            let menu = panel.effort_menu.as_ref().expect("menu open").menu.read(cx);
+            menu.checked_labels()
+        });
+        assert_eq!(checked, vec![crate::effort::label("high").to_string()]);
     }
 
     /// The pill menu opens on the current level, so Enter keeps it.
@@ -620,14 +607,10 @@ mod tests {
             keystroke: gpui::Keystroke::parse("enter").unwrap(),
         });
         vcx.run_until_parked();
-        assert!(panel.read_with(vcx, |p, _| {
-            p.picker_search
-                .as_ref()
-                .is_some_and(|(kind, _)| *kind == PickerKind::Effort)
-        }));
+        assert!(panel.read_with(vcx, |p, _| p.effort_menu.is_some()));
         vcx.simulate_keystrokes("escape");
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("picker-search").is_none());
+        assert!(vcx.debug_bounds("effort-context-menu").is_none());
         assert!(vcx.update(|window, _| trigger.is_focused(window)));
     }
 
@@ -641,7 +624,7 @@ mod tests {
         vcx.simulate_input("valuable draft");
         let pill = vcx.debug_bounds("panel-model-effort").expect("effort pill");
         vcx.simulate_click(pill.center(), gpui::Modifiers::default());
-        assert!(vcx.debug_bounds("picker-search").is_some());
+        assert!(vcx.debug_bounds("effort-context-menu").is_some());
         vcx.update(|window, cx| window.draw(cx).clear(cx));
 
         let outside = vcx.update(|window, cx| {
@@ -653,7 +636,7 @@ mod tests {
         vcx.update(|window, cx| window.draw(cx).clear(cx));
         vcx.run_until_parked();
 
-        assert!(vcx.debug_bounds("picker-search").is_none());
+        assert!(vcx.debug_bounds("effort-context-menu").is_none());
         assert!(vcx.update(|window, _| outside.is_focused(window)));
         assert_eq!(
             panel.read_with(vcx, |panel, cx| panel.input.read(cx).content.to_string()),

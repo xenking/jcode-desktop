@@ -70,8 +70,6 @@ mod markdown;
 mod markdown_inline_code;
 #[path = "panel/transcript/shared/memory.rs"]
 pub mod memory;
-#[path = "workspace/layout/chrome/menu.rs"]
-mod menu;
 #[path = "workspace/layout/chrome/modal_layer.rs"]
 mod modal_layer;
 #[path = "panel/composer/support/mode_catalog.rs"]
@@ -149,8 +147,8 @@ pub(crate) use jcode_desktop_harness::{
 // GPUI-free models (diff previews, learning coach, Todoist, PDF rendering).
 pub use jcode_desktop_model::todoist;
 pub(crate) use jcode_desktop_model::{
-    diff, diff_model, friendly_error, global_search, learning, pdf_render, platform_dirs,
-    prompt_completion, tool_approval,
+    context_bar, diff, diff_model, friendly_error, global_search, learning, message_rail,
+    pdf_render, platform_dirs, prompt_completion, tool_approval,
 };
 // The shared UI foundation every view uses, in its own crate so feature view
 // crates can depend on it without the whole UI.
@@ -158,6 +156,8 @@ pub(crate) use jcode_desktop_ui_core::{
     animation_clock, choice_keys, components, config, image_cache, prompt_background, pulse_text,
     render_stats, scrollbar, text_selection, theme, transition,
 };
+// Popup navigation actions, shared with the components that handle them.
+use jcode_desktop_ui_core::components::menu;
 // Feature leaves with no Panel/Workspace involvement, in their own crates.
 pub use jcode_desktop_accounts_ui::login_input;
 #[cfg(target_os = "linux")]

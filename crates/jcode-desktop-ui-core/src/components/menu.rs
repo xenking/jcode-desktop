@@ -26,9 +26,9 @@ gpui::actions!(
 );
 
 /// Key context shared by every popup, card and dialog.
-pub(crate) const CONTEXT: &str = "menu";
+pub const CONTEXT: &str = "menu";
 
-pub(crate) fn bind_keys(cx: &mut App) {
+pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("escape", Cancel, Some(CONTEXT)),
         KeyBinding::new("enter", Confirm, Some(CONTEXT)),

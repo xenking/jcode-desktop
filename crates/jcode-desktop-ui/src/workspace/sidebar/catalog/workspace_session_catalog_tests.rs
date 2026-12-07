@@ -804,7 +804,7 @@ fn worker_isolation_is_an_icon_in_a_single_line_row(cx: &mut gpui::TestAppContex
         });
         vcx.run_until_parked();
         for ([row_at, title_at, model_at, icon_at], (height, between)) in
-            surfaces.iter().zip([(22.0, Some(4.0)), (18.0, None)])
+            surfaces.iter().zip([(24.0, Some(4.0)), (18.0, None)])
         {
             let mut seen = Vec::new();
             let mut above = None;

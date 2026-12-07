@@ -1,4 +1,5 @@
 use super::*;
+use crate::components::styles::Radius;
 use jcode_sdk::api::{
     ContextBreakdown, ContextBreakdownKind, ContextMeter, ContextMeterState,
     ContextOccupancySource, ConversationPart,
@@ -92,6 +93,7 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// Appends this node's legend row, then its children when expanded.
     pub fn push_rows(
         &self,
         depth: usize,
@@ -112,24 +114,44 @@ impl<'a> Node<'a> {
             .flex()
             .flex_none()
             .items_center()
-            .gap_2()
-            .min_h(px(21.))
-            .pl(px(6. + 16. * depth as f32))
-            .pr(px(6.))
-            .child(div().flex_none().size(px(9.)).bg(self.color))
-            .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+            .gap(px(8.))
+            .h(px(ROW_HEIGHT))
+            .pl(px(8. + 14. * depth as f32))
+            .pr(px(8.))
+            .rounded(Radius::SM)
+            .text_color(if depth > 0 {
+                theme.composer_secondary()
+            } else {
+                theme.TEXT
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(10.))
+                    .rounded(px(3.))
+                    .bg(self.color),
+            )
+            .child(
+                div()
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .truncate()
+                    .child(label.clone()),
+            )
             .children(self.expandable().map(|_| {
                 div()
                     .flex_none()
+                    .text_size(px(10.))
                     .text_color(theme.TEXT_DIM)
                     .child(if expanded { "▾" } else { "▸" })
             }))
+            .child(div().flex_1().min_w(px(8.)))
             .child(
                 div()
                     .debug_selector(move || count_selector.clone())
                     .flex_none()
                     .font_family(theme.FONT_MONO)
-                    .text_color(theme.composer_secondary())
+                    .text_color(theme.TEXT_DIM)
                     .child(count),
             );
         out.push(match self.expandable() {
@@ -144,6 +166,9 @@ impl<'a> Node<'a> {
     }
 }
 
+/// Height of one breakdown row.
+const ROW_HEIGHT: f32 = 24.;
+
 pub(super) struct Segment<'a> {
     pub label: &'a str,
     pub color: gpui::Rgba,
@@ -151,22 +176,32 @@ pub(super) struct Segment<'a> {
 }
 
 impl Segment<'_> {
-    pub fn render(self) -> gpui::Div {
+    /// A flat rectangle. `first` rounds the track's leading edge, which the
+    /// track itself cannot clip.
+    pub fn render(self, first: bool) -> gpui::Div {
         let label = self.label.to_owned();
         div()
             .flex_none()
             .w(relative(self.fraction))
+            .min_w(px(MIN_SEGMENT_WIDTH + SEGMENT_GAP))
             .h_full()
-            .pr(px(2.))
+            .pr(px(SEGMENT_GAP))
             .child(
                 div()
                     .debug_selector(move || format!("context-usage-segment-{label}"))
                     .size_full()
-                    .rounded_full()
+                    .when(first, |segment| segment.rounded_l(px(TRACK_RADIUS)))
                     .bg(self.color),
             )
     }
 }
+
+/// Narrowest a used segment is drawn, so a sliver stays visible.
+const MIN_SEGMENT_WIDTH: f32 = 3.;
+/// Gap between neighbouring used segments.
+const SEGMENT_GAP: f32 = 2.;
+/// Corner radius of the track (half its 6px height).
+pub(super) const TRACK_RADIUS: f32 = 3.;
 
 pub(super) fn categories(snapshot: Option<&ContextBreakdown>) -> Vec<Node<'_>> {
     let Some(snapshot) = snapshot else {
@@ -305,6 +340,18 @@ fn shade(color: gpui::Rgba, index: usize, total: usize) -> gpui::Rgba {
         g: mix(color.g),
         b: mix(color.b),
         a: color.a,
+    }
+}
+
+/// Formats `tokens` as a share of `total`, keeping tiny shares visible.
+pub(super) fn percent_of(tokens: u64, total: u64) -> String {
+    let percent = 100. * tokens as f64 / total as f64;
+    if tokens == 0 {
+        "0%".into()
+    } else if percent < 0.1 {
+        "<0.1%".into()
+    } else {
+        format!("{percent:.1}%")
     }
 }
 

@@ -2,8 +2,8 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, FocusHandle, MouseButton, Role, SharedString,
-    StyleRefinement, Window, div, px, svg,
+    AnyElement, App, ClickEvent, ElementId, FocusHandle, Role, SharedString, StyleRefinement,
+    Window, div, px,
 };
 
 use super::{Tooltip, focus_ring};
@@ -60,11 +60,7 @@ pub struct Pill {
     variant: PillVariant,
     label: Option<SharedString>,
     aria_label: Option<SharedString>,
-    icon: Option<&'static [u8]>,
-    icon_size: Option<f32>,
     glyph: Option<SharedString>,
-    occlude: bool,
-    keep_focus: bool,
     selected: bool,
     disabled: bool,
     tooltip: Option<Tooltip>,
@@ -87,11 +83,7 @@ impl Pill {
             variant,
             label: Some(label.into()),
             aria_label: None,
-            icon: None,
-            icon_size: None,
             glyph: None,
-            occlude: false,
-            keep_focus: false,
             selected: false,
             disabled: false,
             tooltip: None,
@@ -135,33 +127,6 @@ impl Pill {
         pill.label = None;
         pill.aria_label = Some(aria_label.into());
         pill
-    }
-
-    /// A leading SVG icon, drawn in the pill's text color.
-    pub(super) fn icon(mut self, icon: &'static [u8]) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// The icon's edge in pixels. Defaults to 12, or 14 for full-size pills.
-    pub(super) fn icon_size(mut self, size: f32) -> Self {
-        self.icon_size = Some(size);
-        self
-    }
-
-    /// Blocks hover and clicks from reaching whatever is behind the pill,
-    /// for controls that float over a clickable row or header.
-    pub(super) fn occlude(mut self) -> Self {
-        self.occlude = true;
-        self
-    }
-
-    /// A pointer press does not move keyboard focus to the pill. Use for
-    /// toolbar buttons that must leave focus in the composer. Tab and
-    /// Enter/Space still work.
-    pub(super) fn keep_focus(mut self) -> Self {
-        self.keep_focus = true;
-        self
     }
 
     /// A leading text glyph such as `✓` or `→`, for icon vocabularies that
@@ -314,12 +279,6 @@ impl RenderOnce for Pill {
         } else {
             el = el.opacity(0.45);
         }
-        if self.occlude {
-            el = el.occlude();
-        }
-        if self.keep_focus {
-            el = el.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default());
-        }
         if let Some(tooltip) = self.tooltip {
             if let Some(hint) = tooltip.key_hint_text() {
                 el = el.aria_keyshortcuts(hint);
@@ -331,17 +290,8 @@ impl RenderOnce for Pill {
         {
             el = el.on_click(move |event, window, cx| handler(event, window, cx));
         }
-        el.when_some(self.icon, |el, icon| {
-            el.child(
-                svg()
-                    .data(icon)
-                    .size(px(self.icon_size.unwrap_or(if small { 12. } else { 14. })))
-                    .flex_none()
-                    .text_color(fg),
-            )
-        })
-        .children(self.glyph)
-        .children(self.label)
-        .children(self.children)
+        el.children(self.glyph)
+            .children(self.label)
+            .children(self.children)
     }
 }

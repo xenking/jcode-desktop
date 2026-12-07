@@ -813,3 +813,486 @@ fn a_grouped_cursor_row_is_one_row_with_its_own_effort_icons(cx: &mut gpui::Test
         assert_eq!(input.row_effort(&spec), Some("low"));
     });
 }
+
+fn two_provider_routes() -> Vec<jcode_sdk::ModelRouteInfo> {
+    let mut routes = routes(2);
+    let template = routes[0].clone();
+    routes.extend((0..2).map(|index| jcode_sdk::ModelRouteInfo {
+        model: format!("claude-{index}"),
+        provider: "Anthropic".into(),
+        api_method: "anthropic-api-key".into(),
+        ..template.clone()
+    }));
+    routes
+}
+
+#[gpui::test]
+fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    let input = cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {}));
+    input.update(cx, |input, cx| {
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+        assert!(input.model_two_pane());
+        let all = input.command_suggestions();
+        assert!(all.iter().any(|row| row.header.is_some()));
+
+        // Tab hands the keyboard to Sources, starting on `All`.
+        assert!(input.toggle_source_focus(cx));
+        let sources: Vec<_> = input
+            .model_source_items()
+            .iter()
+            .map(|item| item.label.clone())
+            .collect();
+        assert_eq!(sources.first().map(String::as_str), Some("All"));
+        assert_eq!(
+            sources.len(),
+            3,
+            "All plus one source per provider: {sources:?}"
+        );
+
+        // Down, Enter: the list narrows to that source, headerless (its
+        // header is pinned), and the keyboard returns to the models.
+        assert!(input.step_source_selection(1, cx));
+        assert!(input.accept_source_row(cx));
+        assert!(input.model_sources.group().is_some());
+        let narrowed = input.command_suggestions();
+        let models: Vec<_> = narrowed
+            .iter()
+            .filter_map(|row| row.value.strip_prefix("/model "))
+            .collect();
+        assert_eq!(models.len(), 2, "{models:?}");
+        let prefix = models[0].split(':').next().unwrap().to_owned();
+        assert!(models.iter().all(|model| model.starts_with(&prefix)));
+        assert!(narrowed.iter().all(|row| row.header.is_none()));
+        assert_eq!(
+            narrowed.last().map(|row| row.value.as_str()),
+            Some("Manage models")
+        );
+        // Arrows drive the model list again.
+        assert!(!input.step_source_selection(1, cx));
+
+        // Typing while Sources has the keyboard filters sources only.
+        assert!(input.toggle_source_focus(cx));
+        let content = input.content.clone();
+        assert!(input.type_into_sources("anthro", cx));
+        assert_eq!(input.content, content);
+        let filtered = input.model_source_items();
+        assert_eq!(filtered.len(), 1);
+        assert!(filtered[0].label.to_ascii_lowercase().contains("anthropic"));
+        assert!(input.type_into_sources("", cx));
+        assert_eq!(input.model_sources.query_for_test(), "anthr");
+    });
+}
+
+#[gpui::test]
+fn inline_model_menu_keeps_the_single_list(cx: &mut gpui::TestAppContext) {
+    let input = cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {}));
+    input.update(cx, |input, cx| {
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.set_content("/model ".into(), cx);
+        assert!(!input.model_two_pane());
+        assert!(!input.toggle_source_focus(cx));
+    });
+}
+
+#[gpui::test]
+fn two_pane_picker_renders_sources_beside_models_and_pins_the_chosen_header(
+    cx: &mut gpui::TestAppContext,
+) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    cx.update(crate::input::bind_keys);
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+    let sources = vcx
+        .debug_bounds("model-picker-sources-pane")
+        .expect("Sources column");
+    let models = vcx
+        .debug_bounds("model-picker-models-pane")
+        .expect("Models column");
+    assert!(sources.right() <= models.left(), "{sources:?} {models:?}");
+    assert!(vcx.debug_bounds("model-source-filter").is_some());
+    assert!(vcx.debug_bounds("model-picker-pinned-header").is_none());
+
+    let row = vcx
+        .debug_bounds("model-source-row-1")
+        .expect("a source row");
+    vcx.simulate_click(row.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("model-picker-pinned-header").is_some(),
+        "the chosen source's header is pinned above the list"
+    );
+    assert!(input.read_with(vcx, |input, _| input.model_sources.group().is_some()));
+
+    vcx.simulate_keystrokes("tab");
+    vcx.run_until_parked();
+    assert!(input.read_with(vcx, |input, _| input.model_sources.focused_for_test()));
+    // Typing goes to the Sources filter, Enter picks, focus returns.
+    vcx.simulate_keystrokes("a l l enter");
+    vcx.run_until_parked();
+    input.read_with(vcx, |input, _| {
+        assert!(!input.model_sources.focused_for_test());
+        assert!(input.model_sources.group().is_none(), "All chosen");
+        assert!(input.content.is_empty(), "model query untouched");
+    });
+    assert!(vcx.debug_bounds("model-picker-pinned-header").is_none());
+}
+
+#[gpui::test]
+fn clicking_model_search_returns_keyboard_focus_from_sources_to_models(
+    cx: &mut gpui::TestAppContext,
+) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    cx.update(crate::input::bind_keys);
+    let submitted = std::rc::Rc::new(RefCell::new(Vec::<String>::new()));
+    let sink = submitted.clone();
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| {
+            PromptInput::new(cx, "test", move |text, _, _, _| {
+                sink.borrow_mut().push(text)
+            })
+        }))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+
+    // Move focus to the Sources column with Tab.
+    vcx.simulate_keystrokes("tab");
+    vcx.run_until_parked();
+    assert!(input.read_with(vcx, |input, _| input.model_sources.focused_for_test()));
+
+    // Clicking the right-hand model search field clears Sources focus.
+    let search = vcx
+        .debug_bounds("picker-search-field")
+        .expect("model search field");
+    vcx.simulate_click(search.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(!input.read_with(vcx, |input, _| input.model_sources.focused_for_test()));
+
+    // Subsequent typing, Backspace, and Enter route to Models instead of Sources.
+    vcx.simulate_keystrokes("c l a u d e - x backspace 1");
+    vcx.run_until_parked();
+    input.read_with(vcx, |input, _| {
+        assert!(!input.model_sources.focused_for_test());
+        assert_eq!(input.model_sources.query_for_test(), "");
+        assert_eq!(input.content, "claude-1");
+    });
+
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(
+        submitted.borrow().as_slice(),
+        ["/model claude-api:claude-1"]
+    );
+}
+
+#[gpui::test]
+fn pasting_while_sources_has_focus_filters_sources_not_models(cx: &mut gpui::TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    cx.update(crate::input::bind_keys);
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.simulate_keystrokes("c l a");
+    vcx.simulate_keystrokes("tab");
+    vcx.run_until_parked();
+    assert!(input.read_with(vcx, |input, _| input.model_sources.focused_for_test()));
+
+    // Paste and plain-text paste both reach the focused Sources filter.
+    vcx.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("Anthro".into())));
+    vcx.dispatch_action(Paste);
+    vcx.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("pic\n".into())));
+    vcx.dispatch_action(PastePlainText);
+    vcx.run_until_parked();
+    input.read_with(vcx, |input, _| {
+        assert!(input.model_sources.focused_for_test());
+        assert_eq!(input.model_sources.query_for_test(), "Anthropic");
+        assert_eq!(input.content, "cla");
+        assert!(input.attachments.is_empty());
+    });
+}
+
+#[gpui::test]
+fn the_model_picker_keeps_a_usable_models_column_in_a_narrow_window(cx: &mut gpui::TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    cx.update(crate::input::bind_keys);
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    for width in [420.0_f32, 600.0, 900.0, 1400.0] {
+        vcx.simulate_window_resize(handle, size(px(width), px(800.)));
+        input.update_in(vcx, |input, window, cx| {
+            window.focus(&input.focus_handle, cx);
+            input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+            input.start_picker_search("/model", Vec::new(), cx);
+        });
+        vcx.run_until_parked();
+        let models = vcx
+            .debug_bounds("model-picker-models-pane")
+            .expect("Models column");
+        assert!(
+            models.size.width >= px(300.0),
+            "the model list stays readable at {width} pt: {models:?}"
+        );
+        let popup = vcx
+            .debug_bounds("slash-command-overlay")
+            .expect("picker popup");
+        assert!(
+            popup.right() <= px(width),
+            "the picker stays inside the window at {width} pt: {popup:?}"
+        );
+        // Sources only sit beside the list when both columns fit.
+        assert_eq!(
+            vcx.debug_bounds("model-picker-sources-pane").is_some(),
+            width >= 600.0,
+            "Sources column at {width} pt"
+        );
+    }
+}
+
+#[gpui::test]
+fn deleting_while_sources_has_focus_edits_sources_not_models(cx: &mut gpui::TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    cx.update(crate::input::bind_keys);
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.simulate_keystrokes("c l a");
+    vcx.simulate_keystrokes("tab");
+    vcx.simulate_keystrokes("a n t h r o p i c space p i c");
+    vcx.run_until_parked();
+    input.read_with(vcx, |input, _| {
+        assert_eq!(input.model_sources.query_for_test(), "anthropic pic");
+        assert_eq!(input.content, "cla");
+    });
+
+    // Word deletion trims the Sources filter, never the model query.
+    vcx.dispatch_action(DeleteWordBack);
+    input.read_with(vcx, |input, _| {
+        assert_eq!(input.model_sources.query_for_test(), "anthropic ");
+        assert_eq!(input.content, "cla");
+    });
+
+    // The Sources filter has no selection and no text after its cursor, so
+    // forward deletion and cut leave both queries alone.
+    vcx.dispatch_action(Delete);
+    vcx.dispatch_action(DeleteWordForward);
+    vcx.dispatch_action(Cut);
+    vcx.dispatch_action(KillToEnd);
+    vcx.run_until_parked();
+    input.read_with(vcx, |input, _| {
+        assert!(input.model_sources.focused_for_test());
+        assert_eq!(input.model_sources.query_for_test(), "anthropic ");
+        assert_eq!(input.content, "cla");
+    });
+
+    // Kill-to-start empties the Sources filter and leaves the model query.
+    vcx.dispatch_action(KillToStart);
+    input.read_with(vcx, |input, _| {
+        assert_eq!(input.model_sources.query_for_test(), "");
+        assert_eq!(input.content, "cla");
+    });
+}
+
+/// Routes on two OAuth logins, and two API keys whose routes share one
+/// `provider · api_method` group. `busy` is the API-key model usage favours.
+fn multi_account_routes(busy: usize) -> Vec<jcode_sdk::ModelRouteInfo> {
+    let route = |model: &str, provider: &str, api_method: &str, account: &str, detail: &str| {
+        jcode_sdk::ModelRouteInfo {
+            account: Some(account.into()),
+            icon: None,
+            speed_options: Vec::new(),
+            reasoning_efforts: None,
+            model: model.into(),
+            provider: provider.into(),
+            api_method: api_method.into(),
+            available: true,
+            detail: detail.into(),
+            usage: None,
+        }
+    };
+    let mut routes = vec![
+        route(
+            "gpt-5.5",
+            "OpenAI",
+            "openai-oauth@personal",
+            "openai:personal",
+            "account personal · m***x@example.com",
+        ),
+        route(
+            "claude-opus-4-8",
+            "Anthropic",
+            "claude-oauth@claude-fox",
+            "claude:claude-fox",
+            "account claude-fox · x***g@example.com",
+        ),
+        route("gpt-a", "OpenAI", "openai-api-key", "openai-api:work", ""),
+        route("gpt-b", "OpenAI", "openai-api-key", "openai-api:home", ""),
+    ];
+    routes[2 + busy].usage = Some(jcode_sdk::ModelUsage {
+        count: 5,
+        last_used_unix_secs: Some(100),
+        tracking_started_unix_secs: Some(10),
+        selection_count: 0,
+        last_selected_unix_secs: None,
+    });
+    routes
+}
+
+fn quota_accounts(used: Option<f32>) -> Vec<crate::accounts::Account> {
+    vec![crate::accounts::Account {
+        id: "openai".into(),
+        display_name: "OpenAI".into(),
+        status: "available".into(),
+        auth_kind: "OAuth".into(),
+        method: String::new(),
+        limits: Vec::new(),
+        usage_reports: used
+            .map(|used| crate::accounts::UsageReport {
+                identity: None,
+                credits: None,
+                provider_name: "OpenAI (ChatGPT)".into(),
+                account_label: Some("personal".into()),
+                limits: vec![crate::accounts::UsageLimit {
+                    name: "5-hour window".into(),
+                    usage_percent: used,
+                    reset_in: Some("2h".into()),
+                }],
+                extra_info: Vec::new(),
+                banked_reset: None,
+            })
+            .into_iter()
+            .collect(),
+    }]
+}
+
+/// The Sources rows the user saw flicker: a usage tick reorders a group's
+/// routes, and a quota hint coming or going re-truncated the account name.
+/// Neither may change what a row says or how wide its name is.
+#[gpui::test]
+fn source_rows_keep_their_account_and_width_across_frames_and_usage_ticks(
+    cx: &mut gpui::TestAppContext,
+) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    cx.update(|cx| {
+        cx.set_global(crate::account_status::StatusAccounts(quota_accounts(Some(
+            92.,
+        ))))
+    });
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_model_routes(
+            Vec::new(),
+            &multi_account_routes(0),
+            Some("gpt-5.5".into()),
+            cx,
+        );
+        input.set_current_account(Some("openai:personal".into()), cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+
+    let rows = |vcx: &mut gpui::VisualTestContext| {
+        input.read_with(vcx, |input, _| {
+            input
+                .model_source_items()
+                .iter()
+                .map(|item| (item.label.clone(), item.active, item.sample_spec.clone()))
+                .collect::<Vec<_>>()
+        })
+    };
+    let first = rows(vcx);
+    let labels: Vec<_> = first.iter().map(|(label, ..)| label.as_str()).collect();
+    assert!(labels.contains(&"OpenAI · m***x@example.com"), "{labels:?}");
+    assert!(
+        labels.contains(&"Anthropic · x***g@example.com"),
+        "{labels:?}"
+    );
+    assert!(
+        labels.contains(&"OpenAI · API key"),
+        "a group billed to two keys names neither: {labels:?}"
+    );
+    let oauth = first
+        .iter()
+        .position(|(label, ..)| label == "OpenAI · m***x@example.com")
+        .unwrap();
+    assert!(first[oauth].1, "the serving login is active");
+    let label_selector =
+        Box::leak(format!("model-source-label-{oauth}").into_boxed_str()) as &'static str;
+    let quota_selector =
+        Box::leak(format!("model-source-quota-{oauth}").into_boxed_str()) as &'static str;
+    assert!(vcx.debug_bounds(quota_selector).is_some(), "8% left");
+    let width = vcx.debug_bounds(label_selector).expect("label").size.width;
+
+    // Repainting with nothing changed is a no-op, and so is a usage tick that
+    // makes the other API key's route the group's busiest.
+    for busy in [0, 1, 0, 1] {
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        input.update(vcx, |input, cx| {
+            input.set_model_routes(
+                Vec::new(),
+                &multi_account_routes(busy),
+                Some("gpt-5.5".into()),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        assert_eq!(rows(vcx), first, "usage tick {busy}");
+        assert_eq!(vcx.debug_bounds(label_selector).unwrap().size.width, width);
+    }
+
+    // A quota poll that comes back without this login's report drops the
+    // hint, but the account name keeps its width.
+    vcx.update(|_, cx| cx.set_global(crate::account_status::StatusAccounts(quota_accounts(None))));
+    input.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds(quota_selector).is_none());
+    assert_eq!(rows(vcx), first);
+    assert_eq!(vcx.debug_bounds(label_selector).unwrap().size.width, width);
+}

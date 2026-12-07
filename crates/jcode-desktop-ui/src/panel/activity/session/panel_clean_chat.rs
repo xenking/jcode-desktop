@@ -174,77 +174,52 @@ impl Panel {
         self.set_clean_chat(Some(!self.clean_chat_enabled()), cx);
     }
 
-    pub(super) fn render_clean_chat_toggle(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let theme = Theme::global();
-        let enabled = self.clean_chat_enabled();
-        let (tooltip, toggled, color) = if enabled {
-            (
-                "Clean chat: On (Ctrl+Shift+J)",
-                gpui::Toggled::True,
-                theme.ACCENT,
-            )
-        } else {
-            (
-                "Clean chat: Off (Ctrl+Shift+J)",
-                gpui::Toggled::False,
-                theme.composer_secondary(),
-            )
-        };
+    /// The transcript display as two explicit modes: every event, or only
+    /// the conversation. Ctrl+Shift+J still flips between them.
+    pub(super) fn render_clean_chat_toggle(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> crate::components::ToggleButtonGroup {
+        use crate::components::{ToggleButtonGroup, ToggleSegment, Tooltip};
         const ID: &str = "clean-chat-toggle";
-        crate::keyboard::button(
-            div()
-                .id(ID)
-                .debug_selector(|| ID.into())
-                .relative()
-                .flex_none()
-                .size(px(chrome::TAB_HEIGHT))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .border_1()
-                .border_color(if enabled { theme.ACCENT } else { gpui::rgba(0) })
-                .bg(if enabled {
-                    theme.ACCENT_DIM
-                } else {
-                    theme.chip_background()
-                })
-                .hover(|el| el.bg(theme.chip_active_background()))
-                .cursor_pointer()
-                .role(gpui::Role::Switch)
-                .aria_label("Clean chat")
-                .aria_description("Show only the conversation")
-                .aria_keyshortcuts("Control+Shift+J")
-                .aria_toggled(toggled)
-                .children(crate::fixture_control_targets::marker(
-                    || {
-                        if enabled {
-                            "clean-chat-on"
-                        } else {
-                            "clean-chat-off"
-                        }
-                        .into()
-                    },
-                    || Some(self.session_id.clone()),
-                ))
-                .child(
-                    gpui::svg()
-                        .data(include_bytes!("../../../../../../assets/icons/comment.svg")
-                            as &'static [u8])
-                        .text_color(color)
-                        .size(px(chrome::BAR_ICON)),
-                ),
-        )
-        .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
-            window.prevent_default();
-            cx.stop_propagation();
-        })
-        .on_click(cx.listener(|panel, _, _, cx| {
-            panel.toggle_clean_chat(cx);
-            cx.stop_propagation();
-        }))
-        .tooltip(move |_, cx| cx.new(|_| meter::MeterTooltip(tooltip.into())).into())
-        .into_any_element()
+        const KEYS: &str = "Ctrl+Shift+J";
+        let clean = self.clean_chat_enabled();
+        let segment = |id: &'static str, icon: &'static [u8], label: &'static str, on: bool| {
+            ToggleSegment::new(id, icon, label)
+                .selected(clean == on)
+                .tooltip(Tooltip::text(label).key_hint(KEYS))
+                .on_click(cx.listener(move |panel, _, _, cx| {
+                    panel.set_clean_chat(Some(on), cx);
+                    cx.stop_propagation();
+                }))
+        };
+        ToggleButtonGroup::new(ID, "Transcript display")
+            .debug_selector(ID)
+            .relative()
+            .h(px(chrome::TAB_HEIGHT))
+            .segment(segment(
+                "clean-chat-mode-full",
+                include_bytes!("../../../../../../assets/icons/list.svg"),
+                "Full transcript",
+                false,
+            ))
+            .segment(segment(
+                "clean-chat-mode-clean",
+                include_bytes!("../../../../../../assets/icons/comment.svg"),
+                "Clean chat",
+                true,
+            ))
+            .children(crate::fixture_control_targets::marker(
+                move || {
+                    if clean {
+                        "clean-chat-on"
+                    } else {
+                        "clean-chat-off"
+                    }
+                    .into()
+                },
+                || Some(self.session_id.clone()),
+            ))
     }
 
     pub(super) fn render_chat_blockers(

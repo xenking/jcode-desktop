@@ -396,6 +396,7 @@ impl PromptInput {
             applied_model_routes: None,
             expanded_model_groups: HashSet::new(),
             model_stage: Default::default(),
+            model_sources: Default::default(),
             current_model: None,
             current_account: None,
             account_session_id: String::new(),
@@ -803,6 +804,9 @@ impl PromptInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.clear_sources_query(cx) {
+            return;
+        }
         self.select_to(0, cx);
         self.replace_text_in_range(None, "", window, cx);
     }
@@ -813,6 +817,9 @@ impl PromptInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.sources_swallow_edit() {
+            return;
+        }
         self.select_to(self.content.len(), cx);
         self.replace_text_in_range(None, "", window, cx);
     }
