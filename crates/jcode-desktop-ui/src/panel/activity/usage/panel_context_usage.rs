@@ -1693,6 +1693,7 @@ mod threshold_drag_tests {
                 ..Default::default()
             }),
             residual_tokens: None,
+            on_demand_tools: None,
             action_forecast: None,
             conversation: None,
         }
