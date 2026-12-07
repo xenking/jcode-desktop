@@ -591,21 +591,6 @@ impl Panel {
                         }))
                     })
             }))
-            // The provider's brand mark always leads the model name, Delta
-            // style; the serving account's icon only joins it among several.
-            .when(self.model.is_some() || self.provider.is_some(), |el| {
-                el.child(
-                    div()
-                        .debug_selector(|| "panel-model-provider-mark".into())
-                        .flex_none()
-                        .child(crate::provider_mark::render(
-                            self.provider.as_deref(),
-                            self.model.as_deref(),
-                            BAR_ICON,
-                            theme.composer_secondary(),
-                        )),
-                )
-            })
             .child(
                 div()
                     .debug_selector(|| "panel-model-name".into())
