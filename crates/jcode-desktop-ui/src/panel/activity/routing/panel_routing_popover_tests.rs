@@ -64,7 +64,9 @@ fn open<'a>(
         panel.update(vcx, |panel, cx| panel.apply(&decided, cx));
     }
     vcx.run_until_parked();
-    let chip = vcx.debug_bounds("composer-routing-chip").expect("chip");
+    let chip = vcx
+        .debug_bounds("panel-model-route")
+        .expect("route control");
     vcx.simulate_click(chip.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     let rows = (0..12)

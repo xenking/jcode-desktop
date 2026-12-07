@@ -772,93 +772,39 @@ impl Panel {
         }))
     }
 
-    /// The account chip: only while the daemon moved the session or warns about
-    /// its account. A local session's model chip already leads with the serving
-    /// account's icon, so repeating its name there is noise. A paired session's
-    /// account is not in this machine's routing view and has no icon to carry,
-    /// so its name stays visible. Its chip is the other machine's decision, and
-    /// this machine has no routing controls to open for it, so only the name
-    /// shows there, never the alert pill.
+    /// A paired session's serving account, read-only. Its account is not in
+    /// this machine's routing view and has no icon to carry, so its name
+    /// stays visible. The decision is the other machine's, and this machine
+    /// has no routing controls to open for it. A local session's routing,
+    /// alerts included, lives on the model trigger's route control.
     pub(super) fn render_routing_chip(
         &mut self,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        let icon = self.serving_account_icon(cx);
-        let alert = self
-            .routing_chip
-            .clone()
-            .filter(RoutingChip::is_alert)
-            .filter(|_| self.owns_local_routing());
-        let Some(chip) = alert else {
-            if icon.is_some()
-                || self.serving_api_key_provider().is_some()
-                || !crate::harness::is_remote_session(&self.session_id)
-            {
-                return None;
-            }
-            // The other machine's decision names the account when its daemon
-            // sent one, so a move it made stays accurate here; otherwise the
-            // runtime's own label. No icon reaches this branch, so the name
-            // is all the text needs.
-            let account = self
-                .routing_chip
-                .as_ref()
-                .map(RoutingChip::account_text)
-                .or_else(|| self.account_label.clone())?;
-            let account = account.trim();
-            return (!account.is_empty()).then(|| {
-                super::chrome::bar_button("composer-serving-account", false)
-                    .cursor_default()
-                    .min_w_0()
-                    .max_w(px(220.))
-                    .child(div().truncate().child(account.to_owned()))
-                    .into_any_element()
-            });
-        };
-        // The alert moves onto the model chip's account icon as a badge, whose
-        // click opens the same routing panel. Only a provider with a single
-        // account, which has no icon, still needs the pill.
-        if icon.is_some() {
+        if self.serving_account_icon(cx).is_some()
+            || self.serving_api_key_provider().is_some()
+            || !crate::harness::is_remote_session(&self.session_id)
+        {
             return None;
         }
-        let chip = self.with_account_icons(chip, cx);
-        let theme = Theme::global();
-        let marker = chip.warning_marker();
-        let account = chip.account_text();
-        Some(
-            crate::keyboard::popover_trigger(
-                super::chrome::bar_button("composer-routing-chip", self.routing_popover.is_some()),
-                &self.routing_trigger_focus,
-            )
-            .relative()
-            .children(crate::fixture_control_targets::marker(
-                || "routing-chip".into(),
-                || Some(self.session_id.clone()),
-            ))
-            .flex_shrink_1()
-            .min_w_0()
-            .max_w(px(220.))
-            .overflow_hidden()
-            .on_click(cx.listener(|this, _, window, cx| {
-                cx.stop_propagation();
-                this.toggle_routing_panel(window, cx);
-            }))
-            .child(
-                div()
-                    .debug_selector(|| "composer-routing-account".into())
-                    .min_w_0()
-                    .truncate()
-                    .child(account),
-            )
-            .children(marker.map(|marker| {
-                div()
-                    .debug_selector(|| "composer-routing-warning".into())
-                    .flex_none()
-                    .text_color(theme.WARN)
-                    .child(marker)
-            }))
-            .into_any_element(),
-        )
+        // The other machine's decision names the account when its daemon
+        // sent one, so a move it made stays accurate here; otherwise the
+        // runtime's own label. No icon reaches this branch, so the name is
+        // all the text needs.
+        let account = self
+            .routing_chip
+            .as_ref()
+            .map(RoutingChip::account_text)
+            .or_else(|| self.account_label.clone())?;
+        let account = account.trim();
+        (!account.is_empty()).then(|| {
+            super::chrome::bar_button("composer-serving-account", false)
+                .cursor_default()
+                .min_w_0()
+                .max_w(px(220.))
+                .child(div().truncate().child(account.to_owned()))
+                .into_any_element()
+        })
     }
 
     /// The gate card: the reason, one pill row per way out, and Cancel.
