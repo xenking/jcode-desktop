@@ -1129,3 +1129,74 @@ fn escape_returns_focus_to_the_icons_trigger(cx: &mut gpui::TestAppContext) {
         "Space on the focused icon reopens the panel"
     );
 }
+
+/// Fact values are one line at every panel width. A value that does not fit is
+/// truncated with an ellipsis; it never wraps into a column of single
+/// characters or paints over the choices below it.
+#[gpui::test]
+fn gate_facts_stay_on_one_line_at_wide_and_narrow_panel_widths(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (panel, vcx, _commands) = panel_with_bridge(cx);
+    // A settled conversation docks the composer, as a real session does.
+    panel.update(vcx, |panel, cx| panel.test_settled_conversation(4, cx));
+    vcx.run_until_parked();
+    let long_account = "openai:openai-otter-enterprise-connectors-workspace-primary-billing-account-eu";
+    let long_model = "deepseek-v4.1-flash-20261207-thinking-preview-128k-context-enterprise-rollout";
+    let gate = event(serde_json::json!({
+        "ev": "routing_gate", "session_id": "session-a", "gate_id": "g1",
+        "reason": "Limit reached",
+        "limit": {
+            "account": long_account, "model": long_model, "provider": "OpenCode Go",
+            "window": "5h", "used_percent": 92, "threshold_percent": 90
+        },
+        "options": [
+            {"kind": "switch", "account": "opencode:work", "detail": "40% used"},
+            {"kind": "wait_until", "resets_at": 1900000000_i64},
+            {"kind": "ack", "account": "openai:openai-otter"}
+        ]
+    }));
+    for width in [700., 420., 260.] {
+        let window = vcx.update(|window, _| window.window_handle());
+        vcx.simulate_window_resize(window, gpui::size(px(width), px(900.)));
+        panel.update(vcx, |panel, cx| panel.apply(&gate, cx));
+        vcx.run_until_parked();
+        let card = vcx
+            .debug_bounds("routing-gate-card")
+            .expect("the gate card paints");
+        // p_2 padding, the 120pt key column and gap_3 between key and value.
+        let remaining = card.size.width - px(16.) - px(120.) - px(12.);
+        let mut previous_top = None;
+        for index in 0..6 {
+            let selector: &'static str = Box::leak(
+                format!("selectable-text-routing-gate:t:0.0:kv{index}").into_boxed_str(),
+            );
+            let value = vcx
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("{width}pt card: fact {index} value paints"));
+            assert!(
+                value.size.height <= px(22.),
+                "{width}pt card: fact {index} value is one line, got {:?}",
+                value.size
+            );
+            assert!(
+                value.size.width >= remaining - px(2.),
+                "{width}pt card: fact {index} value takes the row ({remaining:?}), got {:?}",
+                value.size
+            );
+            assert!(
+                value.right() <= card.right(),
+                "{width}pt card: fact {index} value stays inside the card"
+            );
+            if let Some(previous) = previous_top {
+                assert!(
+                    value.origin.y - previous <= px(26.),
+                    "{width}pt card: fact {index} starts one line after the one above, \
+                     got {:?} after {previous:?}",
+                    value.origin.y
+                );
+            }
+            previous_top = Some(value.origin.y);
+        }
+    }
+}
