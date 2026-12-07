@@ -11,7 +11,17 @@ pub(super) fn conversation_item(item: &Item) -> bool {
             jcode_sdk::RenderedImageSource::ToolResult { .. } => false,
         },
         Item::Applet(_) => true,
-        Item::Tool { name, done, .. } => name == "ask" && *done,
+        // Pending asks already live in the interactive card. A successful
+        // open/update/list call is only a receipt, not another decision.
+        // A resolved AskRecord (including a decline) or a failure belongs
+        // in the conversation; full history still contains every trace row.
+        Item::Tool {
+            name,
+            done,
+            ask,
+            error,
+            ..
+        } => name == "ask" && *done && (ask.is_some() || error.is_some()),
         Item::AgentMessage { message, .. } => classify::is_external(message),
         Item::SideQuestion(_) => true,
         Item::Reasoning(_)
@@ -427,6 +437,70 @@ mod tests {
         assert!(vcx.debug_bounds("transcript-activity").is_none());
         assert!(vcx.debug_bounds("response-stop-notice").is_some());
         assert!(vcx.debug_bounds("tool-header").is_none());
+    }
+
+    #[gpui::test]
+    fn clean_chat_ask_lifecycle_keeps_the_answer_not_the_management_calls(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let row = |action: &str, output: &str| Item::Tool {
+            call_id: format!("call-{action}"),
+            name: "ask".into(),
+            input: format!(r#"{{"action":"{action}","request_id":"request-1"}}"#),
+            output: output.into(),
+            done: true,
+            error: None,
+            ask: ask::resolve_record("ask", None, output),
+        };
+        let rows = [
+            row("open", "Waiting for you"),
+            row("update", "Question updated"),
+            row("list", "Pending questions checked"),
+            row("list", "Pending questions checked"),
+            row(
+                "wait",
+                "User answers:\n1. Corrected question? -> B (comment: my note)",
+            ),
+        ];
+        let Item::Tool {
+            ask: Some(record), ..
+        } = &rows[4]
+        else {
+            panic!("missing answer")
+        };
+        let displayed = decision::selection_segments(4, Some(record), "", "", None, false);
+        assert_eq!(displayed[0].1, "Corrected question?");
+        assert!(displayed[1].1.contains("my note"));
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            let mut panel = Panel::new(
+                "clean-ask-updates".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            );
+            panel.set_clean_chat(Some(true), cx);
+            *panel.items = rows.into();
+            panel
+        });
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| {
+            let visible: Vec<_> = panel
+                .transcript_render_rows_with_display(&crate::config::display())
+                .iter()
+                .map(|r| r.index)
+                .collect();
+            assert_eq!(
+                visible,
+                [4],
+                "a tool receipt is not a second owner decision"
+            );
+            assert_eq!(
+                panel.items.len(),
+                5,
+                "the full event history must be retained"
+            );
+        });
     }
 
     #[gpui::test]
