@@ -1073,7 +1073,7 @@ pub fn from_remote_usage(
                     .position(|report| report.account_label.as_ref() == Some(label))
             });
             let report = UsageReport {
-                models: None,
+                models: provider.models,
                 provider_name: provider.provider_name,
                 account_label: label,
                 limits,
@@ -1462,6 +1462,27 @@ mod tests {
     }
 
     #[test]
+    fn remote_jcode_model_capability_controls_only_provider_visibility() {
+        for (field, expected) in [
+            (r#", "models": true"#, true),
+            (r#", "models": false"#, false),
+            ("", false),
+        ] {
+            let json = format!(
+                r#"{{"provider_name":"Jcode Subscription", "limits":[], "account":null, "credits":null, "error":false{field}}}"#
+            );
+            let report: jcode_sdk::api::RemoteProviderUsage = serde_json::from_str(&json).unwrap();
+            let accounts = from_remote_usage(Vec::new(), Vec::new(), Some(vec![report]));
+            let jcode = accounts
+                .iter()
+                .find(|account| account.id == "jcode")
+                .unwrap();
+            assert!(jcode.available());
+            assert_eq!(jcode.is_llm_provider(), expected, "{field}");
+        }
+    }
+
+    #[test]
     fn remote_usage_keeps_logins_separate_and_unknown_windows_absent() {
         let sample = |label: &str, ratio: Option<f32>| jcode_sdk::api::AccountUsageSnapshot {
             label: label.into(),
@@ -1497,6 +1518,7 @@ mod tests {
     fn remote_provider_usage_preserves_cursor_and_labelled_enterprise_credits() {
         let provider =
             |name: &str, id: &str, label: &str, balance: f64| jcode_sdk::api::RemoteProviderUsage {
+                models: None,
                 provider_name: name.into(),
                 limits: vec![jcode_sdk::api::RemoteUsageLimit {
                     name: "monthly".into(),
@@ -1677,6 +1699,7 @@ mod tests {
             .unwrap();
         let report = |provider: &str, label: &str, balance: f64, resets_at: &str, limits| {
             jcode_sdk::api::RemoteProviderUsage {
+                models: None,
                 provider_name: "OpenAI (ChatGPT)".into(),
                 limits,
                 account: Some(jcode_base::usage::AccountIdentity {
@@ -1792,6 +1815,7 @@ mod tests {
                         limit,
                         windows| {
             jcode_sdk::api::RemoteProviderUsage {
+                models: None,
                 provider_name: id.into(),
                 limits: windows,
                 account: Some(jcode_base::usage::AccountIdentity {

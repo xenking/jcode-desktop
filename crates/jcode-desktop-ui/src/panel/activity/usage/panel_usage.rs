@@ -1994,6 +1994,26 @@ mod tests {
     }
 
     #[test]
+    fn remote_jcode_capability_reaches_the_provider_strip() {
+        for (models, visible) in [(true, true), (false, false)] {
+            let report: jcode_sdk::api::RemoteProviderUsage =
+                serde_json::from_value(serde_json::json!({
+                    "provider_name": "Jcode Subscription", "models": models,
+                    "limits": [], "account": null, "credits": null, "error": false
+                }))
+                .unwrap();
+            let accounts =
+                crate::accounts::from_remote_usage(Vec::new(), Vec::new(), Some(vec![report]));
+            assert_eq!(
+                quota_chips_with(&accounts, false)
+                    .iter()
+                    .any(|chip| chip.logo == "jcode"),
+                visible
+            );
+        }
+    }
+
+    #[test]
     fn labelled_opencode_go_quotas_hide_only_the_unlabelled_local_tally() {
         let mut accounts = crate::accounts::parse(r#"{"providers":[{"id":"opencode-go","display_name":"OpenCode Go","status":"available"}]}"#).unwrap();
         crate::accounts::merge_usage_for_tests(
