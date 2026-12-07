@@ -43,6 +43,8 @@ pub mod platform_dirs;
 pub mod probe_cache;
 #[path = "prompt/completion.rs"]
 pub mod prompt_completion;
+#[path = "text/source_reflow.rs"]
+pub mod source_reflow;
 #[path = "text/buffer.rs"]
 pub mod text_buffer;
 #[path = "text/field.rs"]

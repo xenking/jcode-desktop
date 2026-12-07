@@ -63,7 +63,13 @@ impl ToolDetail {
                 }
             }
         } else {
-            text.push_str(input.trim());
+            // An array of arguments is read better indented.
+            match serde_json::from_str::<serde_json::Value>(input) {
+                Ok(value @ serde_json::Value::Array(_)) => {
+                    text.push_str(&serde_json::to_string_pretty(&value).unwrap_or_default())
+                }
+                _ => text.push_str(input.trim()),
+            }
         }
         Self {
             text,
@@ -74,18 +80,20 @@ impl ToolDetail {
 
     pub(super) fn new(name: &str, input: &str, output: &str, error: Option<&str>) -> Self {
         let mut detail = Self::arguments(input);
+        // Output ends its last line; the detail adds no blank line after it.
+        let output = strip_ansi(output);
+        let output = output.trim_end_matches('\n');
         if !output.is_empty() {
-            let output = strip_ansi(output);
             let output = if name == "bg" {
                 output
                     .strip_prefix("Background task finished.\n\n")
                     .or_else(|| output.strip_prefix("Background task was already finished.\n\n"))
-                    .unwrap_or(&output)
+                    .unwrap_or(output)
                     .to_owned()
-            } else if let Ok(json) = serde_json::from_str::<serde_json::Value>(&output) {
-                serde_json::to_string_pretty(&json).unwrap_or(output)
+            } else if let Ok(json) = serde_json::from_str::<serde_json::Value>(output) {
+                serde_json::to_string_pretty(&json).unwrap_or_else(|_| output.to_owned())
             } else {
-                output
+                output.to_owned()
             };
             if !detail.text.is_empty() {
                 detail.text.push_str("\n\n");
@@ -95,7 +103,10 @@ impl ToolDetail {
             detail.output = start..detail.text.len();
         }
         if let Some(error) = error {
-            detail.text.push_str("\n\nError\n");
+            if !detail.text.is_empty() {
+                detail.text.push_str("\n\n");
+            }
+            detail.text.push_str("Error\n");
             detail.text.push_str(&strip_ansi(error));
         }
         detail
@@ -187,6 +198,7 @@ pub(super) fn bash_sections(
     input_value.get("command")?.as_str()?;
     let mut args = ToolDetail::arguments(input);
     let mut result = strip_ansi(output);
+    result.truncate(result.trim_end_matches('\n').len());
     let trimmed = result.trim_end_matches('\n');
     if let Some((before, last)) = trimmed.rsplit_once('\n') {
         if last.starts_with("--- Command finished with exit code: ") && last.ends_with(" ---") {
@@ -460,6 +472,28 @@ pub(super) fn selectable_arguments(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn detail_has_no_blank_lines_before_an_error_or_after_the_output() {
+        let detail = ToolDetail::new("read", "{}", "", Some("denied"));
+        assert_eq!(detail.into_text(), "Error\ndenied");
+        let detail = ToolDetail::new("read", r#"{"file_path":"a.rs"}"#, "fn a() {}\n\n", None);
+        assert_eq!(detail.into_text(), "file_path: a.rs\n\nfn a() {}");
+    }
+
+    #[test]
+    fn json_array_arguments_are_indented() {
+        let text = ToolDetail::arguments(r#"[{"a":1},{"b":[2,3]}]"#).into_text();
+        assert!(text.starts_with("[\n  {\n    \"a\": 1"), "{text}");
+        assert_eq!(ToolDetail::arguments("not json").into_text(), "not json");
+    }
+
+    #[test]
+    fn bash_output_ends_with_its_last_line() {
+        let (_, result) =
+            bash_sections("bash", r#"{"command":"echo solo"}"#, "solo\n\n", None).unwrap();
+        assert_eq!(result, "solo");
+    }
+
     #[test]
     fn bash_error_without_output_does_not_start_with_blank_lines() {
         let (_, output) =

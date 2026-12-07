@@ -1530,9 +1530,7 @@ impl Panel {
                                                     ))).into_any_element()
                                                 })
                                                 .child(
-                                                    div()
-                                                        .debug_selector(|| "tool-detail-end".into())
-                                                        .when(!is_codemode, |el| el.child("")),
+                                                    div().debug_selector(|| "tool-detail-end".into()),
                                                 ),
                                         )
                                         .map(|body| crate::transcript_scroll::tracked_vertical(body, &scroll)),

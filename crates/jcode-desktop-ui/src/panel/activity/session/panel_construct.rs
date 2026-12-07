@@ -247,6 +247,10 @@ impl Panel {
                 HashSet::from([
                     "fixture-codemode-multi".into(),
                     "codemode-calls:fixture-codemode-multi".into(),
+                    "codemode-call:fixture-codemode-multi:1".into(),
+                    "fixture-codemode-bare-todo".into(),
+                    "codemode-result:fixture-codemode-bare-todo".into(),
+                    "codemode-source:fixture-codemode-bare-todo".into(),
                 ])
             } else if crate::harness::screenshot_mode()
                 && (expandable::Regions::screenshot_expanded()

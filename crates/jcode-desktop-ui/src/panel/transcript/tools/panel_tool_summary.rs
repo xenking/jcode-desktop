@@ -15,11 +15,23 @@ pub(super) fn tool_summary_full(input: &str) -> String {
         return summary.split_whitespace().collect::<Vec<_>>().join(" ");
     }
     if serde_json::from_str::<serde_json::Value>(input).is_ok() {
+        if is_empty_arguments(input) {
+            return String::new();
+        }
         input.split_whitespace().collect::<Vec<_>>().join(" ")
     } else {
         // The name already identifies the tool. Do not fill its header with
         // unfinished JSON while waiting for a useful argument to complete.
         String::new()
+    }
+}
+
+/// A call made without arguments has nothing to add to its tool's name.
+fn is_empty_arguments(input: &str) -> bool {
+    match serde_json::from_str::<serde_json::Value>(input) {
+        Ok(serde_json::Value::Object(arguments)) => arguments.is_empty(),
+        Ok(serde_json::Value::Null) => true,
+        _ => false,
     }
 }
 
@@ -160,7 +172,7 @@ impl Panel {
         let elapsed = if finished {
             self.tool_durations
                 .get(call_id)
-                .map(|duration| format_tool_elapsed(*duration))
+                .and_then(|duration| settled_elapsed(*duration))
                 .map(IntoElement::into_any_element)
         } else {
             self.tool_started
@@ -213,7 +225,8 @@ impl Panel {
         } else {
             duration
                 .or_else(|| duration_hint.and_then(background_task::seconds))
-                .map(|duration| format_tool_elapsed(duration).into_any_element())
+                .and_then(settled_elapsed)
+                .map(|label| label.into_any_element())
         };
         row_clock(
             elapsed,
@@ -272,6 +285,14 @@ pub(super) fn tool_clock_label(ms: i64) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_call_without_arguments_has_no_summary() {
+        for input in ["{}", " { } ", "null"] {
+            assert_eq!(tool_row_summary("todo", input), "", "{input}");
+        }
+        assert_ne!(tool_row_summary("todo", r#"{"action":"list"}"#), "");
+    }
 
     #[test]
     fn tool_detail_omits_null_arguments_but_keeps_false_and_zero() {

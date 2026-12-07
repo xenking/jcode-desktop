@@ -441,13 +441,11 @@ mod tests {
             .expect("coordinator row");
         assert!(bounds(vcx, format!("sidebar-worker-{index}-0")).is_some());
         assert!(bounds(vcx, format!("sidebar-todos-{index}")).is_some());
-        assert!(vcx.debug_bounds("remote-quota-no-report").is_some());
+        assert!(vcx.debug_bounds("remote-quota-no-report").is_none());
     }
 
     #[gpui::test]
-    fn account_footer_names_the_selected_paired_workspace_even_when_empty(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn account_usage_stays_hidden_when_switching_workspaces(cx: &mut gpui::TestAppContext) {
         let (workspace, vcx) = sectioned_workspace(cx, &["WORK"]);
         workspace.update(vcx, |w, cx| {
             let account = |id: &str| {
@@ -467,21 +465,15 @@ mod tests {
             cx.notify();
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("sidebar-quota-claude").is_some());
+        assert!(vcx.debug_bounds("sidebar-quota-claude").is_none());
         assert!(vcx.debug_bounds("sidebar-quota-cursor").is_none());
         assert!(vcx.debug_bounds("sidebar-account-machine").is_none());
         let target = bounds(vcx, format!("space-workspace-{}", ROWS_PER_SPACE + 1)).unwrap();
         vcx.simulate_click(target.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
-        let machine = vcx
-            .debug_bounds("sidebar-account-machine")
-            .expect("WORK label");
-        assert!(
-            vcx.debug_bounds("sidebar-account")
-                .unwrap()
-                .contains(&machine.center())
-        );
-        assert!(vcx.debug_bounds("sidebar-quota-cursor").is_some());
+        assert!(vcx.debug_bounds("sidebar-account").is_none());
+        assert!(vcx.debug_bounds("sidebar-account-machine").is_none());
+        assert!(vcx.debug_bounds("sidebar-quota-cursor").is_none());
         assert!(vcx.debug_bounds("sidebar-quota-claude").is_none());
         let local = vcx.debug_bounds("space-workspace-0").unwrap();
         vcx.simulate_click(local.center(), gpui::Modifiers::default());

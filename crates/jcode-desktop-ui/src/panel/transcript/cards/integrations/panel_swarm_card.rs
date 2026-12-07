@@ -603,11 +603,7 @@ impl Panel {
                                         .text_size(px(12.0))
                                         .text_color(theme.TOOL_TEXT)
                                         .child(render_detail(window, cx))
-                                        .child(
-                                            div()
-                                                .debug_selector(|| "swarm-body-end".into())
-                                                .when(!via_codemode, |el| el.child("")),
-                                        ),
+                                        .child(div().debug_selector(|| "swarm-body-end".into())),
                                 )
                                 .map(|body| {
                                     crate::transcript_scroll::tracked_vertical(body, &scroll)
