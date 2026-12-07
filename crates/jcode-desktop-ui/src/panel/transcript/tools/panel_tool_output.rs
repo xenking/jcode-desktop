@@ -198,6 +198,7 @@ pub(super) fn bash_sections(
     input_value.get("command")?.as_str()?;
     let mut args = ToolDetail::arguments(input);
     let mut result = strip_ansi(output);
+    result.truncate(result.trim_end_matches('\n').len());
     let trimmed = result.trim_end_matches('\n');
     if let Some((before, last)) = trimmed.rsplit_once('\n') {
         if last.starts_with("--- Command finished with exit code: ") && last.ends_with(" ---") {
@@ -484,6 +485,13 @@ mod tests {
         let text = ToolDetail::arguments(r#"[{"a":1},{"b":[2,3]}]"#).into_text();
         assert!(text.starts_with("[\n  {\n    \"a\": 1"), "{text}");
         assert_eq!(ToolDetail::arguments("not json").into_text(), "not json");
+    }
+
+    #[test]
+    fn bash_output_ends_with_its_last_line() {
+        let (_, result) =
+            bash_sections("bash", r#"{"command":"echo solo"}"#, "solo\n\n", None).unwrap();
+        assert_eq!(result, "solo");
     }
 
     #[test]

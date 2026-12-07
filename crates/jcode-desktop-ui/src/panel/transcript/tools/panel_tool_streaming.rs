@@ -249,10 +249,14 @@ mod tests {
                 },
                 cx,
             );
-            // A call under a second shows no duration; give this one a visible one.
+            // A call under a second shows no duration, and a finish time equal
+            // to the start shown in the header is no news; give this call both.
             panel
                 .tool_durations
                 .insert("early".into(), std::time::Duration::from_secs(2));
+            if let Some((start, finish)) = panel.tool_wall_times.get_mut("early") {
+                *finish = start.map(|start| start + 120_000);
+            }
         });
         vcx.run_until_parked();
         panel.read_with(vcx, |panel, _| {

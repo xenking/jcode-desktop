@@ -630,9 +630,18 @@ impl Panel {
         let key = format!("codemode-call:{call_id}:{ordinal}");
         let expanded = self.expanded_regions.contains(&key);
         let duration = settled_elapsed(Duration::from_millis(call.duration_ms));
+        // The group header already shows the time of day its call started.
+        let header_time = self
+            .tool_wall_times
+            .get(call_id)
+            .and_then(|(start, finish)| start.or(*finish))
+            .and_then(tool_clock_label);
+        let started = call
+            .started_at_ms
+            .and_then(tool_clock_label)
+            .filter(|label| Some(label) != header_time.as_ref());
         // In a narrow window every inner call gives its metrics' room to its
         // title, the swarm row included.
-        let started = call.started_at_ms.and_then(tool_clock_label);
         let clock = (window.viewport_size().width >= px(500.)
             && (duration.is_some() || started.is_some()))
         .then(|| {

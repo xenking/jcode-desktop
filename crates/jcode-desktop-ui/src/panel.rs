@@ -1556,10 +1556,13 @@ impl Panel {
     }
 
     /// The one timing fact the row header lacks: it already shows the start
-    /// and the duration, so the detail adds only when the call finished.
+    /// and the duration, so the detail adds only when the call finished at a
+    /// different time than the header shows.
     pub(super) fn tool_timing_detail(&self, call_id: &str) -> Option<String> {
-        let (_, finish) = self.tool_wall_times.get(call_id).copied()?;
-        Some(format!("Finished at {}", tool_clock_label(finish?)?))
+        let (start, finish) = self.tool_wall_times.get(call_id).copied()?;
+        let finished = tool_clock_label(finish?)?;
+        let shown = start.or(finish).and_then(tool_clock_label);
+        (shown.as_deref() != Some(finished.as_str())).then(|| format!("Finished at {finished}"))
     }
 
     pub(super) fn render_item(
