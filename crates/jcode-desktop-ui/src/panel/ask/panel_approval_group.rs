@@ -1,6 +1,7 @@
 use super::*;
 use crate::components::{Pill, PillVariant};
 use crate::harness::AskResponseError;
+use gpui::StyledText;
 use jcode_session_types::APPROVAL_NOTE_FIELD;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -10,8 +11,14 @@ pub(in crate::panel) struct ApprovalGroup {
     selected: Option<String>,
     expanded: HashSet<String>,
     scroll: gpui::ScrollHandle,
+    /// The command's own viewport, so a long call scrolls without moving the
+    /// rest of the card.
+    command: gpui::ScrollHandle,
     attempts: HashMap<String, u64>,
     error: Option<String>,
+    /// What each fact painted, so a test reads the layout the owner reads.
+    #[cfg(test)]
+    pub(super) fact_layouts: std::rc::Rc<std::cell::RefCell<HashMap<String, gpui::TextLayout>>>,
 }
 
 impl ApprovalGroup {
@@ -242,8 +249,11 @@ impl Panel {
                 selected: None,
                 expanded: HashSet::new(),
                 scroll: gpui::ScrollHandle::new(),
+                command: gpui::ScrollHandle::new(),
                 attempts: HashMap::new(),
                 error: None,
+                #[cfg(test)]
+                fact_layouts: Default::default(),
             });
         }
     }
@@ -478,6 +488,20 @@ impl Panel {
             let id = row.id.to_owned();
             let expanded = group.expanded.contains(row.id);
             let approval = row.question.approval.as_ref();
+            // One hook approval is a card of its own: the facts are the card,
+            // not a summary that hides them and a JSON copy of the same call.
+            if row.kind == AskKind::HookApproval && !multiple {
+                list = list.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_none()
+                        .min_w_0()
+                        .px_1()
+                        .child(hook_facts(group, row)),
+                );
+                continue;
+            }
             let summary = approval.map(|approval| argument_summary(&approval.arguments));
             let description = approval
                 .and_then(|approval| approval.worker.clone())
@@ -543,62 +567,61 @@ impl Panel {
                         .child(description),
                 );
             }
-            let selected_options = if row.id == selected || !multiple {
-                &CHOICES[..]
-            } else {
-                &CHOICES[..2]
-            };
-            if !group.attempts.contains_key(row.id) {
-                for &(choice, label, hint) in selected_options {
-                    if choice == ApprovalChoice::NotNow && row.label(ApprovalChoice::Deny).is_none()
-                    {
-                        continue;
+            // A single approval decides from the action row under the card.
+            if multiple {
+                let selected_options = if row.id == selected {
+                    &CHOICES[..]
+                } else {
+                    &CHOICES[..2]
+                };
+                if !group.attempts.contains_key(row.id) {
+                    for &(choice, label, hint) in selected_options {
+                        if choice == ApprovalChoice::NotNow
+                            && row.label(ApprovalChoice::Deny).is_none()
+                        {
+                            continue;
+                        }
+                        if row.label_for(choice).is_some() {
+                            line = line.child(choice_pill(
+                                Some(row.id),
+                                visible.clone(),
+                                choice,
+                                choice_label(row, choice, label),
+                                if row.id == selected { hint } else { "" },
+                                format!("approval-{}-{choice:?}", row.id),
+                                cx,
+                            ));
+                        }
                     }
-                    if row.label_for(choice).is_some() {
-                        let label =
-                            if choice == ApprovalChoice::Deny && row.kind == AskKind::ColdWake {
-                                "Queue"
-                            } else {
-                                label
-                            };
-                        line = line.child(approval_pill(
-                            Some(row.id),
-                            visible.clone(),
-                            choice,
-                            label,
-                            if row.id == selected { hint } else { "" },
-                            cx,
-                        ));
-                    }
-                }
-            } else {
-                line = line.child(
-                    div()
-                        .px_2()
-                        .text_size(px(11.))
-                        .text_color(theme.TEXT_DIM)
-                        .child("Sending…"),
-                );
-            }
-            let mut item = div().flex().flex_col().min_w_0().flex_none().child(line);
-            if let Some(approval) = approval {
-                if expanded {
-                    let content =
-                        serde_json::to_string_pretty(&approval.arguments).unwrap_or_default();
-                    item = item.child(
+                } else {
+                    line = line.child(
                         div()
                             .px_2()
-                            .font_family(theme.FONT_MONO)
                             .text_size(px(11.))
-                            .child(text_selection::plain(
-                                self.applet_selection.clone(),
-                                format!("approval-full-{}", row.id),
-                                content,
-                                window,
-                                cx,
-                            )),
+                            .text_color(theme.TEXT_DIM)
+                            .child("Sending…"),
                     );
                 }
+            }
+            let mut item = div().flex().flex_col().min_w_0().flex_none().child(line);
+            if let Some(approval) = approval
+                && expanded
+            {
+                item = item.child(if row.kind == AskKind::HookApproval {
+                    hook_facts(group, row)
+                } else {
+                    div()
+                        .px_2()
+                        .font_family(theme.FONT_MONO)
+                        .text_size(px(11.))
+                        .child(text_selection::plain(
+                            self.applet_selection.clone(),
+                            format!("approval-full-{}", row.id),
+                            serde_json::to_string_pretty(&approval.arguments).unwrap_or_default(),
+                            window,
+                            cx,
+                        ))
+                });
             }
             if approval.is_none() || row.kind == AskKind::ComputerUse {
                 item = item.child(
@@ -631,6 +654,49 @@ impl Panel {
                         cx,
                     ));
                 }
+            }
+        }
+        let mut decisions = div()
+            .id("approval-decisions")
+            .debug_selector(|| "approval-decisions".into())
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .gap_1()
+            .min_w_0();
+        if !multiple {
+            if group.attempts.contains_key(first.id) {
+                decisions = decisions.child(
+                    div()
+                        .px_2()
+                        .text_size(px(11.))
+                        .text_color(theme.TEXT_DIM)
+                        .child("Sending…"),
+                );
+            } else {
+                decisions = decisions.children(
+                    CHOICES
+                        .iter()
+                        .filter(|(choice, _, _)| {
+                            !(*choice == ApprovalChoice::NotNow
+                                && first.label(ApprovalChoice::Deny).is_none())
+                        })
+                        .filter(|(choice, _, _)| first.label_for(*choice).is_some())
+                        .map(|&(choice, label, hint)| {
+                            choice_pill(
+                                Some(first.id),
+                                visible.clone(),
+                                choice,
+                                choice_label(first, choice, label),
+                                hint,
+                                format!("approval-decision-{}", choice_slug(choice)),
+                                cx,
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                );
             }
         }
         Some(
@@ -674,6 +740,7 @@ impl Panel {
                         .flex()
                         .flex_col()
                         .min_h_0()
+                        .debug_selector(|| "approval-group-viewport".into())
                         .max_h(px(230.).min(window.viewport_size().height * 0.36))
                         .child(crate::transcript_scroll::tracked_vertical(
                             list,
@@ -684,6 +751,14 @@ impl Panel {
                             "approval-group-scrollbar",
                         )),
                 )
+                .child(decisions)
+                .child(group_actions)
+                .children(group.error.as_ref().map(|message| {
+                    div()
+                        .text_size(px(11.))
+                        .text_color(theme.TEXT_DIM)
+                        .child(message.clone())
+                }))
                 .when(rows.iter().any(|row| row.note), |card| {
                     card.child(
                         embedded_reply_frame(&group.editor, false, window, cx)
@@ -691,13 +766,6 @@ impl Panel {
                             .debug_selector(|| "approval-note".into()),
                     )
                 })
-                .children(group.error.as_ref().map(|message| {
-                    div()
-                        .text_size(px(11.))
-                        .text_color(theme.TEXT_DIM)
-                        .child(message.clone())
-                }))
-                .child(group_actions)
                 .into_any_element(),
         )
     }
@@ -737,25 +805,177 @@ fn approval_pill(
     hint: &'static str,
     cx: &mut Context<Panel>,
 ) -> Pill {
+    let key = format!("approval-{}-{choice:?}", id.unwrap_or("all"));
+    choice_pill(id, visible, choice, label, hint, key, cx)
+}
+
+/// One decision as a pill: its shortcut hint rides inside the label.
+fn choice_pill(
+    id: Option<&str>,
+    visible: Snapshot,
+    choice: ApprovalChoice,
+    label: &'static str,
+    hint: &'static str,
+    selector: String,
+    cx: &mut Context<Panel>,
+) -> Pill {
     let id = id.map(str::to_owned);
-    let key = format!("approval-{}-{choice:?}", id.as_deref().unwrap_or("all"));
     let variant = if choice == ApprovalChoice::AllowOnce {
         PillVariant::Primary
     } else {
         PillVariant::Compact
     };
-    Pill::new(variant, gpui::SharedString::from(key.clone()), label)
-        .debug_selector(key)
-        .h(px(22.))
-        .px_1p5()
-        .text_size(px(11.))
-        .child(div().opacity(0.7).text_size(px(9.)).child(hint))
-        .on_click(cx.listener(move |panel, _, window, cx| {
-            if let Some(group) = &panel.approval_group {
-                group.focus.focus(window, cx);
-            }
-            panel.decide_approval(id.as_deref(), &visible, choice, cx);
-        }))
+    Pill::new(
+        variant,
+        gpui::SharedString::from(format!(
+            "approval-{}-{choice:?}",
+            id.as_deref().unwrap_or("all")
+        )),
+        label,
+    )
+    .debug_selector(selector)
+    .h(px(22.))
+    .px_1p5()
+    .text_size(px(11.))
+    .child(div().opacity(0.7).text_size(px(9.)).child(hint))
+    .on_click(cx.listener(move |panel, _, window, cx| {
+        if let Some(group) = &panel.approval_group {
+            group.focus.focus(window, cx);
+        }
+        panel.decide_approval(id.as_deref(), &visible, choice, cx);
+    }))
+}
+
+/// A shared decision says "Queue" on a cold wake, where Deny would drop it.
+fn choice_label(row: &Row<'_>, choice: ApprovalChoice, label: &'static str) -> &'static str {
+    if choice == ApprovalChoice::Deny && row.kind == AskKind::ColdWake {
+        "Queue"
+    } else {
+        label
+    }
+}
+
+/// The selector a decision's pill carries: its label, in kebab case.
+fn choice_slug(choice: ApprovalChoice) -> String {
+    choice.label().to_lowercase().replace(' ', "-")
+}
+
+/// The facts a hook approval shows, in the order a person decides from: why
+/// the call was stopped, what it runs, where, and why the agent asks for it.
+const HOOK_FACTS: [(&str, &str); 4] = [
+    ("hook reason", "Hook reason"),
+    ("command", "Command"),
+    ("cwd", "Working directory"),
+    ("agent justification", "Agent justification"),
+];
+
+/// Height the command shows before it scrolls inside its own viewport.
+const COMMAND_HEIGHT: f32 = 132.;
+
+/// A hook approval's arguments as readable rows, each laid out once and in
+/// full: nothing is cut to a summary the owner would have to expand again.
+fn hook_facts(_group: &ApprovalGroup, row: &Row<'_>) -> gpui::Div {
+    let theme = Theme::global();
+    let mut facts = div()
+        .debug_selector(|| "approval-facts".into())
+        .flex()
+        .flex_col()
+        .gap_1p5()
+        .min_w_0();
+    let Some(arguments) = row
+        .question
+        .approval
+        .as_ref()
+        .and_then(|approval| approval.arguments.as_object())
+    else {
+        return facts.child(
+            div()
+                .text_size(px(12.))
+                .text_color(theme.TEXT_DIM)
+                .child("No arguments"),
+        );
+    };
+    let known = HOOK_FACTS
+        .iter()
+        .filter_map(|(key, label)| arguments.get(*key).map(|value| (*key, *label, value)));
+    let rest = arguments
+        .iter()
+        .filter(|(key, _)| !HOOK_FACTS.iter().any(|(known, _)| known == &key.as_str()))
+        .map(|(key, value)| (key.as_str(), key.as_str(), value));
+    for (key, label, value) in known.chain(rest) {
+        let text = value
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| serde_json::to_string_pretty(value).unwrap_or_default());
+        let command = key == "command";
+        let mut block = div()
+            .min_w_0()
+            .whitespace_normal()
+            .rounded_md()
+            .bg(theme.QUOTE_BG)
+            .px_2()
+            .py_1()
+            .text_size(px(12.))
+            .when(command, |el| el.font_family(theme.FONT_MONO))
+            .child({
+                let styled = StyledText::new(text);
+                #[cfg(test)]
+                _group.record_fact(key, styled.layout());
+                styled
+            });
+        if command {
+            block = div()
+                .relative()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .max_h(px(COMMAND_HEIGHT))
+                .child(crate::transcript_scroll::tracked_vertical(
+                    div()
+                        .id(format!("approval-command-{}", row.id))
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(block),
+                    &_group.command,
+                ))
+                .child(crate::scrollbar::vertical(
+                    &_group.command,
+                    "approval-command-scrollbar",
+                ));
+        }
+        let selector = format!("approval-fact-{}", fact_slug(key));
+        facts = facts.child(
+            div()
+                .debug_selector(move || selector)
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(px(10.))
+                        .text_color(theme.TEXT_DIM)
+                        .child(label.to_owned()),
+                )
+                .child(block),
+        );
+    }
+    facts
+}
+
+fn fact_slug(key: &str) -> String {
+    key.to_lowercase().replace([' ', '_'], "-")
+}
+
+#[cfg(test)]
+impl ApprovalGroup {
+    /// What one fact painted, so its test reads the layout the owner reads.
+    fn record_fact(&self, key: &str, layout: &gpui::TextLayout) {
+        self.fact_layouts
+            .borrow_mut()
+            .insert(key.to_owned(), layout.clone());
+    }
 }
 
 #[cfg(test)]
