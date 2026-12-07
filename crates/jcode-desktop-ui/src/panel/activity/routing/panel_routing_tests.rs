@@ -882,11 +882,22 @@ fn the_model_chips_account_icon_opens_the_routing_panel(cx: &mut gpui::TestAppCo
     );
 }
 
-/// A paired session is served by the other machine: the icon stays part of
-/// the model chip, and no pin or auto-switch control from this machine shows.
+/// A paired session shows its host's accounts without local routing controls.
 #[gpui::test]
 fn a_paired_session_keeps_the_local_routing_controls_out(cx: &mut gpui::TestAppContext) {
     let (panel, vcx, _commands) = paired_panel_with_bridge(cx);
+    vcx.update(|_, cx| {
+        let accounts = crate::accounts::parse(
+            r#"{"providers":[{"id":"remote-provider","status":"available"}]}"#,
+        )
+        .unwrap();
+        cx.set_global(crate::account_status::RemoteStatusAccounts(
+            std::collections::HashMap::from([(
+                "paired:0123456789abcdef0123456789abcdef".into(),
+                accounts,
+            )]),
+        ));
+    });
     panel.update(vcx, |panel, cx| {
         panel.set_routing_view(Some(super::popover_tests::two_account_view()), cx);
         panel.apply(
@@ -926,8 +937,9 @@ fn a_paired_session_keeps_the_local_routing_controls_out(cx: &mut gpui::TestAppC
         .expect("the serving account's icon still leads the model chip");
     vcx.simulate_click(icon.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
+    assert!(vcx.debug_bounds("routing-panel").is_some());
+    assert!(vcx.debug_bounds("routing-panel-remote-account-0").is_some());
     for control in [
-        "routing-panel",
         "routing-panel-controls",
         "routing-panel-choice-0",
         "routing-panel-choice-1",
@@ -938,14 +950,10 @@ fn a_paired_session_keeps_the_local_routing_controls_out(cx: &mut gpui::TestAppC
             "{control} belongs to this machine and must not appear on a paired session"
         );
     }
-    assert!(
-        panel.read_with(vcx, |panel, _| panel.picker_search.is_some()),
-        "the icon is decoration, so the click falls through to the model picker"
-    );
+    assert!(panel.read_with(vcx, |panel, _| panel.picker_search.is_none()));
 }
 
-/// A paired session's own daemon can still move it. That account stays a
-/// passive name on the model chip: no alert pill to click, no routing panel.
+/// A paired session's own daemon can still move it and report an alert.
 #[gpui::test]
 fn a_paired_sessions_moved_account_keeps_a_passive_name(cx: &mut gpui::TestAppContext) {
     let (panel, vcx, _commands) = paired_panel_with_bridge(cx);
@@ -974,20 +982,11 @@ fn a_paired_sessions_moved_account_keeps_a_passive_name(cx: &mut gpui::TestAppCo
         );
     });
     vcx.run_until_parked();
-    assert!(
-        vcx.debug_bounds("panel-model-account-badge").is_none()
-            && vcx.debug_bounds("panel-model-route-icon").is_none(),
-        "the other machine's alert has no local routing control to click"
-    );
-    let pill = vcx
-        .debug_bounds("composer-serving-account")
-        .expect("the moved account stays named");
+    assert!(vcx.debug_bounds("panel-model-route-icon").is_some());
+    let pill = vcx.debug_bounds("panel-model-route").unwrap();
     vcx.simulate_click(pill.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
-    assert!(
-        vcx.debug_bounds("routing-panel").is_none(),
-        "the name is decoration, not a routing control"
-    );
+    assert!(vcx.debug_bounds("routing-panel").is_some());
     panel.read_with(vcx, |panel, _| {
         assert!(
             panel
@@ -997,6 +996,26 @@ fn a_paired_sessions_moved_account_keeps_a_passive_name(cx: &mut gpui::TestAppCo
             "the other machine's decision is still recorded"
         );
     });
+}
+
+#[gpui::test]
+fn remote_routing_opens_without_a_view_or_cached_accounts(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, commands) = paired_panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.model = Some("claude-opus-4-8".into());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let route = vcx.debug_bounds("panel-model-route").unwrap();
+    vcx.simulate_click(route.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("routing-panel-remote-waiting").is_some());
+    assert!(vcx.debug_bounds("routing-panel-controls").is_none());
+    assert!(
+        !commands
+            .try_iter()
+            .any(|command| matches!(command, Bridge::RoutingIntent { .. }))
+    );
 }
 
 /// The other machine's `/acct` answer still reaches the panel, while this

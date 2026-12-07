@@ -82,10 +82,7 @@ impl Panel {
         }
     }
 
-    /// Whether this panel's session is served by this desktop's runtime. The
-    /// routing view, the panel's facts and its controls all describe this
-    /// machine's daemon and pool, so a session on a paired, SSH or cloud
-    /// machine must not show them.
+    /// Whether this session uses this desktop's routing view and pool.
     pub(crate) fn owns_local_routing(&self) -> bool {
         !crate::harness::is_remote_session(&self.session_id)
     }
@@ -429,7 +426,7 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         self.swarm_list_open = false;
-        if self.routing_popover.is_none() {
+        if self.routing_popover.is_none() && self.owns_local_routing() {
             self.load_auto_switch();
         }
         self.routing_popover.get_or_insert_default().show(result);
@@ -454,9 +451,6 @@ impl Panel {
 
     /// The account icon or the alert chip: open the routing panel, or close it.
     pub(crate) fn toggle_routing_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.owns_local_routing() {
-            return;
-        }
         if self.routing_popover.is_some() {
             self.close_routing_panel(window, cx);
             return;
@@ -465,7 +459,9 @@ impl Panel {
             self.model_picker_open = false;
         }
         self.swarm_list_open = false;
-        self.load_auto_switch();
+        if self.owns_local_routing() {
+            self.load_auto_switch();
+        }
         self.composer_popover_trigger = Some(self.routing_trigger_focus.clone());
         self.routing_popover = Some(RoutingPopover::default());
         window.focus(&self.routing_popover_focus, cx);
@@ -555,10 +551,74 @@ impl Panel {
         let owner = cx.weak_entity();
         let focus = self.routing_popover_focus.clone();
         let mut sections: Vec<gpui::AnyElement> = Vec::new();
-        if popover.has_reply() {
+        if !local {
+            if popover.has_reply() {
+                sections.extend(routing_reply_block(reply, theme));
+            } else if let Some(chip) = self
+                .routing_chip
+                .clone()
+                .map(|chip| self.with_account_icons(chip, cx))
+            {
+                sections.extend(routing_reply_block(popover.rows(Some(&chip)), theme));
+            }
+            let host = crate::harness::remote_host(&self.session_id);
+            let accounts = host
+                .as_deref()
+                .and_then(|host| crate::account_status::accounts_for_host(cx, Some(host)));
+            sections.push(
+                routing_heading("routing-panel-remote-accounts-heading", "Accounts", theme)
+                    .into_any_element(),
+            );
+            match accounts {
+                Some(accounts) if !accounts.is_empty() => {
+                    for (index, account) in accounts.iter().enumerate() {
+                        let names: Vec<_> = account
+                            .usage_reports
+                            .iter()
+                            .filter_map(|report| {
+                                report
+                                    .identity
+                                    .as_ref()
+                                    .map(|identity| identity.display_name.as_str())
+                                    .or(report.account_label.as_deref())
+                            })
+                            .collect();
+                        let text = if names.is_empty() {
+                            account.display_name.clone()
+                        } else {
+                            format!("{}: {}", account.display_name, names.join(", "))
+                        };
+                        sections.push(
+                            div()
+                                .debug_selector(move || {
+                                    format!("routing-panel-remote-account-{index}")
+                                })
+                                .text_size(px(12.))
+                                .text_color(theme.composer_secondary())
+                                .child(text)
+                                .into_any_element(),
+                        );
+                    }
+                }
+                Some(_) => sections.push(
+                    div()
+                        .debug_selector(|| "routing-panel-remote-empty".into())
+                        .text_size(px(12.))
+                        .text_color(theme.composer_secondary())
+                        .child("No accounts reported by this host.")
+                        .into_any_element(),
+                ),
+                None => sections.push(
+                    div()
+                        .debug_selector(|| "routing-panel-remote-waiting".into())
+                        .text_size(px(12.))
+                        .text_color(theme.composer_secondary())
+                        .child("Waiting for this host's accounts.")
+                        .into_any_element(),
+                ),
+            }
+        } else if popover.has_reply() {
             sections.extend(routing_reply_block(reply, theme));
-        } else if !local {
-            return None;
         } else if let Some(panel) = &panel {
             sections.push(routing_now_block(panel, theme));
             sections.push(routing_next_block(panel, theme));
