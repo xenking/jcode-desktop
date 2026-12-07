@@ -592,7 +592,6 @@ impl Panel {
             swarm_list_resize: crate::input::VerticalResize::default(),
             swarm_trigger_focus: cx.focus_handle(),
             swarm_marks: Default::default(),
-            swarm_usage: Default::default(),
             swarm_row_focus: Default::default(),
             latest_activity_spinner: cx.new(|cx| {
                 activity::Spinner::for_panel(Self::activity_readings(&activity_owner), cx)

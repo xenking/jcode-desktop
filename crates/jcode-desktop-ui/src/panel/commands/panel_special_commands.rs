@@ -29,6 +29,7 @@ fn parse_special_command(content: &str) -> Option<SpecialCommand> {
         "/overnight" => Runtime(RuntimeCommand::Overnight, args),
         "/initiatives" | "/goals" => Runtime(RuntimeCommand::Initiatives, args),
         "/productivity" | "/wrapped" => Runtime(RuntimeCommand::Productivity, args),
+        "/stats" => Runtime(RuntimeCommand::UsageStats, args),
         "/z" | "/zz" | "/zzz" | "/zstatus" => {
             if !args.is_empty() {
                 Usage("Premium commands take no arguments: `/z`, `/zz`, `/zzz`, `/zstatus`.")
@@ -317,6 +318,7 @@ mod tests {
             for input in [
                 "/overnight status",
                 "/productivity",
+                "/stats",
                 "/wrapped",
                 "/initiatives",
                 "/goals",

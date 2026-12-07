@@ -383,7 +383,11 @@ impl Discover {
                         })
                         .map_err(|error| error.to_string())?;
                     match frame.event {
-                        jcode_sdk::ApiEvent::Sessions { sessions, workers } => {
+                        jcode_sdk::ApiEvent::Sessions {
+                            sessions,
+                            mut workers,
+                        } => {
+                            crate::swarm_usage::attach_usage(Some(client), &mut workers);
                             Ok((sessions, workers))
                         }
                         jcode_sdk::ApiEvent::Error { message, .. } => Err(message),

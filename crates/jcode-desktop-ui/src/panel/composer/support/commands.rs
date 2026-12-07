@@ -175,6 +175,10 @@ pub(crate) const REGISTERED_COMMANDS: &[RegisteredCommand] = &[
     ),
     RegisteredCommand::public("/usage", "Show connected provider usage limits"),
     RegisteredCommand::public(
+        "/stats",
+        "Show persisted provider usage and prompt-cache stats",
+    ),
+    RegisteredCommand::public(
         "/productivity",
         "Generate a shareable usage report + dashboard image",
     ),

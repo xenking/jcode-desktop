@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use jcode_sdk::SessionInfo;
+use jcode_sdk::{JcodeClient, SessionInfo};
 
 use crate::harness::catalog::{catalog_todos_in, merge_persisted_sessions};
 use crate::harness::local_runtime::connect;
@@ -78,10 +78,15 @@ pub(super) fn refresh_session_catalog(
             started.elapsed().as_secs_f64() * 1_000.0,
             sessions.len()
         );
-        publish_session_catalog(updates, home.as_deref(), sessions, previous_todos);
+        publish_session_catalog(updates, home.as_deref(), sessions, previous_todos, None);
     }
     let started = std::time::Instant::now();
-    let listed = match connect("sessions").and_then(|client| client.list_sessions_limited(100)) {
+    let client = connect("sessions");
+    let listed = match client
+        .as_ref()
+        .map_err(Clone::clone)
+        .and_then(|client| client.list_sessions_limited(100))
+    {
         Ok(sessions) => sessions,
         Err(error) => {
             log::debug!(
@@ -99,7 +104,13 @@ pub(super) fn refresh_session_catalog(
         started.elapsed().as_secs_f64() * 1_000.0,
         sessions.len()
     );
-    publish_session_catalog(updates, home.as_deref(), sessions, previous_todos);
+    publish_session_catalog(
+        updates,
+        home.as_deref(),
+        sessions,
+        previous_todos,
+        client.as_ref().ok(),
+    );
 }
 
 pub(super) fn publish_session_catalog(
@@ -107,11 +118,12 @@ pub(super) fn publish_session_catalog(
     home: Option<&Path>,
     sessions: Vec<SessionInfo>,
     previous_todos: &mut CatalogTodos,
+    client: Option<&JcodeClient>,
 ) {
     let todos = home
         .map(|home| catalog_todos_in(home, &sessions))
         .unwrap_or_default();
-    send_worker_facts(updates, &sessions);
+    send_worker_facts(updates, &sessions, client);
     let _ = updates.send(Update::Sessions { sessions });
     if *previous_todos != todos {
         previous_todos.clone_from(&todos);
@@ -123,9 +135,14 @@ pub(super) fn publish_session_catalog(
 /// catalog that lists the workers. A worker's model, effort and spend are not
 /// in the catalog entry, and re-reading its transcript in the UI thread would
 /// stall the sidebar.
-pub(super) fn send_worker_facts(updates: &UpdateSender, sessions: &[SessionInfo]) {
-    let workers = jcode_sdk::local_worker_meta(sessions);
+fn send_worker_facts(
+    updates: &UpdateSender,
+    sessions: &[SessionInfo],
+    client: Option<&JcodeClient>,
+) {
+    let mut workers = jcode_sdk::local_worker_meta(sessions);
     if !workers.is_empty() {
+        crate::swarm_usage::attach_usage(client, &mut workers);
         let _ = updates.send(Update::WorkerFacts { workers });
     }
 }
@@ -187,6 +204,7 @@ mod tests {
                 Some(home.path()),
                 vec![session.clone()],
                 &mut previous,
+                None,
             );
             assert!(
                 matches!(inbox.try_recv().unwrap(), Update::Sessions { sessions } if sessions == [session.clone()])

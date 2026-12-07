@@ -493,43 +493,6 @@ impl Workspace {
                 self.refresh_open_panel_profiles(&sessions, cx);
                 self.sessions = sessions;
                 self.sync_swarm_strips(cx);
-                if !cfg!(test) {
-                    // Swarm cards show each named worker's own model and total
-                    // spend, read from its session files off the UI thread.
-                    let wanted = self
-                        .slots
-                        .iter()
-                        .filter_map(|slot| {
-                            let panel = slot.panel.chat()?;
-                            Some((panel.clone(), panel.read(cx).swarm_card_worker_ids()))
-                        })
-                        .filter(|(_, ids)| !ids.is_empty())
-                        .collect::<Vec<_>>();
-                    if !wanted.is_empty()
-                        && let Some(home) = crate::harness::jcode_home()
-                    {
-                        let ids = wanted
-                            .iter()
-                            .flat_map(|(_, ids)| ids.clone())
-                            .collect::<Vec<_>>();
-                        cx.spawn(async move |_, cx| {
-                            let usage = cx
-                                .background_executor()
-                                .spawn(async move {
-                                    jcode_desktop_harness::swarm_usage::usage_for(&home, &ids)
-                                })
-                                .await;
-                            for (panel, ids) in wanted {
-                                let own = ids
-                                    .iter()
-                                    .filter_map(|id| Some((id.clone(), usage.get(id)?.clone())))
-                                    .collect();
-                                panel.update(cx, |panel, cx| panel.set_swarm_usage(own, cx));
-                            }
-                        })
-                        .detach();
-                    }
-                }
             }
             Update::SessionCreated {
                 session,

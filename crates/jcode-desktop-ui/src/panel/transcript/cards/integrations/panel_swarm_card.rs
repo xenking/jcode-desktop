@@ -2,7 +2,6 @@
 use super::classify::is_swarm;
 use super::*;
 use crate::swarm_view::friendly_name;
-use jcode_desktop_harness::swarm_usage::WorkerUsage;
 use jcode_sdk::api::{CodemodeCall, CodemodeDirection, CodemodeSummary};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -448,37 +447,6 @@ impl Panel {
             })
     }
 
-    pub(crate) fn set_swarm_usage(
-        &mut self,
-        usage: HashMap<String, WorkerUsage>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.swarm_usage != usage {
-            self.swarm_usage = usage;
-            self.transcript_measurements.invalidate();
-            cx.notify();
-        }
-    }
-    pub(crate) fn swarm_card_worker_ids(&self) -> Vec<String> {
-        let mut ids = Vec::new();
-        for item in self.items.iter() {
-            if let Item::Tool {
-                name,
-                input,
-                output,
-                ..
-            } = item
-                && let Some(call) = parse(name, input, output)
-            {
-                for id in call.session_ids {
-                    if !ids.contains(&id) {
-                        ids.push(id);
-                    }
-                }
-            }
-        }
-        ids
-    }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_swarm_card(
         &self,

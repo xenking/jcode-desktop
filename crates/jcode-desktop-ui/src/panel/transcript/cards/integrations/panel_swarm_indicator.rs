@@ -1806,8 +1806,14 @@ mod tests {
             model: Some("deepseek-v4.1-flash".into()),
             provider: Some("opencode-go".into()),
             effort: Some("high".into()),
-            input_tokens: Some(12_400),
-            output_tokens: Some(3_100),
+            usage_stats: Some(jcode_sdk::UsageTotals {
+                requests: 1,
+                input_tokens: 12_400,
+                output_tokens: 3_100,
+                cost_micros: Some(21_000),
+                priced_requests: 1,
+                ..Default::default()
+            }),
             phase: Some(jcode_sdk::WorkerPhase::Tool),
             tool: Some("bash".into()),
             last_activity_ms: Some(0),
@@ -1827,11 +1833,7 @@ mod tests {
         ] {
             assert!(vcx.debug_bounds(selector).is_some(), "{selector}");
         }
-        // The cost cell appears exactly when the route is priced: a machine
-        // with no models.dev cache shows tokens and no dollars, never "$0.00".
-        let priced =
-            jcode_base::model_pricing::lookup("opencode-go", "deepseek-v4.1-flash").is_some();
-        assert_eq!(vcx.debug_bounds("swarm-list-cost-0").is_some(), priced);
+        assert!(vcx.debug_bounds("swarm-list-cost-0").is_some());
         // The row is one line: the model is to the right of the task label and
         // the state is the last cell.
         let label = vcx.debug_bounds("swarm-list-model-0").unwrap();

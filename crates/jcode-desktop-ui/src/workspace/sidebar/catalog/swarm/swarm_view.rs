@@ -404,6 +404,17 @@ impl Worker {
     /// `↑12k ↓3k`, or the half that is known.
     pub fn tokens_text(&self) -> Option<String> {
         let short = crate::swarm_view::short_tokens;
+        if let Some(stats) = &self.meta.usage_stats {
+            let prompt = stats
+                .input_tokens
+                .saturating_add(stats.cache_read_tokens)
+                .saturating_add(stats.cache_write_tokens);
+            return Some(format!(
+                "↑{} ↓{}",
+                short(prompt),
+                short(stats.output_tokens)
+            ));
+        }
         match (self.meta.input_tokens, self.meta.output_tokens) {
             (Some(input), Some(output)) => Some(format!("↑{} ↓{}", short(input), short(output))),
             (Some(input), None) => Some(format!("↑{}", short(input))),
@@ -412,11 +423,14 @@ impl Worker {
         }
     }
 
-    /// `$0.42` on a metered route, nothing on a subscription: an OAuth seat
-    /// has no per-token price, and "$0.00" would read as free.
     pub fn cost_text(&self) -> Option<String> {
-        let cost = metered_cost(&self.meta)?;
-        Some(format_cost(cost))
+        let stats = self.meta.usage_stats.as_ref()?;
+        let cost = format_cost(stats.cost_micros? as f64 / 1_000_000.0);
+        Some(if stats.estimated_cost_requests > 0 {
+            format!("≈{cost}")
+        } else {
+            cost
+        })
     }
 
     pub fn grant_text(&self) -> Option<String> {
@@ -465,6 +479,9 @@ impl Worker {
             });
         }
         let mut tooltip = parts.join(" · ");
+        if let Some(stats) = &self.meta.usage_stats {
+            tooltip.push_str(&format!("\n{stats}"));
+        }
         if let Some(isolation) = self.meta.isolation {
             tooltip.push_str(&format!("\nIsolation: {isolation}"));
         }
@@ -497,54 +514,6 @@ fn short_tokens(count: u64) -> String {
         .map(|whole| format!("{whole}k"))
         .or_else(|| short.strip_suffix(".0M").map(|whole| format!("{whole}M")))
         .unwrap_or(short)
-}
-
-/// Estimated spend for the tokens the worker's record reports, at the price
-/// of the route it runs on. `None` when the route has no per-token price
-/// (subscription seats) or the model is not in any pricing catalog.
-fn metered_cost(meta: &WorkerMeta) -> Option<f64> {
-    let provider = meta.provider.as_deref()?.trim().to_ascii_lowercase();
-    let model = meta
-        .model
-        .as_deref()
-        .filter(|model| !model.trim().is_empty())?;
-    // A seat bills a flat subscription: any number here would be invented.
-    if provider.contains("oauth")
-        || [
-            "copilot",
-            "cursor",
-            "jcode",
-            "subscription",
-            "claude-max",
-            "chatgpt",
-        ]
-        .iter()
-        .any(|seat| provider.contains(seat))
-    {
-        return None;
-    }
-    let cost = jcode_base::model_pricing::lookup(&provider, model)?;
-    cost_for_worker(meta, cost)
-}
-
-fn cost_for_worker(meta: &WorkerMeta, cost: jcode_base::model_pricing::ModelCost) -> Option<f64> {
-    let price = |per_mtok: f64| per_mtok / 1_000_000.0;
-    let read = cost
-        .cache_read_usd_per_mtok
-        .unwrap_or(cost.input_usd_per_mtok);
-    let write = cost
-        .cache_write_usd_per_mtok
-        .unwrap_or(cost.input_usd_per_mtok);
-    let uncached = meta
-        .input_tokens
-        .unwrap_or(0)
-        .saturating_sub(meta.cache_read_tokens.unwrap_or(0))
-        .saturating_sub(meta.cache_creation_tokens.unwrap_or(0));
-    let total = uncached as f64 * price(cost.input_usd_per_mtok)
-        + meta.output_tokens.unwrap_or(0) as f64 * price(cost.output_usd_per_mtok)
-        + meta.cache_read_tokens.unwrap_or(0) as f64 * price(read)
-        + meta.cache_creation_tokens.unwrap_or(0) as f64 * price(write);
-    (total > 0.0).then_some(total)
 }
 
 /// `$1.24`, `$0.043`, `<$0.01`: enough precision to see work happening,
@@ -1354,24 +1323,30 @@ mod tests {
         );
     }
 
-    /// A subscription seat has no per-token price. Showing "$0.00" there
-    /// would claim the work was free.
     #[test]
-    fn opencode_go_cached_input_is_counted_once() {
+    fn worker_row_uses_server_totals_even_if_old_fields_disagree() {
         let mut meta = record("deepseek-v4-pro", "opencode-go", None);
-        meta.input_tokens = Some(13_940_000);
-        meta.output_tokens = Some(80_000);
-        meta.cache_read_tokens = Some(13_570_000);
-        let price = jcode_base::model_pricing::ModelCost {
-            input_usd_per_mtok: 0.66,
-            output_usd_per_mtok: 1.98,
-            cache_read_usd_per_mtok: Some(0.0223),
-            cache_write_usd_per_mtok: None,
-        };
-        let cost = cost_for_worker(&meta, price).unwrap();
-        assert!((cost - 0.705211).abs() < 0.000001, "{cost}");
+        meta.input_tokens = Some(999);
+        meta.usage_stats = Some(jcode_sdk::UsageTotals {
+            requests: 2,
+            input_tokens: 300_000,
+            output_tokens: 80_000,
+            cache_read_tokens: 13_570_000,
+            cache_write_tokens: 70_000,
+            cache_write_reported_requests: 1,
+            cost_micros: Some(705_211),
+            priced_requests: 2,
+            estimated_cost_requests: 2,
+            cache_hit_ratio: Some(13_570_000.0 / 13_870_000.0),
+        });
         let worker = with_meta("buffalo", Some("running"), meta);
         assert_eq!(worker.tokens_text().as_deref(), Some("↑13.9M ↓80k"));
+        assert_eq!(worker.cost_text().as_deref(), Some("≈$0.705"));
+        assert!(
+            worker
+                .tooltip()
+                .contains("13570000 cache read | 70000 cache write")
+        );
     }
 
     #[test]
