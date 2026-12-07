@@ -332,9 +332,7 @@ fn opens_object(source: &str, before: &Token) -> bool {
 }
 
 fn layout(source: &str, tokens: &[Token], groups: &Groups) -> Option<Reflow> {
-    let Some(first) = tokens.first() else {
-        return None;
-    };
+    let first = tokens.first()?;
     let mut text = String::with_capacity(source.len() + source.len() / 4);
     let mut replacements = Vec::new();
     text.push_str(&source[..first.range.start]);
