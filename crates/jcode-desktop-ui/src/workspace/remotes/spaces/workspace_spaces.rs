@@ -540,9 +540,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn account_footer_opens_remote_accounts_when_no_report_arrived(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn account_footer_opens_remote_accounts_when_no_report_arrived(cx: &mut gpui::TestAppContext) {
         let (workspace, vcx) = sectioned_workspace(cx, &["WORK"]);
         let remote_session = workspace.update(vcx, |w, cx| {
             let session = harness::remote_session_id(&w.remotes.paired[0].host(), "session_work");
