@@ -47,6 +47,10 @@ pub fn label(host: &str) -> Option<String> {
 
 #[cfg(debug_assertions)]
 fn debug_loopback_pairing() -> bool {
+    #[cfg(test)]
+    if let Some(context) = &*TEST_CONTEXT.lock().unwrap() {
+        return context.loopback;
+    }
     std::env::var(DEBUG_LOOPBACK_ENV).as_deref() == Ok("1")
 }
 
@@ -119,6 +123,10 @@ impl Destination {
 }
 
 fn path() -> PathBuf {
+    #[cfg(test)]
+    if let Some(context) = &*TEST_CONTEXT.lock().unwrap() {
+        return context.home.join("desktop-paired-machines.json");
+    }
     let home = std::env::var_os("JCODE_HOME")
         .map(PathBuf::from)
         .or_else(jcode_desktop_model::platform_dirs::jcode_home)
@@ -217,29 +225,47 @@ pub fn set_working_dir(id: &str, working_dir: &str) -> Result<Destination, Strin
 #[cfg(test)]
 static TEST_TOKENS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
-/// Run `f` with `JCODE_HOME` pointing at a fresh directory. Serialized, because
-/// the environment is process-wide.
+#[cfg(test)]
+struct PairingTestContext {
+    home: PathBuf,
+    loopback: bool,
+}
+
+#[cfg(test)]
+static TEST_CONTEXT: Mutex<Option<PairingTestContext>> = Mutex::new(None);
+
+/// Run `f` with a private pairing store, including on bridge worker threads.
 #[cfg(test)]
 pub(crate) fn with_home<T>(f: impl FnOnce(&std::path::Path) -> T) -> T {
+    struct ClearTestContext;
+    impl Drop for ClearTestContext {
+        fn drop(&mut self) {
+            *TEST_CONTEXT.lock().unwrap() = None;
+        }
+    }
     static HOME_LOCK: Mutex<()> = Mutex::new(());
     let _guard = HOME_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let home = tempfile::tempdir().unwrap();
-    // SAFETY: serialized by HOME_LOCK against every other user of this helper.
-    unsafe { std::env::set_var("JCODE_HOME", home.path()) };
-    let result = f(home.path());
-    unsafe { std::env::remove_var("JCODE_HOME") };
-    unsafe { std::env::remove_var(DEBUG_LOOPBACK_ENV) };
-    result
+    *TEST_CONTEXT.lock().unwrap() = Some(PairingTestContext {
+        home: home.path().to_path_buf(),
+        loopback: false,
+    });
+    let _clear = ClearTestContext;
+    f(home.path())
 }
 
 /// Allow loopback HTTP pairing for the rest of the enclosing `with_home`,
 /// the way a debug build started with the variable would.
 #[cfg(test)]
 pub(crate) fn enable_debug_loopback() {
-    // SAFETY: only called inside `with_home`, which serializes environment use.
-    unsafe { std::env::set_var(DEBUG_LOOPBACK_ENV, "1") };
+    TEST_CONTEXT
+        .lock()
+        .unwrap()
+        .as_mut()
+        .expect("use with_home")
+        .loopback = true;
 }
 
 #[cfg(test)]

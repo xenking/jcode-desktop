@@ -7,6 +7,7 @@ members = [
     "crates/jcode-desktop-model",
     "crates/jcode-desktop-motion",
     "crates/jcode-desktop-openrig",
+    "crates/jcode-desktop-sys",
     "crates/jcode-desktop-ui",
     "crates/jcode-desktop-ui-core",
     "crates/jcode-desktop-updater",
@@ -17,6 +18,12 @@ resolver = "2"
 [workspace.package]
 edition = "2024"
 license = "MIT"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
 # GPUI comes from Jcode's fork of gpui-fast, which adds retained-mode drawing to
@@ -31,6 +38,7 @@ jcode-desktop-harness = { path = "crates/jcode-desktop-harness" }
 jcode-desktop-model = { path = "crates/jcode-desktop-model" }
 jcode-desktop-motion = { path = "crates/jcode-desktop-motion" }
 jcode-desktop-openrig = { path = "crates/jcode-desktop-openrig" }
+jcode-desktop-sys = { path = "crates/jcode-desktop-sys" }
 jcode-desktop-ui-core = { path = "crates/jcode-desktop-ui-core" }
 jcode-desktop-updater = { path = "crates/jcode-desktop-updater" }
 jcode-desktop-voice = { path = "crates/jcode-desktop-voice" }
@@ -41,12 +49,13 @@ gpui = { git = "https://github.com/1jehuang/gpui", rev = "2257af1a5628de64ff3ce3
 
 [package]
 name = "jcode-desktop"
-version = "0.7.3"
+version = "0.7.4"
 edition.workspace = true
 description = "Jcode Desktop: a spatial, niri-inspired canvas of Jcode sessions"
 license.workspace = true
 
 [dependencies]
+jcode-desktop-sys.workspace = true
 anyhow = "1"
 jcode-desktop-harness.workspace = true
 jcode-desktop-model.workspace = true
@@ -220,3 +229,6 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.arrayvec]
 opt-level = 2
+
+[lints]
+workspace = true

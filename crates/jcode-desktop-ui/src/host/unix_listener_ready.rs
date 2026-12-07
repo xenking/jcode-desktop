@@ -1,38 +1,8 @@
 //! Wait for a connection or in-process shutdown without waking idle socket threads.
-use std::{
-    io,
-    os::{
-        fd::AsRawFd,
-        unix::net::{UnixListener, UnixStream},
-    },
-};
+pub(crate) use jcode_desktop_sys::wait_for_unix_listener as wait;
 
-pub(crate) fn wait(listener: &UnixListener, closing: &UnixStream) -> io::Result<bool> {
-    let mut fds = [
-        libc::pollfd {
-            fd: listener.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        },
-        libc::pollfd {
-            fd: closing.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        },
-    ];
-    loop {
-        // Both descriptors stay borrowed across this blocking call.
-        let count = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) };
-        if count >= 0 {
-            // Prefer shutdown when both descriptors were signaled.
-            return Ok(fds[1].revents == 0);
-        }
-        let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::Interrupted {
-            return Err(error);
-        }
-    }
-}
+#[cfg(test)]
+use std::os::unix::net::{UnixListener, UnixStream};
 
 #[cfg(test)]
 mod tests {

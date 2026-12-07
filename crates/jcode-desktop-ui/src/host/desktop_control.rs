@@ -83,7 +83,7 @@ mod unix {
             }
             let meta = std::fs::symlink_metadata(&base)?;
             if !meta.is_dir()
-                || meta.uid() != unsafe { libc::geteuid() }
+                || meta.uid() != jcode_desktop_sys::geteuid()
                 || meta.mode() & 0o077 != 0
             {
                 return Err(io::Error::other(
@@ -360,8 +360,9 @@ mod unix {
         // The socket also serves the Desktop automation tool. A same-user
         // automation client must not be able to supply its own consent answer.
         let daemon = UnixStream::connect(jcode_sdk::api::legacy_socket_path());
-        if !matches!((peer_pid(stream), daemon.and_then(|socket| peer_pid(&socket))), (Ok(peer), Ok(daemon)) if peer == daemon)
-        {
+        let peer = jcode_desktop_sys::peer_pid(&*stream);
+        let daemon = daemon.and_then(jcode_desktop_sys::peer_pid);
+        if !matches!((peer, daemon), (Ok(peer), Ok(daemon)) if peer > 0 && peer == daemon) {
             let response = DesktopResponse::Error {
                 code: "desktop_unavailable".into(),
                 message: "Computer use requires the local Jcode daemon".into(),
@@ -452,32 +453,6 @@ mod unix {
             writeln!(stream, "{}", serde_json::to_string(&response)?)?;
         }
         Ok(())
-    }
-
-    #[cfg(target_os = "macos")]
-    fn peer_pid(socket: &UnixStream) -> io::Result<libc::pid_t> {
-        use std::os::fd::AsRawFd;
-
-        let mut pid: libc::pid_t = 0;
-        let mut len = size_of_val(&pid) as libc::socklen_t;
-        // SAFETY: Both output pointers refer to writable storage of the size
-        // expected by LOCAL_PEERPID, and the borrowed socket owns its descriptor.
-        let status = unsafe {
-            libc::getsockopt(
-                socket.as_raw_fd(),
-                libc::SOL_LOCAL,
-                libc::LOCAL_PEERPID,
-                (&mut pid as *mut libc::pid_t).cast(),
-                &mut len,
-            )
-        };
-        if status != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if pid <= 0 || len as usize != size_of_val(&pid) {
-            return Err(io::Error::other("could not identify socket peer"));
-        }
-        Ok(pid)
     }
 
     impl Drop for Server {

@@ -29,8 +29,7 @@ fn local_session(id: &str) -> bool {
 }
 
 fn owner_private(metadata: &Metadata) -> bool {
-    // SAFETY: geteuid takes no pointers and has no preconditions.
-    metadata.uid() == unsafe { libc::geteuid() } && metadata.mode() & 0o077 == 0
+    metadata.uid() == jcode_desktop_sys::geteuid() && metadata.mode() & 0o077 == 0
 }
 
 fn invalid(reason: &'static str) -> io::Error {
@@ -47,8 +46,7 @@ fn private_directory(path: &Path) -> io::Result<()> {
 
 fn trusted_ancestors(path: &Path) -> io::Result<()> {
     let parent = path.parent().ok_or_else(|| invalid("missing parent"))?;
-    // SAFETY: geteuid takes no pointers and has no preconditions.
-    let uid = unsafe { libc::geteuid() };
+    let uid = jcode_desktop_sys::geteuid();
     for ancestor in parent.ancestors().collect::<Vec<_>>().into_iter().rev() {
         let metadata = fs::symlink_metadata(ancestor)?;
         let owner = metadata.uid();

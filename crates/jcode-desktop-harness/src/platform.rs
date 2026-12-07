@@ -201,40 +201,30 @@ pub fn darwin_user_temp_dir() -> Option<PathBuf> {
     (!text.is_empty()).then(|| PathBuf::from(text))
 }
 
-/// Align `JCODE_RUNTIME_DIR` with the live shared daemon before any thread
-/// starts. Explicit `JCODE_RUNTIME_DIR`/`XDG_RUNTIME_DIR` choices are kept.
-///
-/// # Safety
-/// Mutates the process environment, so call before other threads exist.
-pub unsafe fn normalize_runtime_dir() {
-    #[cfg(target_os = "macos")]
+/// Find the live daemon when the inherited temp directory has no live socket.
+/// Explicit runtime directory choices win.
+#[cfg(target_os = "macos")]
+pub fn runtime_dir_override() -> Option<PathBuf> {
+    if std::env::var_os("JCODE_RUNTIME_DIR").is_some()
+        || std::env::var_os("XDG_RUNTIME_DIR").is_some()
     {
-        if std::env::var_os("JCODE_RUNTIME_DIR").is_some()
-            || std::env::var_os("XDG_RUNTIME_DIR").is_some()
-        {
-            return;
-        }
-        let current = jcode_sdk::api::runtime_dir();
-        let mut candidates = Vec::new();
-        if let Some(socket) = std::env::var_os("JCODE_SOCKET")
-            && let Some(parent) = Path::new(&socket).parent()
-        {
-            candidates.push(parent.to_path_buf());
-        }
-        candidates.extend(darwin_user_temp_dir());
-        if let Some(dir) = better_runtime_dir(&current, &candidates, socket_live) {
-            eprintln!(
-                "jcode desktop: runtime dir {} has no live daemon, using {}",
-                current.display(),
-                dir.display()
-            );
-            // SAFETY: the caller guarantees no other thread exists yet.
-            unsafe {
-                std::env::set_var("JCODE_RUNTIME_DIR", &dir);
-                std::env::set_var("JCODE_SOCKET", dir.join("jcode.sock"));
-            }
-        }
+        return None;
     }
+    let current = jcode_sdk::api::runtime_dir();
+    let mut candidates = Vec::new();
+    if let Some(socket) = std::env::var_os("JCODE_SOCKET")
+        && let Some(parent) = Path::new(&socket).parent()
+    {
+        candidates.push(parent.to_path_buf());
+    }
+    candidates.extend(darwin_user_temp_dir());
+    let dir = better_runtime_dir(&current, &candidates, socket_live)?;
+    eprintln!(
+        "jcode desktop: runtime dir {} has no live daemon, using {}",
+        current.display(),
+        dir.display()
+    );
+    Some(dir)
 }
 
 #[cfg(all(test, unix))]
