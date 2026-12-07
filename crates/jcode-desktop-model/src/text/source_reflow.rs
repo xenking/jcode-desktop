@@ -368,14 +368,10 @@ fn wants_break(
         }),
         Kind::Close(b'}') => {
             let block_level = top.is_none_or(|o| tokens[o].kind == Kind::Open(b'{'));
-            let starts_statement = source[token.range.clone()]
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '$' | '\'' | '"'))
-                && !matches!(
-                    &source[token.range.clone()],
-                    "else" | "catch" | "finally" | "while"
-                );
+            let starts_statement = matches!(
+                &source[token.range.clone()],
+                "return" | "const" | "let" | "var" | "throw" | "if" | "for"
+            );
             block_level && starts_statement && closed_group_spread(tokens, groups, index - 1)
         }
         _ => false,
@@ -533,5 +529,15 @@ mod tests {
     fn regex_after_block_comment_keeps_its_bytes() {
         let source = "const r = /* explain */ /a;b/; next();";
         assert!(run(source).contains("/a;b/"));
+    }
+
+    #[test]
+    fn object_assertions_stay_on_the_same_line() {
+        for keyword in ["as const", "satisfies Config"] {
+            let source = format!(
+                "const config = {{ description: 'A sufficiently long configuration description', enabled: true }} {keyword};"
+            );
+            assert!(run(&source).contains(&format!("}} {keyword}")));
+        }
     }
 }
