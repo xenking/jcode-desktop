@@ -1,7 +1,33 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
+
+static void reportWindowWhenPresented(NSWindow *window) {
+    CGWindowID windowID = (CGWindowID)window.windowNumber;
+    NSArray *entries = CFBridgingRelease(
+        CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, windowID));
+    for (NSDictionary *entry in entries) {
+        if ([entry[(id)kCGWindowNumber] unsignedIntValue] != windowID ||
+            [entry[(id)kCGWindowOwnerPID] intValue] != getpid()) continue;
+        CGRect bounds;
+        if (!CGRectMakeWithDictionaryRepresentation(
+                (__bridge CFDictionaryRef)entry[(id)kCGWindowBounds], &bounds)) continue;
+        NSRect frame = window.frame;
+        CGFloat top = CGDisplayBounds(CGMainDisplayID()).size.height - NSMaxY(frame);
+        if (fabs(bounds.origin.x - frame.origin.x) < 1 && fabs(bounds.origin.y - top) < 1 &&
+            fabs(bounds.size.width - frame.size.width) < 1 && fabs(bounds.size.height - frame.size.height) < 1) {
+            printf("%u\n", windowID);
+            fflush(stdout);
+            return;
+        }
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        reportWindowWhenPresented(window);
+    });
+}
 
 @interface Fixture : NSObject
 @property NSTextField *value;
@@ -48,8 +74,7 @@ int main(int argc, char **argv) {
             });
         }];
         dispatch_async(dispatch_get_main_queue(), ^{
-            printf("%ld\n", (long)window.windowNumber);
-            fflush(stdout);
+            reportWindowWhenPresented(window);
         });
         [app run];
     }

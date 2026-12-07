@@ -207,6 +207,9 @@ def permissions_and_consent(run):
 
 def native_matrix(run, scope, fixture, ax, screen):
     ax_reason = "ok" if ax else "accessibility_permission_required"
+    if ax:
+        run.check("observe_missing_window", "observe", "window_not_found", view="ax",
+                  app=scope["app"], window_id=2**32 - 1)
     snap = run.check("observe_ax", "observe", ax_reason, view="ax", **scope)
     if ax:
         assert snap["target"]["pid"] == int(scope["app"].split(":")[-1]), snap
