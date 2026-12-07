@@ -186,6 +186,23 @@ impl Panel {
         }
         paging.visible = compacted_visible;
         paging.remaining = compacted_remaining;
+        // The retained suffix starts at the anchor. If that anchor is a
+        // coalesced notice run, paging revealed more notices than the first
+        // window counted, so carry the expanded totals into the retained row.
+        if let (
+            Some(Item::InterruptionNotice {
+                notices,
+                skipped_tools,
+            }),
+            Some(Item::InterruptionNotice {
+                notices: grown,
+                skipped_tools: grown_skipped,
+            }),
+        ) = (self.items.first_mut(), expanded.get(prefix_len))
+        {
+            *notices = *grown;
+            *skipped_tools = *grown_skipped;
+        }
         if prefix_len == 0 {
             return;
         }
