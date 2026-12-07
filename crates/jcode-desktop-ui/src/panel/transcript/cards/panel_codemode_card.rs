@@ -766,9 +766,10 @@ impl Panel {
                         .text_color(Theme::global().TEXT_DIM)
                         .child("Source")
                 }))
-                .child(crate::code_block::source_block_with_selection(
+                .child(crate::code_block::code_block_with_selection(
                     "typescript",
                     &code,
+                    true,
                     window,
                     Some((
                         &self.transcript_selection,

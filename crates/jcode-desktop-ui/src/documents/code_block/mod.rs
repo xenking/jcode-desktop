@@ -21,31 +21,10 @@ pub(crate) fn highlight_code(
 }
 
 pub(crate) fn code_block(lang: &str, body: &str, window: &gpui::Window) -> gpui::AnyElement {
-    code_block_with_selection(lang, body, window, None)
+    code_block_with_selection(lang, body, false, window, None)
 }
 
 pub(crate) fn code_block_with_selection(
-    lang: &str,
-    body: &str,
-    window: &gpui::Window,
-    selection: Option<(&gpui::Entity<TextSelection>, SharedString, &gpui::App)>,
-) -> gpui::AnyElement {
-    code_block_laid_out(lang, body, false, window, selection)
-}
-
-/// A code block for reading: a script stored on one line is shown broken into
-/// statements and indented. Selection and copy keep the stored text, which
-/// differs from what is shown only in whitespace between tokens.
-pub(crate) fn source_block_with_selection(
-    lang: &str,
-    body: &str,
-    window: &gpui::Window,
-    selection: Option<(&gpui::Entity<TextSelection>, SharedString, &gpui::App)>,
-) -> gpui::AnyElement {
-    code_block_laid_out(lang, body, true, window, selection)
-}
-
-fn code_block_laid_out(
     lang: &str,
     body: &str,
     reflow: bool,
