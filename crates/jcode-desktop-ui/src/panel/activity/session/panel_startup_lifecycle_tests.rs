@@ -191,9 +191,9 @@ fn startup_committed_layout_round_trips_reload_and_empty_history_loading_frame(
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
     let committed = vcx.debug_bounds("prompt-input").unwrap();
-    // The editor stays where the welcome screen put it, at the same size.
-    assert_eq!(committed, fresh);
-    let fresh = committed;
+    // Submitting keeps the editor size while moving it to the footer.
+    assert_eq!(committed.size, fresh.size);
+    assert!(committed.top() > fresh.top());
     vcx.simulate_input("Unsent followup survives reload");
     let snapshot = panel.read_with(vcx, |panel, cx| panel.snapshot(cx));
     let serialized = serde_json::to_vec(&snapshot).unwrap();
@@ -212,11 +212,12 @@ fn startup_committed_layout_round_trips_reload_and_empty_history_loading_frame(
     // The bridge has not supplied history yet. This frame must not overwrite
     // the committed reservation with a newly centered welcome measurement.
     vcx.run_until_parked();
+    assert_eq!(vcx.debug_bounds("prompt-input"), Some(committed));
     restored.update(vcx, |panel, cx| {
         panel.load_history(history("Short first prompt"), Vec::new(), cx);
     });
     vcx.run_until_parked();
-    assert_eq!(vcx.debug_bounds("prompt-input"), Some(fresh));
+    assert_eq!(vcx.debug_bounds("prompt-input"), Some(committed));
     let row = vcx.debug_bounds("transcript-row-0").unwrap();
     let transcript = vcx.debug_bounds("transcript").unwrap();
     assert!((f32::from(row.top() - transcript.top())).abs() < 1.);
@@ -317,6 +318,26 @@ fn startup_each_native_submission_paints_the_newest_row(cx: &mut gpui::TestAppCo
             "newest row not in viewport: {row:?}, {transcript:?}"
         );
     }
+}
+
+#[gpui::test]
+fn first_submitted_message_moves_composer_to_footer(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = focused_startup_panel(cx);
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, gpui::size(px(800.), px(600.)));
+    panel.update(vcx, |panel, cx| panel.load_history(vec![], vec![], cx));
+    vcx.run_until_parked();
+    vcx.simulate_input("Short question");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert!(panel.read_with(vcx, |panel, _| {
+        panel.items.iter().any(|item| matches!(item, Item::User(_)))
+    }));
+    let inset = pill_row_bottom_inset(vcx);
+    assert!(
+        (inset - px(8.)).abs() < px(1.),
+        "first message should dock the composer: {inset:?}"
+    );
 }
 
 #[gpui::test]

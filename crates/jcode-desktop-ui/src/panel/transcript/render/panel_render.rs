@@ -678,9 +678,8 @@ impl Render for Panel {
                 .into_any_element()
         };
 
-        // Keep the same spacious editor at its measured welcome position.
-        // The transcript spends the blank space above it before the editor
-        // moves down. Blank space belongs to layout, never transcript rows.
+        // After the first submitted message, keep the composer at the footer.
+        // The transcript takes all available space without adding blank rows.
         let transcript = if !fresh_session {
             if let Some(layout) = &self.startup_layout {
                 div()
@@ -689,7 +688,8 @@ impl Render for Panel {
                     .flex_col()
                     .child(
                         div()
-                            .h(px(layout.messages_height))
+                            .when(layout.committed, |el| el.flex_1())
+                            .when(!layout.committed, |el| el.h(px(layout.messages_height)))
                             .min_h_0()
                             .flex_shrink_1()
                             .child(transcript),

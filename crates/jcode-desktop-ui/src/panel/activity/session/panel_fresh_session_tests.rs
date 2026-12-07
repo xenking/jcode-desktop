@@ -46,7 +46,7 @@ fn fresh_session_composer_is_centered_compact_and_stable_while_typing(
     vcx.run_until_parked();
     assert_eq!(vcx.debug_bounds("prompt-input"), Some(input));
 
-    // A real keyboard submission preserves the same editor bounds and focus.
+    // A real keyboard submission docks the same editor and preserves focus.
     vcx.simulate_keystrokes("enter");
     assert!(matches!(
         commands.recv_timeout(std::time::Duration::from_millis(100)),
@@ -56,9 +56,10 @@ fn fresh_session_composer_is_centered_compact_and_stable_while_typing(
     assert!(vcx.debug_bounds("fresh-session").is_none());
     let submitted = vcx.debug_bounds("prompt-input").expect("input paints");
     assert_eq!(
-        submitted, input,
-        "submission must not move or resize the editor"
+        submitted.size, input.size,
+        "submission must not resize the editor"
     );
+    assert!(submitted.top() > input.top(), "submission docks the editor");
     let row = vcx.debug_bounds("transcript-row-0").expect("prompt paints");
     let transcript = vcx.debug_bounds("transcript").unwrap();
     assert!((f32::from(row.top() - transcript.top())).abs() < 1.);
@@ -96,7 +97,7 @@ fn fresh_session_slash_palette_stays_above_the_larger_composer(cx: &mut gpui::Te
 }
 
 #[gpui::test]
-fn fresh_session_response_spends_space_before_moving_input(cx: &mut gpui::TestAppContext) {
+fn fresh_session_response_keeps_input_docked(cx: &mut gpui::TestAppContext) {
     for (width, height) in [(800., 600.), (1440., 1000.), (2560., 1000.), (640., 480.)] {
         let (panel, vcx) = cx.add_window_view(|_, cx| {
             Panel::new(
@@ -116,25 +117,21 @@ fn fresh_session_response_spends_space_before_moving_input(cx: &mut gpui::TestAp
             cx.notify();
         });
         vcx.run_until_parked();
-        // The editor keeps the same position and docked shape.
+        // The editor moves to the footer without changing its shape.
         let docked = vcx.debug_bounds("prompt-input").unwrap();
-        assert_eq!(docked, initial);
+        assert_eq!(docked.size, initial.size);
+        assert!(docked.top() > initial.top());
         let initial = docked;
         panel.update(vcx, |panel, cx| {
             panel.streaming_text = "Small response".into();
             cx.notify();
         });
         vcx.run_until_parked();
-        // Streaming now includes a separate activity row. Keep the editor
-        // fixed while all rows plus the breathing gap fit, then move it only
-        // by the exhausted space (4.5px at 640x480 with the default metrics).
+        // Streaming must not move the already docked editor.
         let activity = vcx.debug_bounds("transcript-activity").unwrap();
-        let mut expected = initial;
-        expected.origin.y = initial
-            .top()
-            .max(activity.bottom() + px(TRANSCRIPT_BOTTOM_GAP));
         let small = vcx.debug_bounds("prompt-input").unwrap();
-        assert_eq!(small, expected);
+        assert_eq!(small, initial);
+        assert!(activity.bottom() <= small.top());
         let first_row = vcx.debug_bounds("transcript-row-0").unwrap();
         let viewport = panel.read_with(vcx, |panel, _| panel.transcript_list.viewport_bounds());
         assert!(viewport.size.width <= px(1120.));
@@ -153,7 +150,7 @@ fn fresh_session_response_spends_space_before_moving_input(cx: &mut gpui::TestAp
             viewport.top(),
             "small response must not scroll"
         );
-        let mut previous = small.top();
+        let previous = small.top();
         for paragraphs in [10, 20, 40] {
             panel.update(vcx, |panel, cx| {
                 panel.streaming_text = (0..paragraphs)
@@ -163,9 +160,10 @@ fn fresh_session_response_spends_space_before_moving_input(cx: &mut gpui::TestAp
             });
             vcx.run_until_parked();
             let input = vcx.debug_bounds("prompt-input").unwrap();
-            assert!(
-                input.top() >= previous,
-                "growing response pulled input upward"
+            assert_eq!(
+                input.top(),
+                previous,
+                "growing response moved the docked input"
             );
             assert!(input.bottom() <= px(height));
             let viewport = panel.read_with(vcx, |panel, _| panel.transcript_list.viewport_bounds());
@@ -175,10 +173,9 @@ fn fresh_session_response_spends_space_before_moving_input(cx: &mut gpui::TestAp
                 input.top() - viewport.bottom() >= px(12.),
                 "transcript must leave breathing room above the composer: {viewport:?}, {input:?}"
             );
-            previous = input.top();
         }
         let grown = vcx.debug_bounds("prompt-input").unwrap();
-        assert!(grown.top() > initial.top());
+        assert_eq!(grown.top(), initial.top());
         let meta = vcx.debug_bounds("panel-meta").unwrap();
         // Status metadata rides in the pill row below the input.
         let tabs = vcx.debug_bounds("composer-tabs").unwrap();

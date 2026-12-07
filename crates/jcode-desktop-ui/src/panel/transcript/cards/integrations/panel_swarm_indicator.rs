@@ -898,6 +898,11 @@ mod tests {
         let (panel, vcx) = setup(cx);
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("session-status-idle").is_some());
+        panel.update(vcx, |panel, cx| {
+            panel.items.push(crate::panel::Item::User("Start".into()));
+            cx.notify();
+        });
+        vcx.run_until_parked();
         let bar = px(super::super::chrome::TAB_HEIGHT);
         for (frame, expected) in [
             (
