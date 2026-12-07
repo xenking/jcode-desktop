@@ -31,6 +31,34 @@ pub(super) fn tool_name(call: &CodemodeCall) -> &str {
     call.tool.trim_start_matches("functions.")
 }
 
+/// The one call of a script that did nothing but update the todo list. Its
+/// group header wears the todo badge.
+pub(super) fn single_todo(summary: &CodemodeSummary) -> Option<&CodemodeCall> {
+    let [call] = summary.calls.as_slice() else {
+        return None;
+    };
+    (summary.calls_omitted == 0 && tool_name(call) == "todo").then_some(call)
+}
+
+/// Whether an inner call's row would only repeat its group header: the same
+/// tool, no arguments, no duration and nothing to open.
+fn repeats_header(summary: &CodemodeSummary, call: &CodemodeCall) -> bool {
+    single_todo(summary).is_some()
+        && receipt_status(call) == crate::tool_icon::Status::Succeeded
+        && receipt_title(call).is_empty()
+        && settled_elapsed(Duration::from_millis(call.duration_ms)).is_none()
+        && receipt_detail(call).is_empty()
+}
+
+/// The inner calls that get a row of their own.
+fn listed_calls(summary: &CodemodeSummary) -> impl Iterator<Item = (usize, &CodemodeCall)> {
+    summary
+        .calls
+        .iter()
+        .enumerate()
+        .filter(|(_, call)| !repeats_header(summary, call))
+}
+
 pub(super) fn single_swarm(summary: &CodemodeSummary) -> Option<&CodemodeCall> {
     let [call] = summary.calls.as_slice() else {
         return None;
@@ -198,9 +226,6 @@ fn receipt_detail(call: &CodemodeCall) -> String {
     .map(|part| strip_ansi(&part))
     .collect::<Vec<_>>();
     parts.dedup();
-    if parts.is_empty() {
-        parts.push("No additional details were recorded for this call.".to_owned());
-    }
     parts.join("\n")
 }
 
@@ -213,8 +238,8 @@ fn report_body(output: &str, body_bytes: Option<usize>) -> &str {
 fn display_result(report: &str) -> &str {
     match report.strip_prefix("result:\n") {
         Some(result) if result.trim_end_matches('\n').is_empty() => "\"\"",
-        Some(result) => result,
-        None => report,
+        Some(result) => result.trim_end_matches('\n'),
+        None => report.trim_end_matches('\n'),
     }
 }
 
@@ -272,7 +297,7 @@ fn receipt_segments(
     regions: &HashSet<String>,
 ) -> Vec<(String, String)> {
     let mut rows = Vec::new();
-    for (ordinal, call) in summary.calls.iter().enumerate() {
+    for (ordinal, call) in listed_calls(summary) {
         let title = format!(
             "{} {} {}",
             receipt_status(call).glyph(),
@@ -283,11 +308,9 @@ fn receipt_segments(
             format!("codemode-call-title-{index}-{ordinal}"),
             title.trim_end().to_owned(),
         ));
-        if regions.contains(&format!("codemode-call:{call_id}:{ordinal}")) {
-            rows.push((
-                format!("codemode-call-detail-{index}-{ordinal}"),
-                receipt_detail(call),
-            ));
+        let detail = receipt_detail(call);
+        if !detail.is_empty() && regions.contains(&format!("codemode-call:{call_id}:{ordinal}")) {
+            rows.push((format!("codemode-call-detail-{index}-{ordinal}"), detail));
         }
     }
     rows
@@ -382,7 +405,8 @@ impl Panel {
                         "codemode-result"
                     },
                     format!("codemode-result-{index}"),
-                    heading,
+                    // Under its disclosure the label is already on screen.
+                    (!compact).then_some(heading),
                     body,
                     window,
                     cx,
@@ -399,7 +423,7 @@ impl Panel {
                 compact,
                 cx,
                 |this, cx| {
-                    this.render_codemode_source(index, input, window, cx)
+                    this.render_codemode_source(index, input, !compact, window, cx)
                         .expect("source is present")
                 },
             ))
@@ -429,16 +453,18 @@ impl Panel {
             .children(
                 summary
                     .filter(|summary| single_swarm(summary).is_none())
-                    .map(|summary| {
+                    .and_then(|summary| {
                         if compact_details(Some(summary)) {
                             self.render_group_receipts(index, call_id, summary, window, cx)
-                                .into_any_element()
+                                .map(IntoElement::into_any_element)
                         } else {
-                            div()
-                                .debug_selector(|| "codemode-no-calls".into())
-                                .text_color(theme.TEXT_FAINT)
-                                .child("No tools were called")
-                                .into_any_element()
+                            Some(
+                                div()
+                                    .debug_selector(|| "codemode-no-calls".into())
+                                    .text_color(theme.TEXT_FAINT)
+                                    .child("No tools were called")
+                                    .into_any_element(),
+                            )
                         }
                     }),
             )
@@ -510,7 +536,7 @@ impl Panel {
         self.codemode_section(
             "codemode-error",
             format!("codemode-error-{index}"),
-            title,
+            Some(title),
             error,
             window,
             cx,
@@ -536,7 +562,7 @@ impl Panel {
                     .codemode_section(
                         "batch-result",
                         format!("codemode-result-{index}"),
-                        "Result",
+                        None,
                         output,
                         window,
                         cx,
@@ -551,7 +577,7 @@ impl Panel {
             .when_some(error, |el, error| {
                 el.child(self.render_wrapper_error(index, "Batch error", error, window, cx))
             })
-            .child(receipts)
+            .children(receipts)
             .children(result)
             .into_any_element()
     }
@@ -563,23 +589,28 @@ impl Panel {
         summary: &CodemodeSummary,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        div()
-            .debug_selector(|| "operation-group-receipts".into())
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .children(summary.calls.iter().enumerate().map(|(ordinal, call)| {
+    ) -> Option<gpui::Div> {
+        let rows = listed_calls(summary)
+            .map(|(ordinal, call)| {
                 self.render_codemode_call(index, call_id, ordinal, call, window, cx)
-            }))
-            .when(summary.calls_omitted != 0, |el| {
-                el.child(
-                    div()
-                        .text_color(Theme::global().TEXT_DIM)
-                        .child(format!("{} more calls not recorded", summary.calls_omitted,)),
-                )
             })
+            .collect::<Vec<_>>();
+        (!rows.is_empty() || summary.calls_omitted != 0).then(|| {
+            div()
+                .debug_selector(|| "operation-group-receipts".into())
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(rows)
+                .when(summary.calls_omitted != 0, |el| {
+                    el.child(
+                        div()
+                            .text_color(Theme::global().TEXT_DIM)
+                            .child(format!("{} more calls not recorded", summary.calls_omitted,)),
+                    )
+                })
+        })
     }
 
     /// One inner call, drawn as the row the same call made directly would be:
@@ -598,22 +629,21 @@ impl Panel {
         let status = receipt_status(call);
         let key = format!("codemode-call:{call_id}:{ordinal}");
         let expanded = self.expanded_regions.contains(&key);
-        let duration = format_tool_elapsed(Duration::from_millis(call.duration_ms));
+        let duration = settled_elapsed(Duration::from_millis(call.duration_ms));
         // In a narrow window every inner call gives its metrics' room to its
         // title, the swarm row included.
-        let clock = (window.viewport_size().width >= px(500.)).then(|| {
+        let started = call.started_at_ms.and_then(tool_clock_label);
+        let clock = (window.viewport_size().width >= px(500.)
+            && (duration.is_some() || started.is_some()))
+        .then(|| {
             compact_clock()
                 .gap_2()
-                .child(
+                .children(duration.map(|duration| {
                     div()
                         .debug_selector(|| "tool-duration".into())
-                        .child(duration),
-                )
-                .children(
-                    call.started_at_ms
-                        .and_then(tool_clock_label)
-                        .map(tool_wall_clock),
-                )
+                        .child(duration)
+                }))
+                .children(started.map(tool_wall_clock))
                 .into_any_element()
         });
         let header = crate::keyboard::button(div().id(key.clone()))
@@ -657,19 +687,21 @@ impl Panel {
             .child(header)
             .when(expanded, |el| {
                 let detail = receipt_detail(call);
-                el.child(
-                    div()
-                        .debug_selector(|| "codemode-call-diagnostic".into())
-                        .pl_4()
-                        .text_color(theme.TEXT_DIM)
-                        .child(text_selection::plain(
-                            self.transcript_selection.clone(),
-                            format!("codemode-call-detail-{index}-{ordinal}"),
-                            detail,
-                            window,
-                            cx,
-                        )),
-                )
+                el.when(!detail.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .debug_selector(|| "codemode-call-diagnostic".into())
+                            .pl_4()
+                            .text_color(theme.TEXT_DIM)
+                            .child(text_selection::plain(
+                                self.transcript_selection.clone(),
+                                format!("codemode-call-detail-{index}-{ordinal}"),
+                                detail,
+                                window,
+                                cx,
+                            )),
+                    )
+                })
             })
     }
 
@@ -677,7 +709,7 @@ impl Panel {
         &self,
         selector: &'static str,
         key: String,
-        title: &'static str,
+        title: Option<&'static str>,
         body: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -688,12 +720,13 @@ impl Panel {
             .flex()
             .flex_col()
             .gap_1()
-            .child(
+            .children(title.map(|title| {
                 div()
+                    .debug_selector(|| "codemode-section-heading".into())
                     .font_family(Theme::global().FONT_AI)
                     .text_color(Theme::global().TEXT_DIM)
-                    .child(title),
-            )
+                    .child(title)
+            }))
             .child(text_selection::plain(
                 self.transcript_selection.clone(),
                 key,
@@ -707,6 +740,7 @@ impl Panel {
         &self,
         index: usize,
         input: &str,
+        heading: bool,
         window: &Window,
         cx: &Context<Self>,
     ) -> Option<gpui::AnyElement> {
@@ -716,13 +750,14 @@ impl Panel {
                 .id(("codemode-source", index))
                 .debug_selector(|| "codemode-source".into())
                 .min_w_0()
-                .child(
+                .children(heading.then(|| {
                     div()
+                        .debug_selector(|| "codemode-section-heading".into())
                         .font_family(Theme::global().FONT_AI)
                         .text_color(Theme::global().TEXT_DIM)
-                        .child("Source"),
-                )
-                .child(crate::code_block::code_block_with_selection(
+                        .child("Source")
+                }))
+                .child(crate::code_block::source_block_with_selection(
                     "typescript",
                     &code,
                     window,
@@ -788,6 +823,14 @@ pub(super) fn screenshot_history() -> Vec<jcode_sdk::HistoryMessage> {
                 "codemode_status": "success", "codemode_calls": [
                     {"tool": "todo", "action": "list", "status": "success", "duration_ms": 22, "preview": "List active tasks"}
                 ]}
+        },
+        {
+            "role": "tool", "timestamp_ms": 1760000006011i64, "content": "result:\nTodo list is up to date.\n",
+            "tool": {"id": "fixture-codemode-bare-todo", "name": "codemode", "duration_ms": 31,
+                "input": {"code": "const before = await tools.todo({}); const open = before.todos.filter(t => t.status !== 'completed'); if (open.length === 0) { return 'Todo list is up to date.'; } await tools.todo({ action: 'update', todos: open.map(t => ({ id: t.id, content: t.content, status: 'in_progress' })) }); return open.length + ' tasks remain open.';", "intent": "Check the todo list is up to date"},
+                "report_body_bytes": 33, "codemode_status": "success", "codemode_calls": [
+                    {"tool": "todo", "status": "success", "duration_ms": 0}
+                ]}
         }
     ])).expect("valid tool cards fixture")
 }
@@ -827,6 +870,58 @@ mod tests {
         assert_eq!(separate_error("checks scheduled", error), None);
         assert_eq!(separate_error("result:\nchecks scheduled\n", error), error);
         assert_eq!(separate_error("result:\nother result\n", error), error);
+    }
+
+    #[test]
+    fn a_result_ends_with_its_last_line_and_empty_details_say_nothing() {
+        assert_eq!(
+            display_result("result:\nChecks scheduled.\n"),
+            "Checks scheduled."
+        );
+        assert_eq!(display_result("result:\n\n"), "\"\"");
+        assert_eq!(
+            display_result("console:\nlog line\n\n"),
+            "console:\nlog line"
+        );
+        let bare = serde_json::from_value(
+            serde_json::json!({"tool": "todo", "status": "success", "duration_ms": 0}),
+        )
+        .unwrap();
+        assert_eq!(receipt_detail(&bare), "");
+        assert_eq!(receipt_title(&bare), "");
+        let failed = serde_json::from_value(serde_json::json!({"tool": "todo", "status": "error", "duration_ms": 0, "diagnostic": "No such task"}))
+            .unwrap();
+        assert_eq!(receipt_detail(&failed), "No such task");
+    }
+
+    #[test]
+    fn only_a_bare_lone_todo_call_repeats_its_group_header() {
+        let call =
+            |value: serde_json::Value| -> CodemodeCall { serde_json::from_value(value).unwrap() };
+        let summary = |calls: Vec<CodemodeCall>| -> CodemodeSummary {
+            serde_json::from_value(serde_json::json!({
+                "codemode_status": "success", "codemode_calls": calls
+            }))
+            .unwrap()
+        };
+        let bare =
+            call(serde_json::json!({"tool": "todo", "status": "success", "duration_ms": 40}));
+        assert!(repeats_header(&summary(vec![bare.clone()]), &bare));
+        assert!(!repeats_header(
+            &summary(vec![bare.clone(), bare.clone()]),
+            &bare
+        ));
+        let slow =
+            call(serde_json::json!({"tool": "todo", "status": "success", "duration_ms": 2000}));
+        assert!(!repeats_header(&summary(vec![slow.clone()]), &slow));
+        let titled = call(
+            serde_json::json!({"tool": "todo", "status": "success", "duration_ms": 0, "intent": "Track it"}),
+        );
+        assert!(!repeats_header(&summary(vec![titled.clone()]), &titled));
+        let failed = call(serde_json::json!({"tool": "todo", "status": "error", "duration_ms": 0}));
+        assert!(!repeats_header(&summary(vec![failed.clone()]), &failed));
+        let bash = call(serde_json::json!({"tool": "bash", "status": "success", "duration_ms": 0}));
+        assert!(!repeats_header(&summary(vec![bash.clone()]), &bash));
     }
 
     #[test]

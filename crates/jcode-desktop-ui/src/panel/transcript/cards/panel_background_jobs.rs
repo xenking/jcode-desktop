@@ -225,7 +225,7 @@ impl Panel {
         let duration = job
             .duration_secs
             .and_then(|secs| Duration::try_from_secs_f64(secs).ok())
-            .map(format_tool_elapsed);
+            .and_then(settled_elapsed);
         let ticker = self.background_jobs.started.get(&id).map(|&since| {
             self.background_jobs.tickers.get(
                 &id,

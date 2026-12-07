@@ -249,6 +249,10 @@ mod tests {
                 },
                 cx,
             );
+            // A call under a second shows no duration; give this one a visible one.
+            panel
+                .tool_durations
+                .insert("early".into(), std::time::Duration::from_secs(2));
         });
         vcx.run_until_parked();
         panel.read_with(vcx, |panel, _| {
