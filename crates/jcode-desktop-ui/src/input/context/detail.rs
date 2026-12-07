@@ -1,4 +1,6 @@
 use super::*;
+use crate::components::Divider;
+use crate::components::styles::{Elevation, Radius, TextSize};
 use jcode_base::skill::SkillSource;
 use std::path::Path;
 
@@ -73,12 +75,14 @@ impl PromptInput {
         let theme = Theme::global();
         let label = |text, ink: gpui::Rgba| {
             div()
-                .rounded_full()
-                .px_2()
-                .py_0p5()
+                .rounded(Radius::SM)
+                .px(px(6.))
+                .py(px(1.))
                 .bg(ink.opacity(0.10))
+                .border_1()
+                .border_color(ink.opacity(0.14))
                 .text_color(ink)
-                .text_size(px(11.))
+                .text_size(TextSize::XSmall.px())
                 .child(text)
         };
         let source = match detail.source {
@@ -88,6 +92,7 @@ impl PromptInput {
             None => "Unknown source",
         };
         let selector = format!("context-picker-detail-name:{}", detail.name);
+        let has_body = !detail.description.is_empty() || detail.path.is_some();
         Some(
             div()
                 .id(format!("context-picker-detail:{}", row.value))
@@ -95,11 +100,11 @@ impl PromptInput {
                 .w_full()
                 .max_h_full()
                 .overflow_y_scroll()
-                .rounded_xl()
+                .rounded(Radius::LG)
                 .border_1()
-                .border_color(theme.PANEL_BORDER_FOCUS)
-                .bg(theme.HEADER_BG)
-                .shadow_lg()
+                .border_color(Elevation::Elevated.border(theme))
+                .bg(Elevation::Elevated.bg(theme))
+                .shadow(Elevation::Elevated.shadow())
                 .occlude()
                 .font_family(theme.FONT_UI)
                 .text_color(theme.TEXT)
@@ -114,7 +119,7 @@ impl PromptInput {
                         .child(
                             div()
                                 .debug_selector(move || selector.clone())
-                                .text_size(px(14.))
+                                .text_size(TextSize::Default.px())
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child(detail.name.to_owned()),
                         )
@@ -141,12 +146,14 @@ impl PromptInput {
                                         })
                                 })),
                         )
+                        .when(has_body, |card| card.child(Divider::horizontal()))
                         .when(!detail.description.is_empty(), |card| {
                             card.child(
                                 div()
                                     .debug_selector(|| "context-picker-detail-description".into())
-                                    .text_size(px(13.))
+                                    .text_size(TextSize::Small.px())
                                     .line_height(px(18.))
+                                    .text_color(theme.TEXT_DIM)
                                     .child(detail.description.to_owned()),
                             )
                         })
@@ -156,8 +163,8 @@ impl PromptInput {
                                 .flex()
                                 .flex_col()
                                 .gap_1()
-                                .text_color(theme.TEXT_DIM)
-                                .text_size(px(11.))
+                                .text_color(theme.TEXT_FAINT)
+                                .text_size(TextSize::XSmall.px())
                                 .child(if detail.active.is_some() {
                                     "Skill file"
                                 } else {
@@ -166,6 +173,7 @@ impl PromptInput {
                                 .child(
                                     div()
                                         .font_family(theme.FONT_MONO)
+                                        .text_color(theme.TEXT_DIM)
                                         .child(path.display().to_string()),
                                 )
                         })),

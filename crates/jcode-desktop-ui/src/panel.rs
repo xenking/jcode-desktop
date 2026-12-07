@@ -74,6 +74,8 @@ mod items;
 mod render;
 #[path = "panel/transcript/cards/integrations/panel_todoist.rs"]
 mod todoist;
+#[path = "panel/transcript/render/user_message_rail.rs"]
+mod user_message_rail;
 use items::*;
 pub use items::{AssistantOutputPhase, Item, TodoCardPayload, Transcript, TranscriptImage};
 #[path = "panel/activity/session/panel_construct.rs"]
@@ -203,6 +205,8 @@ mod ask_frame;
 mod ask_images;
 #[path = "panel/transcript/cards/panel_background_jobs.rs"]
 mod background_jobs;
+#[path = "panel/composer/panel_branch_popover.rs"]
+mod branch_popover;
 #[path = "panel/activity/panel_cache_miss.rs"]
 mod cache_miss;
 #[path = "panel/activity/panel_cache_timer.rs"]
@@ -558,6 +562,9 @@ pub struct Panel {
     offscreen_prompt_clip: Option<gpui::Pixels>,
     expanded_pinned_prompt: Option<usize>,
     expanded_paste: Option<(usize, usize)>,
+    user_message_rail: user_message_rail::RailState,
+    /// User turns bookmarked on the message rail, by prompt item index.
+    rail_bookmarks: crate::message_rail::TurnBookmarks,
     swarm_scrolls: std::cell::RefCell<std::collections::HashMap<String, ScrollHandle>>,
     /// Tracks a Desktop publish pipeline. Hot reloads recover it from the title.
     publish_tracker: bool,
@@ -688,6 +695,8 @@ pub struct Panel {
     composer_overlay_room: std::cell::Cell<gpui::Pixels>,
     model_picker_open: bool,
     picker_search: Option<(PickerKind, Entity<PromptInput>)>,
+    effort_menu: Option<pickers::EffortMenuState>,
+    branch_popover: branch_popover::BranchPopoverState,
     picker_triggers: [FocusHandle; 4],
     composer_popover_watch: Option<(FocusHandle, gpui::Subscription, gpui::Subscription)>,
     composer_popover_trigger: Option<FocusHandle>,
@@ -1100,6 +1109,16 @@ impl Panel {
         self.picker_search
             .as_ref()
             .map(|(_, search)| search.read(cx).editor_focus())
+            .or_else(|| {
+                self.effort_menu
+                    .as_ref()
+                    .map(|menu| menu.menu.read(cx).focus_handle(cx))
+            })
+            .or_else(|| {
+                self.branch_popover
+                    .open
+                    .then(|| self.branch_popover.focus_handle.clone())
+            })
             .or_else(|| self.swarm_list_open.then(|| self.swarm_list_focus.clone()))
             .or_else(|| {
                 self.routing_popover
@@ -1528,6 +1547,7 @@ impl Panel {
         self.offscreen_prompt = self.offscreen_prompt.map(shift);
         self.expanded_pinned_prompt = self.expanded_pinned_prompt.map(shift);
         self.image_pane_selected = self.image_pane_selected.map(shift);
+        self.rail_bookmarks.insert_items(insertion, 1);
         for index in self.applet_positions.values_mut() {
             *index = shift(*index);
         }

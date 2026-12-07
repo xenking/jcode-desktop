@@ -1,8 +1,9 @@
-//! Widgets and sizes every panel row shares: the composer's pills and icon
-//! size, the hover cards that explain them, and the small action pills of
+//! Widgets and sizes every panel row shares: the composer bar's button
+//! geometry, pills and icon size, the hover cards that explain them, and the small action pills of
 //! transcript cards. A leaf of the panel: nothing here knows the panel, so
 //! each feature that draws a pill can use it without reaching a sibling.
 use super::*;
+use crate::components::styles::{Radius, TextSize, accent_tint_bg, hover_bg};
 
 /// Pill height.
 pub(super) const TAB_HEIGHT: f32 = 22.;
@@ -59,6 +60,45 @@ pub(super) fn composer_button(id: &'static str, compact_hover: bool) -> gpui::St
                 el.bg(theme.chip_active_background())
             }
         })
+}
+
+/// One Delta-style bottom-bar control: a compact `rounded_md` ghost button
+/// that fills on hover and keeps an accent tint while its popover is open.
+/// A plain element (not [`crate::components::Button`]) so it can carry the
+/// panel's focus-tracked popover triggers, fixture markers and view tooltips.
+/// Every trigger in the composer bar starts from this one geometry.
+pub(super) fn bar_button(id: &'static str, selected: bool) -> gpui::Stateful<gpui::Div> {
+    let theme = Theme::global();
+    div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .h(px(TAB_HEIGHT))
+        .px(px(6.))
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .rounded(Radius::MD)
+        .text_size(TextSize::Small.px())
+        .text_color(if selected {
+            theme.ACCENT
+        } else {
+            theme.composer_secondary()
+        })
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .when(selected, |el| el.bg(accent_tint_bg()))
+        .when(!selected, |el| {
+            el.hover(|el| el.bg(hover_bg()).text_color(theme.TEXT))
+        })
+}
+
+/// [`bar_button`] for an icon-only control: a bar-height square.
+pub(super) fn bar_icon_button(id: &'static str, selected: bool) -> gpui::Stateful<gpui::Div> {
+    bar_button(id, selected)
+        .flex_none()
+        .w(px(TAB_HEIGHT))
+        .px_0()
+        .justify_center()
 }
 
 /// `claude-opus-4-8` reads `Opus 4.8`. The provider already appears in the

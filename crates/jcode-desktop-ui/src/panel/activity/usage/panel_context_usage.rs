@@ -1,9 +1,10 @@
 use super::*;
 
 use super::context_usage_breakdown as breakdown_view;
+use crate::context_bar::ContextBar;
 use crate::fixture_control_targets::marker;
 use crate::harness::ContextBreakdownTarget;
-use breakdown_view::{Branch, Node, Segment};
+use breakdown_view::{Branch, Node, Segment, TRACK_RADIUS, percent_of};
 use jcode_sdk::api::{
     ContextActionForecast, ContextActionMeasurement, ContextActionSavings, ContextActionStatus,
     ContextBreakdown, ContextMeter, ContextMeterState, ContextOccupancySource, ShakeToolsAction,
@@ -20,11 +21,18 @@ pub(super) struct State {
     occupancy: Option<(u64, ContextOccupancySource)>,
     breakdown: Option<ContextBreakdown>,
     expanded: Vec<Branch>,
+    /// The owner collapsed the per-category list; kept across reopenings.
+    breakdown_hidden: bool,
     action: ActionState,
     shake_supported: Option<bool>,
     shake_task: Option<Task<()>>,
     pub(super) compacting: bool,
     compact_measurement_supported: bool,
+    /// Limit under the pointer while the threshold handle is dragged.
+    drag: Option<u64>,
+    /// Where the bar was last painted, so a drag can map the pointer to tokens.
+    bar_bounds: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
+    threshold_task: Option<Task<()>>,
 }
 
 pub(super) struct ContextDisplay {
@@ -44,6 +52,21 @@ impl ContextDisplay {
     }
 
     fn value(&self, show_estimate_marker: bool) -> String {
+        self.value_over(show_estimate_marker, self.scale())
+    }
+
+    /// The model's usable window, falling back to the compaction threshold
+    /// when the runtime reports no window.
+    fn window(&self) -> Option<u64> {
+        self.meter
+            .effective_budget_tokens
+            .filter(|&n| n > 0)
+            .or(self.meter.model_window_tokens.filter(|&n| n > 0))
+            .or(self.threshold())
+            .map(|window| window.max(self.threshold().unwrap_or(0)))
+    }
+
+    fn value_over(&self, show_estimate_marker: bool, denominator: Option<u64>) -> String {
         let occupied = self.meter.occupied_tokens.map(|used| {
             let prefix = match self.meter.source {
                 ContextOccupancySource::LocalEstimate
@@ -56,7 +79,7 @@ impl ContextDisplay {
             };
             format!("{prefix}{}", format_context_tokens(used))
         });
-        match (occupied, self.scale()) {
+        match (occupied, denominator) {
             (Some(used), Some(threshold)) => {
                 format!("{used} / {}", format_context_tokens(threshold))
             }
@@ -123,6 +146,19 @@ impl State {
     }
 }
 
+/// Height of the bar's track.
+const TRACK_HEIGHT: f32 = 6.;
+/// How far the threshold handle sticks out above and below the track.
+const HANDLE_OVERHANG: f32 = 4.;
+/// Drawn width of the threshold handle.
+const HANDLE_WIDTH: f32 = 4.;
+/// Width of the area that grabs the handle.
+const HANDLE_GRAB: f32 = 12.;
+const GHOST_WIDTH: f32 = 52.;
+const GHOST_HEIGHT: f32 = 18.;
+
+const CHEVRON_UP_DOWN_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M7 9.5l5-5 5 5M7 14.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Action {
     Compact,
@@ -172,8 +208,8 @@ impl Action {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Compact => "Compact now",
-            Self::Shake => "Shake tools",
+            Self::Compact => "Compact Now",
+            Self::Shake => "Shake Tools",
         }
     }
 
@@ -182,17 +218,6 @@ impl Action {
             Self::Compact => "Compacting…",
             Self::Shake => "Shaking tools…",
         }
-    }
-}
-
-fn percent_of(tokens: u64, total: u64) -> String {
-    let percent = 100. * tokens as f64 / total as f64;
-    if tokens == 0 {
-        "0%".into()
-    } else if percent < 0.1 {
-        "<0.1%".into()
-    } else {
-        format!("{percent:.1}%")
     }
 }
 
@@ -577,6 +602,7 @@ impl Panel {
         }
         self.context_usage.open = false;
         self.context_usage.expanded.clear();
+        self.context_usage.drag = None;
         self.discard_context_preview();
         if matches!(
             self.context_usage.action,
@@ -588,6 +614,82 @@ impl Panel {
             self.context_usage.action = ActionState::Idle;
         }
         cx.notify();
+    }
+
+    /// Whether the compaction limit can be changed on this session now.
+    fn context_threshold_editable(&self) -> bool {
+        !self.is_pending_session()
+            && !self.session_deferred()
+            && !self.is_side_document()
+            && !self.status.starts_with("lost:")
+            && self.context_usage.threshold_task.is_none()
+    }
+
+    pub(super) fn begin_threshold_drag(&mut self, cx: &mut Context<Self>) {
+        if self.context_threshold_editable()
+            && let Some(current) = self.context_display().threshold()
+        {
+            self.context_usage.drag = Some(current);
+            cx.notify();
+        }
+    }
+
+    /// Ends a drag and, when the limit moved, sets it on the session.
+    pub(super) fn finish_threshold_drag(&mut self, cx: &mut Context<Self>) {
+        let Some(limit) = self.context_usage.drag.take() else {
+            return;
+        };
+        let previous = self.context_display().threshold();
+        cx.notify();
+        if previous == Some(limit) || crate::fixture_control_targets::context_usage_fixture() {
+            return;
+        }
+        self.set_context_threshold(limit, previous, cx);
+    }
+
+    fn set_context_threshold(&mut self, limit: u64, previous: Option<u64>, cx: &mut Context<Self>) {
+        self.write_context_threshold(Some(limit));
+        let session_id = self.session_id.clone();
+        let bridge = self.bridge.clone();
+        self.context_usage.threshold_task = Some(cx.spawn(async move |panel, cx| {
+            let result = bridge
+                .set_compaction_threshold(session_id.clone(), Some(limit))
+                .await;
+            let _ = panel.update(cx, |panel, cx| {
+                panel.context_usage.threshold_task = None;
+                if panel.session_id != session_id {
+                    return;
+                }
+                match result {
+                    Ok(effective) => panel.write_context_threshold(effective.or(Some(limit))),
+                    Err(error) => {
+                        panel.write_context_threshold(previous);
+                        panel.context_usage.action = ActionState::Finished {
+                            label: format!("Could not set the compaction limit: {error}"),
+                            error: true,
+                        };
+                    }
+                }
+                panel.refresh_context_usage(cx);
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Shows `limit` everywhere the meter is read until the next daemon read.
+    fn write_context_threshold(&mut self, limit: Option<u64>) {
+        if let Some(meter) = &mut self.context_usage.meter {
+            meter.compaction_threshold_tokens = limit;
+        }
+        if let Some(meter) = self
+            .context_usage
+            .breakdown
+            .as_mut()
+            .and_then(|snapshot| snapshot.meter.as_mut())
+        {
+            meter.compaction_threshold_tokens = limit;
+        }
     }
 
     fn discard_context_preview(&mut self) {
@@ -764,22 +866,31 @@ impl Panel {
         }
         let theme = Theme::global();
         let display = self.context_display();
-        let percent = display.percent();
-        let value = display.value(false);
+        let drag = self.context_usage.drag;
+        let threshold = drag.or(display.threshold());
+        let window = display.window();
+        let value = display.value_over(false, window);
         let selector = format!("context-usage-value-{value}");
         let categories = breakdown_view::categories(self.context_usage.breakdown.as_ref());
-        let scale = display.scale();
-        let usage = display.meter.occupied_tokens.zip(scale);
-        let occupied = usage.map(|(used, scale)| (used as f64 / scale as f64).min(1.) as f32);
-        let remaining = usage.map(|(used, scale)| scale.saturating_sub(used));
+        let used = display.meter.occupied_tokens;
+        let percent = used
+            .zip(threshold.or(display.scale()))
+            .map(|(used, scale)| (used as f64 / scale as f64 * 100.) as f32);
+        let geometry = window.and_then(ContextBar::new);
+        let occupied = used.zip(geometry).map(|(used, bar)| bar.occupied(used));
+        // Remaining is measured to the point the runtime compacts, which is
+        // what the owner can act on before the window fills.
+        let remaining = used
+            .zip(threshold.or(display.scale()))
+            .map(|(used, scale)| scale.saturating_sub(used));
         let free_color = gpui::rgba(0x8c8c8c55);
+        let position = |tokens: u64| geometry.and_then(|bar| bar.marker(tokens));
+        let threshold_fraction = threshold.and_then(position);
         let cutoff = display
             .meter
             .long_context_pricing_above_input_tokens
             .filter(|&n| n > 0);
-        let marker_fraction = cutoff.zip(scale).and_then(|(cutoff, scale)| {
-            (cutoff < scale).then(|| (cutoff as f64 / scale as f64) as f32)
-        });
+        let billing_fraction = cutoff.and_then(position);
         let sum = categories
             .iter()
             .map(Node::bar_weight)
@@ -788,15 +899,9 @@ impl Panel {
         // the threshold it is provider-billed request content the transcript
         // does not carry (for example server-side web search), so name it
         // instead of hiding it.
-        let unmatched = display
-            .meter
-            .occupied_tokens
-            .and_then(|used| material_residual(used, sum));
+        let unmatched = used.and_then(|used| material_residual(used, sum));
         // Keep any unmatched occupancy neutral. If estimates overshoot, scale them to fit.
-        let category_extent = display
-            .meter
-            .occupied_tokens
-            .map_or(sum, |used| sum.max(used));
+        let category_extent = used.map_or(sum, |used| sum.max(used));
         let residual_color = gpui::rgb(0x9e8b76);
         let mut segments = Vec::new();
         for node in &categories {
@@ -816,196 +921,388 @@ impl Panel {
                 color: residual_color,
             });
         }
+        let show_breakdown = !categories.is_empty() && !self.context_usage.breakdown_hidden;
         let mut rows = Vec::new();
-        let opened = &self.context_usage.expanded;
-        let mut decorate = |row: gpui::Div, branch, label: &str, expanded| {
-            let target = format!("context-usage-toggle-{label}");
-            crate::keyboard::button(row.id(target.clone()))
-                .relative()
-                .rounded_full()
-                .cursor_pointer()
-                .aria_expanded(expanded)
-                .hover(|row| row.bg(theme.INLINE_CODE_BG))
-                .children(marker(|| target, || Some(self.session_id.clone())))
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    let opened = &mut panel.context_usage.expanded;
-                    if let Some(index) = opened.iter().position(|&key| key == branch) {
-                        opened.remove(index);
+        if show_breakdown {
+            let opened = &self.context_usage.expanded;
+            let mut decorate = |row: gpui::Div, branch, label: &str, expanded| {
+                let target = format!("context-usage-toggle-{label}");
+                crate::keyboard::button(row.id(target.clone()))
+                    .relative()
+                    .cursor_pointer()
+                    .aria_expanded(expanded)
+                    .hover(|row| row.bg(crate::components::styles::hover_bg()))
+                    .children(marker(|| target, || Some(self.session_id.clone())))
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        let opened = &mut panel.context_usage.expanded;
+                        if let Some(index) = opened.iter().position(|&key| key == branch) {
+                            opened.remove(index);
+                        } else {
+                            opened.push(branch);
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            };
+            for node in &categories {
+                node.push_rows(0, opened, &mut rows, &mut decorate);
+            }
+            if let Some(tokens) = unmatched {
+                Node::leaf("Provider-side content", Some(tokens), residual_color).push_rows(
+                    0,
+                    opened,
+                    &mut rows,
+                    &mut decorate,
+                );
+                rows.push(div()
+                    .debug_selector(|| "context-usage-provider-side-note".into())
+                    .pl(px(8. + 18.))
+                    .pr(px(8.))
+                    .pb_1()
+                    .text_size(px(11.))
+                    .text_color(theme.TEXT_FAINT)
+                    .child("Billed in the request but not stored in the transcript, such as server-side web search results.")
+                    .into_any_element());
+            }
+            if let Some(tokens) = remaining {
+                Node::leaf("Remaining", Some(tokens), free_color).push_rows(
+                    0,
+                    opened,
+                    &mut rows,
+                    &mut decorate,
+                );
+            }
+        }
+        let header = div()
+            .flex_none()
+            .flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px(px(6.))
+            .text_size(px(12.))
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(theme.TEXT_DIM)
+                    .child("Context Window"),
+            )
+            .children(percent.map(|percent| {
+                div()
+                    .debug_selector(|| "context-usage-percent".into())
+                    .flex_none()
+                    .text_color(theme.TEXT_FAINT)
+                    .child(if threshold.is_some() {
+                        format!("{percent:.0}% of compact limit")
                     } else {
-                        opened.push(branch);
-                    }
+                        format!("{percent:.0}% used")
+                    })
+            }));
+        let accent = theme.ACCENT;
+        let headroom = geometry
+            .zip(used)
+            .zip(threshold)
+            .and_then(|((bar, used), limit)| bar.headroom(used, limit));
+        let owner_for_drag = cx.weak_entity();
+        let bar_bounds = self.context_usage.bar_bounds.clone();
+        let dragging = drag.is_some();
+        let track = div()
+            .debug_selector(|| "context-usage-bar".into())
+            .absolute()
+            .left_0()
+            .top(px(HANDLE_OVERHANG))
+            .w_full()
+            .h(px(TRACK_HEIGHT))
+            .flex()
+            .rounded(px(TRACK_RADIUS))
+            .bg(free_color)
+            .children(occupied.map(|occupied| {
+                let mut segments = segments.into_iter();
+                div()
+                    .debug_selector(|| "context-usage-occupied".into())
+                    .w(relative(occupied))
+                    .h_full()
+                    .flex_none()
+                    .flex()
+                    .children(
+                        segments
+                            .next()
+                            .map(|first| first.render(true))
+                            .into_iter()
+                            .chain(segments.map(|segment| segment.render(false))),
+                    )
+            }))
+            .children(headroom.map(|share| {
+                // Room left before the runtime compacts, in the same hue as
+                // the accent but quieter than anything already used.
+                div()
+                    .debug_selector(|| "context-usage-headroom".into())
+                    .w(relative(share))
+                    .h_full()
+                    .flex_none()
+                    .bg(gpui::Rgba { a: 0.35, ..accent })
+            }));
+        let handle = threshold_fraction.map(|offset| {
+            // A zero-width anchor at the limit keeps the marker's position
+            // exact; the grabbable handle hangs centered on it.
+            let editable = self.context_threshold_editable();
+            let owner = cx.weak_entity();
+            div()
+                .debug_selector(|| "context-usage-threshold-marker".into())
+                .absolute()
+                .left(relative(offset))
+                .top_0()
+                .w(px(0.))
+                .h(px(TRACK_HEIGHT + 2. * HANDLE_OVERHANG))
+                .child(
+                    div()
+                        .id("context-usage-threshold-handle")
+                        .absolute()
+                        .left(px(-HANDLE_GRAB / 2.))
+                        .top_0()
+                        .w(px(HANDLE_GRAB))
+                        .h_full()
+                        .flex()
+                        .justify_center()
+                        .when(editable, |grab| {
+                            grab.cursor(gpui::CursorStyle::ResizeLeftRight)
+                                .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                                    let _ = owner.update(cx, |panel, cx| {
+                                        panel.begin_threshold_drag(cx);
+                                    });
+                                    window.refresh();
+                                    cx.stop_propagation();
+                                })
+                        })
+                        .child(
+                            div()
+                                .w(px(HANDLE_WIDTH))
+                                .h_full()
+                                .rounded(px(2.))
+                                .bg(gpui::white())
+                                .shadow_sm(),
+                        ),
+                )
+                .when_some(drag, |anchor, tokens| {
+                    anchor.child(
+                        div()
+                            .debug_selector(|| "context-usage-threshold-ghost".into())
+                            .absolute()
+                            .top(px(-GHOST_HEIGHT - 2.))
+                            .left(px(-GHOST_WIDTH / 2.))
+                            .w(px(GHOST_WIDTH))
+                            .h(px(GHOST_HEIGHT))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(crate::components::styles::Radius::SM)
+                            .bg(theme.chip_active_background())
+                            .text_size(px(11.))
+                            .font_family(theme.FONT_MONO)
+                            .text_color(theme.TEXT)
+                            .child(format_context_tokens(tokens)),
+                    )
+                })
+        });
+        let bar = div()
+            .relative()
+            .w_full()
+            .h(px(TRACK_HEIGHT + 2. * HANDLE_OVERHANG))
+            .flex_none()
+            .child(track)
+            .children(billing_fraction.map(|offset| {
+                div()
+                    .debug_selector(|| "context-usage-billing-marker".into())
+                    .absolute()
+                    .left(relative(offset))
+                    .top(px(HANDLE_OVERHANG))
+                    .h(px(TRACK_HEIGHT))
+                    .w(px(2.))
+                    .bg(theme.WARN)
+            }))
+            .children(handle)
+            .child(
+                gpui::canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        bar_bounds.set(Some(bounds));
+                        if !dragging {
+                            return;
+                        }
+                        let moved = owner_for_drag.clone();
+                        window.on_mouse_event(
+                            move |event: &gpui::MouseMoveEvent, phase, _window, cx| {
+                                if !phase.capture() {
+                                    return;
+                                }
+                                let limit = geometry.map(|bar| {
+                                    bar.limit_at_pointer(
+                                        f32::from(event.position.x),
+                                        f32::from(bounds.left()),
+                                        f32::from(bounds.size.width),
+                                    )
+                                });
+                                let released = !event.dragging();
+                                let _ = moved.update(cx, |panel, cx| {
+                                    if released {
+                                        panel.finish_threshold_drag(cx);
+                                    } else if let Some(limit) = limit
+                                        && panel.context_usage.drag != Some(limit)
+                                    {
+                                        // Repaint only when the snapped limit moves.
+                                        panel.context_usage.drag = Some(limit);
+                                        cx.notify();
+                                    }
+                                });
+                                cx.stop_propagation();
+                            },
+                        );
+                        let released = owner_for_drag.clone();
+                        window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, _, cx| {
+                            if phase.capture() && event.button == gpui::MouseButton::Left {
+                                let _ = released.update(cx, |panel, cx| {
+                                    panel.finish_threshold_drag(cx);
+                                });
+                                cx.stop_propagation();
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_full(),
+            );
+        let (used_text, total_text) = match value.split_once(" / ") {
+            Some((used, total)) => (used.to_owned(), Some(format!(" / {total}"))),
+            None => (value.clone(), None),
+        };
+        let totals = div()
+            .flex_none()
+            .flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .flex_wrap()
+            .gap_x_2()
+            .text_size(px(12.))
+            .font_family(theme.FONT_MONO)
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .debug_selector(move || selector)
+                    .child(div().text_color(theme.TEXT).child(used_text))
+                    .children(
+                        total_text.map(|total| div().text_color(theme.TEXT_FAINT).child(total)),
+                    ),
+            )
+            .children(threshold.map(|threshold| {
+                div()
+                    .flex_none()
+                    .flex()
+                    .gap_1()
+                    .debug_selector(|| "context-usage-threshold-label".into())
+                    .child(div().text_color(theme.TEXT_FAINT).child("Compact at"))
+                    .child(
+                        div()
+                            .text_color(theme.TEXT)
+                            .child(format_context_tokens(threshold)),
+                    )
+            }));
+        let breakdown_toggle = (!categories.is_empty()).then(|| {
+            let hidden = self.context_usage.breakdown_hidden;
+            crate::keyboard::button(div().id("context-usage-breakdown-toggle"))
+                .debug_selector(|| "context-usage-breakdown-toggle".into())
+                .relative()
+                .children(marker(
+                    || "context-usage-breakdown-toggle".into(),
+                    || Some(self.session_id.clone()),
+                ))
+                .flex_none()
+                .w_full()
+                .h(px(28.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .rounded(crate::components::styles::Radius::SM)
+                .cursor_pointer()
+                .aria_expanded(!hidden)
+                .text_size(px(12.))
+                .text_color(theme.TEXT_DIM)
+                .hover(|el| {
+                    el.bg(crate::components::styles::hover_bg())
+                        .text_color(theme.TEXT)
+                })
+                .on_click(cx.listener(|panel, _, _, cx| {
+                    panel.context_usage.breakdown_hidden = !panel.context_usage.breakdown_hidden;
                     cx.stop_propagation();
                     cx.notify();
                 }))
-                .into_any_element()
-        };
-        for node in &categories {
-            node.push_rows(0, opened, &mut rows, &mut decorate);
-        }
-        if let Some(tokens) = unmatched {
-            Node::leaf("Provider-side content", Some(tokens), residual_color).push_rows(
-                0,
-                opened,
-                &mut rows,
-                &mut decorate,
-            );
-            rows.push(div()
-                .debug_selector(|| "context-usage-provider-side-note".into())
-                .pl_6()
-                .pb_1()
-                .text_size(px(11.))
-                .text_color(theme.TEXT_FAINT)
-                .child("Billed in the request but not stored in the transcript, such as server-side web search results.")
-                .into_any_element());
-        }
-        if let Some(tokens) = remaining {
-            Node::leaf("Remaining", Some(tokens), free_color).push_rows(
-                0,
-                opened,
-                &mut rows,
-                &mut decorate,
-            );
-        }
+                .child("View Context Breakdown")
+                .child(
+                    gpui::svg()
+                        .data(CHEVRON_UP_DOWN_ICON)
+                        .size(px(12.))
+                        .flex_none()
+                        .text_color(theme.TEXT_DIM),
+                )
+        });
         let owner = cx.weak_entity();
-        let card = div()
-            .id("context-usage")
-            .debug_selector(|| "context-usage".into())
-            .relative()
-            .children(marker(
-                || "context-usage".into(),
-                || Some(self.session_id.clone()),
-            ))
+        let body = div()
+            .id("context-usage-scroll")
             .w_full()
             .min_w_0()
+            .min_h_0()
             .max_h_full()
             .overflow_y_scroll()
-            .p_3()
+            .p_2()
             .flex()
             .flex_col()
-            .gap_2()
-            .rounded_xl()
-            .border_1()
-            .border_color(theme.INPUT_BORDER)
-            .bg(theme.popover_background())
-            .shadow_lg()
-            .occlude()
+            .gap_1()
             .font_family(theme.FONT_UI)
             .text_size(px(13.))
-            .text_color(theme.TEXT)
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .w_full()
-                    .items_center()
-                    .flex_wrap()
-                    .justify_between()
-                    .gap_x_2()
-                    .gap_y_0p5()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(94.))
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Context Usage"),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .ml_auto()
-                            .max_w_full()
-                            .flex()
-                            .flex_wrap()
-                            .justify_end()
-                            .gap_2()
-                            .child(self.render_context_action(Action::Compact, cx))
-                            .child(self.render_context_action(Action::Shake, cx)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .when(percent.is_some(), |row| row.justify_between())
-                    .when(percent.is_none(), |row| row.justify_end())
-                    .flex_wrap()
-                    .gap_x_2()
-                    .text_size(px(12.))
-                    .text_color(theme.composer_secondary())
-                    .children(
-                        percent
-                            .map(|percent| div().flex_none().child(format!("{percent:.0}% used"))),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .debug_selector(move || selector)
-                            .child(display.describe_value(value)),
-                    ),
-            )
-            .child(
-                div()
-                    .debug_selector(|| "context-usage-bar".into())
-                    .relative()
-                    .w_full()
-                    .h(px(12.))
-                    .flex_none()
-                    .flex()
-                    .overflow_hidden()
-                    .rounded_full()
-                    .when(occupied.is_none(), |bar| bar.bg(free_color))
-                    .children(occupied.map(|occupied| {
-                        div()
-                            .debug_selector(|| "context-usage-occupied".into())
-                            .w(relative(occupied))
-                            .h_full()
-                            .flex_none()
-                            .flex()
-                            .children(segments.into_iter().map(Segment::render))
-                    }))
-                    .children(occupied.filter(|fraction| *fraction < 1.).map(|occupied| {
-                        div()
-                            .w(relative(1. - occupied))
-                            .h_full()
-                            .flex_none()
-                            .rounded_full()
-                            .bg(free_color)
-                    }))
-                    .children(marker_fraction.map(|offset| {
-                        div()
-                            .debug_selector(|| "context-usage-billing-marker".into())
-                            .absolute()
-                            .left(relative(offset))
-                            .top_0()
-                            .h_full()
-                            .w(px(2.))
-                            .bg(theme.WARN)
-                    })),
-            )
+            .child(header)
+            .child(div().flex_none().px(px(6.)).child(bar))
+            .child(div().flex_none().px(px(6.)).pb_1().child(totals))
             .children(cutoff.map(|cutoff| {
                 div()
                     .debug_selector(|| "context-usage-billing-label".into())
                     .flex_none()
+                    .px(px(6.))
                     .text_size(px(11.))
-                    .text_color(theme.composer_secondary())
+                    .text_color(theme.TEXT_FAINT)
                     .child(format!(
                         "Higher rates above {} input tokens per request",
                         format_context_tokens(cutoff)
                     ))
             }))
-            .when(!categories.is_empty(), |panel| {
-                panel.child(
+            .child(crate::components::Divider::horizontal())
+            .children(breakdown_toggle)
+            .when(show_breakdown, |body| {
+                body.child(
                     div()
                         .debug_selector(|| "context-usage-breakdown".into())
                         .flex_none()
                         .flex()
                         .flex_col()
-                        .gap_0p5()
                         .text_size(px(12.))
                         .children(rows),
                 )
             })
+            .when(!categories.is_empty(), |body| {
+                body.child(crate::components::Divider::horizontal())
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .child(self.render_context_action(Action::Compact, cx))
+                    .child(self.render_context_action(Action::Shake, cx)),
+            )
             .children(match &self.context_usage.action {
                 ActionState::ConfirmShake(preview) => Some(self.render_shake_preview(preview, cx)),
                 ActionState::Finished { label, error } => Some(
@@ -1017,12 +1314,34 @@ impl Panel {
                             || "context-usage-result".into(),
                             || Some(self.session_id.clone()),
                         ))
+                        .px(px(6.))
                         .text_size(px(12.))
                         .text_color(if *error { theme.ERROR } else { theme.OK })
                         .child(label.clone()),
                 ),
                 _ => None,
             });
+        let card = div()
+            .id("context-usage")
+            .debug_selector(|| "context-usage".into())
+            .relative()
+            .children(marker(
+                || "context-usage".into(),
+                || Some(self.session_id.clone()),
+            ))
+            .w_full()
+            .min_w_0()
+            .max_h_full()
+            .flex()
+            .flex_col()
+            .child(
+                crate::components::Popover::new()
+                    .w_full()
+                    .min_w_0()
+                    .min_h_0()
+                    .max_h_full()
+                    .child(body),
+            );
         Some(
             gpui::deferred(
                 crate::input::popup::Popup::new(card, px(5.))
@@ -1148,7 +1467,6 @@ impl Panel {
         action: Action,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let theme = Theme::global();
         let enabled = self.context_action_enabled(action);
         let waiting = matches!(self.context_usage.action, ActionState::WaitingForBreakdown(current) if current == action);
         let running = self.context_usage.action.running_action() == Some(action);
@@ -1175,27 +1493,43 @@ impl Panel {
                     .compact_measurement
             })
             .flatten();
+        let theme = Theme::global();
+        let savings = forecast.map(|forecast| {
+            div()
+                .id("context-usage-action-savings")
+                .debug_selector(move || format!("{selector}-savings"))
+                .font_family(theme.FONT_MONO)
+                .text_size(px(12.))
+                .text_color(theme.TEXT_FAINT)
+                .child(forecast)
+                .when_some(compact_measurement, |el, measurement| {
+                    el.tooltip(move |_, cx| {
+                        cx.new(|_| super::meter::MeterTooltip(format!(
+                            "Local Snapcompact estimate: {} → {} tokens. Excludes provider-generated decisions.",
+                            format_tokens(measurement.before_tokens), format_tokens(measurement.after_tokens),
+                        ))).into()
+                    })
+                })
+        });
+        let row = crate::components::ListItem::new(("context-usage-action-row", action as usize))
+            .disabled(!(enabled || waiting || running))
+            .child(
+                div()
+                    .debug_selector(move || format!("{selector}-{label}"))
+                    .child(label),
+            )
+            .when_some(savings, |row, savings| row.end_slot(savings));
         div()
             .id(selector)
             .debug_selector(move || selector.into())
             .relative()
             .children(marker(|| selector.into(), || Some(self.session_id.clone())))
-            .h(px(24.))
-            .px_2()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap_1()
-            .rounded_full()
-            .bg(theme.chip_background())
-            .text_size(px(11.))
-            .text_color(if enabled || waiting || running {
-                theme.TEXT
-            } else {
-                theme.TEXT_FAINT
-            })
+            .w_full()
+            .rounded(crate::components::styles::Radius::SM)
             .when(
-                action == Action::Shake && self.context_usage.shake_supported == Some(false) && !running,
+                action == Action::Shake
+                    && self.context_usage.shake_supported == Some(false)
+                    && !running,
                 |el| {
                     el.tooltip(|_, cx| {
                         cx.new(|_| {
@@ -1210,9 +1544,12 @@ impl Panel {
             .when(enabled, |el| {
                 crate::keyboard::button(el)
                     .cursor_pointer()
-                    .hover(|el| el.bg(theme.chip_active_background()))
+                    .hover(|el| el.bg(crate::components::styles::hover_bg()))
                     .on_click(cx.listener(move |panel, _, window, cx| {
-                        if panel.session_id != session_id || !panel.context_usage.is_open() || !panel.context_action_enabled(action) {
+                        if panel.session_id != session_id
+                            || !panel.context_usage.is_open()
+                            || !panel.context_action_enabled(action)
+                        {
                             return;
                         }
                         window.focus(&panel.focus_handle, cx);
@@ -1225,22 +1562,7 @@ impl Panel {
                         cx.stop_propagation();
                     }))
             })
-            .child(div().debug_selector(move || format!("{selector}-{label}")).child(label))
-            .children(forecast.map(|forecast| {
-                div()
-                    .id("context-usage-action-savings")
-                    .debug_selector(move || format!("{selector}-savings"))
-                    .text_color(theme.composer_secondary())
-                    .child(forecast)
-                    .when_some(compact_measurement, |el, measurement| {
-                        el.tooltip(move |_, cx| {
-                            cx.new(|_| super::meter::MeterTooltip(format!(
-                                "Local Snapcompact estimate: {} → {} tokens. Excludes provider-generated decisions.",
-                                format_tokens(measurement.before_tokens), format_tokens(measurement.after_tokens),
-                            ))).into()
-                        })
-                    })
-            }))
+            .child(row)
     }
 }
 
@@ -1260,5 +1582,98 @@ mod residual_threshold_tests {
         assert_eq!(material_residual(200_000, 183_000), Some(17_000));
         // An estimate that overshoots has no provider-side content to name.
         assert_eq!(material_residual(41_000, 50_000), None);
+    }
+}
+
+#[cfg(test)]
+mod threshold_drag_tests {
+    use super::*;
+    use crate::harness::Command;
+
+    fn inspection() -> crate::harness::ContextInspection {
+        let mut breakdown = breakdown_view::fixture();
+        breakdown.meter = Some(ContextMeter {
+            occupied_tokens: Some(98_700),
+            compaction_threshold_tokens: Some(500_000),
+            model_window_tokens: Some(1_000_000),
+            source: ContextOccupancySource::ProviderReported,
+            state: ContextMeterState::Live,
+            ..Default::default()
+        });
+        crate::harness::ContextInspection {
+            breakdown: Some(breakdown),
+            ..Default::default()
+        }
+    }
+
+    #[gpui::test]
+    fn dragging_the_handle_sets_a_snapped_limit_and_the_toggle_folds_the_list(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(crate::bind_workspace_keys);
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new("drag-session".into(), None, None, bridge, cx));
+        vcx.update(|_, cx| Panel::connect_input(&panel, cx));
+        panel.update(vcx, |panel, cx| {
+            panel.model = Some("claude-sonnet-4-6".into());
+            panel.apply(
+                &ApiEvent::ContextOccupancy {
+                    session_id: "drag-session".into(),
+                    prompt_tokens: 98_700,
+                },
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        let meter = vcx.debug_bounds("panel-context-meter").unwrap();
+        vcx.simulate_click(meter.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        let Ok(Command::ReadContextBreakdown { reply, .. }) = commands.try_recv() else {
+            panic!("the popover did not read the breakdown");
+        };
+        reply.try_send(inspection()).unwrap();
+        vcx.run_until_parked();
+
+        // The breakdown folds and unfolds between its dividers.
+        assert!(vcx.debug_bounds("context-usage-breakdown").is_some());
+        let toggle = vcx.debug_bounds("context-usage-breakdown-toggle").unwrap();
+        vcx.simulate_click(toggle.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("context-usage-breakdown").is_none());
+        let toggle = vcx.debug_bounds("context-usage-breakdown-toggle").unwrap();
+        vcx.simulate_click(toggle.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("context-usage-breakdown").is_some());
+
+        // Drag the handle from 50% to about 30% of the window.
+        let bar = vcx.debug_bounds("context-usage-bar").unwrap();
+        let handle = vcx.debug_bounds("context-usage-threshold-marker").unwrap();
+        let y = bar.center().y;
+        let start = gpui::point(handle.left(), y);
+        vcx.simulate_mouse_down(start, gpui::MouseButton::Left, gpui::Modifiers::default());
+        vcx.run_until_parked();
+        let target = gpui::point(bar.left() + bar.size.width * 0.3041, y);
+        vcx.simulate_mouse_move(
+            target,
+            Some(gpui::MouseButton::Left),
+            gpui::Modifiers::default(),
+        );
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("context-usage-threshold-ghost").is_some());
+        assert!(commands.try_recv().is_err(), "nothing is saved mid-drag");
+        vcx.simulate_mouse_up(target, gpui::MouseButton::Left, gpui::Modifiers::default());
+        vcx.run_until_parked();
+        let Ok(Command::SetCompactionThreshold {
+            session_id,
+            threshold_tokens,
+            ..
+        }) = commands.try_recv()
+        else {
+            panic!("releasing the handle did not save the limit");
+        };
+        assert_eq!(session_id, "drag-session");
+        assert_eq!(threshold_tokens, Some(300_000));
+        assert!(vcx.debug_bounds("context-usage-threshold-ghost").is_none());
     }
 }

@@ -1,11 +1,23 @@
 use super::*;
-use crate::components::Tooltip;
-use gpui::{AnyElement, Div, SharedString, Task, UniformListScrollHandle};
+use crate::components::{GradientFade, IconButton, Tooltip};
+use gpui::{AnyElement, Div, SharedString, Task, UniformListScrollHandle, svg};
 use jcode_desktop_model::context_files::FileIndex;
+use jcode_desktop_model::files_tree::{FileIcon, Listing, compact_chain};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+#[path = "workspace_files_tree.rs"]
+mod tree;
+
 const DEFAULT_WIDTH: f32 = 280.0;
+/// Left padding of a depth-0 row.
+const ROW_INSET: f32 = 8.0;
+/// Horizontal step per nesting level; indent guides sit on this grid.
+const INDENT: f32 = 14.0;
+/// Width of the chevron column, whose center each indent guide lines up with.
+const CHEVRON: f32 = 12.0;
+const SEARCH_ICON: &[u8] = include_bytes!("../../../../../assets/icons/files/search.svg");
 
 gpui::actions!(workspace, [ToggleFiles]);
 
@@ -27,6 +39,7 @@ pub(super) struct FilesPane {
     rows_revision: Option<u64>,
     scroll: UniformListScrollHandle,
     search: Option<Entity<PromptInput>>,
+    search_open: bool,
     query: String,
     index: Option<Arc<FileIndex>>,
     index_task: Option<Task<()>>,
@@ -34,6 +47,18 @@ pub(super) struct FilesPane {
     search_task: Option<Task<()>>,
     watched: Vec<PathBuf>,
     watch: Option<Task<()>>,
+    /// Folders the user just expanded: once one turns out to hold a single
+    /// folder, that folder expands too, so a compact chain opens in one click.
+    unfolding: HashSet<PathBuf>,
+}
+
+/// One pass over the expanded tree, plus the expansions it discovered.
+#[derive(Default)]
+struct CollectedFiles {
+    rows: Vec<VisibleFile>,
+    watched: Vec<PathBuf>,
+    expand: Vec<PathBuf>,
+    settled: Vec<PathBuf>,
 }
 
 impl Default for FilesPane {
@@ -48,6 +73,7 @@ impl Default for FilesPane {
             rows_revision: None,
             scroll: UniformListScrollHandle::new(),
             search: None,
+            search_open: false,
             query: String::new(),
             index: None,
             index_task: None,
@@ -55,6 +81,7 @@ impl Default for FilesPane {
             search_task: None,
             watched: Vec::new(),
             watch: None,
+            unfolding: HashSet::new(),
         }
     }
 }
@@ -215,23 +242,98 @@ impl Workspace {
         &self,
         directory: &Path,
         depth: usize,
-        rows: &mut Vec<VisibleFile>,
-        watched: &mut Vec<PathBuf>,
+        out: &mut CollectedFiles,
         cx: &mut Context<Self>,
     ) {
-        watched.push(directory.to_path_buf());
+        out.watched.push(directory.to_path_buf());
         for row in self.file_entries(directory, cx).iter() {
-            let expanded = row.is_dir && self.expanded_directories.contains(&row.path);
-            rows.push(VisibleFile {
-                path: row.path.clone(),
-                label: row.label.clone(),
-                folder: row.is_dir.then_some(expanded),
+            if !row.is_dir {
+                out.rows.push(VisibleFile {
+                    path: row.path.clone(),
+                    label: row.label.clone(),
+                    folder: None,
+                    depth,
+                });
+                continue;
+            }
+            let chain = compact_chain(&row.path, &row.label, |path| {
+                self.directory_listing(path, cx)
+            });
+            let (leaf, folded) = chain
+                .members
+                .split_last()
+                .expect("a compact chain starts with its own directory");
+            out.watched.extend(folded.iter().cloned());
+            out.settled.extend(
+                folded
+                    .iter()
+                    .filter(|path| self.files_pane.unfolding.contains(*path))
+                    .cloned(),
+            );
+            let expanded = self.expanded_directories.contains(leaf);
+            if !expanded
+                && folded
+                    .last()
+                    .is_some_and(|parent| self.files_pane.unfolding.contains(parent))
+            {
+                out.expand.push(leaf.clone());
+            } else if expanded
+                && self.files_pane.unfolding.contains(leaf)
+                && self.file_tree.borrow().rows.contains_key(leaf)
+            {
+                out.settled.push(leaf.clone());
+            }
+            out.rows.push(VisibleFile {
+                path: leaf.clone(),
+                label: chain.label.clone().into(),
+                folder: Some(expanded),
                 depth,
             });
             if expanded {
-                self.collect_visible_files(&row.path, depth + 1, rows, watched, cx);
+                self.collect_visible_files(leaf, depth + 1, out, cx);
             }
         }
+    }
+
+    /// Whether `directory` folds into its parent's row. Only expanded folders
+    /// whose listing has loaded can fold, so nothing is read ahead.
+    fn directory_listing(&self, directory: &Path, cx: &mut Context<Self>) -> Listing {
+        if !self.expanded_directories.contains(directory) {
+            return Listing::Unknown;
+        }
+        let entries = self.file_entries(directory, cx);
+        if !self.file_tree.borrow().rows.contains_key(directory) {
+            return Listing::Unknown;
+        }
+        match &*entries {
+            [only] if only.is_dir => Listing::OnlyDirectory {
+                path: only.path.clone(),
+                label: only.label.to_string(),
+            },
+            _ => Listing::Mixed,
+        }
+    }
+
+    /// Toggles the folder a Files row stands for, unfolding a newly opened
+    /// compact chain as its listings load.
+    fn toggle_files_folder(&mut self, path: &Path) {
+        self.toggle_file_directory(path);
+        let unfolding = &mut self.files_pane.unfolding;
+        if self.expanded_directories.contains(path) {
+            unfolding.insert(path.to_path_buf());
+        } else {
+            unfolding.retain(|directory| !directory.starts_with(path));
+        }
+    }
+
+    fn collapse_all_files(&mut self) {
+        self.expanded_directories.clear();
+        self.files_pane.unfolding.clear();
+        let mut tree = self.file_tree.borrow_mut();
+        let root = tree.root.clone();
+        tree.rows.retain(|path, _| Some(path) == root.as_ref());
+        tree.dirty.retain(|path| Some(path) == root.as_ref());
+        tree.revision += 1;
     }
 
     fn refresh_files(&mut self, cx: &mut Context<Self>) {
@@ -355,12 +457,32 @@ impl Workspace {
                 || dirty
                 || self.files_pane.watch.is_none()
             {
-                let mut rows = Vec::new();
-                let mut watched = Vec::new();
-                self.collect_visible_files(root, 0, &mut rows, &mut watched, cx);
+                let mut collected = CollectedFiles::default();
+                self.collect_visible_files(root, 0, &mut collected, cx);
+                let CollectedFiles {
+                    rows,
+                    watched,
+                    expand,
+                    settled,
+                } = collected;
                 self.files_pane.rows = rows.into();
                 self.files_pane.rows_revision = Some(revision);
                 self.update_file_watch(if remote { Vec::new() } else { watched }, cx);
+                for path in settled {
+                    self.files_pane.unfolding.remove(&path);
+                }
+                if !expand.is_empty() {
+                    for path in expand {
+                        self.expanded_directories.insert(path.clone());
+                        self.files_pane.unfolding.insert(path);
+                    }
+                    self.file_tree.borrow_mut().revision += 1;
+                    // A notify issued mid-render is dropped; redraw after it.
+                    cx.spawn(async move |workspace, cx| {
+                        let _ = workspace.update(cx, |_, cx| cx.notify());
+                    })
+                    .detach();
+                }
             }
         } else {
             self.files_pane.rows = Arc::default();
@@ -426,16 +548,27 @@ impl Workspace {
             .bg(Theme::global().HEADER_BG)
             .border_l_1()
             .border_color(Theme::global().PANEL_BORDER)
-            .capture_action(cx.listener(|workspace, _: &crate::input::Clear, _, cx| {
-                if !workspace.files_pane.query.is_empty()
-                    && let Some(input) = workspace.files_pane.search.clone()
-                {
-                    input.update(cx, |input, cx| input.set_content(String::new(), cx));
-                    workspace.files_pane.query.clear();
-                    workspace.start_files_search(cx);
-                    cx.stop_propagation();
-                }
-            }))
+            .capture_action(
+                cx.listener(|workspace, _: &crate::input::Clear, window, cx| {
+                    let pane = &workspace.files_pane;
+                    if !pane.query.is_empty()
+                        && let Some(input) = pane.search.clone()
+                    {
+                        input.update(cx, |input, cx| input.set_content(String::new(), cx));
+                        workspace.files_pane.query.clear();
+                        workspace.start_files_search(cx);
+                        cx.stop_propagation();
+                    } else if pane.search_open
+                        && pane
+                            .search
+                            .as_ref()
+                            .is_some_and(|input| input.read(cx).is_focused(window))
+                    {
+                        workspace.close_files_search(window, cx);
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             .capture_action(
                 cx.listener(|workspace, _: &crate::input::Submit, window, cx| {
                     cx.stop_propagation();
@@ -452,11 +585,13 @@ impl Workspace {
                 div()
                     .flex()
                     .items_center()
-                    .gap_1()
+                    .gap_0p5()
                     .pl_3()
                     .pr_1()
-                    .h(px(36.0))
+                    .h(px(32.0))
                     .flex_none()
+                    .border_b_1()
+                    .border_color(Theme::global().PANEL_BORDER)
                     .child(
                         div()
                             .id("workspace-files-root")
@@ -470,51 +605,76 @@ impl Workspace {
                             .tooltip(Tooltip::text(root_tooltip.clone()).builder())
                             .child(name.unwrap_or_else(|| "Files".into())),
                     )
+                    .when(input.is_some(), |header| {
+                        header.child(
+                            self.files_toolbar_button(
+                                "workspace-files-search-toggle",
+                                "Find file",
+                                SEARCH_ICON,
+                                |workspace, window, cx| workspace.toggle_files_search(window, cx),
+                                cx,
+                            )
+                            .selected(self.files_pane.search_open),
+                        )
+                    })
                     .when(root.is_some(), |header| {
                         header
-                            .child(self.files_button(
+                            .child(self.files_toolbar_button(
+                                "workspace-files-refresh",
+                                "Refresh files",
+                                include_bytes!("../../../../../assets/icons/files/refresh.svg"),
+                                |workspace, _, cx| workspace.refresh_files(cx),
+                                cx,
+                            ))
+                            .child(self.files_toolbar_button(
                                 "workspace-files-collapse",
                                 "Collapse folders",
-                                "−",
+                                include_bytes!("../../../../../assets/icons/files/collapse.svg"),
                                 |workspace, _, cx| {
-                                    workspace.expanded_directories.clear();
-                                    let mut tree = workspace.file_tree.borrow_mut();
-                                    let root = tree.root.clone();
-                                    tree.rows.retain(|path, _| Some(path) == root.as_ref());
-                                    tree.dirty.retain(|path| Some(path) == root.as_ref());
-                                    tree.revision += 1;
+                                    workspace.collapse_all_files();
                                     cx.notify();
                                 },
                                 cx,
                             ))
-                            .child(self.files_button(
-                                "workspace-files-refresh",
-                                "Refresh files",
-                                "↻",
-                                |workspace, _, cx| workspace.refresh_files(cx),
-                                cx,
-                            ))
                     })
-                    .child(self.files_button(
+                    .child(self.files_toolbar_button(
                         "workspace-files-close",
                         "Hide Files",
-                        "×",
+                        include_bytes!("../../../../../assets/icons/close.svg"),
                         |workspace, window, cx| workspace.toggle_files(&ToggleFiles, window, cx),
                         cx,
                     )),
             )
-            .when_some(input, |pane, input| {
-                pane.child(
-                    div()
-                        .rounded_full()
-                        .bg(Theme::global().PANEL_BG)
-                        .debug_selector(|| "workspace-files-search".into())
-                        .px_2()
-                        .pt_1()
-                        .pb_2()
-                        .child(input),
-                )
-            })
+            .when_some(
+                input.filter(|_| self.files_pane.search_open),
+                |pane, input| {
+                    pane.child(
+                        div().flex_none().px_2().pt_1p5().pb_1().child(
+                            div()
+                                .debug_selector(|| "workspace-files-search".into())
+                                .h(px(26.0))
+                                .rounded_md()
+                                .bg(Theme::global().PANEL_BG)
+                                .border_1()
+                                .border_color(Theme::global().PANEL_BORDER)
+                                .pl_2()
+                                .pr_1()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .overflow_hidden()
+                                .child(
+                                    svg()
+                                        .data(SEARCH_ICON)
+                                        .size(px(12.0))
+                                        .flex_none()
+                                        .text_color(Theme::global().TEXT_DIM),
+                                )
+                                .child(div().flex_1().min_w_0().text_size(px(12.0)).child(input)),
+                        ),
+                    )
+                },
+            )
             .when(row_count > 0, |pane| {
                 pane.child(
                     gpui::uniform_list(
@@ -578,16 +738,28 @@ impl Workspace {
         row: &VisibleFile,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<Div> {
+        let theme = Theme::global();
         let selector = format!("right-file-tree-{}", row.label);
         let icon = match row.folder {
-            Some(true) => "▾",
-            Some(false) => "▸",
-            None => match row.path.extension().and_then(|ext| ext.to_str()) {
-                Some("rs" | "c" | "h" | "py" | "js" | "ts" | "go" | "sh") => "‹›",
-                Some("toml" | "json" | "yml" | "yaml") => "⚙",
-                _ => "▤",
-            },
+            Some(open) => FileIcon::Folder { open },
+            None => FileIcon::for_file(
+                &row.path
+                    .file_name()
+                    .map(|name| name.to_string_lossy())
+                    .unwrap_or_else(|| row.label.as_ref().into()),
+            ),
         };
+        let icon_color = tree::icon_color(icon, &theme);
+        let chevron = row.folder.map(|open| {
+            if open {
+                include_bytes!("../../../../../assets/icons/files/chevron-down.svg").as_slice()
+            } else {
+                include_bytes!("../../../../../assets/icons/files/chevron-right.svg").as_slice()
+            }
+        });
+        let depth = row.depth.min(20);
+        let guide = theme.wash(crate::theme::Ink::Text, 0.08);
+        let group: SharedString = "workspace-files-row".into();
         let path = row.path.clone();
         let folder = row.folder.is_some();
         div()
@@ -595,6 +767,7 @@ impl Workspace {
                 "right-file-tree:{}",
                 row.path.display()
             )))
+            .group(group.clone())
             .relative()
             .children(crate::fixture_control_targets::marker(
                 {
@@ -604,41 +777,127 @@ impl Workspace {
                 || None,
             ))
             .debug_selector(move || selector.clone())
-            .h(px(25.0))
+            .h(px(24.0))
             .w_full()
-            .pl(px(10.0 + 14.0 * row.depth.min(20) as f32))
+            .pl(px(ROW_INSET + INDENT * depth as f32))
             .pr_2()
             .rounded_full()
             .flex()
             .items_center()
-            .gap_2()
+            .gap_1()
             .cursor_pointer()
             .text_size(px(12.0))
-            .hover(|el| el.bg(Theme::global().PANEL_BG))
+            .hover(|el| el.bg(theme.PANEL_BG))
             .on_click(cx.listener(move |workspace, _, window, cx| {
                 if folder {
-                    workspace.toggle_file_directory(&path);
+                    workspace.toggle_files_folder(&path);
                     cx.notify();
                 } else {
                     workspace.open_code_file(path.clone(), window, cx);
                 }
             }))
+            .children((0..depth).map(|level| {
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(ROW_INSET + INDENT * level as f32 + CHEVRON / 2.0))
+                    .w(px(1.0))
+                    .bg(guide)
+            }))
             .child(
                 div()
-                    .w(px(14.0))
+                    .w(px(CHEVRON))
                     .flex_none()
-                    .whitespace_nowrap()
-                    .text_color(Theme::global().TEXT_DIM)
-                    .child(icon),
+                    .flex()
+                    .justify_center()
+                    .children(chevron.map(|chevron| {
+                        svg()
+                            .data(chevron)
+                            .size(px(10.0))
+                            .text_color(theme.TEXT_DIM)
+                    })),
+            )
+            .child(
+                svg()
+                    .data(tree::icon_svg(icon))
+                    .size(px(14.0))
+                    .flex_none()
+                    .text_color(icon_color),
             )
             .child(
                 div()
+                    .relative()
+                    .flex_1()
                     .min_w_0()
+                    .ml_0p5()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(row.label.clone()),
+                    .child(row.label.clone())
+                    .child(GradientFade::new(theme.HEADER_BG).width(px(20.0)))
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .opacity(0.0)
+                            .group_hover(group, |el| el.opacity(1.0))
+                            .child(GradientFade::new(theme.PANEL_BG).width(px(20.0))),
+                    ),
             )
+    }
+
+    /// A compact toolbar control for the Files header.
+    fn files_toolbar_button(
+        &self,
+        id: &'static str,
+        title: &'static str,
+        icon: &'static [u8],
+        action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> IconButton {
+        let owner = cx.weak_entity();
+        IconButton::new(id, title)
+            .size(px(24.0))
+            .icon(icon, 14.0)
+            .tooltip(Tooltip::text(title))
+            .children(crate::fixture_control_targets::marker(
+                move || id.into(),
+                || None,
+            ))
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                let _ = owner.update(cx, |workspace, cx| action(workspace, window, cx));
+            })
+    }
+
+    fn toggle_files_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files_pane.search_open {
+            self.close_files_search(window, cx);
+        } else {
+            self.files_pane.search_open = true;
+            let focus = self.search_field(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// Hides the search row, dropping its query and handing focus back.
+    fn close_files_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.files_pane.search_open = false;
+        if let Some(input) = self.files_pane.search.clone() {
+            let focused = input.read(cx).is_focused(window);
+            if !self.files_pane.query.is_empty() {
+                input.update(cx, |input, cx| input.set_content(String::new(), cx));
+            }
+            if focused {
+                self.focus_active(window, cx);
+            }
+        }
+        if !self.files_pane.query.is_empty() {
+            self.files_pane.query.clear();
+            self.start_files_search(cx);
+        }
+        cx.notify();
     }
 
     pub(super) fn files_button(

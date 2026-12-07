@@ -1,20 +1,25 @@
-//! Composer chrome: the input with one row of compact pills below it.
+//! Composer chrome: the input with a compact Delta-style bottom bar below it.
 //!
-//! Mode, model and effort, and context are on the left. Location is on the
-//! right. The voice button lives inside the input box.
-//! Pills are detached from the input and shaped like the transcript's user
-//! prompt cards, so nothing reads as a folder tab, but they are filled with a
-//! lift of the pane surface: prompt paper is only a few steps away from the
-//! focused pane's background in several palettes, and a pill that vanishes on
-//! the pane you are typing in is not a pill.
+//! Every bar control shares one geometry ([`super::chrome::bar_button`]): 22px tall,
+//! `Radius::MD`, ghost until hovered, accent-tinted while its popover is open,
+//! square when icon-only. Thin vertical dividers separate the groups:
+//!
+//! Left: project + git branch trigger (anchored popover with branch/commit
+//! metadata, View Files, Copy path/branch, and folder switching) | transcript
+//! display modes (Full transcript / Clean chat).
+//! Right: session status, workers and background jobs | context meter and
+//! prompt cache | Mode & Skills, Thinking Effort, model, speed | Send / Stop.
+use super::branch_popover::{BRANCH_ICON, FOLDER_ICON};
 use super::chrome::{
-    BAR_ICON, EffortTooltip, OVERLAY_GAP, TAB_HEIGHT, composer_button, composer_pill,
-    pretty_model_label,
+    BAR_ICON, EffortTooltip, OVERLAY_GAP, TAB_HEIGHT, bar_button, pretty_model_label,
 };
 use super::*;
+use crate::components::styles::{IconSize, Radius, TextSize};
+use crate::components::{ButtonStyle, Divider, IconButton, Tooltip, anchored_popover};
+use gpui::svg;
+use jcode_desktop_model::git_head::location_label;
 
-/// Gap between the input and the pill row below it. The fork's 4pt; upstream's
-/// 6pt grew the composer by another 2pt for no visible gain.
+/// Gap between the input and the bottom bar below it.
 const PILL_GAP: f32 = 4.;
 /// Distance from the input's right edge to the in-box voice button.
 const VOICE_INSET: f32 = 8.;
@@ -23,6 +28,21 @@ const DOCK_FADE: f32 = 28.;
 /// Opacity of the veil behind the composer. High enough that history behind
 /// the controls is a quiet hint, never competing with the draft.
 const DOCK_VEIL_ALPHA: f32 = 0.86;
+/// Sliders icon for the composer's Mode & Skills trigger.
+const PLUS_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>"#;
+/// Up-arrow send icon for the compact Send button.
+const SEND_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4.5 4.2 20.5 12 4.5 19.8 7.2 12zM7.2 12h6.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
+/// Neutral gauge shown when the session has no effort level yet.
+const EFFORT_UNSET_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 12 16 8"/></g></svg>"#;
+/// Filled square for the Stop button, drawn inside its spinning ring.
+const STOP_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>"#;
+/// Space between controls inside one bar group.
+const BAR_GAP: f32 = 2.;
+/// Width a [`bar_divider`] takes: the 1px rule and its margins.
+const BAR_DIVIDER_SPAN: f32 = 1. + 2. * BAR_DIVIDER_MARGIN;
+const BAR_DIVIDER_MARGIN: f32 = 3.;
+/// One turn of the Stop button's working ring.
+const STOP_RING_SPIN: std::time::Duration = std::time::Duration::from_millis(900);
 /// Right padding the input reserves so text never runs under the voice
 /// button. Linux shows a single-glyph keycap; other platforms spell out the
 /// chord, so their button is wider.
@@ -122,21 +142,20 @@ impl Panel {
         let rig_hud = self.render_rig_hud(cx);
         let activity_icon = self.render_session_status(cx);
         let routing_chip = self.render_routing_chip(cx);
+        let image_toggle = self.render_image_pane_toggle(cx);
+        // Status group: what the session and its helpers are doing now.
         let meta = div()
             .debug_selector(|| "panel-meta".into())
             .flex_shrink(4.)
             .min_w_0()
             .h(px(TAB_HEIGHT))
-            .px_1()
             .flex()
             .items_center()
             .justify_end()
-            .gap_2()
             .flex_nowrap()
             .overflow_hidden()
             .whitespace_nowrap()
-            .text_size(px(10.0))
-            .font_family(theme.FONT_MONO)
+            .text_size(TextSize::Small.px())
             .text_color(theme.composer_secondary())
             .child(
                 div()
@@ -145,191 +164,192 @@ impl Panel {
                     .flex_shrink_1()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(px(BAR_GAP))
                     .overflow_hidden()
-                    .children(routing_chip)
+                    .child(activity_icon)
                     .children(workers_pill)
                     .children(rig_hud)
-                    .children(cache_pill)
-                    .child(activity_icon)
-                    .children(self.render_image_pane_toggle(cx)),
+                    .children(image_toggle),
             );
+        let branch = self.composer_git_branch().map(str::to_owned);
+        // Without a folder there is nothing to inspect: the trigger goes
+        // straight to the folder picker instead of opening the popover.
+        let picks_folder = can_switch_location
+            && self
+                .working_dir
+                .as_deref()
+                .is_none_or(|dir| dir.is_empty() || screenshot_mode);
+        let branch_open = self.branch_popover.open;
+        let has_location = location.is_some() || remote_machine.is_some();
+        let identity = div()
+            .debug_selector(|| "panel-identity".into())
+            .flex_shrink_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap_1()
+            .overflow_hidden()
+            .children(remote_machine.map(|machine| {
+                // Remote sessions name their machine first, so a cloud
+                // chat never reads like a local one.
+                div()
+                    .id("composer-machine")
+                    .debug_selector(|| "composer-machine".into())
+                    .flex_shrink(4.)
+                    .min_w_0()
+                    .overflow_hidden()
+                    .h(px(TAB_HEIGHT))
+                    .px(px(6.))
+                    .flex()
+                    .items_center()
+                    .rounded(Radius::MD)
+                    .bg(theme.ACCENT_DIM)
+                    .text_color(theme.ACCENT)
+                    .text_size(TextSize::XSmall.px())
+                    .whitespace_nowrap()
+                    .child(machine)
+            }))
+            .children(location.map(|(name, full_path)| {
+                let has_branch = branch.is_some();
+                let label = match &branch {
+                    Some(branch) => format!("{name} / {branch}"),
+                    None => name,
+                };
+                let hover = match &branch {
+                    Some(branch) => format!("{full_path}\n{branch}"),
+                    None => full_path,
+                };
+                // The label truncates, but the folder icon always stays
+                // clickable, so the project never collapses to nothing.
+                div()
+                    .relative()
+                    .flex_shrink_1()
+                    .min_w(px(TAB_HEIGHT))
+                    .child(
+                        crate::keyboard::popover_trigger(
+                            bar_button("composer-location", branch_open),
+                            &self.branch_popover.trigger_focus,
+                        )
+                        .relative()
+                        .children(crate::fixture_control_targets::marker(
+                            || "composer-location".into(),
+                            || Some(self.session_id.clone()),
+                        ))
+                        .min_w(px(TAB_HEIGHT))
+                        .max_w(px(320.))
+                        .role(gpui::Role::Button)
+                        .aria_label("Project and branch")
+                        .when(!branch_open, |el| {
+                            el.tooltip(move |_, cx| {
+                                cx.new(|_| LocationTooltip(hover.clone())).into()
+                            })
+                        })
+                        .child(
+                            svg()
+                                .data(if has_branch { BRANCH_ICON } else { FOLDER_ICON })
+                                .size(IconSize::XSmall.px())
+                                .flex_none()
+                                .text_color(theme.composer_secondary()),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "composer-location-label".into())
+                                .min_w_0()
+                                .truncate()
+                                .child(label),
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                if picks_folder {
+                                    window.dispatch_action(
+                                        Box::new(crate::ui_actions::SwitchDirectory {
+                                            source: cx.entity_id(),
+                                        }),
+                                        cx,
+                                    );
+                                } else {
+                                    this.toggle_branch_popover(window, cx);
+                                }
+                            },
+                        )),
+                    )
+                    .children(
+                        self.render_branch_popover(can_switch_location, cx)
+                            .map(|popover| div().absolute().top_0().left_0().child(popover)),
+                    )
+            }));
+        let display_modes = (!self.transcript_only && !self.is_pending_session())
+            .then(|| self.render_clean_chat_toggle(cx));
+        // The left side yields first, but keeps room for the display modes
+        // and their divider: only the project label gives way.
+        let left_min = display_modes.as_ref().map_or(px(TAB_HEIGHT), |modes| {
+            modes.width()
+                + if has_location {
+                    px(TAB_HEIGHT + BAR_DIVIDER_SPAN + 3. * BAR_GAP)
+                } else {
+                    px(0.)
+                }
+        });
+        let left = div()
+            .flex_auto()
+            .flex_shrink(8.)
+            .min_w(left_min)
+            .flex()
+            .items_center()
+            .gap(px(BAR_GAP))
+            .child(identity)
+            .when(has_location && display_modes.is_some(), |el| {
+                el.child(bar_divider())
+            })
+            .children(display_modes);
+        // The project on the left gives way first; on the right the status
+        // text and mode label yield before the model, which keeps a readable minimum.
+        let usage: Vec<gpui::AnyElement> = [self.render_context_meter(cx), cache_pill]
+            .into_iter()
+            .flatten()
+            .collect();
+        let send = self.render_send_button(cx);
+        // Modes stand apart from the model, which keeps its effort beside it.
+        let modes = self.render_mode_control(cx);
+        let right = div()
+            .debug_selector(|| "composer-trailing".into())
+            .flex_shrink_1()
+            .min_w_0()
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(px(BAR_GAP))
+            .child(meta)
+            .when(!usage.is_empty(), |el| el.child(bar_divider()))
+            .children(usage)
+            .child(bar_divider())
+            .children(modes.map(|modes| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(BAR_GAP))
+                    .child(modes)
+                    .child(bar_divider())
+            }))
+            .children(routing_chip)
+            .child(self.render_model_control(model_label, effort, account_icon, cx))
+            .children(self.render_pending_model_chip(cx))
+            .when(send.is_some(), |el| el.child(bar_divider()))
+            .children(send);
         let pills = div()
             .debug_selector(|| "composer-tabs".into())
             .w_full()
             .min_w_0()
             .flex()
             .items_center()
-            .gap_1()
+            .justify_between()
+            .gap_2()
             .px_1()
             .mt(px(PILL_GAP))
-            .child(
-                div()
-                    .debug_selector(|| "panel-identity".into())
-                    // Auto basis: the pills claim their width before the
-                    // trailing directory, which truncates first.
-                    .flex_auto()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .overflow_hidden()
-                    .children(
-                        (self.preview_state.is_none()
-                            || !self.mode_names().is_empty()
-                            || !self.skills.is_empty()
-                            || self.session_deferred())
-                        .then(|| {
-                            let names = self.mode_names();
-                            let hover = if names.is_empty() {
-                                "Add context".to_owned()
-                            } else {
-                                format!("Active modes: {}", names.join(", "))
-                            };
-                            let icons = names.iter().enumerate().map(|(index, name)| {
-                                let icon =
-                                    crate::mode_catalog::icon(name, self.mode_catalog.get(name));
-                                div()
-                                    .debug_selector(move || {
-                                        format!("panel-mode-icon-{}-{index}", icon.name())
-                                    })
-                                    .flex_none()
-                                    .flex()
-                                    .child(icon.render(BAR_ICON, theme.composer_secondary()))
-                                    .when(index == 0, |el| {
-                                        el.relative().children(
-                                            crate::fixture_control_targets::marker(
-                                                || "panel-mode-first".into(),
-                                                || Some(self.session_id.clone()),
-                                            ),
-                                        )
-                                    })
-                            });
-                            crate::keyboard::popover_trigger(
-                                composer_pill("panel-mode"),
-                                &self.picker_triggers[PickerKind::Context as usize],
-                            )
-                            .relative()
-                            .role(gpui::Role::Button)
-                            .aria_label("Add context")
-                            .children(crate::fixture_control_targets::marker(
-                                || "panel-mode".into(),
-                                || Some(self.session_id.clone()),
-                            ))
-                            .flex_shrink(3.)
-                            .min_w(px(TAB_HEIGHT))
-                            .max_w(relative(0.4))
-                            .overflow_hidden()
-                            .when(names.is_empty(), |el| {
-                                el.child(
-                                    div()
-                                        .debug_selector(|| "composer-context-plus".into())
-                                        .text_size(px(17.))
-                                        .child("+"),
-                                )
-                            })
-                            .children(icons)
-                            .tooltip(move |_, cx| cx.new(|_| EffortTooltip(hover.clone())).into())
-                            .on_click(cx.listener(
-                                |this, _, window, cx| {
-                                    this.toggle_context_picker(window, cx);
-                                    this.remember_picker_trigger(PickerKind::Context);
-                                    cx.stop_propagation();
-                                },
-                            ))
-                        }),
-                    )
-                    .child(self.render_model_control(model_label, effort, account_icon, cx))
-                    .children(self.render_pending_model_chip(cx))
-                    .children(self.render_context_meter(cx)),
-            )
-            .when(!self.transcript_only && !self.is_pending_session(), |el| {
-                el.child(self.render_clean_chat_toggle(cx))
-            })
-            .child(
-                div()
-                    .debug_selector(|| "composer-trailing".into())
-                    // The directory yields space before the identity pills.
-                    .flex_shrink(8.)
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap_1()
-                    .overflow_hidden()
-                    .child(meta)
-                    .children(remote_machine.map(|machine| {
-                        // Remote sessions name their machine first, so a cloud
-                        // chat never reads like a local one.
-                        div()
-                            .id("composer-machine")
-                            .debug_selector(|| "composer-machine".into())
-                            .flex_none()
-                            .h(px(TAB_HEIGHT))
-                            .px_2p5()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .rounded_full()
-                            .bg(theme.ACCENT_DIM)
-                            .text_color(theme.ACCENT)
-                            .text_size(px(10.5))
-                            .font_family(theme.FONT_MONO)
-                            .whitespace_nowrap()
-                            .child(machine)
-                    }))
-                    .children(location.map(|(name, full_path)| {
-                        div()
-                            .id("composer-location")
-                            .relative()
-                            .children(crate::fixture_control_targets::marker(
-                                || "composer-location".into(),
-                                || Some(self.session_id.clone()),
-                            ))
-                            .debug_selector(|| "composer-location".into())
-                            .flex_shrink_1()
-                            .min_w_0()
-                            .h(px(TAB_HEIGHT))
-                            .px_2()
-                            .flex()
-                            .items_baseline()
-                            .gap_1p5()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_size(px(11.5))
-                            .rounded_full()
-                            .tooltip(move |_, cx| {
-                                cx.new(|_| LocationTooltip(full_path.clone())).into()
-                            })
-                            .when(can_switch_location, |el| {
-                                crate::keyboard::button(el)
-                                    .role(gpui::Role::Button)
-                                    .aria_label(if self.session_deferred() {
-                                        "Choose session destination"
-                                    } else {
-                                        "Switch folder"
-                                    })
-                                    .cursor_pointer()
-                                    .hover(|el| el.bg(theme.chip_active_background()))
-                                    .on_click(cx.listener(|_, _, window, cx| {
-                                        cx.stop_propagation();
-                                        window.dispatch_action(
-                                            Box::new(crate::ui_actions::SwitchDirectory {
-                                                source: cx.entity_id(),
-                                            }),
-                                            cx,
-                                        );
-                                    }))
-                            })
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_color(theme.composer_secondary())
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .child(name),
-                            )
-                    })),
-            );
+            .child(left)
+            .child(right);
         let strips = self.render_composer_applets(window, cx);
         // Both decision types share the Ask area, but keep their own answer paths.
         let ask = self.render_ask_card(window, cx);
@@ -405,6 +425,95 @@ impl Panel {
             .into_any_element()
     }
 
+    /// Compact Delta-style Mode & Skills trigger in the right-hand control cluster.
+    fn render_mode_control(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        if !(self.preview_state.is_none()
+            || !self.mode_names().is_empty()
+            || !self.skills.is_empty()
+            || self.session_deferred())
+        {
+            return None;
+        }
+        let theme = Theme::global();
+        let names = self.mode_names();
+        let open = self
+            .picker_search
+            .as_ref()
+            .is_some_and(|(kind, _)| *kind == PickerKind::Context);
+        let icon_color = if open {
+            theme.ACCENT
+        } else {
+            theme.composer_secondary()
+        };
+        let hover = if names.is_empty() {
+            "Mode & skills".to_owned()
+        } else {
+            format!("Active modes: {}", names.join(", "))
+        };
+        let single_name = (names.len() == 1).then(|| names[0].clone());
+        let icons = names.iter().enumerate().map(|(index, name)| {
+            let icon = crate::mode_catalog::icon(name, self.mode_catalog.get(name));
+            div()
+                .debug_selector(move || format!("panel-mode-icon-{}-{index}", icon.name()))
+                .flex_none()
+                .flex()
+                .child(icon.render(BAR_ICON, icon_color))
+                .when(index == 0, |el| {
+                    el.relative()
+                        .children(crate::fixture_control_targets::marker(
+                            || "panel-mode-first".into(),
+                            || Some(self.session_id.clone()),
+                        ))
+                })
+        });
+        Some(
+            crate::keyboard::popover_trigger(
+                bar_button("panel-mode", open),
+                &self.picker_triggers[PickerKind::Context as usize],
+            )
+            .relative()
+            .role(gpui::Role::Button)
+            .aria_label("Mode and skills")
+            .children(crate::fixture_control_targets::marker(
+                || "panel-mode".into(),
+                || Some(self.session_id.clone()),
+            ))
+            .flex_shrink(3.)
+            .min_w(px(TAB_HEIGHT))
+            .max_w(px(160.))
+            .overflow_hidden()
+            .when(names.is_empty(), |el| {
+                // No active mode: a square plus, like the effort trigger.
+                el.w(px(TAB_HEIGHT)).px_0().justify_center().child(
+                    div()
+                        .debug_selector(|| "composer-context-plus".into())
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .min_w_0()
+                        .child(
+                            svg()
+                                .data(PLUS_ICON)
+                                .size(px(BAR_ICON))
+                                .flex_none()
+                                .text_color(icon_color),
+                        ),
+                )
+            })
+            .children(icons)
+            .children(single_name.map(|name| div().min_w_0().truncate().child(name)))
+            .when(!open, |el| {
+                el.tooltip(move |_, cx| cx.new(|_| EffortTooltip(hover.clone())).into())
+            })
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.toggle_context_picker(window, cx);
+                this.remember_picker_trigger(PickerKind::Context);
+                cx.stop_propagation();
+            }))
+            .into_any_element(),
+        )
+    }
+
     fn render_model_control(
         &self,
         model_label: String,
@@ -413,13 +522,14 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         const MODEL_MIN: f32 = 56.;
-        const EFFORT_MIN: f32 = BAR_ICON + 12.;
         const MODEL: &str = "panel-model";
         const EFFORT: &str = "panel-model-effort";
-        let joined = effort.is_some();
-        let speed = self.visible_speed();
-        let accelerated = speed != jcode_provider_core::SpeedMode::Standard;
-        let speed_width = if accelerated { 24. } else { 0. };
+        let theme = Theme::global();
+        let model_open = self.model_picker_open
+            || self
+                .picker_search
+                .as_ref()
+                .is_some_and(|(kind, _)| *kind == PickerKind::Model);
         // The serving account's icon leads the model when the provider has
         // several accounts; the name truncates, the icon never wraps.
         let name = div()
@@ -471,7 +581,7 @@ impl Panel {
                             .top(px(-6.))
                             .right(px(-5.))
                             .text_size(px(9.))
-                            .text_color(Theme::global().WARN)
+                            .text_color(theme.WARN)
                             .child("⚠")
                     }))
                     .when(routing, |el| {
@@ -481,26 +591,109 @@ impl Panel {
                         }))
                     })
             }))
+            // The provider's brand mark always leads the model name, Delta
+            // style; the serving account's icon only joins it among several.
+            .when(self.model.is_some() || self.provider.is_some(), |el| {
+                el.child(
+                    div()
+                        .debug_selector(|| "panel-model-provider-mark".into())
+                        .flex_none()
+                        .child(crate::provider_mark::render(
+                            self.provider.as_deref(),
+                            self.model.as_deref(),
+                            BAR_ICON,
+                            theme.composer_secondary(),
+                        )),
+                )
+            })
             .child(
                 div()
                     .debug_selector(|| "panel-model-name".into())
                     .min_w_0()
                     .truncate()
                     .child(model_label),
-            );
+            )
+            // Speed is chosen in the model picker; the bar only marks an
+            // accelerated tier beside the model name.
+            .children({
+                let speed = self.visible_speed();
+                (speed != jcode_provider_core::SpeedMode::Standard).then(|| {
+                    div()
+                        .debug_selector(move || {
+                            format!("speed-mode-{}", crate::speed_icon::label(speed))
+                        })
+                        .flex_none()
+                        .child(crate::speed_icon::render(
+                            speed,
+                            BAR_ICON - 2.,
+                            theme.ACCENT,
+                        ))
+                })
+            });
         div()
             .debug_selector(|| "panel-model-control".into())
             .flex()
             .items_center()
+            .gap(px(BAR_GAP))
             .flex_shrink_1()
             .min_w(px(MODEL_MIN
-                + if joined { EFFORT_MIN } else { 0. }
-                + speed_width))
-            .rounded_full()
-            .bg(Theme::global().chip_background())
+                + if effort.is_some() {
+                    TAB_HEIGHT + BAR_GAP
+                } else {
+                    0.
+                }))
+            .children(effort.map(|effort| {
+                // Icon only: the level's own mark in its own ink. The level
+                // name lives in the tooltip and the Thinking Effort menu.
+                let hover = crate::effort::tooltip(&effort);
+                let open = self.effort_menu.is_some();
+                let mark = crate::effort_icon::icon(&effort, BAR_ICON).unwrap_or_else(|| {
+                    svg()
+                        .debug_selector(|| "effort-icon-unset".into())
+                        .data(EFFORT_UNSET_ICON)
+                        .size(px(BAR_ICON))
+                        .flex_none()
+                        .text_color(theme.composer_secondary())
+                        .into_any_element()
+                });
+                div()
+                    .relative()
+                    .flex_none()
+                    .child(
+                        crate::keyboard::popover_trigger(
+                            bar_button(EFFORT, open),
+                            &self.picker_triggers[PickerKind::Effort as usize],
+                        )
+                        .relative()
+                        .children(crate::fixture_control_targets::marker(
+                            || EFFORT.into(),
+                            || Some(self.session_id.clone()),
+                        ))
+                        .role(gpui::Role::Button)
+                        .aria_label("Thinking effort")
+                        .w(px(TAB_HEIGHT))
+                        .px_0()
+                        .justify_center()
+                        .child(mark)
+                        .when(!open, |el| {
+                            el.tooltip(move |_, cx| cx.new(|_| EffortTooltip(hover.clone())).into())
+                        })
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.toggle_effort_picker(window, cx);
+                            cx.stop_propagation();
+                        })),
+                    )
+                    .children(self.effort_menu.as_ref().map(|state| {
+                        div().absolute().top_0().right_0().child(anchored_popover(
+                            gpui::Anchor::BottomRight,
+                            None,
+                            div().pb(px(6.)).child(state.menu.clone()),
+                        ))
+                    }))
+            }))
             .child(
                 crate::keyboard::popover_trigger(
-                    composer_button(MODEL, joined || accelerated),
+                    bar_button(MODEL, model_open),
                     &self.picker_triggers[PickerKind::Model as usize],
                 )
                 .relative()
@@ -510,90 +703,101 @@ impl Panel {
                 ))
                 .flex_shrink_1()
                 .min_w(px(MODEL_MIN))
-                .when(joined || accelerated, |el| el.pl_4().pr_1())
-                .child(if joined || accelerated {
-                    composer_hover_content(MODEL, 3.).child(name)
-                } else {
-                    name
-                })
+                .child(name)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.toggle_model_picker(window, cx);
                     this.remember_picker_trigger(PickerKind::Model);
                     cx.stop_propagation();
                 })),
             )
-            .children(effort.map(|effort| {
-                let hover = crate::effort::tooltip(&effort);
-                let mark = crate::effort_icon::icon(&effort, BAR_ICON);
-                let word = mark.is_none().then(|| {
-                    div().min_w_0().truncate().child(if effort == "default" {
-                        "Effort".to_owned()
-                    } else {
-                        crate::effort::label(&effort).to_string()
-                    })
-                });
-                crate::keyboard::popover_trigger(
-                    composer_button(EFFORT, true),
-                    &self.picker_triggers[PickerKind::Effort as usize],
-                )
+    }
+
+    /// Delta-style Send and Stop. Idle: a square arrow-up Send, filled
+    /// accent with a draft and quiet without one. While a turn runs: a Stop
+    /// square inside a spinning accent ring, and once a draft exists, Send
+    /// beside it to queue the message.
+    fn render_send_button(&mut self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        if self.transcript_only || self.is_side_document() || self.preview_state.is_some() {
+            return None;
+        }
+        let has_draft = self.input.read(cx).has_user_draft();
+        let running = self.activity_active();
+        let stop = running.then(|| {
+            let ring = self.swarm_marks.element(
+                "composer-stop-ring",
+                crate::swarm_glyph::Mark {
+                    icon: crate::swarm_glyph::Icon::Spinner,
+                    color: Theme::global().ACCENT,
+                    size: TAB_HEIGHT - 4.,
+                    motion: crate::swarm_glyph::Motion::Spin(STOP_RING_SPIN),
+                },
+                cx,
+            );
+            IconButton::new("composer-stop", "Stop")
+                .button_style(ButtonStyle::Subtle)
+                .icon(STOP_ICON, 9.)
+                .size(px(TAB_HEIGHT))
+                .flex_none()
                 .relative()
-                .children(crate::fixture_control_targets::marker(
-                    || EFFORT.into(),
-                    || Some(self.session_id.clone()),
-                ))
-                .flex_shrink(3.)
-                .min_w(px(EFFORT_MIN))
-                .gap_1()
-                .pl_0p5()
-                .when(accelerated, |el| el.pr_0p5())
-                .when(!accelerated, |el| el.pr_2p5())
+                .rounded(Radius::MD)
+                .tooltip(Tooltip::header_text("Stop"))
                 .child(
-                    composer_hover_content(EFFORT, 2.)
-                        .children(mark)
-                        .children(word),
+                    div()
+                        .debug_selector(|| "composer-stop-ring".into())
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(ring),
                 )
-                .tooltip(move |_, cx| cx.new(|_| EffortTooltip(hover.clone())).into())
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.toggle_effort_picker(window, cx);
-                    this.remember_picker_trigger(PickerKind::Effort);
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.request_user_stop(cx);
                     cx.stop_propagation();
                 }))
-            }))
-            .children(accelerated.then(|| {
-                let panel = cx.weak_entity();
-                composer_button("panel-model-speed", true)
-                    .relative()
-                    .children(crate::fixture_control_targets::marker(
-                        || "panel-model-speed".into(),
-                        || Some(self.session_id.clone()),
-                    ))
-                    .debug_selector(move || {
-                        format!("speed-mode-{}", crate::speed_icon::label(speed))
-                    })
-                    .flex_none()
-                    .w(px(speed_width))
-                    .px_0()
-                    .justify_center()
-                    .child(crate::speed_icon::render(
-                        speed,
-                        BAR_ICON,
-                        Theme::global().composer_secondary(),
-                    ))
-                    .tooltip(move |_, cx| {
-                        let tooltip = panel.upgrade().map_or_else(String::new, |panel| {
-                            format!(
-                                "{} Click to use Standard.",
-                                panel.read(cx).speed_picker().tooltip
-                            )
-                        });
-                        cx.new(|_| crate::components::Tooltip::header_text(tooltip))
-                            .into()
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.choose_speed(jcode_provider_core::SpeedMode::Standard, cx);
-                        cx.stop_propagation();
-                    }))
-            }))
+        });
+        let send = (!running || has_draft).then(|| {
+            let input = self.input.clone();
+            IconButton::new("composer-send", "Send")
+                // Delta's send: an accent paper plane on an accent tint.
+                .button_style(if has_draft {
+                    ButtonStyle::Accent
+                } else {
+                    ButtonStyle::Ghost
+                })
+                .disabled(!has_draft)
+                .icon(SEND_ICON, BAR_ICON)
+                .size(px(TAB_HEIGHT))
+                .flex_none()
+                .rounded(Radius::MD)
+                .tooltip(Tooltip::header_text(if running {
+                    "Queue message"
+                } else {
+                    "Send"
+                }))
+                .on_click(move |_, window, cx| {
+                    // While a turn runs this button promises "Queue message",
+                    // so it must queue rather than steer the draft into the turn.
+                    input.update(cx, |input, cx| {
+                        if running {
+                            input.submit_queued(window, cx);
+                        } else {
+                            input.submit_now(window, cx);
+                        }
+                    });
+                })
+        });
+        Some(
+            div()
+                .debug_selector(|| "composer-send-group".into())
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(BAR_GAP))
+                .children(stop)
+                .children(send)
+                .into_any_element(),
+        )
     }
 
     fn remember_picker_trigger(&mut self, kind: PickerKind) {
@@ -901,35 +1105,12 @@ impl Panel {
     }
 }
 
-// The segment owns hover, click and focus. Its absolute fill follows the
-// content width without growing the layout or taking any event handlers.
-fn composer_hover_content(group: &'static str, pad: f32) -> gpui::Div {
-    const HEIGHT: f32 = BAR_ICON + 4.;
-    div().relative().min_w_0().flex().child(
-        div()
-            .id("hover-fill")
-            .absolute()
-            .left(px(-pad))
-            .right(px(-pad))
-            .top(gpui::relative(0.5))
-            .mt(px(-HEIGHT / 2.))
-            .h(px(HEIGHT))
-            .rounded_full()
-            .group_hover(group, |el| el.bg(Theme::global().chip_active_background())),
-    )
-}
-
-/// Last path component. The full path is kept in the hover card.
-fn location_label(path: &str) -> String {
-    let trimmed = path.trim_end_matches(['/', '\\']);
-    if trimmed.is_empty() {
-        return "/".into();
-    }
-    let name = match trimmed.rsplit_once(['/', '\\']) {
-        Some((_, name)) => name,
-        None => return trimmed.into(),
-    };
-    name.to_string()
+/// The thin rule between two bar groups.
+fn bar_divider() -> gpui::Div {
+    div()
+        .flex_none()
+        .mx(px(BAR_DIVIDER_MARGIN))
+        .child(Divider::vertical())
 }
 
 #[cfg(test)]
@@ -1005,7 +1186,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn joined_model_and_effort_stay_close_with_full_hit_targets(cx: &mut gpui::TestAppContext) {
+    fn the_effort_trigger_is_icon_only_and_leads_the_model(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
         let handle = vcx.update(|window, _| window.window_handle());
         panel.update(vcx, |panel, cx| {
@@ -1018,22 +1199,28 @@ mod tests {
             vcx.simulate_window_resize(handle, gpui::size(px(width), px(500.)));
             vcx.run_until_parked();
             let model = vcx.debug_bounds("panel-model").unwrap();
-            let name = vcx.debug_bounds("panel-model-name").unwrap();
             let effort = vcx.debug_bounds("panel-model-effort").unwrap();
             let icon = vcx.debug_bounds("effort-icon-high").unwrap();
-            assert_eq!(model.right(), effort.left());
+            assert!(
+                effort.right() <= model.left(),
+                "effort sits left of the model"
+            );
             assert!(model.size.width >= px(56.));
-            assert!(effort.size.width >= px(BAR_ICON + 12.));
+            // Icon only: no level word widens the trigger.
+            assert!(effort.size.width <= px(TAB_HEIGHT + 2.), "width {width}");
+            assert!(effort.size.width >= px(BAR_ICON + 6.));
             assert_eq!(model.size.height, px(TAB_HEIGHT));
             assert_eq!(effort.size.height, px(TAB_HEIGHT));
-            assert!(icon.left() - name.right() <= px(8.), "width {width}");
+            assert!(icon.left() >= effort.left() && icon.right() <= effort.right());
         }
     }
 
     #[gpui::test]
-    fn joined_picker_padding_and_keys_open_the_correct_picker(cx: &mut gpui::TestAppContext) {
+    fn the_model_trigger_opens_its_picker_and_effort_opens_a_menu(cx: &mut gpui::TestAppContext) {
         cx.update(crate::input::bind_keys);
-        let (bridge, _) = crate::harness::spawn_recording();
+        // The effort menu takes the shared `menu` actions, as in the app.
+        cx.update(crate::menu::bind_keys);
+        let (bridge, commands) = crate::harness::spawn_recording();
         let (panel, vcx) = cx
             .add_window_view(|_, cx| Panel::new("composer-pickers".into(), None, None, bridge, cx));
         vcx.update(|_, cx| Panel::connect_input(&panel, cx));
@@ -1046,41 +1233,74 @@ mod tests {
         });
         vcx.run_until_parked();
 
-        for (selector, kind, key) in [
-            ("panel-model", PickerKind::Model, "enter"),
-            ("panel-model-effort", PickerKind::Effort, "space"),
-        ] {
-            let segment = vcx.debug_bounds(selector).unwrap();
-            let x = if kind == PickerKind::Model {
-                segment.left() + px(7.)
-            } else {
-                segment.right() - px(5.)
-            };
-            vcx.simulate_click(point(x, segment.center().y), gpui::Modifiers::default());
-            for opening in ["mouse", "keyboard"] {
-                if opening == "keyboard" {
-                    vcx.simulate_keystrokes(key);
-                    vcx.simulate_event(gpui::KeyUpEvent {
-                        keystroke: gpui::Keystroke::parse(key).unwrap(),
-                    });
-                }
-                vcx.run_until_parked();
-                vcx.update(|window, cx| {
-                    let Some((opened, search)) = panel.read(cx).picker_search.as_ref() else {
-                        panic!("{opening} did not open {selector}");
-                    };
-                    assert!(*opened == kind, "{selector} opened the other picker");
-                    assert!(search.read(cx).is_focused(window));
-                });
-                vcx.simulate_keystrokes("escape");
-                vcx.run_until_parked();
-                vcx.update(|window, cx| {
-                    let panel = panel.read(cx);
-                    assert!(panel.picker_search.is_none());
-                    assert!(panel.picker_triggers[kind as usize].is_focused(window));
+        let model = vcx.debug_bounds("panel-model").unwrap();
+        vcx.simulate_click(model.center(), gpui::Modifiers::default());
+        for opening in ["mouse", "keyboard"] {
+            if opening == "keyboard" {
+                vcx.simulate_keystrokes("enter");
+                vcx.simulate_event(gpui::KeyUpEvent {
+                    keystroke: gpui::Keystroke::parse("enter").unwrap(),
                 });
             }
+            vcx.run_until_parked();
+            vcx.update(|window, cx| {
+                let Some((opened, search)) = panel.read(cx).picker_search.as_ref() else {
+                    panic!("{opening} did not open the model picker");
+                };
+                assert!(*opened == PickerKind::Model);
+                assert!(search.read(cx).is_focused(window));
+            });
+            vcx.simulate_keystrokes("escape");
+            vcx.run_until_parked();
+            vcx.update(|window, cx| {
+                let panel = panel.read(cx);
+                assert!(panel.picker_search.is_none());
+                assert!(panel.picker_triggers[PickerKind::Model as usize].is_focused(window));
+            });
         }
+
+        // Effort opens the compact Thinking Effort menu, highlighted while open.
+        let effort = vcx.debug_bounds("panel-model-effort").unwrap();
+        vcx.simulate_click(effort.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        let menu = vcx
+            .debug_bounds("effort-context-menu")
+            .expect("effort menu");
+        assert!(
+            menu.bottom() <= effort.top(),
+            "the menu opens above its trigger"
+        );
+        panel.read_with(vcx, |panel, _| {
+            assert!(panel.effort_menu.is_some());
+            assert!(
+                panel.picker_search.is_none(),
+                "effort no longer opens a search"
+            );
+        });
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("effort-context-menu").is_none());
+
+        // Clicking toggles; the keyboard picks a level and closes the menu.
+        vcx.simulate_click(effort.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("effort-context-menu").is_some());
+        while commands.try_recv().is_ok() {}
+        vcx.simulate_keystrokes("up enter");
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("effort-context-menu").is_none());
+        let mut chosen = None;
+        while let Ok(command) = commands.try_recv() {
+            if let Command::SessionOperation {
+                operation: SessionOperation::SetEffort(level),
+                ..
+            } = command
+            {
+                chosen = Some(level);
+            }
+        }
+        let chosen = chosen.expect("a level was requested");
+        assert_ne!(chosen, "high", "up moves off the checked level");
     }
 
     #[gpui::test]
@@ -1165,18 +1385,6 @@ mod tests {
         check_query(vcx, "a space b", "a b");
     }
 
-    #[test]
-    fn location_label_only_shows_the_last_component() {
-        let home = std::env::var("HOME").unwrap();
-        assert_eq!(location_label(&format!("{home}/jcode")), "jcode");
-        assert_eq!(location_label(&format!("{home}/src/jcode/")), "jcode");
-        assert_eq!(location_label(&home), home.rsplit('/').next().unwrap());
-        assert_eq!(location_label("/srv/app"), "app");
-        assert_eq!(location_label("/"), "/");
-        assert_eq!(location_label(r"D:\work\jcode\"), "jcode");
-        assert_eq!(location_label(r"C:\repo"), "repo");
-    }
-
     #[gpui::test]
     fn composer_location_shows_basename_and_keeps_full_path_for_hover(
         cx: &mut gpui::TestAppContext,
@@ -1200,7 +1408,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn pills_sit_below_the_input_with_location_on_the_right(cx: &mut gpui::TestAppContext) {
+    fn the_bar_puts_project_left_and_model_controls_right(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
         let handle = vcx.update(|window, _| window.window_handle());
         for width in [240., 480., 1440.] {
@@ -1218,38 +1426,40 @@ mod tests {
             vcx.run_until_parked();
             let input = vcx.debug_bounds("prompt-input").unwrap();
             let editor = vcx.debug_bounds("prompt-editor").unwrap();
-            let identity = vcx.debug_bounds("panel-identity").unwrap();
+            let bar = vcx.debug_bounds("composer-tabs").unwrap();
             let mode = vcx.debug_bounds("panel-mode").unwrap();
             let control = vcx.debug_bounds("panel-model-control").unwrap();
             let model = vcx.debug_bounds("panel-model").unwrap();
-            let name = vcx.debug_bounds("panel-model-name").unwrap();
             let effort = vcx.debug_bounds("panel-model-effort").unwrap();
             let context = vcx.debug_bounds("panel-context-meter").unwrap();
             let voice = vcx.debug_bounds("voice-toggle").unwrap();
-            for (tab_name, tab) in [
-                ("mode", mode),
-                ("model and effort", control),
-                ("context", context),
-            ] {
+            for (name, control) in [("mode", mode), ("model", control), ("context", context)] {
                 assert!(
-                    tab.top() > input.bottom(),
-                    "{tab_name} pill sits below the input at {width}: {tab:?} {input:?}"
+                    control.top() > input.bottom(),
+                    "{name} sits below the input at {width}: {control:?} {input:?}"
                 );
-                assert!(tab.left() >= input.left() && tab.right() <= input.right());
+                assert!(
+                    control.left() >= bar.left() && control.right() <= bar.right(),
+                    "{name} fits the bar at {width}: {control:?} {bar:?}; trailing {:?} identity {:?} send {:?} meta {:?}",
+                    vcx.debug_bounds("composer-trailing"),
+                    vcx.debug_bounds("panel-identity"),
+                    vcx.debug_bounds("composer-send"),
+                    vcx.debug_bounds("panel-meta"),
+                );
             }
-            assert_eq!(mode.left(), identity.left(), "mode is first at {width}");
-            assert_eq!(
-                control.left() - mode.right(),
-                px(4.),
-                "only the pill gap follows mode"
+            // Right side order: context, mode, effort, model.
+            assert!(
+                context.right() <= mode.left(),
+                "context leads mode at {width}"
             );
-            assert_eq!(model.left(), control.left());
-            assert_eq!(model.right(), effort.left(), "segments share one surface");
-            assert_eq!(effort.right(), control.right());
-            assert!(name.right() <= model.right());
-            assert!(control.right() <= context.left());
-            // The voice button lives inside the input box, on its right, and
-            // the editor never runs underneath it.
+            assert!(
+                mode.right() <= effort.left(),
+                "mode leads effort at {width}"
+            );
+            assert!(
+                effort.right() <= model.left(),
+                "effort leads the model at {width}"
+            );
             assert!(
                 voice.left() >= input.left()
                     && voice.right() <= input.right()
@@ -1264,20 +1474,144 @@ mod tests {
                     location.top() > input.bottom(),
                     "location is below the input"
                 );
-                assert!(context.right() <= location.left(), "location sits right");
                 assert!(
-                    input.right() - location.right() < px(12.),
-                    "location hugs the right edge at {width}: {location:?} {input:?}"
+                    location.left() - bar.left() < px(8.),
+                    "project leads the bar at {width}: {location:?} {bar:?}"
+                );
+                assert!(location.right() <= mode.left(), "project precedes mode");
+                assert!(
+                    input.right() - control.right() < px(48.),
+                    "model controls hug the right edge at {width}: {control:?} {input:?}"
                 );
             }
         }
     }
 
-    /// The model pill keeps the same padding and the same place whether its
-    /// pane owns focus or not. Only the fill used to change, and once that fill
-    /// matched the focused pane's background the label looked flush with the
-    /// row's edge, as if the padding had gone. Pin the inset in both states so
-    /// a later fill change cannot hide the padding again.
+    /// Idle: one quiet square Send that fills once there is a draft. A
+    /// running turn trades it for Stop inside a spinning ring, and a draft
+    /// typed meanwhile brings Send back beside Stop to queue it.
+    #[gpui::test]
+    fn send_and_stop_follow_the_turn_and_the_draft(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            Panel::new(
+                "composer-send".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            )
+        });
+        let set = |vcx: &mut gpui::VisualTestContext, status: &str, draft: &str| {
+            panel.update(vcx, |panel, cx| {
+                panel.status = status.into();
+                panel
+                    .input
+                    .update(cx, |input, cx| input.set_content(draft.into(), cx));
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        for (status, draft, send, stop) in [
+            ("idle", "", true, false),
+            ("idle", "Hello", true, false),
+            ("running", "", false, true),
+            ("running", "Next", true, true),
+        ] {
+            set(vcx, status, draft);
+            let send_bounds = vcx.debug_bounds("composer-send");
+            let stop_bounds = vcx.debug_bounds("composer-stop");
+            assert_eq!(send_bounds.is_some(), send, "{status} {draft:?} send");
+            assert_eq!(stop_bounds.is_some(), stop, "{status} {draft:?} stop");
+            assert_eq!(
+                vcx.debug_bounds("composer-stop-ring").is_some(),
+                stop,
+                "the ring marks a running turn"
+            );
+            for bounds in send_bounds.iter().chain(stop_bounds.iter()) {
+                assert_eq!(bounds.size, gpui::size(px(TAB_HEIGHT), px(TAB_HEIGHT)));
+            }
+            if let (Some(send), Some(stop)) = (send_bounds, stop_bounds) {
+                assert!(stop.right() <= send.left(), "Stop leads the queued Send");
+            }
+        }
+    }
+
+    /// The Send beside Stop says "Queue message", so clicking it queues the
+    /// draft behind the running turn instead of steering it into the turn.
+    #[gpui::test]
+    fn send_while_running_queues_the_draft(cx: &mut gpui::TestAppContext) {
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            let mut panel = Panel::new("composer-queue".into(), None, None, bridge, cx);
+            panel.history_loaded = true;
+            panel.status = "running".into();
+            panel
+        });
+        vcx.update(|_, cx| Panel::connect_input(&panel, cx));
+        panel.update(vcx, |panel, cx| {
+            // A queue snapshot marks the daemon queue as supported.
+            let queued: jcode_sdk::ApiEvent = serde_json::from_value(serde_json::json!({
+                "ev": "queued_prompts",
+                "session_id": "composer-queue",
+                "prompts": [],
+            }))
+            .unwrap();
+            panel.apply(&queued, cx);
+            panel
+                .input
+                .update(cx, |input, cx| input.set_content("Next".into(), cx));
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(
+            vcx.debug_bounds("composer-stop").is_some(),
+            "a turn is running"
+        );
+        let send = vcx.debug_bounds("composer-send").expect("queue send");
+        vcx.simulate_click(send.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        let prompt = std::iter::from_fn(|| commands.try_recv().ok())
+            .find_map(|command| match command {
+                Command::QueuePrompt { prompt, .. } => Some(prompt),
+                _ => None,
+            })
+            .expect("the draft reaches the daemon queue");
+        assert_eq!(prompt.content, "Next");
+        assert_eq!(prompt.mode, jcode_sdk::api::QueuedPromptMode::Queue);
+        panel.read_with(vcx, |panel, cx| {
+            assert!(panel.input.read(cx).content.is_empty());
+        });
+    }
+
+    /// Speed lives in the model picker, not the bar, even when the route
+    /// offers an accelerated tier.
+    #[gpui::test]
+    fn the_bar_leaves_speed_to_the_model_picker(cx: &mut gpui::TestAppContext) {
+        use jcode_provider_core::{SpeedAvailability, SpeedMode, SpeedOption};
+        let (bridge, _commands) = crate::harness::spawn_recording();
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new("composer-speed".into(), None, None, bridge, cx));
+        let options = [SpeedOption {
+            mode: SpeedMode::Fast,
+            availability: SpeedAvailability::Available,
+            reason: None,
+        }];
+        panel.update(vcx, |panel, cx| {
+            panel.model = Some("claude-opus-5-5".into());
+            panel.provider = Some("anthropic".into());
+            panel.update_speed(SpeedMode::Fast, &options, cx);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("panel-model-speed").is_none());
+        // Fast shows only as a small mark inside the model trigger.
+        let mark = vcx.debug_bounds("speed-mode-Fast").expect("fast mark");
+        let model = vcx.debug_bounds("panel-model").expect("model trigger");
+        assert!(model.contains(&mark.center()));
+    }
+
+    /// The model trigger keeps the same padding and place whether its pane
+    /// owns focus or not, with or without the effort icon beside it.
     #[gpui::test]
     fn the_model_pill_keeps_its_inset_when_the_pane_loses_focus(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
@@ -1298,11 +1632,11 @@ mod tests {
                 let pill = vcx.debug_bounds("panel-model").expect("model pill");
                 let name = vcx.debug_bounds("panel-model-name").expect("model name");
                 assert!(
-                    name.left() - pill.left() >= px(9.),
+                    name.left() - pill.left() >= px(5.),
                     "focused={focused}: the label keeps its left padding: {name:?} in {pill:?}"
                 );
                 assert!(
-                    pill.right() - name.right() >= px(if joined { 4. } else { 9. }),
+                    pill.right() - name.right() >= px(5.),
                     "focused={focused} joined={joined}: expected right padding: {name:?} in {pill:?}"
                 );
                 match focused_bounds {

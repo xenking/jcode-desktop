@@ -309,7 +309,7 @@ fn clean_chat_btw_opens_and_continues_the_same_side_thread(cx: &mut gpui::TestAp
         workspace
     });
     vcx.run_until_parked();
-    let toggle = vcx.debug_bounds("clean-chat-toggle").unwrap();
+    let toggle = vcx.debug_bounds("clean-chat-mode-clean").unwrap();
     vcx.simulate_click(toggle.center(), Default::default());
     vcx.update(|window, cx| workspace.update(cx, |w, cx| w.focus_active(window, cx)));
     vcx.run_until_parked();

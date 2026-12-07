@@ -25,6 +25,8 @@ impl Panel {
 
     fn menu_open(&self) -> bool {
         self.context_usage.is_open()
+            || self.effort_menu.is_some()
+            || self.branch_popover.open
             || self.swarm_list_open
             || self.routing_popover.is_some()
             || self.login.is_some()
@@ -42,7 +44,11 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.context_usage.is_open() {
+        if self.effort_menu.is_some() {
+            self.close_effort_menu(window, cx);
+        } else if self.branch_popover.open {
+            self.close_branch_popover(true, window, cx);
+        } else if self.context_usage.is_open() {
             self.close_context_usage(cx);
             self.focus_input(window, cx);
         } else if self.finish_rewind(false, window, cx)
@@ -75,6 +81,10 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(menu) = self.effort_menu.as_ref().map(|state| state.menu.clone()) {
+            menu.update(cx, |menu, cx| menu.confirm(window, cx));
+            return;
+        }
         if !(self.confirm_rewind_selection(window, cx)
             || self.confirm_queue_card(window, cx)
             || self.press_routing_gate(GateKey::Enter, window, cx))
@@ -89,6 +99,10 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(menu) = self.effort_menu.as_ref().map(|state| state.menu.clone()) {
+            menu.update(cx, |menu, cx| menu.select_next(cx));
+            return;
+        }
         if !(self.step_rewind_message(false, cx)
             || self.press_routing_gate(GateKey::Down, window, cx))
         {
@@ -102,6 +116,10 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(menu) = self.effort_menu.as_ref().map(|state| state.menu.clone()) {
+            menu.update(cx, |menu, cx| menu.select_prev(cx));
+            return;
+        }
         if !(self.step_rewind_message(true, cx) || self.press_routing_gate(GateKey::Up, window, cx))
         {
             cx.propagate();

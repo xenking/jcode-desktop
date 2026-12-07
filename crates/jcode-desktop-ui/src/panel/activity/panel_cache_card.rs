@@ -78,7 +78,7 @@ impl CacheTelemetry {
         self.usage.last
     }
 
-    fn request_count(&self) -> usize {
+    pub(in crate::panel) fn request_count(&self) -> usize {
         self.usage.count()
     }
 
@@ -567,7 +567,7 @@ fn retention_row(facts: Option<CacheFacts>, theme: &Palette) -> gpui::Div {
                 (
                     format!(
                         "{} left of {}",
-                        cache_timer::label(facts.remaining_secs),
+                        jcode_desktop_model::prompt_cache::label(facts.remaining_secs),
                         cache_timer::span(facts.ttl_secs)
                     ),
                     format!(

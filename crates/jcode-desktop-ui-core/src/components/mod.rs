@@ -1,22 +1,30 @@
-//! Jcode Desktop's small component layer, in the spirit of Zed's `crates/ui`.
+//! Jcode Desktop's Delta/Zed-inspired component layer.
 //!
-//! Design rules (pill shapes, focus ring) and accessibility (`Role`, label,
-//! keyboard shortcut) live here once, instead of being copied into every
-//! screen's ad hoc `fn *_pill()` builder or one-off tooltip view.
-//!
-//! - [`Pill`]: every button-like control. Primary, secondary, danger, compact
-//!   and ghost variants, an optional icon, a focus ring, `Role::Button` and an
-//!   accessible label that defaults to the visible one.
-//! - [`IconButton`]: a round icon-only toolbar control that floats over its row.
-//! - [`Tooltip`]: the one hover view, for plain text, text with a key hint, or
-//!   a title with rows.
+//! Shared visual tokens ([`styles`]), buttons ([`Button`], [`IconButton`],
+//! [`SplitButton`]), floating overlays ([`Popover`], [`anchored_popover`],
+//! [`ContextMenu`]), list primitives ([`ListItem`], [`ListHeader`],
+//! [`Divider`], [`KeybindingBadge`], [`GradientFade`]), and the segmented
+//! [`ToggleButtonGroup`] live here once and derive all colors from
+//! [`Theme::global`].
 
+mod button;
+mod context_menu;
 mod icon_button;
+mod list;
+pub mod menu;
 mod pill;
+mod popover;
+pub mod styles;
+mod toggle_group;
 mod tooltip;
 
+pub use button::{Button, ButtonStyle, SplitButton};
+pub use context_menu::{ContextMenu, ContextMenuEntry, ContextMenuItem};
 pub use icon_button::IconButton;
+pub use list::{Divider, GradientFade, KeybindingBadge, ListHeader, ListItem};
 pub use pill::{Pill, PillSemantics, PillVariant};
+pub use popover::{Popover, anchored_popover};
+pub use toggle_group::{ToggleButtonGroup, ToggleSegment};
 pub use tooltip::Tooltip;
 
 use crate::theme::Theme;

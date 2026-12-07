@@ -1,6 +1,7 @@
 //! Retention and accounting for distinct completed model requests.
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 pub const SHORT_COUNTDOWN_MAX_SECS: u64 = 20 * 60;
 
@@ -149,6 +150,137 @@ impl Usage {
     }
 }
 
+// ---- Composer bar status ----
+
+/// Once the countdown is visible, the bar repaints this often.
+pub const TICK: Duration = Duration::from_secs(15);
+/// Below this share of the last prompt read from cache, the rate is poor: the
+/// hover card's red band.
+pub const POOR_HIT_RATE: f32 = 25.;
+/// Below this the rate is fair, not healthy: the hover card's amber band.
+pub const FAIR_HIT_RATE: f32 = 60.;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CacheStatus {
+    pub retention: Option<CacheFacts>,
+    pub hit_rate: Option<f32>,
+    /// The rate is carried over: the latest request was an expected rewrite.
+    pub rewritten: bool,
+    /// At most one request seen: its rate is the first write, not a miss.
+    pub warming: bool,
+}
+
+/// How loudly the bar speaks about the cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CacheLevel {
+    /// Warm and hitting well (or nothing measured yet): the icon alone.
+    Quiet,
+    /// The window closes soon, or the rate is only fair: amber figure.
+    Warn,
+    /// The latest request rewrote the cache by design: the rate before it, in
+    /// the accent.
+    Rewritten,
+    /// Expired or poorly hit: red figure.
+    Alarm,
+}
+
+/// What the bar shows: a level, and a short figure unless it is quiet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CacheReading {
+    pub level: CacheLevel,
+    pub text: Option<String>,
+    pub caption: &'static str,
+    pub cold: bool,
+}
+
+impl CacheReading {
+    pub fn quiet() -> Self {
+        Self {
+            level: CacheLevel::Quiet,
+            text: None,
+            caption: "Footer: icon only while the cache is warm and hitting well",
+            cold: false,
+        }
+    }
+
+    pub fn rate(level: CacheLevel, rate: f32, caption: &'static str) -> Self {
+        Self {
+            level,
+            text: Some(format!("{rate:.0}%")),
+            caption,
+            cold: false,
+        }
+    }
+}
+
+impl CacheStatus {
+    /// Retention wins over the rate: an expired or lapsing window is what the
+    /// next prompt pays for. Otherwise the last request's rate speaks only when
+    /// it is not healthy.
+    pub fn reading(self) -> CacheReading {
+        if let Some(facts) = self.retention {
+            if facts.is_cold() {
+                return CacheReading {
+                    level: CacheLevel::Alarm,
+                    text: Some(label(0)),
+                    caption: "Footer: cache expired, the next prompt writes it again",
+                    cold: true,
+                };
+            }
+            if facts.expiring_soon() {
+                return CacheReading {
+                    level: CacheLevel::Warn,
+                    text: Some(label(facts.remaining_secs)),
+                    caption: "Footer: time left before cache expiry",
+                    cold: false,
+                };
+            }
+        }
+        const RATE: &str = "Footer: % of last prompt read from cache";
+        match self.hit_rate {
+            Some(rate) if self.rewritten => CacheReading::rate(
+                CacheLevel::Rewritten,
+                rate,
+                "Footer: % read before the latest rewrite",
+            ),
+            Some(_) if self.warming => CacheReading::quiet(),
+            Some(rate) if rate.round() < POOR_HIT_RATE => {
+                CacheReading::rate(CacheLevel::Alarm, rate, RATE)
+            }
+            Some(rate) if rate.round() < FAIR_HIT_RATE => {
+                CacheReading::rate(CacheLevel::Warn, rate, RATE)
+            }
+            _ => CacheReading::quiet(),
+        }
+    }
+
+    /// When the reading can next change on its own. A visible countdown ticks;
+    /// a quiet icon sleeps until the warning boundary (or expiry, for
+    /// estimated windows that never warn); an expired window never wakes.
+    pub fn next_refresh(self) -> Option<Duration> {
+        let facts = self.retention?;
+        if facts.is_cold() {
+            None
+        } else if facts.expiring_soon() {
+            Some(TICK.min(Duration::from_secs(facts.remaining_secs)))
+        } else {
+            let until = facts.secs_until_warning().unwrap_or(facts.remaining_secs);
+            Some(Duration::from_secs(until))
+        }
+    }
+}
+
+/// `47m`, `40s`, `cold`. Minutes past the first minute, so a long window
+/// reads as one number instead of a clock face. The word "cache" is the drawn
+/// timer (snowflake once cold) in front of it, never text.
+pub fn label(remaining_secs: u64) -> String {
+    match remaining_secs {
+        0 => "cold".into(),
+        secs if secs >= 60 => format!("{}m", secs.div_ceil(60)),
+        secs => format!("{secs}s"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,5 +338,80 @@ mod tests {
         assert!(usage.record("second", no_read));
         assert_eq!(usage.session.unwrap().percent(), None);
         assert_eq!(Tokens::new(Some(0), Some(0), Some(0)).percent(), None);
+    }
+
+    /// A healthy reading never ticks: it sleeps until the warning boundary.
+    /// Only a visible countdown repaints every few seconds.
+    #[test]
+    fn only_a_visible_countdown_ticks() {
+        let value = |remaining: u64| CacheStatus {
+            retention: Some(CacheFacts::new(
+                3600,
+                false,
+                0,
+                (3600 - remaining) as i64 * 1000,
+                None,
+            )),
+            hit_rate: Some(98.0),
+            rewritten: false,
+            warming: false,
+        };
+        assert_eq!(value(3000).next_refresh(), Some(Duration::from_secs(1801)));
+        assert_eq!(value(600).next_refresh(), Some(TICK));
+        assert_eq!(value(5).next_refresh(), Some(Duration::from_secs(5)));
+        assert_eq!(value(0).next_refresh(), None);
+    }
+
+    /// Poor rates are red, fair ones amber, a carried-over rate after an
+    /// expected rewrite is in the accent, and the first write is no miss.
+    #[test]
+    fn the_rate_speaks_only_when_it_is_not_healthy() {
+        let value = |hit_rate, rewritten, warming| CacheStatus {
+            retention: None,
+            hit_rate,
+            rewritten,
+            warming,
+        };
+        let shown = |value: CacheStatus| {
+            let reading = value.reading();
+            (reading.level, reading.text)
+        };
+        assert_eq!(
+            shown(value(Some(92.), false, false)),
+            (CacheLevel::Quiet, None)
+        );
+        assert_eq!(shown(value(None, false, false)), (CacheLevel::Quiet, None));
+        assert_eq!(
+            shown(value(Some(40.), false, false)),
+            (CacheLevel::Warn, Some("40%".into()))
+        );
+        assert_eq!(
+            shown(value(Some(3.), false, false)),
+            (CacheLevel::Alarm, Some("3%".into()))
+        );
+        assert_eq!(
+            shown(value(Some(0.), false, true)),
+            (CacheLevel::Quiet, None)
+        );
+        assert_eq!(
+            shown(value(Some(83.), true, false)),
+            (CacheLevel::Rewritten, Some("83%".into()))
+        );
+    }
+
+    #[test]
+    fn countdown_reads_in_minutes_and_says_when_it_is_cold() {
+        assert_eq!(label(47 * 60 + 12), "48m");
+        assert_eq!(label(60), "1m");
+        assert_eq!(label(59), "59s");
+        assert_eq!(label(0), "cold");
+    }
+
+    /// No pill state spells out "cache": the drawn icon carries the word.
+    #[test]
+    fn the_label_never_spells_cache() {
+        for secs in [0, 1, 59, 60, 300, 3600] {
+            assert!(!label(secs).contains("cache"), "{}", label(secs));
+        }
     }
 }

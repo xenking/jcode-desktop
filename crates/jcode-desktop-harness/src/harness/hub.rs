@@ -17,7 +17,8 @@ use crate::harness::remote;
 use crate::harness::remote::sessions::{create_remote_session, list_remote_sessions};
 use crate::harness::remote::transport;
 use crate::harness::session::oneshot::{
-    open_detached_file_reference, read_context_breakdown, set_saved_detached, shake_tools,
+    open_detached_file_reference, read_context_breakdown, set_compaction_threshold,
+    set_saved_detached, shake_tools,
 };
 use crate::harness::session::{
     SessionCommand, ensure_session_worker, send_to_session_worker, spawn_attached_session_worker,
@@ -833,6 +834,22 @@ pub(super) fn run_with_transports(
                     .name("jcode-bridge-shake-tools".into())
                     .spawn(move || {
                         let _ = reply.try_send(shake_tools(&session_id, action, &transports));
+                    });
+            }
+            Command::SetCompactionThreshold {
+                session_id,
+                threshold_tokens,
+                reply,
+            } => {
+                let transports = transports.clone();
+                let _ = std::thread::Builder::new()
+                    .name("jcode-bridge-compaction-threshold".into())
+                    .spawn(move || {
+                        let _ = reply.try_send(set_compaction_threshold(
+                            &session_id,
+                            threshold_tokens,
+                            &transports,
+                        ));
                     });
             }
             Command::AckTodoFollowUp {

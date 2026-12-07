@@ -95,6 +95,14 @@ pub(crate) fn step(
     ladder.get(target).copied()
 }
 
+/// The provider's usual default level within `ladder`, used to show a muted
+/// `(default)` hint in the Thinking Effort menu.
+pub(crate) fn default_level(ladder: &[&'static str]) -> Option<&'static str> {
+    ["medium", "high"]
+        .into_iter()
+        .find_map(|wanted| ladder.iter().copied().find(|level| *level == wanted))
+}
+
 /// Friendly name for status copy, e.g. `xhigh` reads `xHigh`.
 pub(crate) fn label(effort: &str) -> &str {
     match effort {
@@ -133,11 +141,11 @@ pub(crate) fn spoken(effort: &str) -> String {
 
 /// Ink for a level glyph.
 ///
-/// The ladder is a heat scale, not a fade to the brand accent: the quiet rungs
-/// stay cool and dim, medium is the chrome's neutral ink, high warms to amber,
-/// and the top rungs are hot. A glance then says how hard the model is priced
-/// to think without reading the glyph's name. The TUI's status line uses the
-/// same scale (`jcode_tui_style::effort_ramp`).
+/// The ladder is a heat scale, not a fade to the brand accent: off and minimal
+/// stay in the chrome's grey, low is cool blue, medium teal, high warms to
+/// amber, and the top rungs are hot. A glance then says how hard the model is
+/// priced to think without reading the glyph's name. The TUI's status line
+/// uses the same warm end (`jcode_tui_style::effort_ramp`).
 ///
 /// The warm end is fixed rather than theme-keyed: every palette needs the same
 /// warm/hot signal, and a monochrome palette would otherwise erase the top.
@@ -150,10 +158,12 @@ pub(crate) fn tint(effort: &str, theme: &Palette) -> gpui::Rgba {
         a: 1.,
     };
     match effort.trim().to_ascii_lowercase().as_str() {
-        "none" | "minimal" => theme.TEXT_FAINT,
+        "none" => theme.TEXT_FAINT,
+        "minimal" => theme.TEXT_DIM,
         // Cool: paid the least thinking, reads as the quiet end of the scale.
         "low" => rgb(0x6f9ed6),
-        "medium" => theme.TEXT_DIM,
+        // Teal: the working middle, between cool and warm.
+        "medium" => rgb(0x4fb3a0),
         // Warm, then hot.
         "high" => rgb(0xe0a458),
         "xhigh" => rgb(0xe8734a),
@@ -425,7 +435,7 @@ mod tests {
         }
     }
 
-    /// The ladder is a heat scale: cool low rungs, a neutral middle, warm high
+    /// The ladder is a heat scale: cool low rungs, a teal middle, warm high
     /// rungs and a hot top. Neighbouring levels never share an ink, so the
     /// glyph's color alone tells low from high.
     #[test]
@@ -448,7 +458,12 @@ mod tests {
             "the weakest rung is chrome ink"
         );
         let low = inks[1];
+        let medium = inks[2];
         let high = inks[3];
+        assert!(
+            medium.g > medium.r,
+            "medium is teal (more green than red): {medium:?}"
+        );
         assert!(low.b > low.r, "low is cool (more blue than red): {low:?}");
         assert!(
             high.r > high.b,

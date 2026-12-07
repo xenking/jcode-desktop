@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::provider_mark::provider_logo;
+use jcode_desktop_model::model_sources;
 use jcode_sdk::{ModelRouteInfo, ModelUsage, compare_model_usage};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -540,6 +541,23 @@ impl RouteQuota {
             && self.billing_reset.is_none()
             && self.credit.is_none()
     }
+
+    /// Compact percentage hint for the Sources pane (e.g. `"23%"` left, or
+    /// `"77%"` used when `show_used` is true), alongside the used percentage
+    /// (`0..=100`) for color-coding.
+    pub(crate) fn compact_percent(&self, show_used: bool) -> Option<(String, f32)> {
+        if let Some(window) = self.windows.iter().max_by(|a, b| a.used.total_cmp(&b.used)) {
+            let used = window.used.clamp(0.0, 100.0);
+            let display = if show_used { used } else { 100.0 - used };
+            return Some((format!("{display:.0}%"), used));
+        }
+        if let Some(credit) = &self.credit {
+            let used = crate::panel::meter::credit_percent(credit).clamp(0.0, 100.0);
+            let display = if show_used { used } else { 100.0 - used };
+            return Some((format!("{display:.0}%"), used));
+        }
+        None
+    }
 }
 
 fn short_window_name(name: &str) -> String {
@@ -773,6 +791,22 @@ pub(super) fn model_logo(model: &str, details: &HashMap<String, ModelDetails>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_percent_reports_the_tightest_window() {
+        let window = |name: &str, used: f32| QuotaWindow {
+            name: name.into(),
+            used,
+            reset_in: None,
+        };
+        let quota = RouteQuota {
+            windows: vec![window("5h", 12.0), window("7d", 77.4)],
+            ..Default::default()
+        };
+        assert_eq!(quota.compact_percent(false), Some(("23%".into(), 77.4)));
+        assert_eq!(quota.compact_percent(true), Some(("77%".into(), 77.4)));
+        assert_eq!(RouteQuota::default().compact_percent(false), None);
+    }
 
     fn usage(count: u64, last: Option<u64>, selections: u64) -> ModelUsage {
         ModelUsage {
@@ -1337,7 +1371,7 @@ pub(super) fn group_key(model: &str, details: &HashMap<String, ModelDetails>) ->
         .unwrap_or_else(|| "Other models".into())
 }
 
-fn group_label(
+pub(super) fn group_label(
     model: &str,
     details: &HashMap<String, ModelDetails>,
     serving_account: Option<&str>,
@@ -1346,26 +1380,38 @@ fn group_label(
     let Some(detail) = details.get(model) else {
         return parts.provider;
     };
+    credential_label(
+        &parts,
+        &detail.api_method,
+        detail.account.as_deref().or(serving_account),
+        detail.account_name.as_deref(),
+    )
+}
+
+/// The group header text for a credential: provider, then the account the
+/// routes bill against when one is named.
+fn credential_label(
+    parts: &HeaderParts,
+    api_method: &str,
+    account: Option<&str>,
+    account_name: Option<&str>,
+) -> String {
     match parts.auth {
         AuthKind::ApiKey => {
-            let label = detail
-                .account
-                .as_deref()
-                .or(serving_account)
-                .and_then(|account| {
-                    let provider = jcode_provider_core::route_pool_key(&detail.api_method)?;
-                    let (id, label) = account.split_once(':')?;
-                    (id.eq_ignore_ascii_case(&provider) && !label.is_empty()).then_some(label)
-                });
+            let label = account.and_then(|account| {
+                let provider = jcode_provider_core::route_pool_key(api_method)?;
+                let (id, label) = account.split_once(':')?;
+                (id.eq_ignore_ascii_case(&provider) && !label.is_empty()).then_some(label)
+            });
             match label {
                 Some(label) => format!("{} · {label} · API key", parts.provider),
                 None => format!("{} · API key", parts.provider),
             }
         }
         AuthKind::CloudCredentials => format!("{} · Cloud", parts.provider),
-        _ => match detail.account_name.as_deref() {
+        _ => match account_name {
             Some(name) => format!("{} · {name}", parts.provider),
-            None => parts.provider,
+            None => parts.provider.clone(),
         },
     }
 }
@@ -1516,6 +1562,133 @@ pub(super) fn grouped_rows(
         }
     }
     rows
+}
+
+/// Which provider/account source is selected in the two-pane model picker.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SourceFilter {
+    #[default]
+    All,
+    Group(String),
+}
+
+/// One row in the left Sources pane of the two-pane model picker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SourceItem {
+    pub(crate) filter: SourceFilter,
+    pub(crate) label: String,
+    pub(crate) provider: String,
+    pub(crate) logo: Option<&'static str>,
+    pub(crate) account_icon: Option<String>,
+    pub(crate) sample_spec: Option<String>,
+    pub(crate) active: bool,
+    pub(crate) model_count: usize,
+}
+
+/// Build the left-pane Sources list in ranked provider/account order, optionally
+/// filtered by `source_query`. Always starts with `All` when it matches.
+pub(super) fn sources_for_models(
+    models: &[String],
+    details: &HashMap<String, ModelDetails>,
+    current: Option<&str>,
+    serving_account: Option<&str>,
+    source_query: &str,
+) -> Vec<SourceItem> {
+    let mut ranked = models.to_vec();
+    rank(&mut ranked, details);
+    let current = current_spec(current, &ranked, details).map(str::to_string);
+    ranked.sort_by_key(|model| current.as_deref() != Some(model.as_str()));
+
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    let mut group_indices = HashMap::new();
+    let mut seen = std::collections::HashSet::with_capacity(ranked.len());
+    for model in ranked {
+        if !seen.insert(model.clone()) {
+            continue;
+        }
+        let key = group_key(&model, details);
+        let index = *group_indices.entry(key.clone()).or_insert_with(|| {
+            groups.push((key, Vec::new()));
+            groups.len() - 1
+        });
+        groups[index].1.push(model);
+    }
+
+    let query = model_sources::normalize_query(source_query);
+    let mut items = Vec::with_capacity(groups.len() + 1);
+    if model_sources::offers_all(&query) {
+        items.push(SourceItem {
+            filter: SourceFilter::All,
+            label: "All".into(),
+            provider: String::new(),
+            logo: None,
+            account_icon: None,
+            sample_spec: None,
+            active: false,
+            model_count: seen.len(),
+        });
+    }
+
+    for (key, members) in groups {
+        let account_of = |spec: &str| {
+            details
+                .get(spec)
+                .and_then(|detail| detail.account.as_deref())
+        };
+        let Some(sample) =
+            model_sources::sample_index(&members, current.as_deref(), serving_account, account_of)
+                .map(|index| &members[index])
+        else {
+            continue;
+        };
+        let parts = header_parts(sample, details);
+        let detail = details.get(sample);
+        // Such a row names no single account rather than whichever one usage
+        // ranked first this tick.
+        let mixed = model_sources::accounts_differ(&members, sample, |spec| {
+            details
+                .get(spec)
+                .map(|detail| (detail.account.as_deref(), detail.account_name.as_deref()))
+        });
+        let label = match detail {
+            Some(detail) if mixed => credential_label(&parts, &detail.api_method, None, None),
+            _ => group_label(sample, details, serving_account),
+        };
+        let account_icon = detail
+            .filter(|_| !mixed)
+            .and_then(ModelDetails::account_icon);
+        let active = model_sources::group_is_active(
+            &members,
+            current.as_deref(),
+            serving_account,
+            account_of,
+        );
+
+        // Ranking and lowercasing are skipped while no filter is typed.
+        if !query.is_empty() {
+            let fields = [
+                label.to_ascii_lowercase(),
+                parts.provider.to_ascii_lowercase(),
+                key.to_ascii_lowercase(),
+            ];
+            if !model_sources::matches_query(&query, &fields.each_ref().map(String::as_str)) {
+                continue;
+            }
+        }
+
+        items.push(SourceItem {
+            filter: SourceFilter::Group(key),
+            label,
+            provider: parts.provider,
+            logo: Some(parts.logo),
+            account_icon,
+            sample_spec: Some(sample.clone()),
+            active,
+            model_count: members.len(),
+        });
+    }
+
+    items
 }
 
 #[cfg(test)]
