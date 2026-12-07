@@ -549,7 +549,7 @@ impl Panel {
             mcp_servers: None,
             active_skill: None,
             pinned_modes: Vec::new(),
-            mode_multiselect: false,
+            mode_multiselect: true,
             mode_catalog: Default::default(),
             pending_model: None,
             pending_effort: None,

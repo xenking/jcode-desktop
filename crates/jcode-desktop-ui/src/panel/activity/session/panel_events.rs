@@ -203,7 +203,11 @@ impl Panel {
                     return;
                 }
                 if *command == jcode_sdk::api::RuntimeCommand::Mode {
-                    self.mode_multiselect = data["pinned_skills"].is_array();
+                    if data["pinned_skills"].is_array() {
+                        self.mode_multiselect = true;
+                    } else if data.get("pinned_skill").is_some() {
+                        self.mode_multiselect = false;
+                    }
                     self.pinned_modes = crate::mode_catalog::pinned_names(data, "pinned_skill");
                     // A modern daemon already applied these modes to its session.
                     // Do not send its compatibility primary back as a legacy replacement.
@@ -247,7 +251,13 @@ impl Panel {
                             ))
                         })
                         .collect();
-                    let multiselect = data["pinned_skills"].is_array();
+                    let multiselect = if data["pinned_skills"].is_array() {
+                        true
+                    } else if data.get("active_skill").is_some() {
+                        false
+                    } else {
+                        self.mode_multiselect
+                    };
                     if multiselect
                         && !self.mode_multiselect
                         && self.active_skill == self.pinned_modes.first().cloned()

@@ -76,10 +76,6 @@ impl Panel {
             ));
         } else {
             if command == RuntimeCommand::Mode {
-                // The runtime applies a pin once the turn ends. Show it now.
-                if self.activity_active() {
-                    self.show_pinned_modes(&args, cx);
-                }
                 if !self.mode_multiselect
                     && let [toggle, name] = args.as_slice()
                     && toggle == "toggle"
@@ -89,6 +85,10 @@ impl Panel {
                     } else {
                         name.clone()
                     }];
+                }
+                // The runtime applies a pin once the turn ends. Show it now.
+                if self.activity_active() {
+                    self.show_pinned_modes(&args, cx);
                 }
             }
             self.bridge.send(Command::RuntimeCommand {
@@ -105,6 +105,71 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn rapid_mode_toggles_before_skills_preserve_multi_select(cx: &mut gpui::TestAppContext) {
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let panel = cx.new(|cx| Panel::new("mode-race".into(), None, None, bridge, cx));
+        panel.update(cx, |panel, cx| {
+            assert!(panel.handle_runtime_command("/mode toggle selfdev", cx));
+            assert!(panel.handle_runtime_command("/mode toggle swarm", cx));
+        });
+        let sent: Vec<_> = commands
+            .try_iter()
+            .filter_map(|command| match command {
+                Command::RuntimeCommand {
+                    command: RuntimeCommand::Mode,
+                    args,
+                    ..
+                } => Some(args),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            sent,
+            vec![vec!["toggle", "selfdev"], vec!["toggle", "swarm"]]
+        );
+    }
+
+    #[gpui::test]
+    fn only_explicit_legacy_state_enables_single_mode_commands(cx: &mut gpui::TestAppContext) {
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let panel = cx.new(|cx| Panel::new("legacy-mode".into(), None, None, bridge, cx));
+        panel.update(cx, |panel, cx| {
+            panel.apply_event(
+                &ApiEvent::RuntimeCommandResult {
+                    session_id: panel.session_id.clone(),
+                    command: RuntimeCommand::Skills,
+                    data: serde_json::json!({"skills": []}),
+                    message: String::new(),
+                },
+                cx,
+            );
+            panel.handle_runtime_command("/mode toggle selfdev", cx);
+            panel.apply_event(
+                &ApiEvent::RuntimeCommandResult {
+                    session_id: panel.session_id.clone(),
+                    command: RuntimeCommand::Mode,
+                    data: serde_json::json!({"pinned_skill": "selfdev"}),
+                    message: String::new(),
+                },
+                cx,
+            );
+            panel.handle_runtime_command("/mode toggle selfdev", cx);
+        });
+        let sent: Vec<_> = commands
+            .try_iter()
+            .filter_map(|command| match command {
+                Command::RuntimeCommand {
+                    command: RuntimeCommand::Mode,
+                    args,
+                    ..
+                } => Some(args),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sent, vec![vec!["toggle", "selfdev"], vec!["off"]]);
+    }
 
     #[test]
     fn recognizes_all_runtime_commands_exactly() {
