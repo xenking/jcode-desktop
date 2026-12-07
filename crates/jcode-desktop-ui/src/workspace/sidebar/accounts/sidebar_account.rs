@@ -5,7 +5,18 @@ use super::*;
 
 impl Workspace {
     pub(super) fn render_sidebar_usage(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let quota = self.render_sidebar_quota(cx);
+        let host = self
+            .slots
+            .get(self.active)
+            .filter(|slot| !slot.closing && slot.row == self.active_row)
+            .and_then(|slot| {
+                let session = slot.panel.session_id(cx);
+                let session = session.strip_prefix("accounts://").unwrap_or(&session);
+                harness::remote_host(session)
+                    .or_else(|| crate::panel::remote_draft_host(session).map(str::to_owned))
+            })
+            .or_else(|| self.row_host(self.active_row).map(str::to_owned));
+        let quota = self.render_sidebar_quota(host.as_deref(), cx);
         if quota.is_empty() {
             return None;
         }
@@ -25,7 +36,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap_2()
-                .when_some(self.row_host(self.active_row), |el, host| {
+                .when_some(host.as_deref(), |el, host| {
                     el.child(
                         div()
                             .debug_selector(|| "sidebar-account-machine".into())
@@ -120,8 +131,11 @@ impl Workspace {
     /// Provider quota icons for the account block: one icon plus figure per
     /// configured credential, red at exhaustion, each with the same hover card
     /// it had in the composer bar. Clicking one opens the account picker.
-    fn render_sidebar_quota(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        let host = self.row_host(self.active_row);
+    fn render_sidebar_quota(
+        &self,
+        host: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Vec<gpui::AnyElement> {
         let source = self
             .slots
             .get(self.active)
@@ -187,6 +201,23 @@ impl Workspace {
                         .iter()
                         .find(|account| account.id == chip.logo && account.status == "available")
                         .expect("quota chip has a matching account");
+                    let figure = chip.label();
+                    let label = if host.is_some() {
+                        let name = chip
+                            .report_index
+                            .and_then(|index| account.usage_reports.get(index))
+                            .and_then(|report| report.identity.as_ref())
+                            .map(|identity| identity.display_name.as_str())
+                            .or(chip.account.as_deref())
+                            .unwrap_or(&account.display_name);
+                        if figure == "—" {
+                            name.to_owned()
+                        } else {
+                            format!("{name} {figure}")
+                        }
+                    } else {
+                        figure
+                    };
                     let mut tooltip = crate::panel::usage::quota_card(account, &chip);
                     // The daemon's icon for the login wins over the default.
                     let reported_icon = chip
@@ -271,7 +302,7 @@ impl Workspace {
                                 .child(icon)
                         }))
                         .child(logo)
-                        .child(div().min_w_0().truncate().child(chip.label()))
+                        .child(div().min_w_0().truncate().child(label))
                         .into_any_element()
                 })
                 .collect()

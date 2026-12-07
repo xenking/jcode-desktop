@@ -565,6 +565,48 @@ mod tests {
     }
 
     #[gpui::test]
+    fn account_footer_follows_ssh_and_cloud_sessions_on_local_rows(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) = sectioned_workspace(cx, &[]);
+        for (host, provider, selector) in [
+            ("user@work", "cursor", "sidebar-quota-cursor"),
+            (machines::MANAGED_CLOUD_HOST, "openai", "sidebar-quota-openai"),
+        ] {
+            workspace.update(vcx, |w, cx| {
+                let local = crate::accounts::parse(
+                    r#"{"providers":[{"id":"claude","status":"available"}]}"#,
+                )
+                .unwrap();
+                let remote = crate::accounts::parse(&format!(
+                    r#"{{"providers":[{{"id":"{provider}","status":"available"}}]}}"#
+                ))
+                .unwrap();
+                cx.set_global(crate::account_status::StatusAccounts(local));
+                w.apply(
+                    Update::MachineAccounts {
+                        host: host.into(),
+                        accounts: Some(remote),
+                    },
+                    cx,
+                );
+                let session = harness::remote_session_id(host, "session_work");
+                w.push_test_panel(&session, cx);
+                w.set_active(w.slots.len() - 1, cx);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            assert!(vcx.debug_bounds("sidebar-quota-claude").is_none());
+            let chip = vcx
+                .debug_bounds(selector)
+                .expect("remote account without a quota");
+            assert!(vcx.debug_bounds("sidebar-account-machine").is_some());
+            vcx.simulate_click(chip.center(), gpui::Modifiers::default());
+            vcx.run_until_parked();
+            assert!(vcx.debug_bounds("sidebar-quota-claude").is_none());
+            assert!(vcx.debug_bounds(selector).is_some());
+        }
+    }
+
+    #[gpui::test]
     fn the_workspace_strip_names_each_machine_before_its_first_workspace(
         cx: &mut gpui::TestAppContext,
     ) {
