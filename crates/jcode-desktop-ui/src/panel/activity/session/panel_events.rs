@@ -888,10 +888,15 @@ impl Panel {
             // attachment, so it is context state only: no turn stats, no cost,
             // and no effect on the live stream counters.
             ApiEvent::ContextOccupancy { prompt_tokens, .. } => {
-                self.note_context_occupancy(
-                    *prompt_tokens,
-                    ContextOccupancySource::HistoricalReport,
-                );
+                // A replay describes the stored transcript, which a native
+                // compaction does not record. Until a provider report arrives,
+                // the measured post-compaction size is the honest figure.
+                if !self.context_usage.has_compaction_estimate() {
+                    self.note_context_occupancy(
+                        *prompt_tokens,
+                        ContextOccupancySource::HistoricalReport,
+                    );
+                }
             }
             ApiEvent::ContextCapChanged { .. } => self.refresh_context_usage(cx),
             ApiEvent::RequestUsage { .. } | ApiEvent::CacheKeepalive { .. } => {

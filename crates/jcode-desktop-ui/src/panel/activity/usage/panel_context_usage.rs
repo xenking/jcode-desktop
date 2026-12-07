@@ -23,6 +23,9 @@ pub(super) struct State {
     expanded: Vec<Branch>,
     /// The owner collapsed the per-category list; kept across reopenings.
     breakdown_hidden: bool,
+    /// When the post-compaction size was adopted, so a snapshot that predates
+    /// it cannot replace it.
+    estimate_at_ms: Option<i64>,
     action: ActionState,
     shake_supported: Option<bool>,
     shake_task: Option<Task<()>>,
@@ -143,6 +146,13 @@ impl State {
 
     pub(super) fn is_open(&self) -> bool {
         self.open
+    }
+
+    pub(super) fn has_compaction_estimate(&self) -> bool {
+        matches!(
+            self.occupancy,
+            Some((_, ContextOccupancySource::CompactionEstimate))
+        )
     }
 }
 
@@ -759,8 +769,26 @@ impl Panel {
                     {
                         // A disk fallback or a read that overlaps a turn can
                         // still provide policy, but must not replace live usage.
+                        // A snapshot is not a provider report. Until a report
+                        // newer than the compaction arrives, the daemon's saved
+                        // occupancy can still describe the prompt the
+                        // compaction replaced, so it may not undo the measured
+                        // post-compaction size.
+                        let stale_for_compaction_estimate = matches!(
+                            panel.context_usage.occupancy,
+                            Some((_, ContextOccupancySource::CompactionEstimate))
+                        ) && match meter.source {
+                            ContextOccupancySource::ProviderReported => meter
+                                .measured_at_ms
+                                .zip(panel.context_usage.estimate_at_ms)
+                                .is_some_and(|(measured, estimated)| measured <= estimated),
+                            // Historical, local and unknown snapshots all
+                            // describe content the compaction replaced.
+                            _ => true,
+                        };
                         if meter.state == ContextMeterState::Live
                             && meter.occupied_tokens.is_some()
+                            && !stale_for_compaction_estimate
                             && !started_active
                             && !panel.activity_active()
                             && panel.context_usage.occupancy == occupancy_at_start
@@ -809,6 +837,7 @@ impl Panel {
         self.context_usage.read = None;
         self.context_usage.refresh_queued = false;
         self.context_usage.occupancy = None;
+        self.context_usage.estimate_at_ms = None;
     }
 
     pub(super) fn note_context_usage(&mut self, tokens: u64, output: u64) {
@@ -830,6 +859,7 @@ impl Panel {
         self.context_usage.breakdown = None;
         self.context_usage.read = None;
         self.context_usage.refresh_queued = false;
+        self.context_usage.estimate_at_ms = Some(super::cache_timer::now_ms());
         self.note_context_occupancy(post_tokens, ContextOccupancySource::CompactionEstimate);
     }
 
@@ -1589,6 +1619,112 @@ mod residual_threshold_tests {
 mod threshold_drag_tests {
     use super::*;
     use crate::harness::Command;
+
+    fn snapshot(tokens: u64) -> ContextBreakdown {
+        ContextBreakdown {
+            session_id: Some("compaction-session".into()),
+            model: Some("gpt-6.2-sol".into()),
+            total_tokens: Some(tokens),
+            limit_tokens: Some(1_000_000),
+            estimated: false,
+            categories: Vec::new(),
+            meter: Some(ContextMeter {
+                state: ContextMeterState::Live,
+                occupied_tokens: Some(tokens),
+                source: ContextOccupancySource::HistoricalReport,
+                compaction_threshold_tokens: Some(400_000),
+                model_window_tokens: Some(1_000_000),
+                ..Default::default()
+            }),
+            residual_tokens: None,
+            action_forecast: None,
+            conversation: None,
+        }
+    }
+
+    /// A native compaction shrinks the transcript from 402k to 25k. The
+    /// daemon's saved occupancy still describes the replaced prompt until the
+    /// next provider report, so the snapshot read that follows the completion
+    /// must not undo the measured post-compaction size.
+    #[gpui::test]
+    fn a_stale_snapshot_never_undoes_a_compaction_estimate(cx: &mut gpui::TestAppContext) {
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            Panel::new("compaction-session".into(), None, None, bridge, cx)
+        });
+        panel.update(vcx, |panel, cx| {
+            panel.provider = Some("openai".into());
+            panel.model = Some("gpt-6.2-sol".into());
+            panel.prime_context_meter(cx);
+        });
+        vcx.run_until_parked();
+        let Ok(Command::ReadContextBreakdown { reply, .. }) = commands.try_recv() else {
+            panic!("priming did not read the meter");
+        };
+        reply
+            .try_send(crate::harness::ContextInspection {
+                breakdown: Some(snapshot(402_000)),
+                ..Default::default()
+            })
+            .unwrap();
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| {
+            assert_eq!(panel.context_display().occupied_tokens(), Some(402_000));
+        });
+
+        panel.update(vcx, |panel, cx| {
+            panel.apply(
+                &ApiEvent::CompactionDivider {
+                    session_id: "compaction-session".into(),
+                    content: "compacted · native · 402k→25k".into(),
+                    running: false,
+                    method: Some("native".into()),
+                    trigger: Some("openai_native".into()),
+                    pre_tokens: Some(402_000),
+                    post_tokens: Some(25_000),
+                },
+                cx,
+            );
+            assert_eq!(panel.context_display().occupied_tokens(), Some(25_000));
+        });
+        vcx.run_until_parked();
+        let Ok(Command::ReadContextBreakdown { reply, .. }) = commands.try_recv() else {
+            panic!("the completed compaction did not refresh the meter");
+        };
+        // The daemon's saved occupancy still names the replaced prompt.
+        reply
+            .try_send(crate::harness::ContextInspection {
+                breakdown: Some(snapshot(402_000)),
+                ..Default::default()
+            })
+            .unwrap();
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| {
+            assert_eq!(
+                panel.context_display().occupied_tokens(),
+                Some(25_000),
+                "a stale snapshot must not replace the measured post-compaction size"
+            );
+        });
+
+        // A reconnect replays the stored occupancy, which still names the
+        // pre-compaction prompt because native compaction is not a stored
+        // replay event.
+        panel.update(vcx, |panel, cx| {
+            panel.apply(
+                &ApiEvent::ContextOccupancy {
+                    session_id: "compaction-session".into(),
+                    prompt_tokens: 402_000,
+                },
+                cx,
+            );
+            assert_eq!(
+                panel.context_display().occupied_tokens(),
+                Some(25_000),
+                "a replayed occupancy must not replace the measured post-compaction size"
+            );
+        });
+    }
 
     fn inspection() -> crate::harness::ContextInspection {
         let mut breakdown = breakdown_view::fixture();
