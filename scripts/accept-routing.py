@@ -12,7 +12,7 @@ screenshot of each. Synthetic data only: nothing real is contacted.
 import argparse
 import importlib.util
 import json
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import secrets
 import tempfile
@@ -29,8 +29,50 @@ def load(path, name):
 
 HERE = Path(__file__).resolve().parent
 VERIFY = load(HERE / "verify-jcode-desktop.py", "verify_desktop")
-DAEMON = load(HERE.parent.parent / "jcode/scripts/accept-routing-daemon.py", "routing_daemon")
-Provider = DAEMON.Fixture
+
+
+class Provider(BaseHTTPRequestHandler):
+    """The loopback provider contract used by this Desktop scenario."""
+
+    used = {"key-main": 99, "key-second": 20}
+    seen = []
+
+    def log_message(self, *args):
+        pass
+
+    def key(self):
+        return self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+
+    def do_GET(self):
+        if self.path.rstrip("/").endswith("/usage"):
+            window = {"status": "ok", "percent": self.used.get(self.key(), 0),
+                      "resetsAt": "2099-01-01T00:00:00.000Z"}
+            value = {"usage": {"rolling": window}}
+        else:
+            value = {"data": [{"id": "kimi-k2.5", "object": "model"}]}
+        data = json.dumps(value).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("content-length", 0)))
+        key = self.key()
+        self.seen.append(key)
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.end_headers()
+        choices = [
+            {"index": 0, "delta": {"role": "assistant", "content": f"served by {key}"}},
+            {"index": 0, "delta": {}, "finish_reason": "stop"},
+        ]
+        for choice in choices:
+            chunk = {"id": "fx", "object": "chat.completion.chunk", "model": "kimi-k2.5",
+                     "choices": [choice]}
+            self.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
+        self.wfile.write(b"data: [DONE]\n\n")
 
 CONFIG = """[server]
 mobile_push = false
@@ -126,8 +168,6 @@ class Fixture(VERIFY.Instance):
 
     def exercise(self):
         frames = {}
-        Provider.used.update({"key-main": 99, "key-second": 20})
-        Provider.limited = set()
         Provider.seen.clear()
         frames["idle"] = self.screenshot("idle.png")
         assert self.routing()["gate"] is None and self.routing()["chip"] is None
