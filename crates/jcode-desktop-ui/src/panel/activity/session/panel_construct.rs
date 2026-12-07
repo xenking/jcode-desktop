@@ -629,6 +629,7 @@ impl Panel {
             routing_chip: None,
             routing_view: None,
             routing_pending: None,
+            explicit_account: None,
             auto_switch: true,
             routing_popover: None,
             routing_popover_focus: cx.focus_handle(),

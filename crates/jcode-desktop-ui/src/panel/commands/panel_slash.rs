@@ -162,8 +162,7 @@ impl Panel {
                     session_id: self.session_id.clone(),
                     model: model.to_string(),
                 });
-                self.items
-                    .push(Item::Assistant(format!("Switching model to `{model}`…")));
+                self.request_model_switch(model);
             }
         } else if let Some(effort) = trimmed.strip_prefix("/effort ").map(str::trim) {
             let effort = effort.to_ascii_lowercase();

@@ -14,6 +14,8 @@ pub(super) enum Divider {
     /// `─── compacted · snapcompact · 180k→26k ───`
     Compaction,
     Wake,
+    /// `─── switching to gpt-6.2-astra · after this turn ───`
+    ModelSwitch,
 }
 
 impl Divider {
@@ -21,6 +23,7 @@ impl Divider {
         match self {
             Self::Compaction => "compaction-divider",
             Self::Wake => "wake-divider",
+            Self::ModelSwitch => "model-switch-divider",
         }
     }
 
@@ -28,6 +31,7 @@ impl Divider {
         match self {
             Self::Compaction => format!("{index}-compaction-detail"),
             Self::Wake => format!("{index}-wake-detail"),
+            Self::ModelSwitch => format!("{index}-model-switch-detail"),
         }
     }
 }
@@ -79,6 +83,26 @@ impl super::Panel {
         )
     }
 
+    pub(super) fn render_model_switch_divider(
+        &self,
+        index: usize,
+        row: &CompactionRow,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        self.render_transcript_divider(
+            index,
+            row,
+            DividerLine {
+                kind: Divider::ModelSwitch,
+                time: None,
+            },
+            false,
+            window,
+            cx,
+        )
+    }
+
     fn render_transcript_divider(
         &self,
         index: usize,
@@ -93,8 +117,8 @@ impl super::Panel {
         let running = row.state.is_running();
         let expanded = row.state.is_expanded(screenshot_mode);
         let tone = match kind {
-            Divider::Compaction if running => theme.WARN,
-            Divider::Compaction | Divider::Wake => theme.TEXT_DIM,
+            Divider::Compaction | Divider::ModelSwitch if running => theme.WARN,
+            Divider::Compaction | Divider::Wake | Divider::ModelSwitch => theme.TEXT_DIM,
         };
         let rule = div().flex_1().h(px(1.)).bg(theme.PANEL_BORDER);
 
@@ -202,6 +226,12 @@ impl super::Panel {
             }
             Divider::Compaction => {
                 let Some(Item::Compaction(row)) = self.items.get_mut(index) else {
+                    return false;
+                };
+                row
+            }
+            Divider::ModelSwitch => {
+                let Some(Item::ModelSwitch(row)) = self.items.get_mut(index) else {
                     return false;
                 };
                 row

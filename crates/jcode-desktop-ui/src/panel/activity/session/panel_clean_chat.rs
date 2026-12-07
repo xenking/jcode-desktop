@@ -22,6 +22,7 @@ pub(super) fn conversation_item(item: &Item) -> bool {
         | Item::Stopped(_)
         | Item::ProviderGuardrailRetry { .. }
         | Item::Compaction(_)
+        | Item::ModelSwitch(_)
         | Item::Memory(_)
         | Item::Wake(_)
         | Item::CacheMiss(_) => false,

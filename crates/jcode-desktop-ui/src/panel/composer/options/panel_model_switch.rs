@@ -7,7 +7,65 @@
 use super::*;
 use jcode_sdk::api::ModelSwitchState;
 
+/// The model name without the route that carries it, e.g.
+/// `openai-oauth@openai-otter:gpt-6.2-astra` is `gpt-6.2-astra`. The account
+/// already shows on the model chip.
+fn model_name(route: &str) -> &str {
+    match route.split_once('@') {
+        Some((_, account_and_model)) => account_and_model
+            .rsplit_once(':')
+            .map_or(account_and_model, |(_, model)| model),
+        None => route,
+    }
+}
+
+/// The account a route names, e.g. `openai-otter` for
+/// `openai-oauth@openai-otter:gpt-6.2-astra`. A plain model id names none.
+fn route_account(route: &str) -> Option<&str> {
+    let (_, account_and_model) = route.split_once('@')?;
+    let (account, _) = account_and_model.rsplit_once(':')?;
+    (!account.is_empty()).then_some(account)
+}
+
 impl Panel {
+    /// Remember that the person chose this route's account, so the move to it
+    /// is not announced a second time.
+    fn note_explicit_account(&mut self, route: &str) {
+        if let Some(account) = route_account(route) {
+            self.explicit_account = Some(account.to_owned());
+        }
+    }
+
+    /// One short rule in the transcript for a model switch, the way a
+    /// compaction is one. A switch the daemon is still holding is the running
+    /// row, and its answer replaces that row, so one switch is one line.
+    pub(crate) fn show_model_switch(&mut self, label: String, waiting: bool) {
+        let row = if waiting {
+            compaction::CompactionRow::running(label)
+        } else {
+            compaction::CompactionRow::complete(label)
+        };
+        let waiting_row = self.items.iter_mut().rev().find_map(|item| match item {
+            Item::ModelSwitch(existing) if existing.state.is_running() => Some(existing),
+            _ => None,
+        });
+        match waiting_row {
+            Some(existing) => *existing = row,
+            None => self.items.push(Item::ModelSwitch(row)),
+        }
+    }
+
+    /// The person asked for `model`. Shown at once, before the daemon answers.
+    pub(crate) fn request_model_switch(&mut self, model: &str) {
+        self.note_explicit_account(model);
+        self.show_model_switch(format!("switching to {}…", model_name(model)), true);
+    }
+
+    fn drop_waiting_model_switch(&mut self) {
+        self.items
+            .retain(|item| !matches!(item, Item::ModelSwitch(row) if row.state.is_running()));
+    }
+
     pub(super) fn apply_model_switch(
         &mut self,
         state: ModelSwitchState,
@@ -18,36 +76,38 @@ impl Panel {
         match state {
             ModelSwitchState::Queued => {
                 self.pending_model = model.map(str::to_owned);
-                let target = model.unwrap_or("the new model");
-                let current = self.model.as_deref().unwrap_or("the current model");
-                self.items.push(Item::Assistant(format!(
-                    "Model switch to `{target}` is queued. It applies when this turn ends. \
-                     Until then the session keeps running `{current}`."
-                )));
+                if let Some(model) = model {
+                    self.note_explicit_account(model);
+                }
+                let target = model.map_or("the new model", model_name);
+                self.show_model_switch(format!("switch to {target} · after this turn"), true);
             }
             ModelSwitchState::Applied => {
                 self.pending_model = None;
                 if let Some(model) = model {
+                    self.note_explicit_account(model);
                     // The chip names the model the session runs now.
                     self.model = Some(model.to_owned());
                 }
-                let target = model.or(self.model.as_deref()).unwrap_or("the new model");
-                self.items
-                    .push(Item::Assistant(format!("Switched to `{target}`.")));
+                let target = model
+                    .or(self.model.as_deref())
+                    .map_or("the new model", model_name)
+                    .to_owned();
+                self.show_model_switch(format!("switched to {target}"), false);
             }
             ModelSwitchState::Cancelled => {
                 let was_pending = self.pending_model.take();
                 match model.map(str::to_owned).or(was_pending) {
-                    Some(target) => self.items.push(Item::Assistant(format!(
-                        "Model switch to `{target}` cancelled. The session stays on its current model."
-                    ))),
-                    None => self
-                        .items
-                        .push(Item::Assistant("No model switch was waiting.".into())),
+                    Some(target) => self.show_model_switch(
+                        format!("switch to {} cancelled", model_name(&target)),
+                        false,
+                    ),
+                    None => self.drop_waiting_model_switch(),
                 }
             }
             ModelSwitchState::Failed => {
                 self.pending_model = None;
+                self.drop_waiting_model_switch();
                 self.items.push(Item::error(format!(
                     "The queued model switch failed: {}",
                     error.unwrap_or("the model was not accepted")
@@ -161,12 +221,62 @@ mod tests {
         }
     }
 
-    fn assistant_lines(panel: &Panel) -> Vec<String> {
+    #[test]
+    fn a_route_is_shortened_to_its_model_and_names_its_account() {
+        let route = "openai-oauth@openai-otter:gpt-6.2-astra";
+        assert_eq!(model_name(route), "gpt-6.2-astra");
+        assert_eq!(route_account(route), Some("openai-otter"));
+        assert_eq!(model_name("gpt-6.2-astra"), "gpt-6.2-astra");
+        assert_eq!(route_account("gpt-6.2-astra"), None);
+    }
+
+    #[gpui::test]
+    fn a_manual_switch_is_one_line_and_does_not_announce_the_account_again(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (bridge, _commands) = crate::harness::spawn_recording();
+        let panel = cx.new(|cx| Panel::new("s".into(), None, None, bridge, cx));
+        let route = "openai-oauth@openai-otter:gpt-6.2-astra";
+        let decision = |account: &str| -> ApiEvent {
+            serde_json::from_value(serde_json::json!({
+                "ev": "routing_decision", "session_id": "s", "account": account,
+                "reason": "openai-otter ranks first", "warnings": [], "pending": null,
+            }))
+            .expect("routing decision event")
+        };
+        panel.update(cx, |panel, cx| {
+            panel.apply(&decision("claude:claude-otter"), cx);
+            panel.request_model_switch(route);
+            panel.apply(&switch(ModelSwitchState::Queued, Some(route)), cx);
+            panel.apply(&switch(ModelSwitchState::Applied, Some(route)), cx);
+            panel.apply(&decision("openai:openai-otter"), cx);
+            assert_eq!(switch_lines(panel), ["switched to gpt-6.2-astra"]);
+            assert!(
+                !panel
+                    .items
+                    .iter()
+                    .any(|item| matches!(item, Item::SwarmWorkerNotice(_) | Item::Assistant(_))),
+                "the switch is the whole story: {:?}",
+                panel.items
+            );
+
+            // A later move nobody asked for is still announced.
+            panel.apply(&decision("claude:claude-otter"), cx);
+            assert!(
+                panel
+                    .items
+                    .iter()
+                    .any(|item| matches!(item, Item::SwarmWorkerNotice(_)))
+            );
+        });
+    }
+
+    fn switch_lines(panel: &Panel) -> Vec<String> {
         panel
             .items
             .iter()
             .filter_map(|item| match item {
-                Item::Assistant(text) => Some(text.clone()),
+                Item::ModelSwitch(row) => Some(row.label().to_owned()),
                 _ => None,
             })
             .collect()
@@ -187,12 +297,17 @@ mod tests {
                 panel.render_pending_model_chip(cx).is_some(),
                 "the target is shown beside the chip"
             );
+            assert_eq!(
+                switch_lines(panel),
+                ["switch to gpt-6.2-sol · after this turn"],
+                "one short line, not a paragraph"
+            );
             assert!(
-                assistant_lines(panel)
-                    .last()
-                    .is_some_and(|line| line.contains("queued")
-                        && line.contains("gpt-6.2-sol")
-                        && line.contains("claude-opus-5-5"))
+                !panel
+                    .items
+                    .iter()
+                    .any(|item| matches!(item, Item::Assistant(_))),
+                "a switch is not an assistant message"
             );
 
             // The daemon reports the new identity, then that the switch landed.
@@ -202,9 +317,51 @@ mod tests {
             assert_eq!(panel.pending_model, None);
             assert!(panel.render_pending_model_chip(cx).is_none());
             assert_eq!(
-                assistant_lines(panel).last().map(String::as_str),
-                Some("Switched to `gpt-6.2-sol`.")
+                switch_lines(panel),
+                ["switched to gpt-6.2-sol"],
+                "the landed switch replaces the queued line"
             );
+        });
+    }
+
+    #[gpui::test]
+    fn the_switch_line_paints_as_a_rule_in_the_transcript(cx: &mut gpui::TestAppContext) {
+        let (bridge, _commands) = crate::harness::spawn_recording();
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new("s".into(), None, None, bridge, cx));
+        vcx.run_until_parked();
+        panel.update(vcx, |panel, cx| {
+            panel.apply(&identity("s", "claude-fable-5-2"), cx);
+            panel.request_model_switch("openai-oauth@openai-otter:gpt-6.2-astra");
+            panel.apply(
+                &switch(
+                    ModelSwitchState::Queued,
+                    Some("openai-oauth@openai-otter:gpt-6.2-astra"),
+                ),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        let queued = vcx
+            .debug_bounds("model-switch-divider")
+            .expect("the queued switch paints as one divider");
+        assert!(
+            queued.size.height < gpui::px(40.),
+            "a one-line rule, not a paragraph: {queued:?}"
+        );
+        panel.update(vcx, |panel, cx| {
+            panel.apply(
+                &switch(
+                    ModelSwitchState::Applied,
+                    Some("openai-oauth@openai-otter:gpt-6.2-astra"),
+                ),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("model-switch-divider").is_some());
+        panel.read_with(vcx, |panel, _| {
+            assert_eq!(switch_lines(panel), ["switched to gpt-6.2-astra"]);
         });
     }
 

@@ -543,6 +543,9 @@ pub struct Panel {
     routing_view: Option<jcode_session_types::routing::RoutingView>,
     /// The account a warm session would move to at its next cache-cold seam.
     routing_pending: Option<String>,
+    /// The account the person last moved to themselves, by model switch.
+    /// The move needs no account notice of its own: the switch line says it.
+    explicit_account: Option<String>,
     /// Whether the account pool may move sessions between accounts by itself.
     auto_switch: bool,
     /// The account popover opened from the chip, or by an `/acct` reply.

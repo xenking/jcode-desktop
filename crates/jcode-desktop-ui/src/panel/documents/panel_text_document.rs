@@ -280,7 +280,9 @@ fn fingerprint(
         } => (notices, skipped_tools).hash(&mut state),
         // A divider's text is selectable, so its state participates in the
         // document hash: expanding it must invalidate the cached document.
-        Item::Compaction(row) | Item::Memory(compaction::MemoryRow { row, .. }) => {
+        Item::Compaction(row)
+        | Item::ModelSwitch(row)
+        | Item::Memory(compaction::MemoryRow { row, .. }) => {
             row.content.hash(&mut state);
             row.state.hash(&mut state);
         }
@@ -629,6 +631,12 @@ fn segments_with_regions(
                 index,
                 memory.row.state.is_expanded(display.screenshot_mode),
                 display.screenshot_mode,
+            );
+        }
+        Item::ModelSwitch(row) => {
+            push(
+                format!("{index}-model-switch-label"),
+                row.label().to_owned(),
             );
         }
         Item::Wake(row) => {

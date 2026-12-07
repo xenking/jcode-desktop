@@ -729,6 +729,7 @@ impl Panel {
                 .into_any_element(),
             Item::Compaction(row) => self.render_compaction_divider(index, row, window, cx),
             Item::Wake(row) => self.render_wake_divider(index, row, window, cx),
+            Item::ModelSwitch(row) => self.render_model_switch_divider(index, row, window, cx),
             Item::Memory(memory) => {
                 let card = memory_card::for_row(memory);
                 self.render_memory_card(index, item, &card, display.screenshot_mode, window, cx)

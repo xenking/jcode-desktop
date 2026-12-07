@@ -299,6 +299,10 @@ pub enum Item {
     /// A completed or in-progress context compaction: one full-width rule with a
     /// centered label that expands to the summary and elided-message detail.
     Compaction(compaction::CompactionRow),
+    /// A manual or decision model switch: one short rule, like a compaction.
+    /// While the daemon holds the switch behind the running turn the row is
+    /// `Running`, and the applied or cancelled answer replaces it in place.
+    ModelSwitch(compaction::CompactionRow),
     /// An automatic memory injection, drawn as a memory card. Live and reloaded
     /// rows share the body the daemon stores, so they cannot drift. The
     /// display carries the injected entries; injections stored before entries

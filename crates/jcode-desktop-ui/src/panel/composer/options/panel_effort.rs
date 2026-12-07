@@ -60,8 +60,7 @@ impl Panel {
                 session_id: self.session_id.clone(),
                 model: model.to_string(),
             });
-            self.items
-                .push(Item::Assistant(format!("Switching model to `{model}`…")));
+            self.request_model_switch(model);
         }
         self.request_effort_on(&ladder, level, cx);
     }

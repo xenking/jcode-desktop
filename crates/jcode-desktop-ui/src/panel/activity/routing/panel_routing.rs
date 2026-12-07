@@ -50,11 +50,21 @@ impl Panel {
             None => previous.and_then(|previous| previous.moved_from.clone()),
         };
         if let Some((_, previous)) = left {
-            self.items.push(Item::SwarmWorkerNotice(format!(
-                "Account: {previous} → {} ({})",
-                chip.account_text(),
-                chip.reason_text()
-            )));
+            // A move the person made through a model switch is already in the
+            // transcript as that switch. Only a move they did not ask for is
+            // announced here.
+            let asked_for = self.explicit_account.take().is_some_and(|label| {
+                chip.account
+                    .split_once(':')
+                    .is_some_and(|(_, account)| account == label)
+            });
+            if !asked_for {
+                self.items.push(Item::SwarmWorkerNotice(format!(
+                    "Account: {previous} → {} ({})",
+                    chip.account_text(),
+                    chip.reason_text()
+                )));
+            }
         }
         if let Some(provider) = self.serving_api_key_provider()
             && jcode_session_types::account_icon::provider_of(&chip.account)
