@@ -106,6 +106,15 @@ fn action(input: &str) -> Option<Action> {
         .map(|args| args.action)
 }
 
+/// Receipts for successful management calls are not owner replies. Unknown
+/// legacy actions may carry a real answer without a structured AskRecord.
+pub(super) fn management_receipt(input: &str) -> bool {
+    matches!(
+        action(input),
+        Some(Action::Open | Action::Update | Action::List)
+    )
+}
+
 fn terminal_status(
     ask: Option<&AskRecord>,
     input: &str,

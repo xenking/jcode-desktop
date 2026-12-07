@@ -19,9 +19,14 @@ pub(super) fn conversation_item(item: &Item) -> bool {
             name,
             done,
             ask,
+            input,
             error,
             ..
-        } => name == "ask" && *done && (ask.is_some() || error.is_some()),
+        } => {
+            name == "ask"
+                && *done
+                && (ask.is_some() || error.is_some() || !decision::management_receipt(input))
+        }
         Item::AgentMessage { message, .. } => classify::is_external(message),
         Item::SideQuestion(_) => true,
         Item::Reasoning(_)
