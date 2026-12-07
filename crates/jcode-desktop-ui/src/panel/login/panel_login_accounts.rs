@@ -160,13 +160,6 @@ fn report_for<'a>(
     (reports.len() == 1).then(|| &reports[0])
 }
 
-fn key_report_label(report: &UsageReport) -> Option<&str> {
-    report.account_label.as_deref().or_else(|| {
-        let (_, suffix) = report.provider_name.rsplit_once(" (API key) [")?;
-        suffix.strip_suffix(']')
-    })
-}
-
 /// First `$1.23` amount in a usage line, trimmed to cents.
 fn dollars(text: &str) -> Option<String> {
     let start = text.find('$')?;
@@ -283,7 +276,7 @@ pub(super) fn build_rows(
                     account
                         .usage_reports
                         .iter()
-                        .find(|report| key_report_label(report) == label)
+                        .find(|report| report.key_label() == label)
                 } else {
                     report_for(account, label, logins.len())
                 }
@@ -620,8 +613,7 @@ pub(super) fn offline_data() -> AccountsData {
         email: Some(email.into()),
         active,
     };
-    let go_keys = [("xenking", 38., 15., 7.), ("oliviadilan", 72., 43., 21.)];
-    let key_logins = go_keys.map(|(label, ..)| OAuthLogin {
+    let key_logins = ["xenking", "oliviadilan"].map(|label| OAuthLogin {
         provider: "opencode-go",
         label: label.into(),
         email: None,
@@ -696,23 +688,7 @@ pub(super) fn offline_data() -> AccountsData {
                 auth_kind: "API key".into(),
                 method: "API key (`OPENCODE_GO_API_KEY`)".into(),
                 limits: Vec::new(),
-                usage_reports: go_keys
-                    .iter()
-                    .map(|(label, rolling, weekly, monthly)| UsageReport {
-                        models: None,
-                        identity: None,
-                        credits: None,
-                        provider_name: format!("OpenCode Go (API key) [{label}]"),
-                        account_label: None,
-                        limits: vec![
-                            limit("Rolling window", *rolling, "2h 56m"),
-                            limit("Weekly window", *weekly, "15h 48m"),
-                            limit("Monthly window", *monthly, "29d 21h"),
-                        ],
-                        banked_reset: None,
-                        extra_info: Vec::new(),
-                    })
-                    .collect(),
+                usage_reports: crate::accounts::offline_opencode_go_reports(),
             },
             Account {
                 id: "openai-api".into(),

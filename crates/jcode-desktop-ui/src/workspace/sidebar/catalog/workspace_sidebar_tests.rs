@@ -1458,17 +1458,23 @@ fn connected_accounts_paint_in_the_sidebar(cx: &mut gpui::TestAppContext) {
         "Antigravity's duplicate per-model quotas should be hidden"
     );
     assert_eq!(
-        first_limit.origin.y, second_limit.origin.y,
-        "usage limits should share one compact horizontal row"
+        first_limit.origin.x, second_limit.origin.x,
+        "each window takes the full row so its reading is never squeezed"
     );
     assert!(
-        first_limit.origin.x < second_limit.origin.x,
-        "usage limits should occupy separate horizontal columns"
+        first_limit.bottom() <= second_limit.top(),
+        "windows stack: {first_limit:?} {second_limit:?}"
     );
     assert_eq!(
         first_limit.size.width, second_limit.size.width,
-        "each quota column should retain a readable width"
+        "every window keeps the same readable width"
     );
+    for limit in [first_limit, second_limit] {
+        assert!(
+            limit.bottom() <= openai_row.bottom(),
+            "stacked windows must not be clipped by the row"
+        );
+    }
     assert!(
         openai_row.origin.y < jcode_row.origin.y,
         "available accounts should be listed above expired ones"

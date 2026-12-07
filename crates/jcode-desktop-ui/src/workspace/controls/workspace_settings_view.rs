@@ -143,12 +143,17 @@ impl Workspace {
                                 .flex_none()
                                 .text_size(px(9.0))
                                 .text_color(Theme::global().TEXT_DIM)
-                                .child(account.auth_kind.clone()),
+                                .child(if account.account_only() {
+                                    "Account".to_owned()
+                                } else {
+                                    account.auth_kind.clone()
+                                }),
                         ),
                 )
                 .child(
                     div()
                         .debug_selector(|| format!("account-{}-status", account.id))
+                        .truncate()
                         .text_size(px(9.0))
                         .line_height(px(13.0))
                         .text_color(if account.status == "expired" {
@@ -156,7 +161,11 @@ impl Workspace {
                         } else {
                             Theme::global().TEXT_DIM
                         })
-                        .child(account.status_label()),
+                        .child(if account.account_only() {
+                            "Account only · no models".to_owned()
+                        } else {
+                            account.status_label().to_owned()
+                        }),
                 );
 
             // One compact pill per login with a redeemable reset. The pill only
@@ -204,6 +213,7 @@ impl Workspace {
             let login_blocks = login_rows::login_blocks(
                 account,
                 &|label| self.account_icon(&account.id, label),
+                &|label| self.key_in_use(&account.id, label),
                 &mut |reset| {
                     if !reset.offerable() {
                         return None;
@@ -215,58 +225,31 @@ impl Workspace {
             )
             .filter(|_| available);
             let lists_logins = login_blocks.is_some();
+            let mut compact_windows = 0;
             if let Some(blocks) = login_blocks {
                 details = details.child(blocks);
             } else if available && !account.limits.is_empty() {
-                // A single two-column quota row retains the useful summary
-                // without letting one account grow into a card.
+                // The windows of a provider with one credential, each on its
+                // own full-width line so the reading and the reset survive a
+                // narrow sidebar. Two at most keep the account compact.
                 let limit_count = if account.id == "antigravity" {
                     1
                 } else {
                     account.limits.len().min(2)
                 };
-                let visible_limits = &account.limits[..limit_count];
-                let mut limits = div().mt(px(3.0)).flex().flex_col().gap(px(4.0));
-                for (row_index, row) in visible_limits.chunks(2).enumerate() {
-                    let mut limit_row = div().flex().gap(px(6.0));
-                    for (column_index, limit) in row.iter().enumerate() {
-                        let limit_index = row_index * 2 + column_index;
-                        let used = limit.usage_percent.clamp(0.0, 100.0);
-                        let reading = crate::account_status::configured_usage_reading(used);
-                        let label = match &limit.reset_in {
-                            Some(reset) => format!("{} · {reading} · {reset}", limit.name),
-                            None => format!("{} · {reading}", limit.name),
-                        };
-                        limit_row = limit_row.child(
-                            div()
-                                .id(("account-limit", index * 1000 + limit_index))
-                                .debug_selector({
-                                    let id = account.id.clone();
-                                    move || format!("account-{id}-limit-{limit_index}")
-                                })
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(px(2.0))
-                                .child(
-                                    div()
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_ellipsis()
-                                        .h(px(12.0))
-                                        .line_height(px(12.0))
-                                        .text_size(px(8.0))
-                                        .text_color(Theme::global().TEXT_DIM)
-                                        .child(label),
-                                )
-                                .child(usage_bar(
-                                    used / 100.0,
-                                    crate::account_status::usage_color(used, Theme::global()),
-                                )),
-                        );
-                    }
-                    limits = limits.child(limit_row);
+                compact_windows = limit_count;
+                let mut limits = div()
+                    .w_full()
+                    .min_w_0()
+                    .mt(px(3.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0));
+                for (limit_index, limit) in account.limits[..limit_count].iter().enumerate() {
+                    limits = limits.child(login_rows::window_row(
+                        format!("account-{}-limit-{limit_index}", account.id),
+                        limit,
+                    ));
                 }
                 details = details.child(limits);
             }
@@ -438,6 +421,7 @@ impl Workspace {
             // Rows with history or a reset pill need more than the compact height.
             let grows = account.shows_oauth_history()
                 || lists_logins
+                || compact_windows > 1
                 || (available && account.offerable_resets().next().is_some())
                 || (available && account.upgrade_offer().is_some());
             list = list.child(

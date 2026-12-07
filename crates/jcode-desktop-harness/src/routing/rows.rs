@@ -38,6 +38,10 @@ pub struct BarRow {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeyRow {
+    /// The provider the key belongs to (`opencode-go`).
+    pub provider: String,
+    /// The key's label, `None` for the provider's unlabelled key.
+    pub label: Option<String>,
     /// The key's account icon, shown before the title.
     pub icon: Option<String>,
     /// `provider` for the unlabelled key, `provider · label` otherwise.
@@ -90,6 +94,8 @@ fn key_row(view: &RoutingView, provider: &str, key: &RoutingKeyView, now_unix: i
         None => provider.to_string(),
     };
     KeyRow {
+        provider: provider.to_string(),
+        label: key.label.clone(),
         icon: super::icon_for(Some(view), &id),
         title: match &key.label {
             Some(label) => format!("{provider} · {label}"),

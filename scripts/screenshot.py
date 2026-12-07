@@ -550,7 +550,9 @@ def main():
         config = root / "desktop.toml"
         config.write_text(f'[appearance]\nlayout_mode = "{args.layout_mode}"\ntheme = "{args.theme}"\n'
                           + ("reduce_motion = true\n" if args.reduce_motion else "")
-                          + (f"ai_font = {json.dumps(args.ai_font)}\n" if args.ai_font else ""))
+                          + (f"ai_font = {json.dumps(args.ai_font)}\n" if args.ai_font else "")
+                          # The accounts list lives in the sidebar, which is off by default.
+                          + ("[workspace]\nsidebar = true\n" if args.sidebar_accounts else ""))
         if args.notification:
             env["JCODE_DESKTOP_SCREENSHOT_NOTIFICATION"] = "1"
         env["JCODE_DESKTOP_CONFIG"] = str(config)
