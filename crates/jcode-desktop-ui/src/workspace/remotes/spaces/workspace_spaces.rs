@@ -483,6 +483,13 @@ mod tests {
         );
         assert!(vcx.debug_bounds("sidebar-quota-cursor").is_some());
         assert!(vcx.debug_bounds("sidebar-quota-claude").is_none());
+        let slots_before = workspace.read_with(vcx, |w, _| w.slots.len());
+        let remote_account = vcx.debug_bounds("sidebar-quota-cursor").unwrap();
+        vcx.simulate_click(remote_account.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        workspace.read_with(vcx, |w, _| {
+            assert_eq!(w.slots.len(), slots_before, "never open the local account");
+        });
         let local = vcx.debug_bounds("space-workspace-0").unwrap();
         vcx.simulate_click(local.center(), gpui::Modifiers::default());
         vcx.run_until_parked();

@@ -143,7 +143,7 @@ impl Workspace {
         let source = self
             .slots
             .get(self.active)
-            .filter(|slot| !slot.closing)
+            .filter(|slot| !slot.closing && slot.row == self.active_row)
             .map(|slot| slot.panel.entity_id());
         {
             chips
