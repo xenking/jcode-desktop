@@ -100,6 +100,14 @@ impl MachineLinks {
     /// Start the link to `host` unless it is running. `connect` makes one new
     /// connection to that machine's daemon.
     pub(super) fn attach(&mut self, host: Option<String>, connect: Connector) {
+        self.attach_inner(host, connect, true);
+    }
+
+    pub(super) fn attach_accounts(&mut self, host: String, connect: Connector) {
+        self.attach_inner(Some(host), connect, false);
+    }
+
+    fn attach_inner(&mut self, host: Option<String>, connect: Connector, sync_state: bool) {
         if self.links.contains_key(&host) {
             return;
         }
@@ -160,6 +168,10 @@ impl MachineLinks {
                     }
                 })
                 .expect("spawn machine account thread");
+            if !sync_state {
+                self.links.insert(host, link);
+                return;
+            }
             // The machine's own sessions, so its section lists what it has and
             // not only what is open here. Failures are reported, not hidden.
             let discover = Discover {

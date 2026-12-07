@@ -128,6 +128,11 @@ impl Workspace {
         } else {
             host
         };
+        if crate::remote_targets::paired_id(&host).is_none() {
+            self.bridge.send(Command::AttachMachine {
+                host: Some(host.clone()),
+            });
+        }
         let request_id = next_remote_draft_id(&host);
         let title = if connect_now {
             format!("Connecting to {}…", machines::machine_label(&host))

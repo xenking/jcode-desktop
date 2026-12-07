@@ -78,6 +78,27 @@ impl Fixture {
                             capabilities: capabilities.iter().map(|cap| (*cap).into()).collect(),
                         },
                         ApiRequest::Ping => ApiEvent::Pong,
+                        ApiRequest::GetAccountUsage => ApiEvent::AccountUsage {
+                            anthropic: vec![jcode_sdk::api::AccountUsageSnapshot {
+                                label: "work".into(),
+                                email: None,
+                                exhausted: false,
+                                primary_label: None,
+                                five_hour_ratio: Some(0.4),
+                                secondary_label: None,
+                                seven_day_ratio: None,
+                                resets_at: None,
+                                error: None,
+                                additional_windows: vec![],
+                                banked_resets: None,
+                                banked_usable: None,
+                                banked_cached_source: None,
+                                banked_expires_at: None,
+                                banked_next_at: None,
+                            }],
+                            openai: vec![],
+                            providers: Some(vec![]),
+                        },
                         ApiRequest::CreateSession { .. } => ApiEvent::Attached {
                             pending_ask_ids: None,
                             session: session(&format!("created-{index}")),
@@ -188,6 +209,60 @@ fn until(updates: &UpdateReceiver, predicate: impl Fn(&Update) -> bool) -> Updat
             std::thread::sleep(Duration::from_millis(5));
         }
     }
+}
+
+#[test]
+fn ssh_and_cloud_accounts_use_read_only_remote_connections() {
+    let fixture = Fixture::new();
+    let (commands, updates, bridge) = bridge_loop(fixture.pool);
+    for host in ["example-ssh", "cloud:ai-core"] {
+        commands
+            .send(Command::AttachMachine {
+                host: Some(host.into()),
+            })
+            .unwrap();
+        commands
+            .send(Command::AttachMachine {
+                host: Some(host.into()),
+            })
+            .unwrap();
+        let (connected_host, index, _server) = fixture
+            .connections
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap();
+        assert_eq!(connected_host, host);
+        let (request_index, request) = fixture
+            .requests
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap();
+        assert_eq!(request_index, index);
+        assert!(matches!(request, ApiRequest::GetAccountUsage));
+        let update = until(
+            &updates,
+            |update| matches!(update, Update::MachineAccounts { host: found, accounts: Some(_) } if found == host),
+        );
+        let Update::MachineAccounts {
+            accounts: Some(accounts),
+            ..
+        } = update
+        else {
+            unreachable!();
+        };
+        assert_eq!(
+            accounts[0].usage_reports[0].account_label.as_deref(),
+            Some("work")
+        );
+        assert_eq!(accounts[0].usage_reports[0].limits[0].usage_percent, 40.0);
+    }
+    assert!(
+        fixture
+            .connections
+            .recv_timeout(Duration::from_millis(200))
+            .is_err()
+    );
+    assert!(fixture.requests.try_recv().is_err());
+    commands.send(Command::Shutdown).unwrap();
+    bridge.join().unwrap();
 }
 
 #[test]
