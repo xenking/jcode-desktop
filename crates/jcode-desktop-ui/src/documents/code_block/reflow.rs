@@ -394,12 +394,7 @@ fn layout(source: &str, tokens: &[Token], groups: &Groups) -> Option<Reflow> {
         }
     }
     let last = tokens.last()?;
-    let tail = last.range.end..source.len();
-    if !tail.is_empty() && source[tail.clone()].trim().is_empty() {
-        replacements.push((tail, text.len()..text.len()));
-    } else {
-        text.push_str(&source[tail]);
-    }
+    text.push_str(&source[last.range.end..]);
     if replacements.is_empty() || !same_tokens(source, &text) {
         return None;
     }
@@ -555,7 +550,13 @@ mod tests {
     #[test]
     fn existing_line_breaks_stay_and_blank_runs_shrink() {
         let source = "a();\n\n\n\nb();\n";
-        assert_eq!(run(source), "a();\n\nb();");
+        assert_eq!(run(source), "a();\n\nb();\n");
+        let laid_out = reflow(source).expect("source is laid out");
+        let offsets = crate::text_selection::LayoutOffsets::new(0, laid_out.replacements);
+        assert_eq!(
+            offsets.source_index(laid_out.text.len(), source.len()),
+            source.len()
+        );
     }
 
     #[test]
