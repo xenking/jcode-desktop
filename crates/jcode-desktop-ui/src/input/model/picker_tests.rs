@@ -881,7 +881,7 @@ fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAp
         assert_eq!(input.content, content);
         let filtered = input.model_source_items();
         assert_eq!(filtered.len(), 1);
-        assert!(filtered[0].label.to_ascii_lowercase().contains("anthropic"));
+        assert_eq!(filtered[0].provider, "Anthropic");
         assert!(input.type_into_sources("", cx));
         assert_eq!(input.model_sources.query_for_test(), "anthr");
     });
@@ -1171,6 +1171,7 @@ fn multi_account_routes(busy: usize) -> Vec<jcode_sdk::ModelRouteInfo> {
         route("gpt-a", "OpenAI", "openai-api-key", "openai-api:work", ""),
         route("gpt-b", "OpenAI", "openai-api-key", "openai-api:home", ""),
     ];
+    routes[0].icon = Some("🦊".into());
     routes[2 + busy].usage = Some(jcode_sdk::ModelUsage {
         count: 5,
         last_used_unix_secs: Some(100),
@@ -1252,24 +1253,24 @@ fn source_rows_keep_their_account_and_width_across_frames_and_usage_ticks(
     };
     let first = rows(vcx);
     let labels: Vec<_> = first.iter().map(|(label, ..)| label.as_str()).collect();
-    assert!(labels.contains(&"OpenAI · m***x@example.com"), "{labels:?}");
+    assert!(labels.contains(&"m***x@example.com"), "{labels:?}");
+    assert!(labels.contains(&"x***g@example.com"), "{labels:?}");
     assert!(
-        labels.contains(&"Anthropic · x***g@example.com"),
-        "{labels:?}"
-    );
-    assert!(
-        labels.contains(&"OpenAI · API key"),
+        labels.contains(&"API key"),
         "a group billed to two keys names neither: {labels:?}"
     );
     let oauth = first
         .iter()
-        .position(|(label, ..)| label == "OpenAI · m***x@example.com")
+        .position(|(label, ..)| label == "m***x@example.com")
         .unwrap();
     assert!(first[oauth].1, "the serving login is active");
     let label_selector =
         Box::leak(format!("model-source-label-{oauth}").into_boxed_str()) as &'static str;
     let quota_selector =
         Box::leak(format!("model-source-quota-{oauth}").into_boxed_str()) as &'static str;
+    let icon_selector =
+        Box::leak(format!("model-source-account-icon-{oauth}").into_boxed_str()) as &'static str;
+    assert!(vcx.debug_bounds(icon_selector).is_some());
     assert!(vcx.debug_bounds(quota_selector).is_some(), "8% left");
     let width = vcx.debug_bounds(label_selector).expect("label").size.width;
 

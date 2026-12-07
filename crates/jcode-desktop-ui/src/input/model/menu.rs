@@ -1714,9 +1714,13 @@ pub(super) fn sources_for_models(
             }
         }
 
+        let compact_label = crate::accounts::logo(parts.logo)
+            .and_then(|_| label.strip_prefix(parts.provider.as_str()))
+            .and_then(|suffix| suffix.strip_prefix(" · "))
+            .map(str::to_owned);
         items.push(SourceItem {
             filter: SourceFilter::Group(key),
-            label,
+            label: compact_label.unwrap_or(label),
             provider: parts.provider,
             logo: Some(parts.logo),
             account_icon,
