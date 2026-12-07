@@ -901,6 +901,69 @@ fn composer_worker_row_stays_one_line_at_narrow_width(cx: &mut gpui::TestAppCont
     assert!(narrow.width <= px(300.));
 }
 
+/// The Workers panel used to spend a second line under each worker on its
+/// spawn grant. The row is one line with or without a grant.
+#[gpui::test]
+fn worker_row_spends_no_second_line_on_a_spawn_grant(cx: &mut gpui::TestAppContext) {
+    let worker = |name: &str, grant: bool| {
+        let mut value = serde_json::json!({
+            "session_id": format!("session_{name}_1_a"),
+            "status": "idle",
+            "parent_session_id": "lead",
+            "swarm_status": "running",
+        });
+        if grant {
+            value["spawn_grant"] = serde_json::json!({
+                "spawn": {"depth": 1, "max_agents": 32},
+                "limits": {"tool_calls": 600, "runtime_secs": 28}
+            });
+        }
+        let session: jcode_sdk::SessionInfo = serde_json::from_value(value).unwrap();
+        crate::swarm_view::Worker::from_session(&session, None, 0)
+    };
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        workspace.push_test_panel("expandable-swarm", cx);
+        workspace
+    });
+    let panel = workspace.update(vcx, |workspace, _| workspace.test_panel(0).unwrap());
+    panel.update(vcx, |panel, cx| {
+        panel.set_swarm_workers(vec![worker("rose", true), worker("tulip", true)], cx);
+        panel.swarm_list_open = true;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let first_with = vcx
+        .debug_bounds("swarm-list-worker-0")
+        .expect("worker row paints")
+        .bottom();
+    let gap_with = vcx
+        .debug_bounds("swarm-list-worker-1")
+        .expect("second worker row paints")
+        .top()
+        - first_with;
+
+    panel.update(vcx, |panel, cx| {
+        panel.set_swarm_workers(vec![worker("rose", false), worker("tulip", false)], cx);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let first_without = vcx
+        .debug_bounds("swarm-list-worker-0")
+        .expect("worker row paints")
+        .bottom();
+    let gap_without = vcx
+        .debug_bounds("swarm-list-worker-1")
+        .expect("second worker row paints")
+        .top()
+        - first_without;
+    assert_eq!(
+        gap_with, gap_without,
+        "a spawn grant must not add a second line under a worker row"
+    );
+}
+
 #[gpui::test]
 fn recovery_error_reveals_the_raw_provider_message(cx: &mut gpui::TestAppContext) {
     let raw = format!(
