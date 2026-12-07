@@ -119,11 +119,20 @@ fn login_composer_provider_argument_reuses_accounts_and_escape_returns(
 }
 
 #[gpui::test]
-fn login_composer_remote_provider_keeps_native_recovery(cx: &mut gpui::TestAppContext) {
+fn login_composer_remote_provider_opens_read_only_accounts(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx, commands) = setup(cx, "ssh://test-host/session");
+    vcx.update(|_, cx| {
+        let accounts =
+            crate::accounts::parse(r#"{"providers":[{"id":"claude","status":"available"}]}"#)
+                .unwrap();
+        cx.set_global(crate::account_status::RemoteStatusAccounts(
+            std::collections::HashMap::from([("test-host".into(), accounts)]),
+        ));
+    });
     submit(vcx, "/login openai-api");
     assert!(vcx.debug_bounds("accounts-panel").is_some());
-    assert!(vcx.debug_bounds("login-error").is_some());
+    assert!(vcx.debug_bounds("remote-login-provider-claude").is_some());
+    assert!(vcx.debug_bounds("login-error").is_none());
     assert!(vcx.debug_bounds("login-submit").is_none());
     assert!(vcx.debug_bounds("login-provider-openai").is_none());
     assert!(commands.try_recv().is_err());
