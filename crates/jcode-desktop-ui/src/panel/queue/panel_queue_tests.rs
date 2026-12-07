@@ -826,6 +826,76 @@ fn retry_keeps_a_new_prompt_identical_to_older_history(cx: &mut gpui::TestAppCon
     });
 }
 
+fn automation_receipt(id: &str, point: &str) -> ApiEvent {
+    event(json!({
+        "ev": "soft_interrupt_injected",
+        "content": "Review the changes",
+        "author": {"kind": "automation", "source": "review-hub"},
+        "display_role": "system",
+        "point": point,
+        "client_ids": [id],
+        "timestamp_ms": 1_800_000_000_000_i64,
+    }))
+}
+
+fn assert_automation_rows(panel: &Panel, expected: usize) {
+    let rows = panel.transcript_render_rows_with_display(&crate::config::display());
+    assert_eq!(rows.len(), expected, "each automation delivery has one visible row");
+    for row in rows {
+        assert!(matches!(&panel.items[row.index], Item::AgentMessage { from_name: Some(name), message, .. }
+            if name == "Automation review-hub" && message == "Review the changes"));
+    }
+}
+
+#[gpui::test]
+fn replayed_automation_receipt_does_not_duplicate_live_prompt(cx: &mut gpui::TestAppContext) {
+    let panel = cx.new(|cx| {
+        Panel::new("queue-test".into(), None, None, crate::harness::spawn_inert(), cx)
+    });
+    panel.update(cx, |panel, cx| {
+        panel.set_clean_chat(Some(true), cx);
+        panel.apply(&automation_receipt("review-1", "turn_start"), cx);
+        assert_automation_rows(panel, 1);
+        panel.apply(&automation_receipt("review-1", "turn_start"), cx);
+        panel.apply(&automation_receipt("review-1", "already_delivered"), cx);
+        assert_automation_rows(panel, 1);
+        panel.apply(&automation_receipt("review-2", "turn_start"), cx);
+        assert_automation_rows(panel, 2);
+    });
+}
+
+#[gpui::test]
+fn already_delivered_automation_receipt_does_not_duplicate_restored_history(
+    cx: &mut gpui::TestAppContext,
+) {
+    let panel = cx.new(|cx| {
+        Panel::new("queue-test".into(), None, None, crate::harness::spawn_inert(), cx)
+    });
+    panel.update(cx, |panel, cx| {
+        panel.set_clean_chat(Some(true), cx);
+        panel.load_history(
+            vec![jcode_sdk::HistoryMessage {
+                role: "user".into(),
+                content: "Review the changes".into(),
+                author: Some(jcode_session_types::MessageAuthor::Automation {
+                    source: "review-hub".into(),
+                }),
+                timestamp_ms: Some(1_800_000_000_000),
+                attachments: Vec::new(),
+                response_stats: None,
+                tool: None,
+                ask: None,
+                memory: None,
+            }],
+            vec![],
+            cx,
+        );
+        assert_automation_rows(panel, 1);
+        panel.apply(&automation_receipt("review-1", "already_delivered"), cx);
+        assert_automation_rows(panel, 1);
+    });
+}
+
 fn event(mut value: serde_json::Value) -> ApiEvent {
     if value.get("session_id").is_none() {
         value["session_id"] = json!("queue-test");
