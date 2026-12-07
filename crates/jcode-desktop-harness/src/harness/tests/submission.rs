@@ -18,6 +18,7 @@ fn busy_recovery_retains_images_and_never_replays_twice() {
         anchor: None,
     }];
     let mut unaccepted = VecDeque::from([SessionCommand::Send {
+        resume_cache_pause: false,
         content: "look at this".into(),
         images: images.clone(),
         attachments: attachments.clone(),
@@ -34,7 +35,7 @@ fn busy_recovery_retains_images_and_never_replays_twice() {
         &mut pending
     ));
     assert!(
-        matches!(pending.pop_front(), Some(SessionCommand::Send { content, images: actual, attachments: actual_attachments })
+        matches!(pending.pop_front(), Some(SessionCommand::Send { content, images: actual, attachments: actual_attachments, resume_cache_pause: false })
         if content == "look at this" && actual == images && actual_attachments == attachments)
     );
     assert!(matches!(pending.pop_front(), Some(SessionCommand::Cancel)));
@@ -43,6 +44,7 @@ fn busy_recovery_retains_images_and_never_replays_twice() {
 #[test]
 fn ordinary_errors_do_not_trigger_busy_recovery() {
     let mut unaccepted = VecDeque::from([SessionCommand::Send {
+        resume_cache_pause: false,
         content: "prompt".into(),
         images: vec![],
         attachments: vec![],
@@ -277,6 +279,7 @@ mod socket_tests {
         fn send(&self, content: &str, images: Vec<(String, String)>) {
             self.commands
                 .send(SessionCommand::Send {
+                    resume_cache_pause: false,
                     content: content.into(),
                     images,
                     attachments: vec![],
@@ -541,6 +544,7 @@ mod socket_tests {
         worker
             .commands
             .send(SessionCommand::Send {
+                resume_cache_pause: false,
                 content: "do not send without the attachment".into(),
                 images: vec![],
                 attachments: vec![jcode_sdk::api::Attachment::PastedText {
@@ -552,8 +556,31 @@ mod socket_tests {
         worker.wait_for(|update| matches!(update, Update::SendFailed { reason, .. } if reason.contains("cannot receive file attachments")));
         worker.send("plain prompt", vec![]);
         assert!(
-            matches!(worker.request(), ApiRequest::SendMessage { content, .. } if content == "plain prompt")
+            matches!(worker.request(), ApiRequest::SendMessage { content, resume_cache_pause: false, .. } if content == "plain prompt")
         );
+    }
+
+    #[test]
+    fn send_after_cache_pause_keeps_resume_and_payload_in_one_frame() {
+        let worker = Worker::new(|_| vec![]);
+        let attachments = vec![jcode_sdk::api::Attachment::PastedText {
+            text: "details".into(),
+            anchor: None,
+        }];
+        worker
+            .commands
+            .send(SessionCommand::Send {
+                content: "new instruction".into(),
+                images: images(),
+                attachments: attachments.clone(),
+                resume_cache_pause: true,
+            })
+            .unwrap();
+        assert!(matches!(worker.request(), ApiRequest::SendMessage {
+            content, images: actual_images, attachments: actual, resume_cache_pause: true, ..
+        } if content == "new instruction" && actual_images == images() && actual == attachments));
+        worker.wait_for(|update| matches!(update, Update::MessageSubmitted { .. }));
+        assert!(worker.requests.try_recv().is_err());
     }
 
     #[test]
@@ -575,6 +602,7 @@ mod socket_tests {
         worker
             .commands
             .send(SessionCommand::Send {
+                resume_cache_pause: false,
                 content: "review".into(),
                 images: vec![],
                 attachments: attachments.clone(),
@@ -662,6 +690,7 @@ mod socket_tests {
         worker
             .commands
             .send(SessionCommand::Send {
+                resume_cache_pause: false,
                 content: "steer".into(),
                 images: vec![],
                 attachments: attachments.clone(),
@@ -682,6 +711,7 @@ mod socket_tests {
         worker
             .commands
             .send(SessionCommand::SendSkill {
+                resume_cache_pause: false,
                 content: "review".into(),
                 images: vec![],
                 attachments: attachments.clone(),

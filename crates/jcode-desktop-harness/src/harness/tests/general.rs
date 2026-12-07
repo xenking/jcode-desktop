@@ -231,6 +231,7 @@ fn asynchronous_attachment_error_replays_the_unaccepted_prompt() {
     };
     let images = vec![("image/png".into(), "payload".into())];
     let mut unaccepted = VecDeque::from([SessionCommand::Send {
+        resume_cache_pause: false,
         content: "hi".into(),
         images: images.clone(),
         attachments: vec![],
@@ -404,6 +405,7 @@ fn sending_without_a_watched_worker_starts_one_and_delivers() {
         &mut workers,
         "new-session".into(),
         SessionCommand::Send {
+            resume_cache_pause: false,
             content: "hello".into(),
             images: vec![],
             attachments: vec![],
@@ -431,6 +433,7 @@ fn sending_to_a_disconnected_worker_restarts_it_without_losing_the_message() {
         &mut workers,
         "stale-session".into(),
         SessionCommand::Send {
+            resume_cache_pause: false,
             content: "do not drop me".into(),
             images: vec![],
             attachments: vec![],
@@ -452,6 +455,7 @@ fn sending_to_a_disconnected_worker_restarts_it_without_losing_the_message() {
 fn messages_are_retained_while_the_runtime_is_disconnected() {
     let (tx, rx) = channel();
     tx.send(SessionCommand::Send {
+        resume_cache_pause: false,
         content: "hi".into(),
         images: vec![("image/png".into(), "cG5n".into())],
         attachments: vec![],

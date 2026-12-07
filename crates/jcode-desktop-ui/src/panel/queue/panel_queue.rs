@@ -1117,6 +1117,24 @@ impl Panel {
         self.submit_or_queue_with_files(content, images, Vec::new(), queued, cx);
     }
 
+    fn last_turn_hit_cache_pause(&self) -> bool {
+        use super::error_row::is_cache_pause_message;
+
+        self.items
+            .iter()
+            .rev()
+            .take_while(|item| !matches!(item, Item::User(_)))
+            .any(|item| match item {
+                Item::Error(row) => row.is_cache_pause(),
+                Item::Stopped(notice) => {
+                    notice.shows_error()
+                        && !notice.provisional
+                        && is_cache_pause_message(&notice.detail)
+                }
+                _ => false,
+            })
+    }
+
     pub(crate) fn submit_or_queue_with_files(
         &mut self,
         content: String,
@@ -1129,15 +1147,20 @@ impl Panel {
         if has_content {
             self.request_deferred_session(cx);
         }
+        let after_cache_pause = !queued
+            && self.turn_outcome == Some(turn::TurnOutcome::Error)
+            && self.last_turn_hit_cache_pause();
         if !queued
             && has_content
-            && (!self.has_visible_queued_prompts() || (images.is_empty() && files.is_empty()))
+            && (after_cache_pause
+                || (self.prompt_queue.paused
+                    && matches!(
+                        self.turn_outcome,
+                        Some(turn::TurnOutcome::Error | turn::TurnOutcome::Stopped)
+                    )
+                    && (!self.has_visible_queued_prompts()
+                        || (images.is_empty() && files.is_empty()))))
             && self.prompt_queue.remote_supported
-            && self.prompt_queue.paused
-            && matches!(
-                self.turn_outcome,
-                Some(turn::TurnOutcome::Error | turn::TurnOutcome::Stopped)
-            )
             && self.queue_connection_ready()
             && self.history_loaded
             && !self.activity_active()
@@ -1145,7 +1168,7 @@ impl Panel {
         {
             // Start a new turn without promoting the old queue or scheduling
             // a fallback Cancel for a turn that already ended.
-            self.send_composer_prompt_with_files(content, images, files, cx);
+            self.send_composer_prompt_with_files(content, images, files, after_cache_pause, cx);
             cx.notify();
             return;
         }
@@ -1163,7 +1186,7 @@ impl Panel {
                 && !self.has_visible_queued_prompts()
                 && !self.prompt_queue.waiting_for_connection
             {
-                self.send_composer_prompt_with_files(content, images, files, cx);
+                self.send_composer_prompt_with_files(content, images, files, false, cx);
             } else {
                 self.prompt_queue.prompts.push(QueuedPrompt {
                     content,
@@ -1216,7 +1239,7 @@ impl Panel {
             self.prompt_queue.paused = false;
             self.send_queued_prompts(cx);
         } else {
-            self.send_composer_prompt_with_files(content, images, files, cx);
+            self.send_composer_prompt_with_files(content, images, files, false, cx);
         }
         cx.notify();
     }
@@ -1312,7 +1335,7 @@ impl Panel {
             if !prompts.is_empty() {
                 let (content, images, files) = Delivery::combine(prompts);
                 self.prompt_queue.paused = false;
-                self.send_prompt_with_skill_files(content, images, files, None, cx);
+                self.send_prompt_with_skill_files(content, images, files, None, false, cx);
                 cx.notify();
             }
             return;
@@ -1539,13 +1562,21 @@ impl Panel {
         content: String,
         images: Vec<(String, String)>,
         files: Vec<crate::input::SubmittedAttachment>,
+        resume_cache_pause: bool,
         cx: &mut Context<Self>,
     ) {
         self.prompt_queue.paused = false;
         // A new prompt means the user has moved on from what they searched for.
         self.search_terms.clear();
         self.prompt_queue.auto_poke.start(self.items.len());
-        self.send_prompt_with_skill_files(content, images, files, self.active_skill.clone(), cx);
+        self.send_prompt_with_skill_files(
+            content,
+            images,
+            files,
+            self.active_skill.clone(),
+            resume_cache_pause,
+            cx,
+        );
     }
 
     pub(super) fn send_prompt(
@@ -1564,7 +1595,7 @@ impl Panel {
         active_skill: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        self.send_prompt_with_skill_files(content, images, Vec::new(), active_skill, cx);
+        self.send_prompt_with_skill_files(content, images, Vec::new(), active_skill, false, cx);
     }
 
     fn send_prompt_with_skill_files(
@@ -1573,10 +1604,19 @@ impl Panel {
         images: Vec<(String, String)>,
         files: Vec<crate::input::SubmittedAttachment>,
         active_skill: Option<String>,
+        resume_cache_pause: bool,
         cx: &mut Context<Self>,
     ) {
         let steering = self.send_is_steering();
-        if let Some(skill) = active_skill {
+        if resume_cache_pause {
+            self.bridge.send(Command::SendAfterCachePause {
+                session_id: self.session_id.clone(),
+                content: content.clone(),
+                images: images.clone(),
+                attachments: Files::wire(&files),
+                skill: active_skill,
+            });
+        } else if let Some(skill) = active_skill {
             self.bridge.send(Command::SendSkill {
                 session_id: self.session_id.clone(),
                 content: content.clone(),
@@ -1992,6 +2032,7 @@ impl Panel {
                 prompt.images,
                 prompt.files,
                 prompt.active_skill,
+                false,
                 cx,
             );
             cx.notify();
@@ -2045,7 +2086,7 @@ impl Panel {
         let (content, images, files) = Delivery::combine(prompts);
         self.prompt_queue.paused = false;
         self.prompt_queue.auto_poke.start(self.items.len());
-        self.send_prompt_with_skill_files(content, images, files, None, cx);
+        self.send_prompt_with_skill_files(content, images, files, None, false, cx);
         cx.notify();
         Vec::new()
     }
@@ -2074,6 +2115,7 @@ impl Panel {
                 prompt.images,
                 prompt.files,
                 None,
+                false,
                 cx,
             );
             cx.notify();
@@ -2110,6 +2152,7 @@ impl Panel {
             prompt.images,
             prompt.files,
             prompt.active_skill,
+            false,
             cx,
         );
         cx.notify();

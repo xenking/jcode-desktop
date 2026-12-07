@@ -15,10 +15,10 @@ fn recovery_kind(message: &str) -> FailureKind {
     if jcode_base::provider::parse_failover_prompt_message(message).is_some() {
         return FailureKind::Failover;
     }
-    let message = message.to_ascii_lowercase();
-    if message.contains("paused by cache protection:") {
+    if super::error_row::is_cache_pause_message(message) {
         return FailureKind::CachePause;
     }
+    let message = message.to_ascii_lowercase();
     if [
         "token refresh failed",
         "refresh token was previously rejected",

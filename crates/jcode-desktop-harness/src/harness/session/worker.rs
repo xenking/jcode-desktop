@@ -927,6 +927,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                         images,
                         attachments,
                         skill,
+                        resume_cache_pause,
                     } => {
                         if let Some(reason) = unsupported_attachments(&client, &attachments) {
                             let _ = updates.send(Update::SendFailed {
@@ -957,6 +958,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                             images: images.clone(),
                             attachments: attachments.clone(),
                             system_reminder: reminder,
+                            resume_cache_pause,
                         }) {
                             Ok(()) => {
                                 unaccepted_sends.push_back(SessionCommand::SendSkill {
@@ -964,6 +966,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                                     images,
                                     attachments,
                                     skill,
+                                    resume_cache_pause: false,
                                 });
                                 let _ = updates.send(Update::MessageSubmitted {
                                     session_id: session_id.clone(),
@@ -983,6 +986,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                         content,
                         images,
                         attachments,
+                        resume_cache_pause,
                     } => {
                         if let Some(reason) = unsupported_attachments(&client, &attachments) {
                             let _ = updates.send(Update::SendFailed {
@@ -1002,6 +1006,14 @@ pub(in crate::harness) fn session_worker_with_connector(
                         // Only one ordinary send can await acceptance. An old
                         // idle event must not let another send overwrite it.
                         let steering = turn_active || !unaccepted_sends.is_empty();
+                        if resume_cache_pause && steering {
+                            let _ = updates.send(Update::SendFailed {
+                                session_id: session_id.clone(),
+                                reason: "A turn is already running. Try again after it finishes."
+                                    .into(),
+                            });
+                            continue;
+                        }
                         let result = if steering && !attachments.is_empty() {
                             static NEXT_STEER_ID: std::sync::atomic::AtomicU64 =
                                 std::sync::atomic::AtomicU64::new(0);
@@ -1043,6 +1055,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                                     .filter(|s| !s.is_empty())
                                     .map(str::to_owned),
                                 no_reply: false,
+                                resume_cache_pause,
                             })
                         };
                         if let Err(error) = result {
@@ -1057,6 +1070,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                                     content: retry_content,
                                     images: retry_images,
                                     attachments: retry_attachments,
+                                    resume_cache_pause: false,
                                 });
                                 continue 'reconnect;
                             }
@@ -1084,6 +1098,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                                     content: retry_content,
                                     images: retry_images,
                                     attachments: retry_attachments,
+                                    resume_cache_pause: false,
                                 });
                             }
                             let _ = updates.send(Update::MessageSubmitted {

@@ -322,6 +322,7 @@ pub(in crate::harness) fn queue_wrong_session_retry(
         content,
         images,
         attachments,
+        resume_cache_pause: false,
     });
     true
 }

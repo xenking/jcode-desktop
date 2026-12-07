@@ -213,6 +213,7 @@ fn unknown_session_during_send_verifies_via_attach_and_emits_session_missing() {
     wait_update(&updates, |u| matches!(u, Update::SessionConnected { .. }));
     commands
         .send(SessionCommand::Send {
+            resume_cache_pause: false,
             content: "hi".into(),
             images: vec![],
             attachments: vec![],

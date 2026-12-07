@@ -336,6 +336,7 @@ fn remote_worker_routes_every_native_operation_and_namespaces_outputs() {
 
     commands
         .send(SessionCommand::Send {
+            resume_cache_pause: false,
             content: "remote prompt".into(),
             images: vec![("image/png".into(), "bytes".into())],
             attachments: vec![],
@@ -351,6 +352,7 @@ fn remote_worker_routes_every_native_operation_and_namespaces_outputs() {
     });
     commands
         .send(SessionCommand::Send {
+            resume_cache_pause: false,
             content: "steering".into(),
             images: vec![],
             attachments: vec![],
@@ -1133,6 +1135,7 @@ fn set_model_during_active_turn_defers_until_turn_done_without_blocking_stream()
     // Start a turn.
     commands
         .send(SessionCommand::Send {
+            resume_cache_pause: false,
             content: "hello".into(),
             images: vec![],
             attachments: vec![],

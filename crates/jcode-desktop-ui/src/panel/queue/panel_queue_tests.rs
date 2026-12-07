@@ -1163,7 +1163,7 @@ fn enter_appends_behind_previously_submitted_prompts(cx: &mut gpui::TestAppConte
 }
 
 #[gpui::test]
-fn cache_protection_idle_enter_starts_only_the_typed_continuation(cx: &mut gpui::TestAppContext) {
+fn cache_pause_idle_enter_starts_only_the_typed_continuation(cx: &mut gpui::TestAppContext) {
     let (panel, vcx, commands) = queue_edit_panel(cx, vec![]);
     let message = "Paused by cache protection: anthropic / claude sent 180001 uncached input tokens across 3 requests. No further model requests were sent. Use /cache resume to allow a new attempt.";
     panel.update(vcx, |panel, cx| {
@@ -1184,13 +1184,22 @@ fn cache_protection_idle_enter_starts_only_the_typed_continuation(cx: &mut gpui:
     assert!(vcx.debug_bounds("transcript-activity").is_none());
     assert!(commands.try_recv().is_err(), "failure and idle cannot send");
 
+    vcx.simulate_input("A second follow-up to keep queued");
+    vcx.simulate_keystrokes("ctrl-enter");
+    vcx.run_until_parked();
+    assert!(matches!(
+        drain_commands(&commands).as_slice(),
+        [Command::QueuePrompt { prompt, .. }]
+            if prompt.content == "A second follow-up to keep queued"
+    ));
+
     vcx.simulate_input("Continue with this new instruction");
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
     assert!(
         matches!(
             drain_commands(&commands).as_slice(),
-            [Command::Send { session_id, content, .. }]
+            [Command::SendAfterCachePause { session_id, content, .. }]
                 if session_id == "queue-edit" && content == "Continue with this new instruction"
         ),
         "the fresh prompt should start a normal turn without an interrupt or replay"

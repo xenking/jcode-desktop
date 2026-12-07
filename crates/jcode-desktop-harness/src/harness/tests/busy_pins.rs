@@ -47,6 +47,7 @@ fn a_mode_pinned_during_a_turn_applies_after_it_without_an_error() {
         let (server, commands, updates, worker) = attached_worker(&ui_id);
         commands
             .send(SessionCommand::Send {
+                resume_cache_pause: false,
                 content: "long turn".into(),
                 images: vec![],
                 attachments: vec![],

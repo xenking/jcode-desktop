@@ -4,6 +4,14 @@
 //! draws them (`Panel::render_error_card`).
 use serde::{Deserialize, Serialize};
 
+pub(super) fn is_cache_pause_message(message: &str) -> bool {
+    let marker = b"paused by cache protection:";
+    message
+        .as_bytes()
+        .windows(marker.len())
+        .any(|part| part.eq_ignore_ascii_case(marker))
+}
+
 /// Where an error came from. It decides which recovery actions make sense.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -131,6 +139,14 @@ impl ErrorRow {
     /// Whether the row is a turn failure, whose text is the runtime's.
     pub(crate) fn is_turn_failure(&self) -> bool {
         !matches!(self.source, ErrorSource::Local)
+    }
+
+    pub(super) fn is_cache_pause(&self) -> bool {
+        match &self.source {
+            ErrorSource::Runtime(_) => is_cache_pause_message(&self.message),
+            ErrorSource::RecoveryPaused { last_failure } => is_cache_pause_message(last_failure),
+            ErrorSource::Local => false,
+        }
     }
 
     /// Whether retrying can succeed without the owner changing anything:

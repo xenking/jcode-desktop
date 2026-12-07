@@ -444,6 +444,13 @@ pub enum Command {
         attachments: Vec<jcode_sdk::api::Attachment>,
         skill: String,
     },
+    SendAfterCachePause {
+        session_id: String,
+        content: String,
+        images: Vec<(String, String)>,
+        attachments: Vec<jcode_sdk::api::Attachment>,
+        skill: Option<String>,
+    },
     QueuePrompt {
         session_id: String,
         prompt: jcode_sdk::api::QueuedPrompt,

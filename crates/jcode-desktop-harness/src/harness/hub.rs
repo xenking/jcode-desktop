@@ -246,6 +246,7 @@ pub(super) fn run_with_transports(
                     content: prompt,
                     images: vec![],
                     attachments: vec![],
+                    resume_cache_pause: false,
                 });
                 if let Some(old) = workers.insert(session_id, worker) {
                     let _ = old.send(SessionCommand::Stop);
@@ -354,6 +355,7 @@ pub(super) fn run_with_transports(
                     content,
                     images,
                     attachments,
+                    resume_cache_pause: false,
                 };
                 send_to_session_worker(&mut workers, session_id, command, |session_id| {
                     spawn_session_worker(session_id, &updates, &transports)
@@ -371,6 +373,34 @@ pub(super) fn run_with_transports(
                     images,
                     attachments,
                     skill,
+                    resume_cache_pause: false,
+                };
+                send_to_session_worker(&mut workers, session_id, command, |session_id| {
+                    spawn_session_worker(session_id, &updates, &transports)
+                });
+            }
+            Command::SendAfterCachePause {
+                session_id,
+                content,
+                images,
+                attachments,
+                skill,
+            } => {
+                let command = if let Some(skill) = skill {
+                    SessionCommand::SendSkill {
+                        content,
+                        images,
+                        attachments,
+                        skill,
+                        resume_cache_pause: true,
+                    }
+                } else {
+                    SessionCommand::Send {
+                        content,
+                        images,
+                        attachments,
+                        resume_cache_pause: true,
+                    }
                 };
                 send_to_session_worker(&mut workers, session_id, command, |session_id| {
                     spawn_session_worker(session_id, &updates, &transports)
