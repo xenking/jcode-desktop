@@ -41,16 +41,34 @@ impl CacheTelemetry {
             provider,
             model,
             input,
+            output,
             cache_read_input,
             cache_creation_input,
             ..
         } = event
         {
+            // Absence comes from the event's own fields. Normalized counters
+            // can be unknown for a request that did report input, which is not
+            // an interrupted attempt.
+            let reported = input.is_some()
+                || output.is_some()
+                || cache_read_input.is_some()
+                || cache_creation_input.is_some();
             let before = self.usage.last;
-            if !self.usage.record(
-                request_id,
-                tokens(provider, *input, *cache_read_input, *cache_creation_input),
-            ) {
+            let recorded = if reported {
+                self.usage.record(
+                    request_id,
+                    tokens(provider, *input, *cache_read_input, *cache_creation_input),
+                )
+            } else {
+                self.usage.record_unreported(request_id)
+            };
+            if !recorded {
+                return;
+            }
+            if !reported {
+                // No cache reading arrived: keep the last measured rate and the
+                // rewrite reading the footer carries over from before it.
                 return;
             }
             self.before_last = before;
@@ -982,6 +1000,33 @@ mod tests {
         telemetry.observe(&usage("next", 130_000, 200, 100));
         assert!(!telemetry.last_was_rewrite());
         assert_eq!(telemetry.last_hit_rate().map(f32::round), Some(100.0));
+    }
+
+    #[test]
+    fn an_unreported_attempt_keeps_the_footer_rewrite_reading() {
+        let mut telemetry = CacheTelemetry::default();
+        telemetry.observe(&usage("warm", 9_800, 100, 100));
+        telemetry.observe(&usage("rewrite", 0, 130_000, 4));
+        telemetry.miss(&compaction_notice(130_000));
+        assert_eq!(telemetry.last_hit_rate().map(f32::round), Some(98.0));
+
+        telemetry.observe(&ApiEvent::RequestUsage {
+            session_id: "s".into(),
+            request_id: "cancelled".into(),
+            provider: "anthropic".into(),
+            model: "claude-fable-5-2".into(),
+            input: None,
+            output: None,
+            cache_read_input: None,
+            cache_creation_input: None,
+        });
+        assert!(telemetry.last_was_rewrite());
+        assert_eq!(
+            telemetry.last_hit_rate().map(f32::round),
+            Some(98.0),
+            "an attempt with no usage must not turn the carried rewrite into 0%"
+        );
+        assert_eq!(telemetry.request_count(), 3);
     }
 
     #[gpui::test]
