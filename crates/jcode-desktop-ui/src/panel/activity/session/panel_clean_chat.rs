@@ -391,6 +391,92 @@ mod tests {
     }
 
     #[gpui::test]
+    fn live_automation_prompt_never_gets_a_human_echo(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            Panel::new(
+                "live-author".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            )
+        });
+        panel.update(vcx, |panel, cx| {
+            panel.set_clean_chat(Some(false), cx);
+            let inject = |client_id: &str, content: &str, author: serde_json::Value| {
+                serde_json::from_value::<ApiEvent>(serde_json::json!({
+                    "ev": "soft_interrupt_injected",
+                    "session_id": "live-author",
+                    "point": "turn_start",
+                    "client_ids": [client_id],
+                    "content": content,
+                    "author": author,
+                }))
+                .unwrap()
+            };
+            panel.apply_event(
+                &inject(
+                    "review-1",
+                    "Review the changes",
+                    serde_json::json!({"kind": "automation", "source": "review-hub"}),
+                ),
+                cx,
+            );
+            panel.apply_event(
+                &inject("human-1", "Start the review", serde_json::json!({"kind": "human"})),
+                cx,
+            );
+            let rows = panel.transcript_render_rows_with_display(&crate::config::display());
+            assert_eq!(rows.len(), 2, "automation and human input get one row each");
+            assert!(matches!(&panel.items[rows[0].index], Item::AgentMessage { from_name: Some(name), message, .. }
+                if name == "Automation review-hub" && message == "Review the changes"));
+            assert!(matches!(&panel.items[rows[1].index], Item::User(text) if text == "Start the review"));
+        });
+    }
+
+    #[gpui::test]
+    fn clean_chat_keeps_automation_prompt_visible_after_reload(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            Panel::new(
+                "history-author".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            )
+        });
+        panel.update(vcx, |panel, cx| {
+            panel.set_clean_chat(Some(true), cx);
+            let message = |content: &str, author| jcode_sdk::HistoryMessage {
+                role: "user".into(),
+                content: content.into(),
+                author,
+                timestamp_ms: None,
+                attachments: Vec::new(),
+                response_stats: None,
+                tool: None,
+                ask: None,
+                memory: None,
+            };
+            let history = vec![
+                message("DM from fox: Internal chatter", None),
+                message(
+                    "Review the changes",
+                    Some(jcode_session_types::MessageAuthor::Automation { source: "review-hub".into() }),
+                ),
+            ];
+            panel.load_history(history.clone(), vec![], cx);
+            panel.load_history(history, vec![], cx);
+            let rows = panel.transcript_render_rows_with_display(&crate::config::display());
+            assert_eq!(rows.len(), 1, "show the typed prompt but not internal chatter");
+            assert!(matches!(&panel.items[rows[0].index], Item::AgentMessage { from_name: Some(name), message, .. }
+                if name == "Automation review-hub" && message == "Review the changes"));
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("agent-message-sender").is_some());
+    }
+
+    #[gpui::test]
     fn clean_chat_shows_work_and_confirmed_interruption_without_trace(
         cx: &mut gpui::TestAppContext,
     ) {
