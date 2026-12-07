@@ -32,6 +32,67 @@ fn question(multi: bool) -> AskQuestion {
     }
 }
 
+fn named_question(text: &str) -> AskQuestion {
+    let mut question = question(false);
+    question.question = text.into();
+    question
+}
+
+#[test]
+fn only_a_presentation_timecode_correction_continues_a_question() {
+    let old = named_question("19:57 - Deploy?");
+    assert!(corrected_wording(
+        &named_question("18:57:43 - Deploy?"),
+        &old
+    ));
+    assert!(corrected_wording(
+        &named_question("[18:57:43] Deploy?"),
+        &old
+    ));
+    assert!(!corrected_wording(
+        &named_question("Deploy at 18:57:43?"),
+        &old
+    ));
+    assert!(!corrected_wording(
+        &named_question("19:57 - Do not deploy?"),
+        &old
+    ));
+    assert!(!corrected_wording(
+        &named_question("19:57 - Deploy 50 replicas?"),
+        &old
+    ));
+    assert!(!corrected_wording(
+        &named_question("19:57 - Deploy to account beta?"),
+        &old
+    ));
+    assert!(!corrected_wording(
+        &named_question("19:57 - Deploy version 1.3?"),
+        &old
+    ));
+    assert!(!corrected_wording(
+        &named_question("Deploy?"),
+        &named_question("Deploy?")
+    ));
+}
+
+#[test]
+fn an_approval_question_never_continues_on_a_timecode_correction() {
+    let mut old = named_question("19:57 - Run the tool?");
+    old.approval = Some(jcode_sdk::ToolApproval {
+        server: "fixture".into(),
+        tool: "write".into(),
+        arguments: serde_json::json!({}),
+        worker: None,
+        choices: vec![
+            jcode_sdk::ApprovalChoice::Deny,
+            jcode_sdk::ApprovalChoice::AllowOnce,
+        ],
+    });
+    let mut new = old.clone();
+    new.question = "18:57:43 - Run the tool?".into();
+    assert!(!corrected_wording(&new, &old));
+}
+
 #[test]
 fn repeated_header_is_removed_only_at_a_boundary() {
     assert_eq!(

@@ -370,10 +370,12 @@ impl AskCard {
     /// Move what the user entered into a card whose questions changed.
     ///
     /// An answer follows its question only on proof: the identical question,
-    /// or the same wording with other options. Matching by position or by
+    /// the same wording with other options, or the same question whose only
+    /// difference is a presentation timecode. Matching by position or by
     /// shared option labels such as Yes/No would put one question's note or
-    /// image under another. Whatever has no proven question is held on the
-    /// card instead. Returns whether any choice was cleared or answer held.
+    /// image under another. A timecode correction must be the only candidate
+    /// on both sides; whatever has no proven question is held on the card
+    /// instead. Returns whether any choice was cleared or answer held.
     fn carry_over_answers(&mut self, old: &AskDraft, cx: &mut App) -> bool {
         let mut pool: Vec<Option<HeldAnswer>> = old.answers().into_iter().map(Some).collect();
         type Same = fn(&AskQuestion, &AskQuestion) -> bool;
@@ -399,13 +401,51 @@ impl AskCard {
                 }
             }
         }
+        // A presentation label such as `19:57 - Deploy?` becoming
+        // `18:57:43 - Deploy?` is the same question. Accept it only when
+        // exactly one old answer and one new question fit, so two similar
+        // questions cannot trade notes.
+        let mut corrections: Vec<(usize, usize)> = Vec::new();
+        for (q, new) in self.questions.iter().enumerate() {
+            if continued[q].is_some() {
+                continue;
+            }
+            for (i, entry) in pool.iter().enumerate() {
+                if entry
+                    .as_ref()
+                    .is_some_and(|held| corrected_wording(new, &held.question))
+                {
+                    corrections.push((q, i));
+                }
+            }
+        }
+        for &(q, i) in &corrections {
+            let new_candidates = corrections.iter().filter(|(new, _)| *new == q).count();
+            let old_candidates = corrections.iter().filter(|(_, old)| *old == i).count();
+            if new_candidates == 1 && old_candidates == 1 {
+                continued[q] = pool[i].take();
+            }
+        }
         for (q, held) in continued.into_iter().enumerate() {
             let Some(held) = held else { continue };
-            if held.question == self.questions[q] {
-                self.chosen[q].clone_from(&held.chosen);
-            } else {
-                lost |= !held.chosen.is_empty();
+            let mut chosen = Vec::new();
+            for &index in &held.chosen {
+                let Some(label) = held.question.options.get(index).map(|option| &option.label)
+                else {
+                    lost = true;
+                    continue;
+                };
+                match self.questions[q]
+                    .options
+                    .iter()
+                    .position(|option| &option.label == label)
+                {
+                    Some(target) if !chosen.contains(&target) => chosen.push(target),
+                    Some(_) => {}
+                    None => lost = true,
+                }
             }
+            self.chosen[q] = chosen;
             if self.questions[q].allow_other {
                 self.other[q].clone_from(&held.other);
                 if let Some(snapshot) = held.other_input {
@@ -547,6 +587,107 @@ fn question_without_header<'a>(question: &'a str, header: Option<&str>) -> &'a s
         Some(text) if !text.trim().is_empty() => text.trim_start(),
         _ => question,
     }
+}
+
+/// Whether a question is the same question after a presentation timecode
+/// correction.
+///
+/// `AskQuestion` carries no stable id, so the wording is its identity. The
+/// shape must be unchanged, and every word and number must stay the same
+/// except a clock used as a positional label, such as `19:57 - Which?`.
+/// A clock inside the action itself (`Deploy at 19:57?`), a changed amount,
+/// account or version, a negation, and any approval question all stay held.
+fn corrected_wording(new: &AskQuestion, old: &AskQuestion) -> bool {
+    if new.approval.is_some()
+        || old.approval.is_some()
+        || new.header != old.header
+        || new.multi_select != old.multi_select
+        || new.allow_other != old.allow_other
+        || new.options.len() != old.options.len()
+        || !new
+            .options
+            .iter()
+            .all(|option| old.options.iter().any(|old| old.label == option.label))
+    {
+        return false;
+    }
+    let (new_words, new_clocks) = question_words(&new.question);
+    let (old_words, old_clocks) = question_words(&old.question);
+    !new_clocks.is_empty()
+        && !old_clocks.is_empty()
+        && new_clocks != old_clocks
+        && new_words == old_words
+}
+
+/// The words of a question in order, lowercased. A clock used as a positional
+/// label is reduced to `#time`; a clock inside the action keeps its digits.
+/// Returns the presentation clocks too, so a caller can tell a real label
+/// correction from two identical texts.
+fn question_words(text: &str) -> (Vec<String>, Vec<String>) {
+    fn push(words: &mut Vec<String>, word: &str) {
+        words.push(word.to_owned());
+    }
+    fn is_clock(token: &str) -> bool {
+        let parts: Vec<&str> = token.split(':').collect();
+        matches!(parts.len(), 2 | 3)
+            && (1..=2).contains(&parts[0].len())
+            && parts
+                .iter()
+                .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
+            && parts.iter().skip(1).all(|part| part.len() == 2)
+    }
+    fn is_presentation(raw: &[&str], index: usize, token: &str, clock: &str) -> bool {
+        let start = token.find(clock).unwrap_or(0);
+        let before = &token[..start];
+        let after = &token[start + clock.len()..];
+        if before.contains('[')
+            || before.contains('(')
+            || after.contains(']')
+            || after.contains(')')
+        {
+            return true;
+        }
+        if index != 0 {
+            return false;
+        }
+        if after.starts_with(':')
+            || after.starts_with('-')
+            || after.starts_with('|')
+            || after.starts_with('—')
+            || after.starts_with('–')
+        {
+            return true;
+        }
+        raw.get(1).is_some_and(|next| {
+            next.chars()
+                .next()
+                .is_some_and(|c| matches!(c, ':' | '-' | '|' | '—' | '–'))
+        })
+    }
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let mut words = Vec::new();
+    let mut clocks = Vec::new();
+    for (index, raw) in tokens.iter().enumerate() {
+        let token = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != ':');
+        if token.is_empty() {
+            continue;
+        }
+        if is_clock(token) {
+            if is_presentation(&tokens, index, raw, token) {
+                clocks.push(token.to_lowercase());
+                push(&mut words, "#time");
+            } else {
+                push(&mut words, &token.to_lowercase());
+            }
+            continue;
+        }
+        for part in token.split(|c: char| !c.is_alphanumeric()) {
+            if !part.is_empty() {
+                push(&mut words, &part.to_lowercase());
+            }
+        }
+    }
+    (words, clocks)
 }
 
 /// A question that arrived while another card was on screen.

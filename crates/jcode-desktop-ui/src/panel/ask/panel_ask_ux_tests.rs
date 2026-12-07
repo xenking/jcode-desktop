@@ -778,6 +778,10 @@ fn question_named(text: &str, labels: &[(&str, &str)]) -> Value {
     json!({"question": text, "options": options(labels)})
 }
 
+fn question_with_other(text: &str, labels: &[(&str, &str)]) -> Value {
+    json!({"question": text, "allow_other": true, "options": options(labels)})
+}
+
 fn comment_input(
     panel: &Entity<Panel>,
     vcx: &gpui::VisualTestContext,
@@ -1031,4 +1035,258 @@ fn identical_questions_keep_their_own_answers_when_reordered(cx: &mut gpui::Test
     show(&panel, vcx, "ask-1", vec![delete, deploy]);
     assert_eq!(entered(&panel, vcx, "Delete?"), typed);
     assert_eq!(entered(&panel, vcx, "Deploy?"), (vec![], String::new(), 0));
+}
+
+/// What a four-question card holds for one question, including the unsent
+/// free-text answer, so an update can be compared before and after.
+#[derive(Debug, PartialEq)]
+struct DraftState {
+    chosen: Vec<usize>,
+    note: String,
+    images: usize,
+    other: Option<String>,
+}
+
+fn draft_state(panel: &Entity<Panel>, vcx: &gpui::VisualTestContext, q: usize) -> DraftState {
+    panel.read_with(vcx, |panel, cx| {
+        let card = panel.ask_card.as_ref().unwrap();
+        let option = card.chosen[q].first().copied().unwrap_or(0);
+        DraftState {
+            chosen: card.chosen[q].clone(),
+            note: card
+                .comments
+                .get(q)
+                .and_then(|comments| comments.get(option))
+                .cloned()
+                .unwrap_or_default(),
+            images: card
+                .comment_inputs
+                .get(q)
+                .and_then(|inputs| inputs.get(option))
+                .map_or(0, |input| input.read(cx).snapshot().attachments.len()),
+            other: card.other[q].clone(),
+        }
+    })
+}
+
+fn type_own_answer(panel: &Entity<Panel>, vcx: &mut gpui::VisualTestContext, q: usize, text: &str) {
+    panel.update(vcx, |panel, cx| {
+        let card = panel.ask_card.as_mut().unwrap();
+        card.switch_tab(q);
+        card.cursor_option = card.questions[q].options.len();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let input = card(panel, vcx, |card| card.other_inputs[q].clone());
+    vcx.update(|window, cx| window.focus(&input.read(cx).editor_focus(), cx));
+    vcx.simulate_input(text);
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_corrected_timestamp_keeps_choices_notes_images_and_free_text(cx: &mut gpui::TestAppContext) {
+    let deploy = question_named("19:57 - Deploy the build?", &YES_NO);
+    let database = question_named("19:57 - Which database should the build use?", &AB);
+    let notes = question_with_other(
+        "19:57 - Anything else about the build?",
+        &[("Nothing", ""), ("Details", "")],
+    );
+    let start = question_named(
+        "19:57 - When should the build start?",
+        &[("Now", ""), ("Later", "")],
+    );
+    let (panel, vcx) = open(
+        cx,
+        None,
+        vec![
+            deploy.clone(),
+            database.clone(),
+            notes.clone(),
+            start.clone(),
+        ],
+    );
+    answer_with_note_and_image(&panel, vcx, 0, 0, "after the freeze");
+    panel.update(vcx, |panel, cx| {
+        panel.ask_card.as_mut().unwrap().toggle(1, 1);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    type_own_answer(&panel, vcx, 2, "keep the old flag");
+
+    let before = [
+        draft_state(&panel, vcx, 0),
+        draft_state(&panel, vcx, 1),
+        draft_state(&panel, vcx, 2),
+        draft_state(&panel, vcx, 3),
+    ];
+    assert_eq!(before[0].chosen, [0]);
+    assert!(before[0].note.starts_with("after the freeze"));
+    assert_eq!(before[0].images, 1);
+    assert_eq!(before[1].chosen, [1]);
+    assert_eq!(before[2].other.as_deref(), Some("keep the old flag"));
+
+    // Only the clock is corrected; every other question is unchanged.
+    show(
+        &panel,
+        vcx,
+        "ask-1",
+        vec![
+            question_named("18:57:43 - Deploy the build?", &YES_NO),
+            database,
+            notes,
+            start,
+        ],
+    );
+    let after = [
+        draft_state(&panel, vcx, 0),
+        draft_state(&panel, vcx, 1),
+        draft_state(&panel, vcx, 2),
+        draft_state(&panel, vcx, 3),
+    ];
+    assert_eq!(after, before, "the correction kept every answer in place");
+    card(&panel, vcx, |card| {
+        assert!(card.held.is_empty(), "nothing had to be held back");
+        assert!(!card.legacy_draft_reset);
+    });
+
+    let response = panel.read_with(vcx, |panel, cx| {
+        panel.ask_card.as_ref().unwrap().response_with_images(cx)
+    });
+    let answers = response.answers.expect("the four answers are sent");
+    assert_eq!(answers[0].selected, ["Yes"]);
+    assert!(answers[0].comments["Yes"].starts_with("after the freeze"));
+    assert_eq!(answers[0].comment_images["Yes"].len(), 1);
+    assert_eq!(answers[1].selected, ["B (Recommended)"]);
+    assert_eq!(answers[2].other.as_deref(), Some("keep the old flag"));
+    assert!(answers[3].selected.is_empty());
+}
+
+#[gpui::test]
+fn a_typo_correction_holds_the_draft(cx: &mut gpui::TestAppContext) {
+    let original = question_named("Which databse should the web service use?", &AB);
+    let (panel, vcx) = open(cx, None, vec![original.clone()]);
+    answer_with_note_and_image(&panel, vcx, 0, 1, "needs replicas");
+    let typed = draft_state(&panel, vcx, 0);
+
+    show(
+        &panel,
+        vcx,
+        "ask-1",
+        vec![question_named(
+            "Which database should the web service use?",
+            &AB,
+        )],
+    );
+    nothing_entered(&panel, vcx);
+    card(&panel, vcx, |card| {
+        assert_eq!(card.held.len(), 1, "a typo is not a timecode correction");
+        assert!(card.held[0].summary().contains("needs replicas"));
+    });
+
+    show(&panel, vcx, "ask-1", vec![original]);
+    assert_eq!(draft_state(&panel, vcx, 0), typed);
+    card(&panel, vcx, |card| assert!(card.held.is_empty()));
+}
+
+#[gpui::test]
+fn an_ambiguous_reword_holds_the_answer_instead_of_guessing(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = open(
+        cx,
+        None,
+        vec![question_named("Which cache should we use?", &AB)],
+    );
+    answer_with_note_and_image(&panel, vcx, 0, 1, "needs replicas");
+    show(
+        &panel,
+        vcx,
+        "ask-1",
+        vec![
+            question_named("Which cache should we use now?", &AB),
+            question_named("Which cache should we use later?", &AB),
+        ],
+    );
+    nothing_entered(&panel, vcx);
+    card(&panel, vcx, |card| {
+        assert_eq!(card.held.len(), 1, "the answer waits for a proven question");
+        assert!(card.held[0].summary().contains("needs replicas"));
+    });
+}
+
+#[gpui::test]
+fn a_second_ask_does_not_disturb_the_open_draft_or_its_update(cx: &mut gpui::TestAppContext) {
+    let first = question_named("19:57 - Deploy the build?", &YES_NO);
+    let (panel, vcx) = open(cx, None, vec![first.clone()]);
+    answer_with_note_and_image(&panel, vcx, 0, 0, "after the freeze");
+    let typed = draft_state(&panel, vcx, 0);
+
+    show(
+        &panel,
+        vcx,
+        "ask-2",
+        vec![question_named("Which database?", &AB)],
+    );
+    assert_eq!(
+        card(&panel, vcx, |card| card.request_id.clone()),
+        "ask-1",
+        "the second ask waits behind the open one"
+    );
+    assert_eq!(draft_state(&panel, vcx, 0), typed);
+
+    show(
+        &panel,
+        vcx,
+        "ask-1",
+        vec![question_named("18:57:43 - Deploy the build?", &YES_NO)],
+    );
+    assert_eq!(draft_state(&panel, vcx, 0), typed);
+}
+
+/// A changed meaning with the same options must never inherit the draft.
+fn assert_held_after_update(cx: &mut gpui::TestAppContext, old: &str, new: &str) {
+    let old = question_named(old, &YES_NO);
+    let (panel, vcx) = open(cx, None, vec![old.clone()]);
+    answer_with_note_and_image(&panel, vcx, 0, 0, "after the freeze");
+    let typed = draft_state(&panel, vcx, 0);
+
+    show(&panel, vcx, "ask-1", vec![question_named(new, &YES_NO)]);
+    nothing_entered(&panel, vcx);
+    card(&panel, vcx, |card| {
+        assert_eq!(card.held.len(), 1, "{old:?} -> {new:?} must be held");
+        assert!(card.held[0].summary().contains("after the freeze"));
+    });
+    let response = panel.read_with(vcx, |panel, cx| {
+        panel.ask_card.as_ref().unwrap().response_with_images(cx)
+    });
+    let response = serde_json::to_string(&response).unwrap();
+    assert!(!response.contains("after the freeze"), "{response}");
+
+    // The held answer returns only with the question it was typed for.
+    show(&panel, vcx, "ask-1", vec![old]);
+    assert_eq!(draft_state(&panel, vcx, 0), typed);
+    card(&panel, vcx, |card| assert!(card.held.is_empty()));
+}
+
+#[gpui::test]
+fn a_negated_question_holds_the_draft(cx: &mut gpui::TestAppContext) {
+    assert_held_after_update(cx, "Allow the deploy?", "Do not allow the deploy?");
+}
+
+#[gpui::test]
+fn a_changed_amount_holds_the_draft(cx: &mut gpui::TestAppContext) {
+    assert_held_after_update(cx, "Deploy 5 replicas?", "Deploy 50 replicas?");
+}
+
+#[gpui::test]
+fn a_changed_account_holds_the_draft(cx: &mut gpui::TestAppContext) {
+    assert_held_after_update(cx, "Deploy to account alpha?", "Deploy to account beta?");
+}
+
+#[gpui::test]
+fn a_changed_version_holds_the_draft(cx: &mut gpui::TestAppContext) {
+    assert_held_after_update(cx, "Deploy version 1.2?", "Deploy version 1.3?");
+}
+
+#[gpui::test]
+fn a_changed_action_time_holds_the_draft(cx: &mut gpui::TestAppContext) {
+    assert_held_after_update(cx, "Deploy at 19:57?", "Deploy at 18:57:43?");
 }
