@@ -152,6 +152,12 @@ impl CacheTelemetry {
         self.misses.record(notice);
     }
 
+    /// A usage event can establish a route and touch the cache even when the
+    /// hit rate cannot be calculated. An unreported attempt does neither.
+    pub(super) fn has_recorded_route(&self) -> bool {
+        self.route.is_some()
+    }
+
     /// Whether the session runs on the route the figures were recorded on.
     pub(in crate::panel) fn is_on_route(
         &self,
@@ -977,6 +983,10 @@ mod tests {
                 panel.cache_pill_value().expect("cache status").warming,
                 "an interrupted attempt must not end first-write warming"
             );
+            panel.apply(&usage("next-request", 4_000, 0, 1_000), cx);
+            let status = panel.cache_pill_value().expect("cache status");
+            assert!(!status.warming, "a new reading ends first-write warming");
+            assert_eq!(status.hit_rate, Some(80.0));
         });
     }
 
@@ -1017,6 +1027,36 @@ mod tests {
             assert_eq!(p.cache_facts().and_then(|f| f.cached_tokens), Some(900_000));
             p.model = Some("different-model".into());
             assert!(p.cache_facts().is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn first_write_without_a_hit_rate_still_seeds_retention(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut workspace =
+                crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+            workspace.push_test_panel("partial-usage", cx);
+            workspace
+        });
+        let panel = workspace.read_with(vcx, |w, _| w.test_panel(0).unwrap());
+        panel.update(vcx, |p, cx| {
+            p.provider = Some("anthropic".into());
+            p.model = Some("claude-opus-5-5".into());
+            p.apply(
+                &ApiEvent::RequestUsage {
+                    session_id: "partial-usage".into(),
+                    request_id: "write-only".into(),
+                    provider: "anthropic".into(),
+                    model: "claude-opus-5-5".into(),
+                    input: None,
+                    output: None,
+                    cache_read_input: None,
+                    cache_creation_input: Some(4_096),
+                },
+                cx,
+            );
+            assert_eq!(p.cache_telemetry.reported_count(), 0);
+            assert_eq!(p.cache_facts().and_then(|f| f.cached_tokens), Some(4_096));
         });
     }
 
