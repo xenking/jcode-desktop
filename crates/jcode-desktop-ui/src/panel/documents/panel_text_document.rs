@@ -607,6 +607,13 @@ fn segments_with_regions(
             push(format!("{index}-provider-guardrail-retry"), text.clone())
         }
         Item::SwarmWorkerNotice(text) => push(format!("{index}-swarm-worker-notice"), text.clone()),
+        Item::InterruptionNotice {
+            notices,
+            skipped_tools,
+        } => push(
+            format!("{index}-interruption-notice"),
+            super::rows::interruption_notice_label(*notices, *skipped_tools),
+        ),
         Item::Compaction(row) => {
             push(format!("{index}-compaction-label"), row.label().to_string());
             if row.state.is_expanded(false)
@@ -637,8 +644,6 @@ fn segments_with_regions(
         }
         // Pinned todos and non-text chrome are outside the transcript document.
         Item::Todos(_) | Item::Image(_) | Item::ResponseStats(_) | Item::Applet(_) => {}
-        // The notice row registers its own plain-text selection.
-        Item::InterruptionNotice { .. } => {}
     }
     result
 }
@@ -892,6 +897,22 @@ mod tests {
         let text = format!("{}\nTAIL", "first line\n".repeat(8));
         let full = segments(&Item::User(text.into()), 0, Open::default());
         assert!(full.iter().any(|(_, text)| text.contains("TAIL")));
+    }
+
+    #[test]
+    fn interruption_notice_text_is_part_of_the_selection_document() {
+        let item = Item::InterruptionNotice {
+            notices: 2,
+            skipped_tools: 3,
+        };
+        let doc = segments(&item, 7, Open::default());
+        let label = super::rows::interruption_notice_label(2, 3);
+        assert!(
+            doc.iter().any(
+                |(key, text)| key.as_ref() == "7-interruption-notice" && text.as_ref() == label
+            ),
+            "notice text missing from {doc:?}"
+        );
     }
 
     #[test]

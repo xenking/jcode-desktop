@@ -580,9 +580,22 @@ impl Render for Panel {
                                     }
                                     _ => render_item(),
                                 };
-                                let heading = {
-                                    let owned = (row.index >= panel.items.len()).then_some(item);
-                                    panel.turn_header(&panel.items, row.index, owned)
+                                // The boundary belongs to the row before the
+                                // assistant turn, so hidden reasoning or tool rows
+                                // cannot move the first visible answer.
+                                let trailing_header = if row_index + 1 < list_rows.len() {
+                                    let next_row = &list_rows[row_index + 1];
+                                    let next_item = next_row.source.item(&panel.items);
+                                    let next_owned =
+                                        (next_row.index >= panel.items.len()).then_some(next_item);
+                                    panel.turn_header(
+                                        list_rows.as_slice(),
+                                        row_index + 1,
+                                        &panel.items,
+                                        next_owned,
+                                    )
+                                } else {
+                                    None
                                 };
                                 let padded = div()
                                     .debug_selector(move || format!("transcript-row-{row_index}"))
@@ -598,8 +611,8 @@ impl Render for Panel {
                                     .when(display.debug_visual, |el| {
                                         el.border_1().border_color(Theme::global().TOOL_BORDER)
                                     })
-                                    .children(heading)
                                     .child(element)
+                                    .children(trailing_header)
                                     .when(
                                         display.tool_call_details && !display.screenshot_mode,
                                         |el| {

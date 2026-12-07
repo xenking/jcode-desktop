@@ -87,22 +87,30 @@ fn is_turn_boundary(item: &Item) -> bool {
     )
 }
 
-/// The assistant row that opens its turn: nothing on the assistant side has
-/// rendered since the last prompt or notice. Decorative rows (images, usage,
-/// memory or compaction dividers) do not count as assistant output.
-fn assistant_turn_start(items: &[Item], index: usize, current: Option<&Item>) -> bool {
+/// The assistant row that opens its turn: no visible assistant row has
+/// rendered since the last prompt or notice. Hidden reasoning and tool rows
+/// are not in the rendered rows, so they cannot consume the turn header.
+fn assistant_turn_start(
+    rows: &[TranscriptRenderRow],
+    row_index: usize,
+    items: &Transcript,
+    current: Option<&Item>,
+) -> bool {
     let is_assistant = match current {
         Some(item) => is_assistant_row(item),
-        None => items.get(index).is_some_and(is_assistant_row),
+        None => rows
+            .get(row_index)
+            .is_some_and(|row| is_assistant_row(row.source.item(items))),
     };
     if !is_assistant {
         return false;
     }
-    for previous in items[..index.min(items.len())].iter().rev() {
-        if is_assistant_row(previous) {
+    for previous in rows[..row_index.min(rows.len())].iter().rev() {
+        let item = previous.source.item(items);
+        if is_assistant_row(item) {
             return false;
         }
-        if is_turn_boundary(previous) {
+        if is_turn_boundary(item) {
             return true;
         }
     }
@@ -138,11 +146,12 @@ impl Panel {
     /// names the speaker, and a label would only repeat it.
     pub(super) fn turn_header(
         &self,
-        items: &[Item],
-        index: usize,
+        rows: &[TranscriptRenderRow],
+        row_index: usize,
+        items: &Transcript,
         current: Option<&Item>,
     ) -> Option<gpui::AnyElement> {
-        if !assistant_turn_start(items, index, current) {
+        if !assistant_turn_start(rows, row_index, items, current) {
             return None;
         }
         let label = self.turn_model_label();
@@ -545,6 +554,41 @@ mod tests {
         assert!(vcx.debug_bounds(model_selector()).is_some());
         assert!(vcx.debug_bounds("clean-chat-user").is_none());
         assert!(vcx.debug_bounds("clean-chat-final").is_none());
+    }
+
+    #[gpui::test]
+    fn hidden_tool_work_does_not_consume_the_model_separator(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            let mut panel = Panel::new(
+                "turn-sep-hidden-tool".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            );
+            panel.set_clean_chat(Some(true), cx);
+            panel.model = Some("gpt-5.6-sol".into());
+            panel.provider = Some("openai".into());
+            *panel.items = vec![
+                Item::User("Check the build".into()),
+                Item::Tool {
+                    call_id: "check".into(),
+                    name: "bash".into(),
+                    input: r#"{"command":"cargo check"}"#.into(),
+                    output: "ok".into(),
+                    done: true,
+                    error: None,
+                    ask: None,
+                },
+                Item::Assistant("The build passed.".into()),
+            ];
+            panel
+        });
+        vcx.run_until_parked();
+        // Clean chat hides ordinary tool rows, so the visible answer is the
+        // first rendered assistant row of the turn.
+        assert!(vcx.debug_bounds("turn-header").is_some());
+        assert!(vcx.debug_bounds(model_selector()).is_some());
     }
 
     #[gpui::test]
