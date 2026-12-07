@@ -603,30 +603,33 @@ fn corrected_wording(new: &AskQuestion, old: &AskQuestion) -> bool {
         || new.header != old.header
         || new.multi_select != old.multi_select
         || new.allow_other != old.allow_other
-        || new.options.len() != old.options.len()
-        || !new
-            .options
-            .iter()
-            .all(|option| old.options.iter().any(|old| old.label == option.label))
+        || new.options != old.options
     {
         return false;
     }
-    let (new_words, new_clocks) = question_words(&new.question);
-    let (old_words, old_clocks) = question_words(&old.question);
-    !new_clocks.is_empty()
-        && !old_clocks.is_empty()
-        && new_clocks != old_clocks
-        && new_words == old_words
+    let new_clocks = presentation_clocks(&new.question);
+    let old_clocks = presentation_clocks(&old.question);
+    if new_clocks.is_empty() || new_clocks.len() != old_clocks.len() {
+        return false;
+    }
+    let mut new_cursor = 0;
+    let mut old_cursor = 0;
+    let mut changed = false;
+    for (new_clock, old_clock) in new_clocks.iter().zip(&old_clocks) {
+        if new.question[new_cursor..new_clock.0] != old.question[old_cursor..old_clock.0] {
+            return false;
+        }
+        changed |= new.question[new_clock.0..new_clock.1] != old.question[old_clock.0..old_clock.1];
+        new_cursor = new_clock.1;
+        old_cursor = old_clock.1;
+    }
+    changed && new.question[new_cursor..] == old.question[old_cursor..]
 }
 
-/// The words of a question in order, lowercased. A clock used as a positional
-/// label is reduced to `#time`; a clock inside the action keeps its digits.
-/// Returns the presentation clocks too, so a caller can tell a real label
-/// correction from two identical texts.
-fn question_words(text: &str) -> (Vec<String>, Vec<String>) {
-    fn push(words: &mut Vec<String>, word: &str) {
-        words.push(word.to_owned());
-    }
+/// Byte spans of the clocks used as positional presentation labels. Everything
+/// outside them must compare byte for byte, so punctuation and case changes
+/// are never mistaken for a timecode correction.
+fn presentation_clocks(text: &str) -> Vec<(usize, usize)> {
     fn is_clock(token: &str) -> bool {
         let parts: Vec<&str> = token.split(':').collect();
         matches!(parts.len(), 2 | 3)
@@ -672,30 +675,30 @@ fn question_words(text: &str) -> (Vec<String>, Vec<String>) {
                 .is_some_and(|c| matches!(c, ':' | '-' | '|' | '—' | '–'))
         })
     }
-    let tokens: Vec<&str> = text.split_whitespace().collect();
-    let mut words = Vec::new();
-    let mut clocks = Vec::new();
-    for (index, raw) in tokens.iter().enumerate() {
-        let token = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != ':');
-        if token.is_empty() {
-            continue;
-        }
-        if is_clock(token) {
-            if is_presentation(&tokens, index, raw, token) {
-                clocks.push(token.to_lowercase());
-                push(&mut words, "#time");
-            } else {
-                push(&mut words, &token.to_lowercase());
-            }
-            continue;
-        }
-        for part in token.split(|c: char| !c.is_alphanumeric()) {
-            if !part.is_empty() {
-                push(&mut words, &part.to_lowercase());
-            }
-        }
+    let mut cursor = 0;
+    let mut tokens = Vec::new();
+    for token in text.split_whitespace() {
+        let Some(offset) = text[cursor..].find(token) else {
+            break;
+        };
+        let start = cursor + offset;
+        tokens.push((start, token));
+        cursor = start + token.len();
     }
-    (words, clocks)
+    let raw: Vec<&str> = tokens.iter().map(|(_, token)| *token).collect();
+    let mut clocks = Vec::new();
+    for (index, (start, token)) in tokens.iter().enumerate() {
+        let core = token.trim_matches(|c: char| !c.is_alphanumeric() && c != ':');
+        if !is_clock(core) || !is_presentation(&raw, index, token, core) {
+            continue;
+        }
+        let leading = token.len()
+            - token
+                .trim_start_matches(|c: char| !c.is_alphanumeric() && c != ':')
+                .len();
+        clocks.push((start + leading, start + leading + core.len()));
+    }
+    clocks
 }
 
 /// A question that arrived while another card was on screen.

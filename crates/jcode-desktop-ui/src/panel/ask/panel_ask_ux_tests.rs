@@ -1331,3 +1331,12 @@ fn a_punctuation_change_without_a_timecode_correction_holds_the_draft(
         "Tech call, 18:57:43? Паша: what did we decide?",
     );
 }
+
+#[gpui::test]
+fn a_timecode_and_punctuation_change_together_holds_the_draft(cx: &mut gpui::TestAppContext) {
+    assert_held_after_update(
+        cx,
+        "Tech call, 19:57. Казнить, нельзя помиловать",
+        "Tech call, 18:57:43. Казнить нельзя, помиловать",
+    );
+}

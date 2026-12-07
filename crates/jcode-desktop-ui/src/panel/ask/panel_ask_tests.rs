@@ -47,7 +47,7 @@ fn only_a_presentation_timecode_correction_continues_a_question() {
     ));
     assert!(corrected_wording(
         &named_question("[18:57:43] Deploy?"),
-        &old
+        &named_question("[19:57] Deploy?")
     ));
     let prose = named_question("Tech call, 19:57. Паша: what did we decide?");
     assert!(corrected_wording(
@@ -63,6 +63,16 @@ fn only_a_presentation_timecode_correction_continues_a_question() {
         &named_question("Tech call, 18:57:43? Паша: what did we decide?"),
         &named_question("Tech call, 18:57:43. Паша: what did we decide?")
     ));
+    assert!(!corrected_wording(
+        &named_question("Tech call, 18:57:43. Казнить нельзя, помиловать"),
+        &named_question("Tech call, 19:57. Казнить, нельзя помиловать")
+    ));
+    let mut described = named_question("Tech call, 19:57. Паша: what did we decide?");
+    described.options[0].description = Some("the old detail".into());
+    let mut changed_description = described.clone();
+    changed_description.question = "Tech call, 18:57:43. Паша: what did we decide?".into();
+    changed_description.options[0].description = Some("the new detail".into());
+    assert!(!corrected_wording(&changed_description, &described));
     assert!(!corrected_wording(
         &named_question("Deploy at 18:57:43?"),
         &old
