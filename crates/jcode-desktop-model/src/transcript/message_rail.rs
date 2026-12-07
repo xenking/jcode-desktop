@@ -326,6 +326,11 @@ impl TurnBookmarks {
         self.items.contains(&item)
     }
 
+    /// Forget every bookmark, as when the transcript is cleared.
+    pub fn clear(&mut self) {
+        self.items.clear();
+    }
+
     /// Keep each bookmark on its prompt after `count` transcript items were
     /// inserted at index `at`, as older history is prepended at `0`.
     pub fn insert_items(&mut self, at: usize, count: usize) {
@@ -642,6 +647,15 @@ mod tests {
         assert_eq!(active_turn(&turns, 4, false), Some(2));
         assert_eq!(active_turn(&turns, 0, true), Some(2));
         assert_eq!(active_turn(&[], 0, true), None);
+    }
+
+    #[test]
+    fn clearing_forgets_every_bookmark() {
+        let mut bookmarks = TurnBookmarks::default();
+        bookmarks.toggle(0);
+        bookmarks.toggle(4);
+        bookmarks.clear();
+        assert!(!bookmarks.contains(0) && !bookmarks.contains(4));
     }
 
     #[test]
