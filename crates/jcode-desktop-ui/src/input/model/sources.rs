@@ -23,7 +23,6 @@ const SOURCE_ROW_INSET: f32 = 8.0;
 const SOURCE_ROW_GAP: f32 = 8.0;
 const SOURCE_LOGO_WIDTH: f32 = 14.0;
 const SOURCE_ACCOUNT_WIDTH: f32 = 16.0;
-const SOURCE_ACTIVE_WIDTH: f32 = 36.0;
 
 /// Source rows derived from the catalog, kept until the catalog, the serving
 /// route or the Sources filter changes. Rendering reads them every frame.
@@ -466,8 +465,11 @@ impl PromptInput {
         } else {
             theme.TEXT_DIM
         };
+        let logo_ink = if item.active { theme.ACCENT } else { ink };
         let icon = match item.logo {
-            Some(logo) => model_picker::provider_logo(logo, &item.provider, SOURCE_LOGO_WIDTH, ink),
+            Some(logo) => {
+                model_picker::provider_logo(logo, &item.provider, SOURCE_LOGO_WIDTH, logo_ink)
+            }
             None => gpui::svg()
                 .data(include_bytes!("../../../../../assets/icons/list.svg").as_slice())
                 .size(px(SOURCE_LOGO_WIDTH))
@@ -480,7 +482,6 @@ impl PromptInput {
         let slots = [
             Some(SOURCE_LOGO_WIDTH),
             item.account_icon.as_ref().map(|_| SOURCE_ACCOUNT_WIDTH),
-            item.active.then_some(SOURCE_ACTIVE_WIDTH),
             item.sample_spec.as_ref().map(|_| SOURCE_HINT_WIDTH),
         ];
         let label_width = SOURCES_WIDTH
@@ -511,6 +512,26 @@ impl PromptInput {
             .font_family(theme.FONT_UI)
             .text_color(ink)
             .cursor_pointer()
+            .when(item.sample_spec.is_some(), |row| {
+                let (label, provider, active) =
+                    (item.label.clone(), item.provider.clone(), item.active);
+                row.tooltip(move |_, cx| {
+                    let label_includes_provider = label == provider
+                        || label
+                            .strip_prefix(provider.as_str())
+                            .is_some_and(|rest| rest.starts_with(" · "));
+                    let mut text = if label_includes_provider {
+                        label.clone()
+                    } else {
+                        format!("{provider} · {label}")
+                    };
+                    if active {
+                        text.push_str(" · Active");
+                    }
+                    cx.new(|_| crate::components::Tooltip::header_text(text))
+                        .into()
+                })
+            })
             .child(icon)
             .children(item.account_icon.as_ref().map(|icon| {
                 div()
@@ -528,14 +549,6 @@ impl PromptInput {
                     .truncate()
                     .child(item.label.clone()),
             )
-            .children(item.active.then(|| {
-                div()
-                    .flex_none()
-                    .w(px(SOURCE_ACTIVE_WIDTH))
-                    .text_size(px(11.0))
-                    .text_color(theme.ACCENT)
-                    .child("active")
-            }))
             .when(item.sample_spec.is_some(), |row| {
                 row.child(
                     div()
