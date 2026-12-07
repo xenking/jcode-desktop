@@ -81,7 +81,7 @@ fn hidden_models_leave_the_picker_but_the_current_route_stays(cx: &mut TestAppCo
                 rows.contains(&"/model openai-oauth:gpt-5.5".to_string()),
                 "hiding the route in use must not make the session unreachable"
             );
-            assert_eq!(rows.last().map(String::as_str), Some("Manage models"));
+            assert_eq!(rows.last().map(String::as_str), Some("Filter models"));
             assert_eq!(input.command_suggestions().last().unwrap().help, "1 hidden");
             // Search honours the same list.
             input.set_content("/model 5.6".into(), cx);
@@ -110,6 +110,7 @@ fn manage_view_lists_every_route_and_enter_toggles_without_leaving(cx: &mut Test
                 input
                     .model_stage_rows("")
                     .iter()
+                    .filter(|row| row.value.starts_with("/model "))
                     .all(|row| row.help == "Shown")
             );
             assert_eq!(input.model_picker_rows().len(), 3);
@@ -141,6 +142,21 @@ fn manage_view_lists_every_route_and_enter_toggles_without_leaving(cx: &mut Test
         submitted.borrow().is_empty(),
         "toggling never switches model"
     );
+    window
+        .update(cx, |input, _, _| {
+            input.command_selection = values(input)
+                .iter()
+                .position(|row| row == "Show all models")
+                .unwrap();
+        })
+        .unwrap();
+    cx.simulate_keystrokes(*window, "enter");
+    assert!(crate::config::hidden_models().is_empty());
+    window
+        .update(cx, |input, _, cx| {
+            input.toggle_model_hidden("openai-oauth:gpt-5.6-sol", cx);
+        })
+        .unwrap();
     cx.simulate_keystrokes(*window, "escape");
     window
         .update(cx, |input, _, _| {

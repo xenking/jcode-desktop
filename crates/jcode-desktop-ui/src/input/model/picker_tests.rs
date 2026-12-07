@@ -829,6 +829,33 @@ fn two_provider_routes() -> Vec<jcode_sdk::ModelRouteInfo> {
 }
 
 #[gpui::test]
+fn favorites_source_shows_only_favorite_routes(cx: &mut gpui::TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    let input = cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {}));
+    input.update(cx, |input, cx| {
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        let favorite = input.command_models[0].clone();
+        crate::config::set_favorite_models(std::slice::from_ref(&favorite)).unwrap();
+        input.start_picker_search("/model", Vec::new(), cx);
+        assert!(input.toggle_source_focus(cx));
+        assert!(input.step_source_selection(-1, cx));
+        assert!(input.accept_source_row(cx));
+        let rows = input.command_suggestions();
+        let models: Vec<_> = rows
+            .iter()
+            .filter_map(|row| row.value.strip_prefix("/model "))
+            .collect();
+        assert_eq!(models, [favorite.as_str()]);
+        assert!(
+            rows.iter()
+                .filter(|row| row.value.starts_with("/model "))
+                .all(|row| row.detail.is_none())
+        );
+    });
+    crate::config::set_favorite_models(&[]).unwrap();
+}
+
+#[gpui::test]
 fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAppContext) {
     crate::config::set_hidden_models(&[]).unwrap();
     let input = cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {}));
@@ -846,11 +873,11 @@ fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAp
             .iter()
             .map(|item| item.label.clone())
             .collect();
-        assert_eq!(sources.first().map(String::as_str), Some("All"));
+        assert_eq!(sources.first().map(String::as_str), Some("Favorites"));
         assert_eq!(
             sources.len(),
-            3,
-            "All plus one source per provider: {sources:?}"
+            4,
+            "Favorites, All, and one source per provider: {sources:?}"
         );
 
         // Down, Enter: the list narrows to that source, headerless (its
@@ -869,7 +896,7 @@ fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAp
         assert!(narrowed.iter().all(|row| row.header.is_none()));
         assert_eq!(
             narrowed.last().map(|row| row.value.as_str()),
-            Some("Manage models")
+            Some("Filter models")
         );
         // Arrows drive the model list again.
         assert!(!input.step_source_selection(1, cx));
@@ -927,7 +954,7 @@ fn two_pane_picker_renders_sources_beside_models_and_pins_the_chosen_header(
     assert!(vcx.debug_bounds("model-picker-pinned-header").is_none());
 
     let row = vcx
-        .debug_bounds("model-source-row-1")
+        .debug_bounds("model-source-row-2")
         .expect("a source row");
     vcx.simulate_click(row.center(), gpui::Modifiers::default());
     vcx.run_until_parked();

@@ -50,9 +50,13 @@ impl SourcePane {
     /// The group key the model list is narrowed to, if any.
     pub(super) fn group(&self) -> Option<&str> {
         match &self.filter {
-            SourceFilter::All => None,
+            SourceFilter::All | SourceFilter::Favorites => None,
             SourceFilter::Group(key) => Some(key),
         }
+    }
+
+    pub(super) fn favorites(&self) -> bool {
+        self.filter == SourceFilter::Favorites
     }
 
     #[cfg(test)]
@@ -129,13 +133,34 @@ impl PromptInput {
         let serving = self
             .current_model_spec()
             .or_else(|| self.current_model.clone());
-        model_menu::sources_for_models(
+        let mut items = model_menu::sources_for_models(
             &models,
             &self.model_details,
             serving.as_deref(),
             self.current_account.as_deref(),
             &self.model_sources.query,
-        )
+        );
+        let query = self.model_sources.query.trim().to_ascii_lowercase();
+        if "favorites".contains(&query) {
+            let favorites = crate::config::favorite_models();
+            items.insert(
+                0,
+                SourceItem {
+                    filter: SourceFilter::Favorites,
+                    label: "Favorites".into(),
+                    provider: String::new(),
+                    logo: None,
+                    account_icon: None,
+                    sample_spec: None,
+                    active: false,
+                    model_count: models
+                        .iter()
+                        .filter(|model| favorites.contains(model))
+                        .count(),
+                },
+            );
+        }
+        items
     }
 
     /// Tab: move the keyboard to the other column. False when the picker has

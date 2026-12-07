@@ -1607,6 +1607,7 @@ pub(super) fn grouped_rows(
 pub(crate) enum SourceFilter {
     #[default]
     All,
+    Favorites,
     Group(String),
 }
 
