@@ -348,19 +348,13 @@ mod tests {
                 .debug_bounds("composer-dock")
                 .expect("a docked composer");
             let edge = vcx.debug_bounds("sidebar-resize-handle").unwrap();
-            let strip = vcx
-                .debug_bounds("sidebar-quota-strip")
-                .expect("the usage strip");
-            assert!(
-                strip.bottom() > dock.top() && dock.top() > edge.top(),
-                "the composer sits beside the strip within the handle's span: {strip:?} {dock:?}"
-            );
+            assert!(dock.top() > edge.top());
             let sidebar = vcx.debug_bounds("sidebar").unwrap();
             assert!(
                 edge.left() <= sidebar.right() && sidebar.right() <= edge.right(),
                 "the handle straddles the sidebar's right edge: {edge:?} {sidebar:?}"
             );
-            let mut ys = vec![strip.center().y, dock.top(), dock.bottom() - px(2.)];
+            let mut ys = vec![dock.top(), dock.bottom() - px(2.)];
             ys.extend((0..16).map(|i| edge.top() + (edge.size.height / 16.) * (i as f32) + px(3.)));
             for y in ys {
                 for x in [edge.left() + px(1.), sidebar.right(), edge.right() - px(1.)] {

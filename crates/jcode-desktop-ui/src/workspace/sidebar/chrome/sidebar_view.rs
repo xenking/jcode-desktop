@@ -1291,7 +1291,6 @@ impl Workspace {
                         |el| el.child(self.render_sidebar_scrollbar(cx)),
                     ),
             )
-            .children(self.render_sidebar_usage(cx))
             .into_any_element()
     }
 }
