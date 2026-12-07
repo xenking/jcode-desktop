@@ -418,7 +418,7 @@ fn quota_chips_with(accounts: &[Account], show_used: bool) -> Vec<QuotaChip> {
             if has_labelled_report
                 && label.is_none()
                 && !credit_billed
-                && report.is_some_and(|report| report.credits.is_none())
+                && report.is_some_and(|report| report.credits.is_none() && report.limits.is_empty())
                 && field("Balance").is_none()
                 && field("Local spend (this machine)").is_some()
             {
@@ -2037,6 +2037,10 @@ mod tests {
             usage_percent: 10.0,
             reset_in: None,
         });
+        assert_eq!(quota_chips_with(&accounts, false).len(), 3);
+        // A non-finite reading is not drawable, but its report still carries a
+        // quota and must not be mistaken for a synthetic spend-only report.
+        accounts[0].usage_reports[0].limits[0].usage_percent = f32::NAN;
         assert_eq!(quota_chips_with(&accounts, false).len(), 3);
         accounts[0].usage_reports.truncate(1);
         accounts[0].usage_reports[0].limits.clear();
