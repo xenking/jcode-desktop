@@ -22,6 +22,7 @@ import tempfile
 import time
 
 from screenshot import isolated_env
+import desktop_launch
 
 REPO = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("accept_native_control", REPO / "scripts/accept-native-control.py")
@@ -32,6 +33,14 @@ SWARM_JOURNEYS = ("swarm-sidebar", "swarm-status", "swarm-nested-sidebar", "swar
 ASK_FIXTURES = ("ask", "ask-single", "ask-multi", "ask-rich", "ask-applet", "ask-many", "ask-mcp", "ask-mcp-long", "ask-worker", "routing-gate", "routing-wait", "routing-structured", "routing-confirmed", "routing-journey")
 SWARM_WORKER = "swarm-fixture-0"
 SCHEMA = 1
+# Only the disclaimed launcher may start Desktop: loginwindow terminates a dying
+# foreground app's subordinate processes, which would reach this run's ancestors.
+DESKTOP_LAUNCH_DISCLAIMED = True
+
+
+def spawn_desktop_process(argv, env, cwd, log):
+    """Start Desktop outside the caller's responsibility group; never fall back to Popen."""
+    return desktop_launch.launch(argv, env=env, cwd=cwd, log=log)
 
 
 def save(path, value):
@@ -324,7 +333,8 @@ class Instance:
     def start_desktop(self, env, modes, suffix=""):
         self.endpoint = None
         with (self.run / f"desktop{suffix}.log").open("w") as log:
-            self.process = subprocess.Popen([self.manifest["binary"], *modes, "--no-hot-reload"], env=env, cwd=self.profile / "home", stdout=log, stderr=log, start_new_session=True)
+            self.process = spawn_desktop_process([self.manifest["binary"], *modes, "--no-hot-reload"],
+                                                 env=env, cwd=self.profile / "home", log=log)
         self.manifest["desktop_pid"] = self.process.pid
         save(self.run / "run.json", self.manifest)
         deadline = time.monotonic() + 40
