@@ -36,6 +36,7 @@ class Provider(BaseHTTPRequestHandler):
 
     used = {"key-main": 99, "key-second": 20}
     seen = []
+    turns = []
 
     def log_message(self, *args):
         pass
@@ -58,7 +59,12 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("content-length", 0)))
+        body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
+        user_messages = [message.get("content", "") for message in body.get("messages", [])
+                         if message.get("role") == "user"]
+        last = user_messages[-1] if user_messages else ""
+        self.turns.append(next((text for text in ("hello", "again")
+                                if isinstance(last, str) and last.endswith(text)), "other"))
         key = self.key()
         self.seen.append(key)
         self.send_response(200)
@@ -169,6 +175,7 @@ class Fixture(VERIFY.Instance):
     def exercise(self):
         frames = {}
         Provider.seen.clear()
+        Provider.turns.clear()
         frames["idle"] = self.screenshot("idle.png")
         assert self.routing()["gate"] is None and self.routing()["chip"] is None
 
@@ -177,8 +184,7 @@ class Fixture(VERIFY.Instance):
         gate = self.wait(lambda: self.routing()["gate"], "the spending-limit gate")
         assert not Provider.seen, "the turn must be held until the person answers"
         rows = gate["rows"]
-        assert rows[-1] == "Cancel" and any(row.startswith("Switch to opencode-go:second") for row in rows), rows
-        assert gate["cursor"] == next(i for i, row in enumerate(rows) if row.startswith("Switch to")), gate
+        assert rows[-1] == "Cancel", rows
         frames["gate"] = self.screenshot("gate.png")
 
         # Keyboard: Down moves the focus, Up returns it, Escape cancels and drops the turn.
@@ -189,15 +195,23 @@ class Fixture(VERIFY.Instance):
         self.wait(lambda: self.routing()["gate"]["cursor"] == gate["cursor"], "focus to return")
         self.drive("press_key", {"key": "fixture:escape"})
         self.wait(lambda: self.routing()["gate"] is None, "the cancelled gate to close")
+        self.wait(lambda: self.drive("state")["panel"]["status"] != "running", "the cancelled turn to settle")
         assert not Provider.seen, f"a cancelled turn never reaches the provider: {Provider.seen}"
 
-        # Mouse: nothing changed, so the next turn raises the gate again. One click answers.
+        # Typed routes live in the model picker, not among the legacy switch rows.
         self.submit("again")
         gate = self.wait(lambda: self.routing()["gate"], "the second gate")
-        switch = next(i for i, row in enumerate(gate["rows"]) if row.startswith("Switch to opencode-go:second"))
-        self.drive("click", {"selector": f"routing-gate-row-{switch}"})
+        self.drive("click", {"selector": "routing-gate-model"})
+        frames["model-picker"] = self.screenshot("model-picker.png")
+        self.drive("press_key", {"key": "fixture:enter"})
+        assert not Provider.seen, "choosing a model must not send the turn before confirmation"
+        self.drive("press_key", {"key": "fixture:enter"})
         self.wait(lambda: Provider.seen and set(Provider.seen) == {"key-second"}, "the turn on key-second")
         self.wait(lambda: self.routing()["gate"] is None, "the answered gate to close")
+        self.wait(lambda: "served by key-second" in self.transcript_text(), "the provider response")
+        time.sleep(1)
+        assert Provider.seen == ["key-second"], f"cancelled or duplicate turn was sent: {Provider.seen}"
+        assert Provider.turns == ["again"], Provider.turns
         chip = self.wait(lambda: self.routing()["chip"], "the account chip")
         assert chip["account"] == "opencode-go:second", chip
         frames["chip"] = self.screenshot("chip.png")
@@ -264,6 +278,7 @@ def main():
                 raise
             finally:
                 VERIFY.save(run / "provider-seen.json", Provider.seen)
+                VERIFY.save(run / "provider-turns.json", Provider.turns)
                 fixture.cleanup("routing acceptance finished")
     finally:
         server.shutdown()
