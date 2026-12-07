@@ -223,7 +223,7 @@ impl Panel {
                         let _ = panel.update(app, |panel, cx| {
                             panel.effort_menu = None;
                             panel.composer_popover_trigger = None;
-                            panel.request_effort(level, cx);
+                            panel.request_effort_from_menu(level, cx);
                             panel.focus_input(window, cx);
                             cx.notify();
                         });

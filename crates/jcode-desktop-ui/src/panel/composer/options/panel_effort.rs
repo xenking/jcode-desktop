@@ -44,6 +44,23 @@ impl Panel {
         self.request_effort_on(&ladder, level, cx)
     }
 
+    /// A pick in the Thinking Effort menu. The menu opens on the checked level,
+    /// so confirming it (Enter or a click on the active row) must not re-apply
+    /// the level the session already runs: with a stale report that would turn
+    /// an accidental confirmation into an unintended downgrade. A typed
+    /// `/effort` stays explicit and always goes through.
+    pub(super) fn request_effort_from_menu(&mut self, level: &str, cx: &mut Context<Self>) -> bool {
+        if !self.is_pending_session()
+            && self.pending_effort.is_none()
+            && self.reasoning_effort.as_deref() == Some(level)
+        {
+            self.sync_effort_menu(cx);
+            cx.notify();
+            return true;
+        }
+        self.request_effort(level, cx)
+    }
+
     /// Switch model and effort together, from the picker's second step. The
     /// level is checked against the new model's ladder, not the serving one.
     pub(super) fn switch_model_with_effort(
@@ -580,6 +597,66 @@ mod tests {
             "",
             "the menu closes after choosing"
         );
+    }
+
+    /// Confirming the level the composer already shows is not a switch. It
+    /// would re-send the level the session runs, and a stale report would turn
+    /// that into an unintended downgrade with a cache miss behind it.
+    #[gpui::test]
+    fn confirming_the_active_level_sends_nothing(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx, commands) = setup(cx, "openai", "gpt-5.6-sol", Some("xhigh"));
+        vcx.update(|window, cx| {
+            panel.update(cx, |panel, cx| panel.toggle_effort_picker(window, cx))
+        });
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert!(
+            sent_efforts(&commands).is_empty(),
+            "the active level must not be re-applied"
+        );
+        assert_eq!(effort_of(&panel, vcx).as_deref(), Some("xhigh"));
+    }
+
+    /// A runtime identity report updates the pill; it never echoes the level
+    /// back as a request. Re-attaching to a live session must not change it.
+    #[gpui::test]
+    fn identity_reports_never_replay_effort(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx, commands) = setup(cx, "openai", "gpt-5.6-sol", Some("high"));
+        panel.update(vcx, |panel, cx| {
+            for effort in ["high", "xhigh", "xhigh"] {
+                panel.apply(
+                    &ApiEvent::ModelInfo {
+                        session_id: "session-a".into(),
+                        provider: Some("openai".into()),
+                        model: Some("gpt-5.6-sol".into()),
+                        reasoning_effort: Some(effort.into()),
+                        auth_method: None,
+                        account_label: None,
+                    },
+                    cx,
+                );
+            }
+        });
+        assert!(
+            sent_efforts(&commands).is_empty(),
+            "the runtime's own identity is not a request"
+        );
+        assert_eq!(effort_of(&panel, vcx).as_deref(), Some("xhigh"));
+    }
+
+    /// `/effort` is a typed instruction, so it is sent even when it names the
+    /// level already in use. Only a menu confirmation of the checked level is a
+    /// no-op.
+    #[gpui::test]
+    fn typed_effort_always_reaches_the_runtime(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx, commands) = setup(cx, "openai", "gpt-5.6-sol", Some("xhigh"));
+        vcx.simulate_keystrokes("/ e f f o r t space x h i g h");
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(sent_efforts(&commands), ["xhigh"]);
+        assert_eq!(effort_of(&panel, vcx).as_deref(), Some("xhigh"));
     }
 
     #[gpui::test]
