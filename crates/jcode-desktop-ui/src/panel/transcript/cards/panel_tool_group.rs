@@ -112,6 +112,46 @@ mod tests {
     }
 
     #[gpui::test]
+    fn ordinary_calls_and_background_completion_remain_separate(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = panel(cx, 900.);
+        panel.update(vcx, |panel, cx| {
+            panel.load_history(history(serde_json::json!([
+                {"role":"tool", "content":"first output", "tool":{"id":"first", "name":"bg", "input":{"intent":"Inspect first task", "action":"status"}}},
+                {"role":"tool", "content":"second output", "tool":{"id":"second", "name":"bg", "input":{"intent":"Inspect second task", "action":"status"}}}
+            ])), vec![], cx);
+            panel.apply(&jcode_sdk::ApiEvent::BackgroundProgress {
+                session_id: panel.session_id.clone(), task_id: "task".into(), label: "Build".into(),
+                summary: "completed".into(), detail: Some("finished output".into()),
+                percent: None, done: true,
+            }, cx);
+        });
+        vcx.run_until_parked();
+        let visible = text(&panel, vcx);
+        assert!(
+            visible.contains("Inspect first task") && visible.contains("Inspect second task"),
+            "{visible}"
+        );
+        assert!(!visible.contains("bg ×2"), "{visible}");
+        assert!(vcx.debug_bounds("tool-group-header").is_none());
+        let first = vcx.debug_bounds("tool-header").expect("tool row");
+        let completion = vcx
+            .debug_bounds("background-task-expand")
+            .expect("completion row");
+        assert!(
+            completion.top() - first.bottom() <= gpui::px(32.),
+            "tool and completion spacing: {first:?} {completion:?}"
+        );
+        vcx.simulate_click(completion.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("background-task-output").is_some());
+        panel.update(vcx, |panel, cx| {
+            assert!(panel.control_expand_tool("second", cx))
+        });
+        vcx.run_until_parked();
+        assert!(text(&panel, vcx).contains("second output"));
+    }
+
+    #[gpui::test]
     fn receipt_review_control_opens_the_requested_group_child(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = panel(cx, 900.);
         panel.update(vcx, |panel, cx| {
@@ -125,7 +165,7 @@ mod tests {
             );
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("tool-group-header").is_some());
+        assert!(vcx.debug_bounds("tool-group-header").is_none());
         assert!(!text(&panel, vcx).contains("second tool output"));
         panel.update(vcx, |panel, cx| {
             assert!(panel.control_expand_tool("second", cx))
@@ -135,7 +175,6 @@ mod tests {
         assert!(!text(&panel, vcx).contains("first tool output"));
 
         panel.update(vcx, |panel, cx| {
-            panel.toggle_region("tool-group:first", cx);
             assert!(panel.control_toggle_tool("first", cx));
         });
         vcx.run_until_parked();
@@ -222,10 +261,9 @@ mod tests {
         assert!(copied.contains(error), "copy: {copied:?}");
     }
 
-    /// D5 and D6: a group header is a tool row. It keeps the call's intent,
-    /// adds the count, and is exactly as tall as the row of a single call.
+    /// A collapsed Code Mode group shows chips without duplicating its intent.
     #[gpui::test]
-    fn a_group_header_keeps_the_intent_and_the_height_of_a_tool_row(cx: &mut gpui::TestAppContext) {
+    fn a_group_header_shows_chips_without_a_duplicate_intent(cx: &mut gpui::TestAppContext) {
         for width in [900., 420.] {
             let (panel, vcx) = panel(cx, width);
             panel.update(vcx, |panel, cx| {
@@ -247,24 +285,11 @@ mod tests {
             let row = vcx.debug_bounds("tool-header").expect("single call row");
             let group = vcx.debug_bounds("tool-group-header").expect("group row");
             assert_eq!(group.size.height, row.size.height, "{width}");
-            // The count stays whole beside the intent, also when it truncates.
-            let count = vcx.debug_bounds("tool-group-count").expect("count");
-            assert!(
-                count.size.width > gpui::px(0.) && count.right() <= group.right(),
-                "{width}"
-            );
-            let title = vcx.debug_bounds("tool-group-title").expect("title");
-            assert!(
-                count.left() - title.right() <= gpui::px(8.5),
-                "the count follows the title at {width}: {title:?} {count:?}"
-            );
+            assert!(vcx.debug_bounds("codemode-rollup").is_some());
+            assert!(vcx.debug_bounds("tool-group-count").is_none());
+            assert!(vcx.debug_bounds("tool-group-title").is_none());
             let text = text(&panel, vcx);
-            assert!(
-                text.contains(
-                    "Plan, run and read the notes, then compare every frame of the narrow window · 3 calls"
-                ),
-                "{text}"
-            );
+            assert!(!text.contains("Plan, run and read the notes"), "{text}");
         }
     }
 
@@ -314,7 +339,7 @@ mod tests {
             panel.toggle_line("lone", cx);
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("codemode-native-todo").is_some());
+        assert!(vcx.debug_bounds("codemode-chip").is_some());
         assert!(vcx.debug_bounds("codemode-call-1").is_none());
         assert!(vcx.debug_bounds("operation-group-receipts").is_none());
         assert!(vcx.debug_bounds("tool-group-count").is_none());
@@ -349,7 +374,7 @@ mod tests {
         assert!(vcx.debug_bounds("codemode-call-1").is_some());
         assert!(vcx.debug_bounds("codemode-call-2").is_some());
         let text = text(&panel, vcx);
-        assert!(text.contains("2 calls"), "{text}");
+        assert!(!text.contains("2 calls"), "{text}");
         assert!(!text.contains("{}"), "{text}");
         assert!(vcx.debug_bounds("tool-duration").is_none());
 
@@ -532,7 +557,6 @@ mod tests {
         vcx.run_until_parked();
         let text = text(&panel, vcx);
         for title in [
-            "Plan, run and read · 3 calls",
             "todo Add a verification task",
             "bash Write the notes file",
             "read Read the notes",
@@ -682,9 +706,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn consecutive_reads_share_a_transcript_row_without_crossing_assistant_text(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn consecutive_reads_keep_separate_transcript_rows(cx: &mut gpui::TestAppContext) {
         let (workspace, vcx) = cx.add_window_view(|_, cx| {
             let mut workspace =
                 crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
@@ -711,7 +733,7 @@ mod tests {
             let rows = panel.transcript_render_rows();
             assert_eq!(
                 rows.iter().map(|row| row.index).collect::<Vec<_>>(),
-                [0, 2, 3]
+                [0, 1, 2, 3]
             );
         });
     }
@@ -832,10 +854,20 @@ pub(super) fn wrapper_selection_header(
     input: &str,
     summary: &CodemodeSummary,
 ) -> (String, String) {
-    let label = match wrapper_title(name, input, summary) {
-        (title, None) => title,
-        (title, Some(count)) if title.is_empty() => count,
-        (title, Some(count)) => format!("{title} · {count}"),
+    let label = if super::classify::is_codemode(name) {
+        summary
+            .calls
+            .iter()
+            .take(3)
+            .map(super::codemode_card::tool_name)
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else {
+        match wrapper_title(name, input, summary) {
+            (title, None) => title,
+            (title, Some(count)) if title.is_empty() => count,
+            (title, Some(count)) => format!("{title} · {count}"),
+        }
     };
     (group_label_key(call_id), label)
 }
@@ -1068,8 +1100,6 @@ impl Panel {
         let theme = crate::theme::Theme::global();
         let status = aggregate.status();
         let wide = window.viewport_size().width >= px(500.);
-        let native_todo = !screenshot_mode
-            && receipts.is_some_and(|summary| super::codemode_card::single_todo(summary).is_some());
         let id = SharedString::from(key.clone());
         let selector = format!("operation-group:{key}");
         let focus = self
@@ -1113,41 +1143,39 @@ impl Panel {
                 panel.toggle_line(&key, cx);
                 cx.stop_propagation();
             }))
-            .child(if native_todo {
-                div()
-                    .debug_selector(|| "codemode-native-todo".into())
-                    .child(tool_icon::row_badge("todo", status))
-            } else {
-                tool_icon::row_badge(name, status)
+            .when(receipts.is_none() || screenshot_mode, |header| {
+                header.child(tool_icon::row_badge(name, status))
             })
-            .child(
-                // The title takes what the row has left and truncates; the
-                // count right after it never does.
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.TOOL_TEXT)
-                    .child(
-                        div()
-                            .debug_selector(|| "tool-group-title".into())
-                            .min_w_0()
-                            .truncate()
-                            .child(label),
-                    )
-                    .children(count.map(|count| {
-                        div()
-                            .debug_selector(|| "tool-group-count".into())
-                            .flex_none()
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(theme.TEXT_FAINT)
-                            .child(count)
-                    })),
-            );
+            .when(receipts.is_none(), |header| {
+                header.child(
+                    // The title takes what the row has left and truncates; the
+                    // count right after it never does.
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.TOOL_TEXT)
+                        .child(
+                            div()
+                                .debug_selector(|| "tool-group-title".into())
+                                .min_w_0()
+                                .truncate()
+                                .child(label),
+                        )
+                        .children(count.map(|count| {
+                            div()
+                                .debug_selector(|| "tool-group-count".into())
+                                .flex_none()
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(theme.TEXT_FAINT)
+                                .child(count)
+                        })),
+                )
+            });
         if aggregate.failed > 0 {
             header = header.child(
                 div()
@@ -1158,10 +1186,10 @@ impl Panel {
                     .child(format!("{} failed", aggregate.failed)),
             );
         }
-        if wide && !screenshot_mode {
-            if !expanded && let Some(receipts) = receipts {
-                header = header.children(super::codemode_card::render_rollup(receipts));
-            }
+        if !screenshot_mode && let Some(receipts) = receipts {
+            header = header.children(super::codemode_card::render_rollup(receipts));
+        }
+        if wide && !screenshot_mode && receipts.is_none() {
             let tokens = super::labels::format_tool_cost(aggregate.arguments, aggregate.result);
             let elapsed = aggregate.elapsed.and_then(super::settled_elapsed);
             let clock = (elapsed.is_some() || aggregate.started_at.is_some()).then(|| {
@@ -1203,14 +1231,6 @@ impl Panel {
                     )),
             );
         }
-        header
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(11.))
-                    .text_color(theme.TEXT_DIM)
-                    .child(if expanded { "▾" } else { "▸" }),
-            )
-            .into_any_element()
+        header.into_any_element()
     }
 }

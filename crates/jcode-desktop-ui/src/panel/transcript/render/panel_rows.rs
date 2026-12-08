@@ -526,9 +526,6 @@ impl Panel {
             previous_role = role.or(previous_role);
         }
 
-        if !clean_chat {
-            tool_group::collect(&mut rows, &self.items);
-        }
         rows
     }
 
@@ -934,6 +931,7 @@ impl Panel {
                         div()
                             .id(("background-task-toggle", index))
                             .debug_selector(|| "background-task-expand".into())
+                            .aria_expanded(expanded)
                             .flex()
                             .items_center()
                             .gap_2()
@@ -1293,6 +1291,7 @@ impl Panel {
                         div()
                             .id(("tool-header-click", index))
                             .debug_selector(|| "tool-header".into())
+                            .aria_expanded(expanded)
                             .cursor_pointer()
                             .track_focus(&row_focus)
                             .on_key_down(cx.listener(

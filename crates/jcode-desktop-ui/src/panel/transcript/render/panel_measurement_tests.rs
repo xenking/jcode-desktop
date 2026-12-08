@@ -103,7 +103,7 @@ fn batched_tool_deltas_resolve_presentation_rows_after_merging(cx: &mut gpui::Te
         let rows = &panel.transcript_derived.as_ref().unwrap().rows;
         let first = rows
             .iter()
-            .position(|row| matches!(&row.source, TranscriptRowSource::Group(group) if group.header() == 102))
+            .position(|row| matches!(&row.source, TranscriptRowSource::Settled(102)))
             .unwrap();
         (
             panel.transcript_measurements.remeasured_rows,

@@ -302,8 +302,8 @@ impl Panel {
             pills = pills.child(expandable::Disclosure::toggle(
                 format!("{index}-error-expand").into(),
                 expanded,
-                "▸ Show details",
-                "▾ Hide details",
+                "Show details",
+                "Hide details",
                 cx.listener(move |this, _event, _window, cx| {
                     cx.stop_propagation();
                     this.toggle_line(&key, cx);

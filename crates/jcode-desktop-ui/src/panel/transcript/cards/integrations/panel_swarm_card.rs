@@ -407,14 +407,6 @@ impl Row<'_> {
                 )
             })
             .children(compact_tool_metadata(self.tokens, self.clock))
-            .when_some(disclosure.filter(|_| self.external), |el, expanded| {
-                el.child(
-                    div()
-                        .flex_none()
-                        .text_color(theme.TEXT_DIM)
-                        .child(if expanded { "▾" } else { "▸" }),
-                )
-            })
     }
 }
 
