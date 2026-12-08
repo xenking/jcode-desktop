@@ -897,15 +897,16 @@ mod tests {
         });
         assert_eq!(
             machines::MachineStatus::Connected.header_label(true),
-            "Can't list sessions"
+            Some("Can't list sessions")
         );
         assert_eq!(
             machines::MachineStatus::Connected.header_label(false),
-            "Connected"
+            None,
+            "a healthy link is a green dot, not a word"
         );
         assert_eq!(
             machines::MachineStatus::Lost.header_label(true),
-            "Lost connection"
+            Some("Lost connection")
         );
         // The next listing that works clears it.
         workspace.update(vcx, |w, cx| {

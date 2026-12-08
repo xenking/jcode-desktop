@@ -95,6 +95,11 @@ impl Workspace {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&scroll);
+        // Name each source once results span more than this machine.
+        let grouped = matches
+            .iter()
+            .any(|session| session_source(&session.session_id).is_some());
+        let mut last_source: Option<Option<String>> = None;
         let mut session_index = 0usize;
         for (row_index, row) in list_rows.iter().enumerate() {
             if let PickRow::Hit { session_id, hit } = row {
@@ -151,6 +156,26 @@ impl Workspace {
             let Some(session) = matches.iter().find(|s| s.session_id == row.session_id()) else {
                 continue;
             };
+            let source = session_source(&session.session_id);
+            if grouped && last_source.as_ref() != Some(&source) {
+                let group = source_label(source.as_deref());
+                let group_index = session_index;
+                rows = rows.child(
+                    div()
+                        .id(("resume-source", group_index))
+                        .debug_selector(move || format!("resume-source-{group_index}"))
+                        .role(gpui::Role::Heading)
+                        .aria_label(group.clone())
+                        .px_3()
+                        .pt_2()
+                        .pb_1()
+                        .text_size(px(11.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(secondary)
+                        .child(group),
+                );
+                last_source = Some(source);
+            }
             let index = session_index;
             session_index += 1;
             let id = session.session_id.clone();

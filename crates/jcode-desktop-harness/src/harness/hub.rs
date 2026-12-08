@@ -124,8 +124,12 @@ pub(super) fn run_with_transports(
             }
             Command::RefreshSessions => session_refresh.request(false),
             Command::RefreshSessionsInitial => session_refresh.request(true),
-            Command::SearchSessions { query, generation } => {
-                search::spawn_search(updates.clone(), query, generation)
+            Command::SearchSessions {
+                query,
+                generation,
+                hosts,
+            } => {
+                search::spawn_search(updates.clone(), query, generation, hosts, transports.clone())
             }
             Command::CreateSession {
                 working_dir,
