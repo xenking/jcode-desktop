@@ -50,6 +50,9 @@ const CARD_GAP: f32 = 8.0;
 /// Space kept between a card and the transcript viewport's edges.
 const CARD_MARGIN: f32 = 4.0;
 const HINT_TEXT_SIZE: f32 = 11.0;
+/// How long the card waits after the pointer leaves both the strip and the
+/// card, so a diagonal path across transcript space still reaches it.
+const CLOSE_GRACE: Duration = Duration::from_millis(300);
 
 /// Keep normal messages intact. Long messages disclose their original text on demand.
 fn preview_text(text: &str, expanded: bool) -> (String, bool) {
@@ -92,9 +95,53 @@ pub(super) struct RailState {
     card_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     prompt_expanded: bool,
     reply_expanded: bool,
+    /// Bumped by every pointer arrival and close request, so a grace timer
+    /// only closes the card if nothing has touched it since it started.
+    close_epoch: u64,
+    /// The slot Escape dismissed. The pointer resting on it does not reopen
+    /// the card until it moves to another dash or leaves the rail.
+    dismissed: Option<Slot>,
+    /// Focus for the card's keyboard shortcuts, made on first paint.
+    focus: Option<FocusHandle>,
 }
 
 impl RailState {
+    /// The pointer is on the strip over `slot`. Cancels any pending close.
+    fn pointer_on(&mut self, slot: Slot, now: Instant, duration: Duration) -> bool {
+        self.close_epoch += 1;
+        if self.dismissed == Some(slot) {
+            return false;
+        }
+        self.dismissed = None;
+        self.set_hovered(Some(slot), now, duration)
+    }
+
+    fn keep_open(&mut self) {
+        self.close_epoch += 1;
+    }
+
+    /// Start the grace period; returns the epoch to pass to `close_if_current`.
+    fn request_close(&mut self) -> u64 {
+        self.close_epoch += 1;
+        self.close_epoch
+    }
+
+    fn close_if_current(&mut self, epoch: u64, now: Instant, duration: Duration) -> bool {
+        if epoch != self.close_epoch {
+            return false;
+        }
+        self.dismissed = None;
+        self.leave(now, duration)
+    }
+
+    /// Escape: close at once and stay closed for this dash.
+    fn dismiss(&mut self, now: Instant) -> bool {
+        self.close_epoch += 1;
+        self.dismissed = self.hovered.or(self.dismissed);
+        self.steps = StepAccumulator::default();
+        self.set_hovered(None, now, Duration::ZERO)
+    }
+
     pub(super) fn hovered(&self) -> Option<Slot> {
         self.hovered
     }
@@ -215,6 +262,8 @@ pub(super) struct TurnPreview {
     /// Lines added and removed by the turn's file edits.
     pub(super) diff: Option<(usize, usize)>,
     pub(super) tool_calls: usize,
+    /// Image attachments referenced by the prompt, shown as a count.
+    pub(super) images: usize,
     pub(super) timestamp_ms: Option<i64>,
 }
 
@@ -242,12 +291,12 @@ pub(super) fn turn_preview(
     user_times: &HashMap<usize, i64>,
     live_text: Option<&str>,
 ) -> TurnPreview {
-    let prompt = match items.get(turn_item) {
-        Some(Item::User(prompt)) => super::voice::tag::strip(prompt.as_str())
-            .0
-            .trim()
-            .to_owned(),
-        _ => String::new(),
+    let (prompt, images) = match items.get(turn_item) {
+        Some(Item::User(prompt)) => {
+            let (text, images) = strip_image_markers(&super::voice::tag::strip(prompt.as_str()).0);
+            (text.trim().to_owned(), images)
+        }
+        _ => (String::new(), 0),
     };
     let slice = items
         .get(turn_item + 1..next_item.min(items.len()))
@@ -303,8 +352,33 @@ pub(super) fn turn_preview(
             .map(|text| text.trim().to_owned()),
         diff: diff.filter(|&(added, removed)| added + removed > 0),
         tool_calls,
+        images,
         timestamp_ms: user_times.get(&turn_item).copied().or(stats_time),
     }
+}
+
+/// `text` without its `[#img_…]` / `[#image N]` markers, and how many it had.
+/// The space around a removed marker collapses to one.
+fn strip_image_markers(text: &str) -> (String, usize) {
+    let ranges = crate::image_chip::image_marker_ranges(text);
+    if ranges.is_empty() {
+        return (text.to_owned(), 0);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for range in &ranges {
+        out.push_str(&text[from..range.start]);
+        from = range.end;
+        out.truncate(out.trim_end_matches([' ', '\t']).len());
+        let rest = &text[from..];
+        let skipped = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        from += skipped;
+        if !out.is_empty() && !out.ends_with('\n') && !text[from..].starts_with('\n') {
+            out.push(' ');
+        }
+    }
+    out.push_str(&text[from..]);
+    (out.trim_end().to_owned(), ranges.len())
 }
 
 fn is_bookmark_modifier(modifiers: Modifiers) -> bool {
@@ -391,6 +465,47 @@ impl Panel {
         })
     }
 
+    /// Close the card after [`CLOSE_GRACE`] unless the pointer comes back.
+    fn schedule_rail_close(&mut self, cx: &mut Context<Self>) {
+        let epoch = self.user_message_rail.request_close();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(CLOSE_GRACE).await;
+            let _ = this.update(cx, |this, cx| {
+                let duration = this.rail_motion_duration(cx);
+                if this
+                    .user_message_rail
+                    .close_if_current(epoch, Instant::now(), duration)
+                {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn on_rail_card_key(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keystroke = &event.keystroke;
+        if keystroke.modifiers.modified() {
+            return;
+        }
+        match keystroke.key.as_str() {
+            "escape" => {
+                self.user_message_rail.dismiss(Instant::now());
+                window.focus(&self.focus_handle, cx);
+            }
+            "r" => self.user_message_rail.prompt_expanded ^= true,
+            "a" => self.user_message_rail.reply_expanded ^= true,
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     /// Scroll to a turn's row, or to the end of the thread for `None`.
     fn jump_to_rail_row(&mut self, row_index: Option<usize>, cx: &mut Context<Self>) {
         match row_index {
@@ -409,6 +524,9 @@ impl Panel {
         let now = Instant::now();
         let duration = self.rail_motion_duration(cx);
         let turns = turn_anchors(rows, &self.items);
+        if self.user_message_rail.focus.is_none() {
+            self.user_message_rail.focus = Some(cx.focus_handle());
+        }
         let viewport = self.transcript_list.viewport_bounds();
         let available = f32::from(viewport.size.height) - bottom_inset;
         if turns.is_empty() || available < MIN_VIEWPORT {
@@ -538,11 +656,13 @@ impl Panel {
                 {
                     return;
                 }
-                let target = slot_at(move_bounds.get(), event.position, &move_layout);
+                let Some(target) = slot_at(move_bounds.get(), event.position, &move_layout) else {
+                    return;
+                };
                 let duration = this.rail_motion_duration(cx);
                 if this
                     .user_message_rail
-                    .set_hovered(target, Instant::now(), duration)
+                    .pointer_on(target, Instant::now(), duration)
                 {
                     cx.notify();
                 }
@@ -559,10 +679,7 @@ impl Panel {
                 {
                     return;
                 }
-                let duration = this.rail_motion_duration(cx);
-                if this.user_message_rail.leave(Instant::now(), duration) {
-                    cx.notify();
-                }
+                this.schedule_rail_close(cx);
             }))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 let Some(slot) = slot_at(click_bounds.get(), event.position(), &click_layout)
@@ -671,10 +788,12 @@ impl Panel {
         let account_icon = self.serving_account_icon(cx);
 
         let prompt = preview_text(&preview.prompt, self.user_message_rail.prompt_expanded);
-        let reply = preview
-            .summary
-            .as_ref()
-            .map(|text| preview_text(text, self.user_message_rail.reply_expanded));
+        let reply = preview.summary.as_ref().map(|text| {
+            preview_text(
+                &strip_image_markers(text).0,
+                self.user_message_rail.reply_expanded,
+            )
+        });
         let mut card = div()
             .id("user-message-rail-card-scroll")
             .w_full()
@@ -749,7 +868,11 @@ impl Panel {
             }
         }
 
-        if preview.diff.is_some() || preview.tool_calls > 0 {
+        let images = (preview.images > 0).then(|| match preview.images {
+            1 => "1 image".to_owned(),
+            n => format!("{n} images"),
+        });
+        if preview.diff.is_some() || preview.tool_calls > 0 || images.is_some() {
             card = card.child(
                 div()
                     .debug_selector(|| "user-message-rail-card-stats".into())
@@ -785,6 +908,18 @@ impl Panel {
                                 } else {
                                     format!("{} tool calls", preview.tool_calls)
                                 }),
+                        )
+                    })
+                    .when_some(images, |el, images| {
+                        el.when(preview.diff.is_some() || preview.tool_calls > 0, |el| {
+                            el.child(div().flex_none().text_color(theme.TEXT_FAINT).child("·"))
+                        })
+                        .child(
+                            div()
+                                .debug_selector(|| "user-message-rail-card-images".into())
+                                .flex_none()
+                                .text_color(theme.TEXT_FAINT)
+                                .child(images),
                         )
                     }),
             );
@@ -870,32 +1005,41 @@ impl Panel {
                 "scroll by markers",
             ));
 
+        // Popover occludes what is behind it, its own parent included, so the
+        // pointer and key listeners live on the content inside it.
+        let focus = self.user_message_rail.focus.clone();
+        let body = card
+            .when_some(focus.clone(), |el, focus| el.track_focus(&focus))
+            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                if let Some(focus) = &focus {
+                    window.focus(focus, cx);
+                }
+            })
+            .on_key_down(cx.listener(Self::on_rail_card_key))
+            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, _| {
+                this.user_message_rail.keep_open();
+            }))
+            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                if *hovered {
+                    this.user_message_rail.keep_open();
+                } else if !this
+                    .user_message_rail
+                    .bounds
+                    .get()
+                    .is_some_and(|bounds| bounds.contains(&window.mouse_position()))
+                {
+                    this.schedule_rail_close(cx);
+                }
+            }))
+            .child(Divider::horizontal())
+            .child(meta)
+            .child(Divider::horizontal())
+            .child(hints);
         div()
             .debug_selector(|| "user-message-rail-card".into())
             .id("user-message-rail-card-hitbox")
             .flex()
-            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-                if !*hovered
-                    && !this
-                        .user_message_rail
-                        .bounds
-                        .get()
-                        .is_some_and(|bounds| bounds.contains(&window.mouse_position()))
-                {
-                    let duration = this.rail_motion_duration(cx);
-                    if this.user_message_rail.leave(Instant::now(), duration) {
-                        cx.notify();
-                    }
-                }
-            }))
-            .child(
-                Popover::new().w(px(width)).child(
-                    card.child(Divider::horizontal())
-                        .child(meta)
-                        .child(Divider::horizontal())
-                        .child(hints),
-                ),
-            )
+            .child(Popover::new().w(px(width)).child(body))
             .child(div().w(px(CARD_GAP)).h_full())
             .into_any_element()
     }
@@ -1152,6 +1296,127 @@ mod tests {
                 assert_eq!(panel.user_message_rail.reply_expanded, reply);
             });
         }
+    }
+
+    /// The pointer crosses transcript space between the dash and the card.
+    #[gpui::test]
+    fn card_survives_a_diagonal_pointer_path_and_closes_after_grace(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = rail_panel(cx, 700., 900., 3, 40);
+        let dash = marker_bounds(vcx, 1);
+        vcx.simulate_mouse_move(dash.center(), None, Modifiers::none());
+        vcx.run_until_parked();
+        let card = vcx.debug_bounds("user-message-rail-card").expect("card");
+        // Off the strip and off the card: above the card's top edge.
+        let outside = point(card.right() - px(40.0), card.top() - px(6.0));
+        vcx.simulate_mouse_move(outside, None, Modifiers::none());
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| {
+            assert_eq!(
+                panel.user_message_rail.hovered(),
+                Some(Slot::Turn(1)),
+                "grace"
+            )
+        });
+        vcx.simulate_mouse_move(card.center(), None, Modifiers::none());
+        vcx.executor().advance_clock(CLOSE_GRACE * 3);
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| {
+            assert_eq!(
+                panel.user_message_rail.hovered(),
+                Some(Slot::Turn(1)),
+                "reached"
+            )
+        });
+        // Leaving for good closes once the grace runs out.
+        vcx.simulate_mouse_move(
+            point(card.left() - px(30.0), card.center().y),
+            None,
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        vcx.executor().advance_clock(CLOSE_GRACE * 2);
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| {
+            assert_eq!(panel.user_message_rail.hovered(), None)
+        });
+    }
+
+    #[gpui::test]
+    fn escape_dismisses_without_a_stale_reopen(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = rail_panel(cx, 700., 900., 3, 40);
+        let dash = marker_bounds(vcx, 1);
+        vcx.simulate_mouse_move(dash.center(), None, Modifiers::none());
+        vcx.run_until_parked();
+        let card = vcx.debug_bounds("user-message-rail-card").expect("card");
+        vcx.simulate_click(card.center(), Modifiers::none());
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| {
+            assert_eq!(panel.user_message_rail.hovered(), None)
+        });
+        // Wiggling back over the same dash does not resurrect the card.
+        vcx.simulate_mouse_move(
+            dash.center() + point(px(0.), px(0.5)),
+            None,
+            Modifiers::none(),
+        );
+        vcx.executor().advance_clock(CLOSE_GRACE * 2);
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| {
+            assert_eq!(panel.user_message_rail.hovered(), None)
+        });
+        // A different dash opens normally.
+        let first = marker_bounds(vcx, 0).center();
+        vcx.simulate_mouse_move(first, None, Modifiers::none());
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| {
+            assert_eq!(panel.user_message_rail.hovered(), Some(Slot::Turn(0)))
+        });
+    }
+
+    #[gpui::test]
+    fn keyboard_expands_request_and_answer(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = rail_panel(cx, 460., 900., 3, 40);
+        panel.update(vcx, |panel, cx| {
+            panel.items[0] = Item::User("long request words ".repeat(20).into());
+            panel.items[40] = Item::Assistant("long answer words ".repeat(20));
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let first = marker_bounds(vcx, 0).center();
+        vcx.simulate_mouse_move(first, None, Modifiers::none());
+        vcx.run_until_parked();
+        let card = vcx
+            .debug_bounds("user-message-rail-card-prompt")
+            .expect("card");
+        vcx.simulate_click(card.center(), Modifiers::none());
+        vcx.run_until_parked();
+        let focused = panel.update_in(vcx, |p, window, _| {
+            p.user_message_rail
+                .focus
+                .as_ref()
+                .map(|f| f.is_focused(window))
+        });
+        assert_eq!(focused, Some(true), "card focus");
+        vcx.simulate_keystrokes("r");
+        vcx.run_until_parked();
+        panel.read_with(vcx, |p, _| assert!(p.user_message_rail.prompt_expanded));
+        vcx.simulate_keystrokes("a");
+        vcx.run_until_parked();
+        panel.read_with(vcx, |p, _| {
+            assert!(p.user_message_rail.prompt_expanded && p.user_message_rail.reply_expanded)
+        });
+    }
+
+    #[test]
+    fn turn_preview_counts_image_markers_instead_of_showing_them() {
+        let items = vec![Item::User(
+            "Look [#img_0123456789abcdef0123456789abcdef] and [#image 2] here".into(),
+        )];
+        let preview = turn_preview(&items, 0, 1, &HashMap::new(), None);
+        assert_eq!(preview.prompt, "Look and here");
+        assert_eq!(preview.images, 2);
     }
 
     #[gpui::test]
