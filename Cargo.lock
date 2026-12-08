@@ -3846,6 +3846,7 @@ dependencies = [
  "ignore",
  "image",
  "jcode-session-types",
+ "pulldown-cmark",
  "reqwest 0.12.28",
  "ropey",
  "serde",

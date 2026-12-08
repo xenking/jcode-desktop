@@ -1,123 +1,91 @@
-//! Presentation-only cleanup for unresolved provider citation markers.
-//!
-//! URLs are never inferred from opaque search IDs. Provider-supplied Markdown
-//! links pass through unchanged, as do code and Markdown reference destinations.
-
+//! Hide provider-only citation IDs from assistant prose, not code or link destinations.
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use std::borrow::Cow;
 
-const START: &str = "\u{e200}cite\u{e202}";
+const OPEN: &str = "\u{e200}cite\u{e202}";
 const END: char = '\u{e201}';
 
 pub fn clean(source: &str) -> Cow<'_, str> {
     if !source.contains('\u{e200}') {
         return Cow::Borrowed(source);
     }
-    let mut out = String::with_capacity(source.len());
-    let mut fence: Option<(char, usize)> = None;
-    for line in source.split_inclusive('\n') {
-        let trimmed = line.trim_start();
-        let count = trimmed
-            .chars()
-            .take_while(|c| *c == '`' || *c == '~')
-            .count();
-        let first = trimmed.chars().next();
-        if let Some((ch, length)) = fence {
-            out.push_str(line);
-            if first == Some(ch) && trimmed.chars().take_while(|c| *c == ch).count() >= length {
-                fence = None;
-            }
-            continue;
-        }
-        if count >= 3 && matches!(first, Some('`' | '~')) {
-            fence = Some((first.unwrap(), count));
-            out.push_str(line);
-            continue;
-        }
-        // Reference definitions and indented code are literal Markdown syntax.
-        if line.starts_with("    ")
-            || line.starts_with('\t')
-            || (trimmed.starts_with('[') && trimmed.contains("]:"))
-        {
-            out.push_str(line);
-            continue;
-        }
-        let mut rest = line;
-        while !rest.is_empty() {
-            if rest.starts_with('`') {
-                let n = rest.bytes().take_while(|b| *b == b'`').count();
-                let delimiter = "`".repeat(n);
-                let end = rest[n..].find(&delimiter).map_or(rest.len(), |i| n + i + n);
-                out.push_str(&rest[..end]);
-                rest = &rest[end..];
-            } else if rest.starts_with('[') {
-                let end = rest.find(']').map_or(rest.len(), |i| {
-                    let next = i + 1;
-                    if rest[next..].starts_with('(') {
-                        rest[next..].find(')').map_or(rest.len(), |j| next + j + 1)
-                    } else if rest[next..].starts_with('[') {
-                        rest[next + 1..]
-                            .find(']')
-                            .map_or(rest.len(), |j| next + j + 2)
-                    } else {
-                        next
-                    }
-                });
-                out.push_str(&rest[..end]);
-                rest = &rest[end..];
-            } else if rest.starts_with("http://")
-                || rest.starts_with("https://")
-                || rest.starts_with('<')
-            {
-                let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-                out.push_str(&rest[..end]);
-                rest = &rest[end..];
-            } else if rest.starts_with(START) {
-                if let Some(end) = rest.find(END) {
-                    let body = &rest[START.len()..end];
-                    if !body.is_empty()
-                        && body.chars().all(|c| {
-                            c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '\u{e202}'
-                        })
-                    {
-                        rest = &rest[end + END.len_utf8()..];
+    let mut out = String::new();
+    let mut copied = 0;
+    let mut literal = false;
+    for (event, span) in Parser::new(source).into_offset_iter() {
+        match event {
+            Event::Start(Tag::CodeBlock(_)) => literal = true,
+            Event::End(TagEnd::CodeBlock) => literal = false,
+            Event::Text(_) if !literal => {
+                let text = &source[span.clone()];
+                for (offset, _) in text.match_indices('\u{e200}') {
+                    let pos = span.start + offset;
+                    if pos < copied {
                         continue;
                     }
-                } else if !rest.contains('\n') {
-                    // A streaming marker is withheld until it is complete.
-                    break;
+                    let word = text[..offset].split_whitespace().next_back().unwrap_or("");
+                    if word.starts_with("https://") || word.starts_with("http://") {
+                        continue;
+                    }
+                    let tail = &source[pos..span.end];
+                    let end = if let Some(body) = tail.strip_prefix(OPEN) {
+                        let n = body.find(END).unwrap_or(body.len());
+                        if !body[..n].chars().all(|c| {
+                            c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '\u{e202}')
+                        }) {
+                            continue;
+                        }
+                        if n < body.len() {
+                            pos + OPEN.len() + n + END.len_utf8()
+                        } else if span.end == source.len() {
+                            span.end
+                        } else {
+                            continue;
+                        }
+                    } else if span.end == source.len() && OPEN.starts_with(tail) {
+                        span.end
+                    } else {
+                        continue;
+                    };
+                    out.push_str(&source[copied..pos]);
+                    copied = end;
                 }
-                out.push('\u{e200}');
-                rest = &rest['\u{e200}'.len_utf8()..];
-            } else if START.starts_with(rest.trim_end_matches('\n')) && !rest.contains('\n') {
-                break;
-            } else {
-                let ch = rest.chars().next().unwrap();
-                out.push(ch);
-                rest = &rest[ch.len_utf8()..];
             }
+            _ => {}
         }
     }
+    if copied == 0 {
+        return Cow::Borrowed(source);
+    }
+    out.push_str(&source[copied..]);
     Cow::Owned(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
+    const MARK: &str = "\u{e200}cite\u{e202}turn523992view0\u{e201}";
     #[test]
-    fn removes_only_unresolved_markers_from_prose() {
+    fn hides_only_provider_markup_in_prose() {
+        assert_eq!(clean(&format!("Claim.{MARK} Next!")), "Claim. Next!");
         assert_eq!(
-            clean("Claim. citeturn523992view0 Next, citeturn1view0turn2search0!"),
-            "Claim.  Next, !"
+            clean("A \u{e200}cite\u{e202}turn1\u{e202}turn2\u{e201}."),
+            "A ."
         );
-        assert_eq!(clean("A citeturn1"), "A ");
-        assert_eq!(clean("A ci"), "A ");
-        assert_eq!(clean("A other"), "A other");
+        assert_eq!(clean("A \u{e200}other\u{e201}"), "A \u{e200}other\u{e201}");
+        assert_eq!(
+            clean(&format!("An unmatched [ in prose. {MARK} End.")),
+            "An unmatched [ in prose.  End."
+        );
+        for (offset, _) in MARK.char_indices().skip(1) {
+            assert_eq!(clean(&format!("A {}", &MARK[..offset])), "A ");
+        }
     }
-
     #[test]
-    fn preserves_literals_references_and_verified_links() {
-        let source = "`citeturn1view0`\n```text\nciteturn1view0\n```\n[id]: https://example.com/citeturn1view0\nhttps://example.com/citeturn1view0\n[Source](https://example.com)";
-        assert_eq!(clean(source), source);
+    fn preserves_literals_and_real_destinations() {
+        let s = format!(
+            "inline `{MARK}`, multiline ``start\n{MARK} end``\n\n~~~md\n{MARK}\n~~~\n\n[id]: https://example.com/{MARK}\n\n[Source](https://example.com/a_(b))\nhttps://example.com/{MARK}\n"
+        );
+        assert_eq!(clean(&s), s);
     }
 }
