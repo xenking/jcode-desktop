@@ -480,7 +480,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn response_stats_appear_only_after_completion_and_share_the_answer_line(
+    fn response_stats_appear_only_after_completion_in_the_turn_header(
         cx: &mut gpui::TestAppContext,
     ) {
         let (workspace, vcx) = cx.add_window_view(|_, cx| {
@@ -559,12 +559,12 @@ mod tests {
         });
         vcx.run_until_parked();
         let answer = vcx.debug_bounds("assistant-response").unwrap();
-        let time = vcx.debug_bounds("response-time").unwrap();
+        let time = vcx.debug_bounds("turn-header-time").unwrap();
         assert!(time.left() > answer.left() + answer.size.width / 2.);
         assert!(time.right() <= answer.right());
         assert!(
-            time.top() < answer.bottom(),
-            "time must share the answer line"
+            time.bottom() <= answer.top(),
+            "time must precede the answer"
         );
         assert!(
             vcx.debug_bounds("transcript-row-1").is_none(),
@@ -644,17 +644,10 @@ mod tests {
                 status_time.top() < status.bottom(),
                 "short status shares its line"
             );
-            if width == 900. {
-                assert!(
-                    answer_time.top() < answer.top() + px(12.),
-                    "no extra line at 900 pt"
-                );
-            } else {
-                assert!(
-                    answer_time.top() > answer.top() + px(18.),
-                    "time moves below the full line at 420 pt"
-                );
-            }
+            assert!(
+                answer_time.bottom() <= answer.top(),
+                "time belongs to the header"
+            );
         }
     }
 

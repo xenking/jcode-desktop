@@ -590,9 +590,13 @@ impl Panel {
             && let Some(stats_index) = index.checked_add(1)
             && let Some(Item::ResponseStats(stats)) = self.items.get(stats_index)
         {
-            let time = stats
-                .at_ms
-                .and_then(|ms| self.transcript_clock_label(ms, stats_index));
+            let time = reasoning
+                .then(|| {
+                    stats
+                        .at_ms
+                        .and_then(|ms| self.transcript_clock_label(ms, stats_index))
+                })
+                .flatten();
             let width =
                 response_stats::transcript_time_width(time.as_deref().unwrap_or("Details"), window);
             return markdown::render_timed_transcript(
