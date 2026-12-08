@@ -2,9 +2,9 @@
 //! chevron or Ctrl+Shift+T collapses it to its intent and progress line, and
 //! Ctrl+Shift+Up/Down resize it from the keyboard.
 use super::*;
-use crate::input::VerticalResize;
 use crate::components::styles::Radius;
 use crate::components::{ButtonStyle, IconButton, Tooltip};
+use crate::input::VerticalResize;
 use gpui::{AnyElement, Pixels};
 use std::ops::RangeInclusive;
 
@@ -41,7 +41,9 @@ impl Default for TodoDock {
 /// Height range the dock may take in a window of `viewport` height. Small
 /// windows shrink the ceiling first so the composer stays reachable.
 pub(super) fn dock_bounds(viewport: f32) -> RangeInclusive<Pixels> {
-    let max = (viewport * 0.6).min(viewport - RESERVED_BELOW).max(MIN_HEIGHT);
+    let max = (viewport * 0.6)
+        .min(viewport - RESERVED_BELOW)
+        .max(MIN_HEIGHT);
     px(MIN_HEIGHT)..=px(max)
 }
 
@@ -153,8 +155,9 @@ impl Panel {
             .map(|el| match (collapsed, requested) {
                 (true, _) => el,
                 (false, Some(height)) => el.h(px(height)),
-                (false, None) => el.max_h(px(automatic_cap(viewport)
-                    .min(f32::from(*bounds.end())))),
+                (false, None) => {
+                    el.max_h(px(automatic_cap(viewport).min(f32::from(*bounds.end()))))
+                }
             })
             .child(card);
         let measured = self.todo_dock.scroll.clone();

@@ -431,9 +431,19 @@ impl Panel {
         }
     }
 
-    fn rail_preview(&mut self, index: &RailIndex, turn: usize) -> Rc<TurnPreview> {
+    pub(super) fn rail_preview(&mut self, index: &RailIndex, turn: usize) -> Rc<TurnPreview> {
         let Some(RailEntry::Loaded(anchor)) = index.entry(turn) else {
-            return Rc::new(unloaded_preview(turn, index.len()));
+            return Rc::new(self.unloaded_rail_prompt(turn).map_or_else(
+                || unloaded_preview(turn, index.len()),
+                |preview| {
+                    let (prompt, images) = strip_image_markers(&preview.text);
+                    TurnPreview {
+                        prompt,
+                        images,
+                        ..Default::default()
+                    }
+                },
+            ));
         };
         let turns = index.loaded();
         let local = turn - index.unloaded();
@@ -486,12 +496,27 @@ impl Panel {
                 self.user_message_rail.dismiss(Instant::now());
                 window.focus(&self.focus_handle, cx);
             }
-            "r" => self.user_message_rail.prompt_expanded ^= true,
+            "r" => self.toggle_rail_prompt(cx),
             "a" => self.user_message_rail.reply_expanded ^= true,
             _ => return,
         }
         cx.stop_propagation();
         cx.notify();
+    }
+
+    fn toggle_rail_prompt(&mut self, cx: &mut Context<Self>) {
+        self.user_message_rail.prompt_expanded ^= true;
+        if self.user_message_rail.prompt_expanded
+            && let Some(Slot::Turn(turn)) = self.user_message_rail.hovered()
+            && self.rail_prompts.get(turn).is_some_and(|p| p.truncated)
+            && self
+                .history_paging
+                .as_ref()
+                .and_then(|p| p.prompt_offset())
+                .is_some_and(|n| turn < n)
+        {
+            self.jump_to_rail_turn(turn, cx);
+        }
     }
 
     /// Scroll to a turn, or to the end of the thread.
@@ -816,8 +841,7 @@ impl Panel {
                     )
                     .debug_selector("rail-expand-prompt")
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.user_message_rail.prompt_expanded =
-                            !this.user_message_rail.prompt_expanded;
+                        this.toggle_rail_prompt(cx);
                         cx.stop_propagation();
                         cx.notify();
                     })),

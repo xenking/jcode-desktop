@@ -808,12 +808,16 @@ impl Render for Panel {
                     cx.propagate();
                 }
             }))
-            .on_action(cx.listener(|panel, _: &shortcuts::GrowTodoPanel, window, cx| {
-                panel.step_todo_dock(true, window, cx);
-            }))
-            .on_action(cx.listener(|panel, _: &shortcuts::ShrinkTodoPanel, window, cx| {
-                panel.step_todo_dock(false, window, cx);
-            }))
+            .on_action(
+                cx.listener(|panel, _: &shortcuts::GrowTodoPanel, window, cx| {
+                    panel.step_todo_dock(true, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|panel, _: &shortcuts::ShrinkTodoPanel, window, cx| {
+                    panel.step_todo_dock(false, window, cx);
+                }),
+            )
             .on_action(
                 cx.listener(|panel, _: &shortcuts::BackgroundRunningTool, _, cx| {
                     panel.background_running_tool_if_any(cx);

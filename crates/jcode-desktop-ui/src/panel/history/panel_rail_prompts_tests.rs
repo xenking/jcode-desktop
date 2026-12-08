@@ -59,10 +59,12 @@ fn every_unloaded_marker_gets_its_real_prompt_without_paging_history(
         for &(generation, from, limit) in &sent {
             panel.load_rail_prompts(generation, from, Ok(previews(from, limit, 301)), cx);
         }
-        // First, middle and last unloaded markers.
+        let rows = panel.transcript_render_rows();
+        let index = panel.rail_index(&rows);
+        // Assert the actual card text, not just the cache feeding it.
         for ordinal in [0, 150, 299] {
             assert_eq!(
-                panel.unloaded_rail_prompt(ordinal).unwrap().text,
+                panel.rail_preview(&index, ordinal).prompt,
                 format!("old request {ordinal}")
             );
         }

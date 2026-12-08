@@ -373,7 +373,9 @@ fn small_windows_clamp_the_plan_and_keep_the_transcript(cx: &mut gpui::TestAppCo
 fn the_chevron_collapses_to_the_intent_and_progress_line(cx: &mut gpui::TestAppContext) {
     let (_panel, vcx) = docked_plan(cx, 900.);
     let open = dock_height(vcx);
-    let toggle = vcx.debug_bounds("pinned-todo-toggle").expect("toggle shown");
+    let toggle = vcx
+        .debug_bounds("pinned-todo-toggle")
+        .expect("toggle shown");
     vcx.simulate_click(toggle.center(), gpui::Modifiers::none());
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("todo-card-body").is_none());
@@ -400,7 +402,10 @@ fn keyboard_collapses_restores_and_resizes_from_the_composer(cx: &mut gpui::Test
     assert!(vcx.debug_bounds("todo-card-body").is_none());
     vcx.simulate_keystrokes("ctrl-shift-t");
     vcx.run_until_parked();
-    assert!((dock_height(vcx) - (open + 32.)).abs() <= 1., "restores its size");
+    assert!(
+        (dock_height(vcx) - (open + 32.)).abs() <= 1.,
+        "restores its size"
+    );
     // Shrinking past the floor collapses, growing restores.
     for _ in 0..40 {
         vcx.simulate_keystrokes("ctrl-shift-up");

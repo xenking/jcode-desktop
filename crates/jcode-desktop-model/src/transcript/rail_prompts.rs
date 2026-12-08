@@ -25,6 +25,8 @@ pub struct RailPromptCache {
     /// Window starts the daemon has answered.
     answered: BTreeSet<usize>,
     total: Option<usize>,
+    preload_end: usize,
+    next_window: usize,
     /// Bumped by [`reset`](RailPromptCache::reset); echoed by requests so an
     /// answer from before a reset never lands.
     generation: u64,
@@ -70,10 +72,17 @@ impl RailPromptCache {
     /// Windows covering every ordinal below `unloaded`: the dashes that only
     /// exist as placeholders until their pages load.
     pub fn preload(&mut self, unloaded: usize) -> Vec<RailPromptRequest> {
-        (0..unloaded)
-            .step_by(WINDOW)
-            .filter_map(|ordinal| self.want(ordinal))
-            .collect()
+        self.preload_end = self.preload_end.max(unloaded);
+        let mut ready = Vec::new();
+        // Leave the session worker free for user input between batches.
+        while self.pending.len() < 3 && self.next_window < self.preload_end {
+            let ordinal = self.next_window;
+            self.next_window = ordinal.saturating_add(WINDOW);
+            if let Some(request) = self.want(ordinal) {
+                ready.push(request);
+            }
+        }
+        ready
     }
 
     /// Store an answer. Answers from before a [`reset`](Self::reset) are
@@ -135,16 +144,23 @@ mod tests {
     fn preload_covers_first_middle_and_last_unloaded_markers_in_bounded_windows() {
         let mut cache = RailPromptCache::default();
         // 1000 owner turns, the newest 40 paged in.
-        let windows = cache.preload(960);
-        assert_eq!(windows.len(), 8);
+        let mut windows = cache.preload(960);
+        assert_eq!(windows.len(), 3);
         assert!(windows.iter().all(|request| request.limit == WINDOW));
         assert!(
             cache.preload(960).is_empty(),
             "in-flight windows are not re-sent"
         );
-        for request in windows {
-            assert!(cache.apply(0, request.from, answer(request.from, 1000)));
+        let mut count = 0;
+        while !windows.is_empty() {
+            assert!(windows.len() <= 3);
+            for request in windows {
+                count += 1;
+                assert!(cache.apply(0, request.from, answer(request.from, 1000)));
+            }
+            windows = cache.preload(0);
         }
+        assert_eq!(count, 8);
         for ordinal in [0, 480, 959] {
             assert_eq!(
                 cache.get(ordinal).unwrap().text,

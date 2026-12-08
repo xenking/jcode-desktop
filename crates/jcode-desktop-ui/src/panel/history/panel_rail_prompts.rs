@@ -65,6 +65,7 @@ impl Panel {
             (page.total, prompts)
         });
         if self.rail_prompts.apply(generation, from, result) {
+            self.preload_rail_prompts(0);
             cx.notify();
         }
     }

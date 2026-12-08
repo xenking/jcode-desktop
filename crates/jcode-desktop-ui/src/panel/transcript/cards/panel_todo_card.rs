@@ -347,7 +347,10 @@ pub(super) enum TodoCardStyle {
     Transcript,
     /// `body_max` caps the scrolling rows. A collapsed card keeps only its
     /// intent and progress line.
-    Pinned { body_max: f32, collapsed: bool },
+    Pinned {
+        body_max: f32,
+        collapsed: bool,
+    },
     Focused,
 }
 

@@ -737,16 +737,17 @@ impl Workspace {
                     .child(label)
             };
             let owner = cx.weak_entity();
-            let act = move |f: fn(&mut Workspace, Vec<String>, &mut Window, &mut Context<Workspace>)| {
-                let owner = owner.clone();
-                let selected = selected.clone();
-                move |window: &mut Window, cx: &mut gpui::App| {
-                    window.prevent_default();
-                    cx.stop_propagation();
+            let act =
+                move |f: fn(&mut Workspace, Vec<String>, &mut Window, &mut Context<Workspace>)| {
+                    let owner = owner.clone();
                     let selected = selected.clone();
-                    let _ = owner.update(cx, |this, cx| f(this, selected, window, cx));
-                }
-            };
+                    move |window: &mut Window, cx: &mut gpui::App| {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        let selected = selected.clone();
+                        let _ = owner.update(cx, |this, cx| f(this, selected, window, cx));
+                    }
+                };
             let order = selection_order.clone();
             let owner = cx.weak_entity();
             let select_all = move |window: &mut Window, cx: &mut gpui::App| {
@@ -776,7 +777,11 @@ impl Workspace {
                             .child(format!("{} selected", self.sidebar_selection.len())),
                     )
                     .child(crate::keyboard::press_button(
-                        button("sidebar-move-selected", "Move here", "Move selected sessions to this workspace"),
+                        button(
+                            "sidebar-move-selected",
+                            "Move here",
+                            "Move selected sessions to this workspace",
+                        ),
                         act(|this, ids, window, cx| {
                             let row = this.active_row;
                             this.move_sidebar_sessions_to_row(&ids, row, window, cx);
@@ -784,7 +789,11 @@ impl Workspace {
                     ))
                     .child(crate::keyboard::press_button(
                         if all_pinned {
-                            button("sidebar-pin-selected", "Unpin", "Remove selected sessions from bookmarks")
+                            button(
+                                "sidebar-pin-selected",
+                                "Unpin",
+                                "Remove selected sessions from bookmarks",
+                            )
                         } else {
                             button("sidebar-pin-selected", "Pin", "Bookmark selected sessions")
                         },
@@ -796,7 +805,11 @@ impl Workspace {
                     ))
                     .when(!all_selected, |bar| {
                         bar.child(crate::keyboard::press_button(
-                            button("sidebar-select-all", "Select all", "Select every open session"),
+                            button(
+                                "sidebar-select-all",
+                                "Select all",
+                                "Select every open session",
+                            ),
                             select_all,
                         ))
                     })
@@ -808,7 +821,11 @@ impl Workspace {
                         }),
                     ))
                     .child(crate::keyboard::press_button(
-                        button("sidebar-close-selected", "Close", "Close selected panels; sessions stay in history"),
+                        button(
+                            "sidebar-close-selected",
+                            "Close",
+                            "Close selected panels; sessions stay in history",
+                        ),
                         act(|this, ids, window, cx| this.close_sidebar_sessions(ids, window, cx)),
                     )),
             );
