@@ -611,6 +611,9 @@ impl Workspace {
         for k in remote
             .keys()
             .chain(local.keys())
+            // A key neither side holds any more is agreed absent. A fingerprint
+            // kept for it would make reopening it here look like a removal there.
+            .chain(machine.applied.keys())
             .cloned()
             .collect::<BTreeSet<_>>()
         {
@@ -648,7 +651,14 @@ impl Workspace {
                 .get_mut(&key)
                 .expect("present above");
             for k in &plan.adopt {
-                record(&mut machine.applied, k.clone(), now.get(k));
+                // A panel closed for the machine leaves on the next frame, so
+                // it still reads as open here. Agree on its absence now.
+                let value = if k.starts_with("panel/") && !remote.contains_key(k) {
+                    None
+                } else {
+                    now.get(k)
+                };
+                record(&mut machine.applied, k.clone(), value);
             }
         }
         for key in &plan.stash {

@@ -1115,3 +1115,125 @@ fn own_unacknowledged_write_never_comes_back_over_newer_local_edits(cx: &mut gpu
         "the cleared draft reaches the daemon: {cleared:?}"
     );
 }
+
+fn dismiss_gone(vcx: &mut gpui::VisualTestContext, w: &Entity<Workspace>) {
+    // The first frame starts the close and the next removes the faded panel.
+    for _ in 0..2 {
+        w.update_in(vcx, |w, window, cx| {
+            w.remove_finished_closing_panels(Instant::now() + Duration::from_secs(2), window, cx)
+        });
+    }
+}
+
+fn shows_open(vcx: &mut gpui::VisualTestContext, w: &Entity<Workspace>, session: &str) -> bool {
+    w.read_with(vcx, |w, cx| {
+        w.gone_sessions.is_empty()
+            && w
+                .slots
+                .iter()
+                .any(|s| !s.closing && s.panel.session_id(cx) == session)
+    })
+}
+
+#[gpui::test]
+fn a_session_another_desktop_closed_can_be_opened_here_again(cx: &mut gpui::TestAppContext) {
+    let (w, vcx, commands) = new_workspace(cx, false);
+    w.update(vcx, |w, cx| {
+        w.push_test_panel("session_fox_1_aa", cx);
+        w.push_test_panel("session_owl_2_bb", cx);
+    });
+    link(vcx, &w, None, LinkStatus::Connected);
+    state(vcx, &w, None, snapshot(0, vec![]));
+    let seed = writes(&commands);
+    applied(vcx, &w, None, &seed[0], 1);
+
+    // Another Desktop closes the fox panel; it closes here too.
+    let closed = seed[0]
+        .2
+        .iter()
+        .filter(|c| c.key.ends_with("session_fox_1_aa"))
+        .map(|c| entry(&c.key, 2, None))
+        .collect();
+    state(vcx, &w, None, changed(2, closed));
+    dismiss_gone(vcx, &w);
+    tick(vcx, &w);
+    let mut rev = 2;
+    for write in writes(&commands) {
+        rev += 1;
+        applied(vcx, &w, None, &write, rev);
+    }
+    tick(vcx, &w);
+    assert!(!shows_open(vcx, &w, "session_fox_1_aa"));
+
+    // The user opens it again here. The earlier close must not be replayed.
+    w.update(vcx, |w, cx| w.push_test_panel("session_fox_1_aa", cx));
+    tick(vcx, &w);
+    dismiss_gone(vcx, &w);
+    tick(vcx, &w);
+    assert!(
+        shows_open(vcx, &w, "session_fox_1_aa"),
+        "the reopened panel was closed again"
+    );
+    let mut written = Vec::new();
+    for write in writes(&commands) {
+        rev += 1;
+        applied(vcx, &w, None, &write, rev);
+        written.push(write);
+    }
+    tick(vcx, &w);
+    written.extend(writes(&commands));
+    assert!(
+        written.iter().any(|write| write
+            .2
+            .iter()
+            .any(|c| c.key == "panel/session_fox_1_aa" && c.value.is_some())),
+        "the reopened panel is written back to the machine: {written:?}"
+    );
+}
+
+#[gpui::test]
+fn a_stale_record_of_a_panel_neither_side_holds_does_not_close_it_when_opened(
+    cx: &mut gpui::TestAppContext,
+) {
+    let path = scratch("stale-record");
+    // A record left by an older build: it still remembers a fox panel that
+    // neither the daemon nor this Desktop holds any more.
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&json!({
+            "v": 1,
+            "machines": {"local": {"applied": {"panel/session_fox_1_aa": 12345}}}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let (w, vcx, commands) = new_workspace(cx, false);
+    keep(vcx, &w, &path);
+    w.update(vcx, |w, cx| w.push_test_panel("session_owl_2_bb", cx));
+    link(vcx, &w, None, LinkStatus::Connected);
+    state(
+        vcx,
+        &w,
+        None,
+        snapshot(
+            1,
+            vec![entry(
+                "panel/session_owl_2_bb",
+                1,
+                Some(panel("session_owl_2_bb", "session_owl_2_bb")),
+            )],
+        ),
+    );
+    tick(vcx, &w);
+    let _ = writes(&commands);
+
+    w.update(vcx, |w, cx| w.push_test_panel("session_fox_1_aa", cx));
+    tick(vcx, &w);
+    dismiss_gone(vcx, &w);
+    tick(vcx, &w);
+    assert!(
+        shows_open(vcx, &w, "session_fox_1_aa"),
+        "a stale record closed the panel the user opened"
+    );
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
