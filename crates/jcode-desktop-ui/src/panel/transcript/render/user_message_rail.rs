@@ -27,8 +27,8 @@ use gpui::{
 use crate::components::styles::TextSize;
 use crate::components::{Button, Divider, KeybindingBadge, Popover};
 use crate::message_rail::{
-    DASH_HOVER_WIDTH, DashLook, OVERFLOW_CONTROL, RailTurn, Slot, StackLayout, StepAccumulator,
-    active_turn, card_top, marker_step_target, relative_age,
+    DASH_HOVER_WIDTH, DashLook, OVERFLOW_CONTROL, RailEntry, RailIndex, RailTurn, Slot,
+    StackLayout, StepAccumulator, card_top, marker_step_target, relative_age,
 };
 use crate::transition::{AnimatedValue, Transition};
 
@@ -235,23 +235,6 @@ fn slot_at(
     layout.slot_at(f32::from(position.y - bounds?.top()))
 }
 
-/// Ordered user turns among the current transcript render rows.
-pub(super) fn turn_anchors(rows: &[TranscriptRenderRow], items: &[Item]) -> Vec<RailTurn> {
-    rows.iter()
-        .enumerate()
-        .filter_map(|(row_index, row)| match row.source {
-            TranscriptRowSource::Settled(item_index)
-                if items
-                    .get(item_index)
-                    .is_some_and(classify::is_pinnable_prompt) =>
-            {
-                Some(RailTurn::new(row_index, item_index))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
 /// Everything the hover card says about one turn.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct TurnPreview {
@@ -296,6 +279,7 @@ pub(super) fn turn_preview(
             let (text, images) = strip_image_markers(&super::voice::tag::strip(prompt.as_str()).0);
             (text.trim().to_owned(), images)
         }
+        Some(Item::Tool { output, .. }) => strip_image_markers(output.trim()),
         _ => (String::new(), 0),
     };
     let slice = items
@@ -381,6 +365,17 @@ fn strip_image_markers(text: &str) -> (String, usize) {
     (out.trim_end().to_owned(), ranges.len())
 }
 
+/// The card for a turn before the loaded window; clicking pages it in.
+fn unloaded_preview(turn: usize, total: usize) -> TurnPreview {
+    TurnPreview {
+        prompt: format!(
+            "Message {} of {total} is in older history. Click to load it.",
+            turn + 1
+        ),
+        ..TurnPreview::default()
+    }
+}
+
 fn is_bookmark_modifier(modifiers: Modifiers) -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -428,20 +423,6 @@ fn jump_to_end_key() -> &'static str {
 }
 
 impl Panel {
-    pub(super) fn scroll_to_user_turn(&mut self, row_index: usize, cx: &mut Context<Self>) {
-        if row_index >= self.transcript_list.item_count() {
-            return;
-        }
-        self.cancel_transcript_momentum();
-        self.release_startup_preview();
-        self.stick_to_bottom = false;
-        self.transcript_list.scroll_to(gpui::ListOffset {
-            item_ix: row_index,
-            offset_in_item: px(0.0),
-        });
-        cx.notify();
-    }
-
     fn rail_motion_duration(&self, cx: &App) -> Duration {
         if cx.reduce_motion() {
             Duration::ZERO
@@ -450,10 +431,17 @@ impl Panel {
         }
     }
 
-    fn rail_preview(&mut self, turns: &[RailTurn], turn: usize) -> Rc<TurnPreview> {
-        let item_index = turns[turn].item();
-        let next_item = turns.get(turn + 1).map_or(self.items.len(), RailTurn::item);
-        let live = (turn + 1 == turns.len()).then_some(self.streaming_text.as_str());
+    fn rail_preview(&mut self, index: &RailIndex, turn: usize) -> Rc<TurnPreview> {
+        let Some(RailEntry::Loaded(anchor)) = index.entry(turn) else {
+            return Rc::new(unloaded_preview(turn, index.len()));
+        };
+        let turns = index.loaded();
+        let local = turn - index.unloaded();
+        let item_index = anchor.item();
+        let next_item = turns
+            .get(local + 1)
+            .map_or(self.items.len(), RailTurn::item);
+        let live = (local + 1 == turns.len()).then_some(self.streaming_text.as_str());
         let key = PreviewKey {
             item_index,
             revision: self.items.revision,
@@ -506,11 +494,11 @@ impl Panel {
         cx.notify();
     }
 
-    /// Scroll to a turn's row, or to the end of the thread for `None`.
-    fn jump_to_rail_row(&mut self, row_index: Option<usize>, cx: &mut Context<Self>) {
-        match row_index {
-            Some(row_index) => self.scroll_to_user_turn(row_index, cx),
-            None => self.jump_to_latest(cx),
+    /// Scroll to a turn, or to the end of the thread.
+    fn jump_to_rail_slot(&mut self, slot: Slot, cx: &mut Context<Self>) {
+        match slot {
+            Slot::Turn(turn) => self.jump_to_rail_turn(turn, cx),
+            Slot::End => self.jump_to_latest(cx),
         }
     }
 
@@ -523,7 +511,7 @@ impl Panel {
     ) -> Option<AnyElement> {
         let now = Instant::now();
         let duration = self.rail_motion_duration(cx);
-        let turns = turn_anchors(rows, &self.items);
+        let turns = self.rail_index(rows);
         if self.user_message_rail.focus.is_none() {
             self.user_message_rail.focus = Some(cx.focus_handle());
         }
@@ -537,9 +525,13 @@ impl Panel {
         }
 
         let scroll_top = self.transcript_list.logical_scroll_top();
-        let active = active_turn(&turns, scroll_top.item_ix, self.stick_to_bottom).unwrap_or(0);
+        let active = turns
+            .active(scroll_top.item_ix, self.stick_to_bottom)
+            .unwrap_or(0);
         let at_active_start = !self.stick_to_bottom
-            && scroll_top.item_ix == turns[active].row()
+            && turns
+                .turn(active)
+                .is_some_and(|turn| scroll_top.item_ix == turn.row())
             && scroll_top.offset_in_item <= px(0.5);
         let layout = Rc::new(StackLayout::centered(turns.len(), active, available));
         let strip_top = layout.top();
@@ -557,7 +549,9 @@ impl Panel {
         let mut dashes = Vec::with_capacity(layout.slots().len());
         for &(slot, y) in layout.slots() {
             let bookmarked = match slot {
-                Slot::Turn(turn) => self.rail_bookmarks.contains(turns[turn].item()),
+                Slot::Turn(turn) => turns
+                    .turn(turn)
+                    .is_some_and(|turn| self.rail_bookmarks.contains(turn.item())),
                 Slot::End => false,
             };
             let (progress, moving) = self.user_message_rail.hover_progress(slot, now);
@@ -574,7 +568,9 @@ impl Panel {
             let card = match slot {
                 Slot::Turn(turn) => {
                     let preview = self.rail_preview(&turns, turn);
-                    let bookmarked = self.rail_bookmarks.contains(turns[turn].item());
+                    let bookmarked = turns
+                        .turn(turn)
+                        .is_some_and(|turn| self.rail_bookmarks.contains(turn.item()));
                     let available_width = f32::from(viewport.size.width)
                         - STRIP_WIDTH
                         - STRIP_RIGHT
@@ -603,13 +599,6 @@ impl Panel {
             }
         });
 
-        let row_of = {
-            let turns = turns.clone();
-            move |slot: Slot| match slot {
-                Slot::Turn(turn) => Some(turns[turn].row()),
-                Slot::End => None,
-            }
-        };
         let bounds_cell = self.user_message_rail.bounds_handle();
         let move_bounds = bounds_cell.clone();
         let click_bounds = bounds_cell.clone();
@@ -640,12 +629,12 @@ impl Panel {
             .children(
                 layout
                     .hidden_above()
-                    .map(|turn| self.render_overflow_control(true, Some(turns[turn].row()), cx)),
+                    .map(|turn| self.render_overflow_control(true, Slot::Turn(turn), cx)),
             )
             .children(
                 layout
                     .hidden_below()
-                    .map(|slot| self.render_overflow_control(false, row_of(slot), cx)),
+                    .map(|slot| self.render_overflow_control(false, slot, cx)),
             )
             // The strip sits below transcript overlays; the card floats above them.
             .children(card.map(|card| gpui::deferred(card).with_priority(1)))
@@ -688,12 +677,12 @@ impl Panel {
                 };
                 match slot {
                     Slot::Turn(turn) if is_bookmark_modifier(event.modifiers()) => {
-                        this.rail_bookmarks.toggle(click_turns[turn].item());
-                        cx.notify();
+                        if let Some(turn) = click_turns.turn(turn) {
+                            this.rail_bookmarks.toggle(turn.item());
+                            cx.notify();
+                        }
                     }
-                    Slot::Turn(turn) => {
-                        this.scroll_to_user_turn(click_turns[turn].row(), cx);
-                    }
+                    Slot::Turn(turn) => this.jump_to_rail_turn(turn, cx),
                     Slot::End => this.jump_to_latest(cx),
                 }
                 cx.stop_propagation();
@@ -711,7 +700,7 @@ impl Panel {
                         if let Some(target) =
                             marker_step_target(wheel_turns.len(), active, at_active_start, step)
                         {
-                            this.scroll_to_user_turn(wheel_turns[target].row(), cx);
+                            this.jump_to_rail_turn(target, cx);
                         }
                         cx.stop_propagation();
                         return;
@@ -737,7 +726,7 @@ impl Panel {
     fn render_overflow_control(
         &self,
         above: bool,
-        row_index: Option<usize>,
+        target: Slot,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::global();
@@ -765,7 +754,7 @@ impl Panel {
             .hover(|el| el.text_color(theme.TEXT))
             .child(if above { "▲" } else { "▼" })
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.jump_to_rail_row(row_index, cx);
+                this.jump_to_rail_slot(target, cx);
                 cx.stop_propagation();
             }))
             .into_any_element()
@@ -1189,6 +1178,7 @@ impl gpui::Element for RailCard {
 mod tests {
     use super::*;
     use crate::message_rail::{DASH_ACTIVE_WIDTH, DASH_IDLE_WIDTH, DASH_PITCH};
+    use crate::panel::history_paging::rail_jump::turn_anchors;
 
     fn settled_rows(items: &[Item]) -> Vec<TranscriptRenderRow> {
         items

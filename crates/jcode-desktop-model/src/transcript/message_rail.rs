@@ -100,6 +100,87 @@ fn step_turn_index(turn_count: usize, current: usize, delta: i32) -> Option<usiz
     }
 }
 
+/// Every owner turn of a session, in order: the turns of history not paged in
+/// yet, known only by count, then the loaded turns. The count is the daemon's
+/// prompt offset of the oldest loaded row, so a dash index is the turn's
+/// session-wide ordinal and stays stable as pages and live turns arrive.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RailIndex {
+    unloaded: usize,
+    loaded: Vec<RailTurn>,
+}
+
+/// One dash's turn: an ordinal not paged in yet, or a loaded turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RailEntry {
+    Unloaded(usize),
+    Loaded(RailTurn),
+}
+
+impl RailIndex {
+    pub fn new(unloaded: usize, loaded: Vec<RailTurn>) -> Self {
+        Self { unloaded, loaded }
+    }
+
+    pub fn len(&self) -> usize {
+        self.unloaded + self.loaded.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn unloaded(&self) -> usize {
+        self.unloaded
+    }
+
+    pub fn loaded(&self) -> &[RailTurn] {
+        &self.loaded
+    }
+
+    pub fn entry(&self, ordinal: usize) -> Option<RailEntry> {
+        match ordinal.checked_sub(self.unloaded) {
+            None => Some(RailEntry::Unloaded(ordinal)),
+            Some(local) => self.loaded.get(local).copied().map(RailEntry::Loaded),
+        }
+    }
+
+    /// The loaded turn at a session-wide `ordinal`, if it is paged in.
+    pub fn turn(&self, ordinal: usize) -> Option<RailTurn> {
+        match self.entry(ordinal)? {
+            RailEntry::Loaded(turn) => Some(turn),
+            RailEntry::Unloaded(_) => None,
+        }
+    }
+
+    /// The ordinal of the turn in view; see [`active_turn`]. Unloaded turns
+    /// are above every loaded row, so they are never in view.
+    pub fn active(&self, top_row: usize, stick_to_bottom: bool) -> Option<usize> {
+        active_turn(&self.loaded, top_row, stick_to_bottom)
+            .map(|local| local + self.unloaded)
+            .or_else(|| self.unloaded.checked_sub(1))
+    }
+
+    /// What to do for a pending jump to `ordinal`. `has_older` says whether
+    /// the daemon has another page before the loaded window.
+    pub fn jump_step(&self, ordinal: usize, has_older: bool) -> JumpStep {
+        match self.entry(ordinal) {
+            Some(RailEntry::Loaded(turn)) => JumpStep::Scroll(turn.row()),
+            Some(RailEntry::Unloaded(_)) if has_older => JumpStep::LoadOlder,
+            // The turn vanished (rewind, edit or a stale count): give up.
+            _ => JumpStep::Abandon,
+        }
+    }
+}
+
+/// The next move of a jump to a turn that may not be paged in yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JumpStep {
+    Scroll(usize),
+    LoadOlder,
+    Abandon,
+}
+
 /// The dashes shown on the strip, in strip-local coordinates, and where the
 /// strip sits in the visible transcript.
 #[derive(Clone, Debug, PartialEq)]
@@ -620,6 +701,32 @@ mod tests {
         assert_eq!(marker_step_target(3, 2, true, 1), None);
         assert_eq!(marker_step_target(3, 1, true, 0), None);
         assert_eq!(marker_step_target(0, 0, false, -1), None);
+    }
+
+    #[test]
+    fn rail_index_spans_unloaded_pages_and_resolves_jumps_page_by_page() {
+        // Seven owner turns over three pages; only the latest is loaded.
+        let latest = RailIndex::new(5, vec![RailTurn::new(3, 3), RailTurn::new(9, 9)]);
+        assert_eq!(latest.len(), 7);
+        assert_eq!(latest.entry(0), Some(RailEntry::Unloaded(0)));
+        assert_eq!(
+            latest.entry(6),
+            Some(RailEntry::Loaded(RailTurn::new(9, 9)))
+        );
+        assert_eq!(latest.entry(7), None);
+        assert_eq!(latest.active(0, false), Some(5));
+        assert_eq!(latest.active(0, true), Some(6));
+        // First (oldest) turn: page twice. Middle turn: page once.
+        assert_eq!(latest.jump_step(0, true), JumpStep::LoadOlder);
+        let middle = RailIndex::new(2, (0..5).map(|i| RailTurn::new(i * 2, i)).collect());
+        assert_eq!(middle.jump_step(3, true), JumpStep::Scroll(2));
+        assert_eq!(middle.jump_step(0, true), JumpStep::LoadOlder);
+        let first = RailIndex::new(0, (0..7).map(|i| RailTurn::new(i, i)).collect());
+        assert_eq!(first.jump_step(0, false), JumpStep::Scroll(0));
+        // A count that no longer holds never pages forever.
+        assert_eq!(latest.jump_step(0, false), JumpStep::Abandon);
+        assert_eq!(first.jump_step(9, false), JumpStep::Abandon);
+        assert_eq!(RailIndex::new(2, vec![]).active(0, true), Some(1));
     }
 
     #[test]

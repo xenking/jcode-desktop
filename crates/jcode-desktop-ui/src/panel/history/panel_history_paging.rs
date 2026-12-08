@@ -6,6 +6,9 @@ use super::*;
 #[path = "panel_rewind.rs"]
 pub(super) mod rewind;
 
+#[path = "panel_rail_jump.rs"]
+pub(super) mod rail_jump;
+
 const PAGE_SIZE: usize = 128;
 const INITIAL_WINDOW: usize = 64;
 
@@ -31,6 +34,10 @@ pub(super) struct HistoryPaging {
     pub(super) in_flight: bool,
     #[serde(skip)]
     recovery: Option<HistoryRecovery>,
+    /// Session-wide ordinal of the rail turn a jump is paging toward. It
+    /// lives with the cursor, so a reload or another session drops it.
+    #[serde(skip)]
+    rail_jump: Option<usize>,
 }
 
 impl HistoryPaging {
@@ -60,6 +67,7 @@ impl HistoryPaging {
                 .and_then(|s| s.parse().ok()),
             in_flight: false,
             recovery: None,
+            rail_jump: None,
         })
     }
 
@@ -72,6 +80,15 @@ impl HistoryPaging {
             ((self.bounded && self.cursor.is_none()) || (!self.bounded && self.remaining == 0))
                 .then_some(0)
         })
+    }
+
+    /// Whether the daemon holds history before the loaded window.
+    pub(super) fn has_older(&self) -> bool {
+        if self.bounded {
+            self.cursor.is_some()
+        } else {
+            self.remaining > 0 && !self.anchor.is_empty()
+        }
     }
 
     fn prefix_len(&self, items: &[Item]) -> Option<usize> {
@@ -163,6 +180,7 @@ impl Panel {
         }) = result
         else {
             // Leave the cursor unchanged so a later scroll can retry.
+            paging.rail_jump = None;
             return;
         };
         for (id, (start, finish, duration)) in super::history_tool_times(&messages) {
@@ -257,6 +275,7 @@ impl Panel {
             prompt_offset,
             in_flight: false,
             recovery: None,
+            rail_jump: None,
         });
     }
 
@@ -276,6 +295,7 @@ impl Panel {
             Ok(page) => page,
             Err(error) => {
                 eprintln!("jcode desktop: older history page failed: {error}");
+                paging.rail_jump = None;
                 if error.contains("stale cursor") && paging.recovery.is_none() {
                     paging.set_anchor(&self.items);
                     if !paging.anchor.is_empty() {
@@ -353,6 +373,8 @@ impl Panel {
         if items.is_empty() {
             if paging.cursor.is_some() && paging.cursor != previous_cursor {
                 self.request_older_history();
+            } else {
+                paging.rail_jump = None;
             }
             return;
         }
@@ -417,6 +439,7 @@ impl Panel {
             self.transcript_list.splice(0..0, added_rows);
             self.transcript_row_count += added_rows;
         }
+        self.continue_rail_jump(cx);
         cx.notify();
     }
 }
@@ -932,13 +955,149 @@ mod tests {
             // which must not inherit it.
             assert!(!panel.rail_bookmarks.contains(bookmarked));
             let rows = panel.transcript_render_rows();
-            let bookmarked_prompts: Vec<_> =
-                crate::panel::user_message_rail::turn_anchors(&rows, &panel.items)
-                    .into_iter()
-                    .filter(|turn| panel.rail_bookmarks.contains(turn.item()))
-                    .map(|turn| turn.item())
-                    .collect();
+            let bookmarked_prompts: Vec<_> = rail_jump::turn_anchors(&rows, &panel.items)
+                .into_iter()
+                .filter(|turn| panel.rail_bookmarks.contains(turn.item()))
+                .map(|turn| turn.item())
+                .collect();
             assert_eq!(bookmarked_prompts, vec![moved]);
+        });
+    }
+
+    #[gpui::test]
+    fn rail_jump_pages_through_middle_to_first_turn_and_counts_live_turns_once(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new("rail-pages".into(), None, None, bridge, cx));
+        let handle = vcx.update(|window, _| window.window_handle());
+        vcx.simulate_window_resize(handle, gpui::size(px(600.), px(500.)));
+        // Long replies make every turn taller than the viewport, so a jump
+        // really moves the list instead of clamping to its top.
+        let answer = "answer line\n\n".repeat(40);
+        let page = |prompts: &[&str], before: Option<&str>, offset: usize| {
+            let mut values = Vec::new();
+            for prompt in prompts {
+                values.push(("user", *prompt));
+                values.push(("assistant", answer.as_str()));
+            }
+            crate::harness::BoundedHistoryPage {
+                messages: rows(&values),
+                images: vec![],
+                before: before.map(Into::into),
+                prompt_offset: Some(offset),
+            }
+        };
+        let requested = |commands: &std::sync::mpsc::Receiver<Command>| {
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .filter_map(|command| match command {
+                    Command::GetHistoryPage { before, .. } => Some(before),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let row_of = |panel: &Panel, text: &str| {
+            let rows = panel.transcript_render_rows();
+            let index = panel.rail_index(&rows);
+            (0..index.len())
+                .filter_map(|ordinal| index.turn(ordinal))
+                .find(|turn| matches!(&panel.items[turn.item()], Item::User(p) if p == text))
+                .map(|turn| turn.row())
+                .unwrap_or_else(|| panic!("turn {text}"))
+        };
+        let top = |panel: &Panel| panel.transcript_list.logical_scroll_top().item_ix;
+
+        // Latest page: two prompts plus a background notice, which is not an
+        // owner turn and must not take a dash.
+        panel.update(vcx, |panel, cx| {
+            let mut latest = page(&["p4", "p5"], Some("c2"), 4);
+            latest
+                .messages
+                .push(rows(&[("user", "**Background task** `x` done")]).remove(0));
+            panel.load_bounded_history(latest, cx);
+        });
+        vcx.run_until_parked();
+        panel.update(vcx, |panel, cx| {
+            let rows = panel.transcript_render_rows();
+            let index = panel.rail_index(&rows);
+            assert_eq!((index.unloaded(), index.len()), (4, 6));
+            // Latest: already loaded, no page request.
+            panel.jump_to_rail_turn(5, cx);
+        });
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| assert_eq!(top(panel), row_of(panel, "p5")));
+        assert!(requested(&commands).is_empty());
+
+        // First: pages through the middle page, then lands on the oldest turn.
+        panel.update(vcx, |panel, cx| panel.jump_to_rail_turn(0, cx));
+        assert_eq!(requested(&commands), vec![Some("c2".to_owned())]);
+        panel.update(vcx, |panel, cx| {
+            panel.load_bounded_history_page(Ok(page(&["p2", "p3"], Some("c1"), 2)), cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(requested(&commands), vec![Some("c1".to_owned())]);
+        panel.update(vcx, |panel, cx| {
+            panel.load_bounded_history_page(Ok(page(&["p0", "p1"], None, 0)), cx)
+        });
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| {
+            assert_eq!(top(panel), row_of(panel, "p0"));
+            assert_eq!(top(panel), 0);
+            assert_eq!(panel.history_paging.as_ref().unwrap().rail_jump, None);
+            let rows = panel.transcript_render_rows();
+            assert_eq!(panel.rail_index(&rows).len(), 6, "pages never double count");
+        });
+
+        // Middle: loaded now, a direct scroll.
+        panel.update(vcx, |panel, cx| panel.jump_to_rail_turn(3, cx));
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| assert_eq!(top(panel), row_of(panel, "p3")));
+        assert!(requested(&commands).is_empty());
+
+        // A live prompt is one more turn, after every paged one.
+        panel.update(vcx, |panel, _| panel.items.push(Item::User("live".into())));
+        panel.read_with(vcx, |panel, _| {
+            let rows = panel.transcript_render_rows();
+            let index = panel.rail_index(&rows);
+            assert_eq!(index.len(), 7);
+            let last = index.turn(6).unwrap();
+            assert!(matches!(&panel.items[last.item()], Item::User(p) if p == "live"));
+        });
+    }
+
+    #[gpui::test]
+    fn rail_jump_is_dropped_when_the_page_fails_or_history_ends(cx: &mut gpui::TestAppContext) {
+        let (bridge, _commands) = crate::harness::spawn_recording();
+        let (panel, vcx) =
+            cx.add_window_view(|_, cx| Panel::new("rail-drop".into(), None, None, bridge, cx));
+        panel.update(vcx, |panel, cx| {
+            panel.load_bounded_history(
+                crate::harness::BoundedHistoryPage {
+                    messages: rows(&[("user", "p3"), ("assistant", "a")]),
+                    images: vec![],
+                    before: Some("c".into()),
+                    prompt_offset: Some(3),
+                },
+                cx,
+            );
+            panel.jump_to_rail_turn(0, cx);
+            assert_eq!(panel.history_paging.as_ref().unwrap().rail_jump, Some(0));
+            panel.load_bounded_history_page(Err("boom".into()), cx);
+            assert_eq!(panel.history_paging.as_ref().unwrap().rail_jump, None);
+            // A count the page contradicts (fewer turns than promised) ends
+            // the jump instead of paging forever.
+            panel.jump_to_rail_turn(0, cx);
+            panel.load_bounded_history_page(
+                Ok(crate::harness::BoundedHistoryPage {
+                    messages: rows(&[("user", "p2")]),
+                    images: vec![],
+                    before: None,
+                    prompt_offset: Some(0),
+                }),
+                cx,
+            );
+            assert_eq!(panel.history_paging.as_ref().unwrap().rail_jump, None);
         });
     }
 
