@@ -735,7 +735,7 @@ fn clean_chat_filters_mixed_transcript_and_clipboard(cx: &mut gpui::TestAppConte
         panel
     });
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("prompt-time-0").is_some());
+    assert!(vcx.debug_bounds("turn-header-time").is_some());
     assert!(vcx.debug_bounds("tool-header").is_some());
     assert!(vcx.debug_bounds("restored-reasoning").is_some());
     let toggle = vcx
@@ -756,7 +756,7 @@ fn clean_chat_filters_mixed_transcript_and_clipboard(cx: &mut gpui::TestAppConte
     );
     assert!(vcx.debug_bounds("provider-guardrail-retry").is_none());
     assert!(vcx.debug_bounds("agent-message-sender").is_none());
-    assert!(vcx.debug_bounds("prompt-time-0").is_none());
+    assert!(vcx.debug_bounds("turn-header-time").is_some());
     assert!(vcx.debug_bounds("tool-header").is_none());
     panel.read_with(vcx, |panel, _| assert_eq!(panel.items.len(), 9));
 }

@@ -140,8 +140,7 @@ fn assistant_turn_start(
             return true;
         }
     }
-    // The transcript begins mid-turn: there is no speaker change to mark.
-    false
+    true
 }
 
 impl Panel {
@@ -167,9 +166,7 @@ impl Panel {
         )
     }
 
-    /// A visible boundary at the start of every assistant turn, naming the
-    /// model once. User prompts need no caption: their block style already
-    /// names the speaker, and a label would only repeat it.
+    /// Boundaries belong to the following turn, not the preceding message.
     pub(super) fn turn_header(
         &self,
         rows: &[TranscriptRenderRow],
@@ -177,10 +174,56 @@ impl Panel {
         items: &Transcript,
         current: Option<&Item>,
     ) -> Option<gpui::AnyElement> {
-        if !assistant_turn_start(rows, row_index, items, current) {
+        let row = rows.get(row_index)?;
+        let item = current.unwrap_or_else(|| row.source.item(items));
+        let owner = matches!(item, Item::User(_)) && classify::is_pinnable_prompt(item);
+        if !owner && !assistant_turn_start(rows, row_index, items, current) {
             return None;
         }
-        let label = self.turn_model_label();
+        let label = if owner {
+            "Me".to_owned()
+        } else {
+            self.turn_model_label()
+                .unwrap_or_else(|| "Assistant".to_owned())
+        };
+        let time = if owner {
+            self.user_clock(row.index)
+        } else {
+            items
+                .iter()
+                .enumerate()
+                .skip(row.index.min(items.len()))
+                .take_while(|(_, item)| !is_turn_boundary(item))
+                .filter_map(|(index, item)| match item {
+                    Item::ResponseStats(stats)
+                        if index.checked_sub(1).and_then(|i| items.get(i)).is_some_and(
+                            |item| {
+                                matches!(item, Item::Assistant(_) | Item::AssistantOutput { .. })
+                            },
+                        ) =>
+                    {
+                        stats
+                            .at_ms
+                            .and_then(|ms| self.transcript_clock_label(ms, index))
+                    }
+                    _ => None,
+                })
+                .next()
+        };
+        let icon: Option<&'static [u8]> = if owner {
+            None
+        } else {
+            match self.provider.as_deref() {
+                Some("openai") => Some(include_bytes!("../../../../../../assets/icons/openai.svg")),
+                Some("anthropic") | Some("claude") => Some(include_bytes!(
+                    "../../../../../../assets/icons/anthropic.svg"
+                )),
+                Some("google") | Some("gemini") => {
+                    Some(include_bytes!("../../../../../../assets/icons/google.svg"))
+                }
+                _ => Some(include_bytes!("../../../../../../assets/icons/jcode.svg")),
+            }
+        };
         let theme = Theme::global();
         Some(
             div()
@@ -188,16 +231,47 @@ impl Panel {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .pb_1()
+                .pb_2()
                 .child(div().w_full().h(px(1.)).bg(theme.PANEL_BORDER))
-                .when_some(label, |header, label| {
+                .child({
                     let selector_label = label.clone();
-                    header.child(
-                        div()
-                            .px_1()
-                            .debug_selector(move || format!("turn-header-model:{selector_label}"))
-                            .child(crate::panel::response_stats::transcript_time().child(label)),
-                    )
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .px_1()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .min_w_0()
+                                .when_some(icon, |el, icon| {
+                                    el.child(
+                                        gpui::svg()
+                                            .data(icon)
+                                            .size(px(12.))
+                                            .text_color(theme.TEXT_DIM),
+                                    )
+                                })
+                                .child(
+                                    crate::panel::response_stats::transcript_time()
+                                        .debug_selector(move || {
+                                            format!("turn-header-model:{selector_label}")
+                                        })
+                                        .child(label),
+                                ),
+                        )
+                        .when_some(time, |el, time| {
+                            el.child(
+                                crate::panel::response_stats::transcript_time()
+                                    .debug_selector(|| "turn-header-time".into())
+                                    .child(crate::panel::response_stats::transcript_time_text(
+                                        time,
+                                    )),
+                            )
+                        })
                 })
                 .into_any_element(),
         )
@@ -760,7 +834,7 @@ mod tests {
         });
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("assistant-response").is_none());
-        assert!(vcx.debug_bounds("turn-header").is_none());
+        assert!(vcx.debug_bounds(model_selector()).is_none());
         panel.update(vcx, |panel, cx| {
             panel.apply(&text("reply", "Live answer"), cx)
         });
@@ -798,6 +872,43 @@ mod tests {
         assert!(vcx.debug_bounds(model_selector()).is_some());
         assert!(vcx.debug_bounds("clean-chat-user").is_none());
         assert!(vcx.debug_bounds("clean-chat-final").is_none());
+    }
+
+    #[gpui::test]
+    fn turn_headers_precede_content_at_wide_and_narrow_widths(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            let mut panel = Panel::new(
+                "turn-layout".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            );
+            panel.model = Some("gpt-5.6-sol".into());
+            panel.provider = Some("openai".into());
+            *panel.items = vec![Item::User("Explain".into()), Item::Assistant("Done".into())];
+            panel
+        });
+        for clean in [false, true] {
+            panel.update(vcx, |panel, cx| panel.set_clean_chat(Some(clean), cx));
+            for width in [900., 420.] {
+                vcx.simulate_resize(gpui::size(px(width), px(800.)));
+                vcx.run_until_parked();
+                let owner = vcx
+                    .debug_bounds("turn-header-model:Me")
+                    .expect("owner header");
+                let model = vcx
+                    .debug_bounds(model_selector())
+                    .expect("assistant header");
+                let answer = vcx.debug_bounds("assistant-response").expect("answer");
+                assert!(owner.bottom() < model.top());
+                assert!(model.bottom() <= answer.top());
+                assert!(
+                    vcx.debug_bounds("turn-header-time").is_none(),
+                    "replayed messages without timestamps must not acquire a clock"
+                );
+            }
+        }
     }
 
     #[test]
