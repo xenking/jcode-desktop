@@ -60,6 +60,8 @@ use fixtures::{demo_items, demo_tool_times, screenshot_fixture_for};
 mod labels;
 #[path = "panel/transcript/cards/panel_todo_card.rs"]
 mod todo_card;
+#[path = "panel/transcript/cards/panel_todo_dock.rs"]
+mod todo_dock;
 #[path = "panel/transcript/tools/panel_tool_summary.rs"]
 mod tool_summary;
 pub(crate) use crate::accounts::pretty_provider_name;
@@ -522,6 +524,7 @@ pub struct Panel {
     image_pane_scroll: ScrollHandle,
     image_pane_focus: FocusHandle,
     image_pane_stacked: bool,
+    todo_dock: todo_dock::TodoDock,
     image_preview: Option<TranscriptImage>,
     image_preview_focus_pending: bool,
     pending_history_image: Option<String>,

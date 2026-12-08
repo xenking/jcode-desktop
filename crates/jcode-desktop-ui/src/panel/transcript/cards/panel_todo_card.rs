@@ -342,15 +342,25 @@ pub(super) fn intent_understanding_tone(state: jcode_base::todo::IntentUnderstan
 /// Where a todo card is drawn. `Pinned` is the compact summary above the
 /// transcript; `Focused` is the whole plan (orchestration panel); `Transcript`
 /// is the tool-style card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum TodoCardStyle {
     Transcript,
-    Pinned,
+    /// `body_max` caps the scrolling rows. A collapsed card keeps only its
+    /// intent and progress line.
+    Pinned { body_max: f32, collapsed: bool },
     Focused,
 }
 
+impl TodoCardStyle {
+    /// The pinned summary at its default size.
+    pub(super) const PINNED: Self = Self::Pinned {
+        body_max: PINNED_TODO_BODY_MAX_HEIGHT,
+        collapsed: false,
+    };
+}
+
 /// Rows the pinned summary shows before its body scrolls inside the card.
-const PINNED_TODO_BODY_MAX_HEIGHT: f32 = 100.0;
+pub(super) const PINNED_TODO_BODY_MAX_HEIGHT: f32 = 100.0;
 /// The soft edge that ends the capped body: one row, so a cut row is never legible.
 const PINNED_TODO_FADE: f32 = 28.0;
 const PINNED_TODO_FADE_SOLID: f32 = 10.0;
@@ -465,7 +475,13 @@ pub(super) fn render_todo_card_with_style(
         .filter(|todo| todo.status == "completed")
         .count();
     let pinned = style != TodoCardStyle::Transcript;
-    let compact = style == TodoCardStyle::Pinned;
+    let (compact, body_max, collapsed) = match style {
+        TodoCardStyle::Pinned {
+            body_max,
+            collapsed,
+        } => (true, body_max, collapsed),
+        _ => (false, PINNED_TODO_BODY_MAX_HEIGHT, false),
+    };
     let progress = if total == 0 {
         0.0
     } else {
@@ -480,7 +496,7 @@ pub(super) fn render_todo_card_with_style(
             .iter()
             .map(|s| 16.0 + if s.phase { 14.0 } else { 0.0 } + 20.0 * s.items.len() as f32)
             .sum::<f32>()
-            > PINNED_TODO_BODY_MAX_HEIGHT;
+            > body_max;
     let mut body = div()
         .id("todo-card-body-scroll")
         .debug_selector(|| "todo-card-body".into())
@@ -489,7 +505,7 @@ pub(super) fn render_todo_card_with_style(
         .w_full()
         .gap_0p5()
         .when(!pinned, |body| body.max_h(px(132.0)))
-        .when(compact, |body| body.max_h(px(PINNED_TODO_BODY_MAX_HEIGHT)));
+        .when(compact, |body| body.max_h(px(body_max)));
     if payload.todos.is_empty() {
         body = body.child(
             div()
@@ -738,7 +754,7 @@ pub(super) fn render_todo_card_with_style(
                             }),
                     ),
             )
-            .child(body)
+            .when(!collapsed, |card| card.child(body))
             .into_any_element();
     }
 

@@ -620,6 +620,7 @@ impl Panel {
             image_pane_scroll: ScrollHandle::new(),
             image_pane_focus: cx.focus_handle().tab_stop(true),
             image_pane_stacked: false,
+            todo_dock: Default::default(),
             image_preview: None,
             image_preview_focus_pending: false,
             pending_history_image: None,

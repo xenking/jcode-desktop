@@ -292,3 +292,128 @@ fn a_pinned_card_that_fits_does_not_fade(cx: &mut gpui::TestAppContext) {
     assert!(vcx.debug_bounds("todo-card-body").is_some());
     assert!(vcx.debug_bounds("pinned-todo-fade").is_none());
 }
+
+/// A focused chat panel showing a nine-item pinned plan in a `height` window.
+fn docked_plan(
+    cx: &mut gpui::TestAppContext,
+    height: f32,
+) -> (gpui::Entity<Panel>, &mut gpui::VisualTestContext) {
+    cx.update(crate::bind_workspace_keys);
+    cx.update(crate::input::bind_keys);
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        workspace.push_test_panel("todo-dock", cx);
+        workspace
+    });
+    vcx.simulate_resize(gpui::size(px(900.), px(height)));
+    let panel = workspace
+        .read_with(vcx, |workspace, _| workspace.test_panel(0))
+        .expect("panel exists");
+    pinned_card_height(vcx, &panel, tool_output(3, 3, "Step", true));
+    vcx.update(|window, cx| {
+        let handle = panel.read(cx).input.read(cx).editor_focus();
+        window.focus(&handle, cx);
+    });
+    vcx.run_until_parked();
+    (panel, vcx)
+}
+
+fn dock_height(vcx: &mut gpui::VisualTestContext) -> f32 {
+    f32::from(vcx.debug_bounds("pinned-todo-scroll").unwrap().size.height)
+}
+
+fn drag_grip(vcx: &mut gpui::VisualTestContext, dy: f32) {
+    let grip = vcx
+        .debug_bounds("pinned-todo-resize")
+        .expect("the pinned plan has a visible grip")
+        .center();
+    let to = gpui::point(grip.x, grip.y + px(dy));
+    vcx.simulate_mouse_down(grip, gpui::MouseButton::Left, gpui::Modifiers::none());
+    vcx.simulate_mouse_move(to, Some(gpui::MouseButton::Left), gpui::Modifiers::none());
+    vcx.simulate_mouse_up(to, gpui::MouseButton::Left, gpui::Modifiers::none());
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn dragging_the_grip_resizes_the_plan_within_the_window(cx: &mut gpui::TestAppContext) {
+    let (_panel, vcx) = docked_plan(cx, 900.);
+    let start = dock_height(vcx);
+    drag_grip(vcx, 80.);
+    let grown = dock_height(vcx);
+    assert!(
+        (grown - (start + 80.)).abs() <= 1.,
+        "drag down grows: {start} -> {grown}"
+    );
+    drag_grip(vcx, -60.);
+    assert!((dock_height(vcx) - (grown - 60.)).abs() <= 1.);
+    // A drag far past either edge clamps, leaving the composer reachable.
+    drag_grip(vcx, 2000.);
+    let max = f32::from(*crate::panel::todo_dock::dock_bounds(900.).end());
+    assert!((dock_height(vcx) - max).abs() <= 1.);
+    let composer = vcx.debug_bounds("prompt-editor").expect("composer stays");
+    assert!(composer.bottom() <= px(900.));
+    drag_grip(vcx, -2000.);
+    assert!((dock_height(vcx) - 64.).abs() <= 1.);
+}
+
+#[gpui::test]
+fn small_windows_clamp_the_plan_and_keep_the_transcript(cx: &mut gpui::TestAppContext) {
+    let (_panel, vcx) = docked_plan(cx, 900.);
+    drag_grip(vcx, 300.);
+    vcx.simulate_resize(gpui::size(px(500.), px(360.)));
+    vcx.run_until_parked();
+    let max = f32::from(*crate::panel::todo_dock::dock_bounds(360.).end());
+    assert!(dock_height(vcx) <= max + 1., "{} > {max}", dock_height(vcx));
+    assert!(vcx.debug_bounds("transcript").unwrap().size.height > px(0.));
+    assert!(vcx.debug_bounds("prompt-editor").unwrap().bottom() <= px(360.));
+}
+
+#[gpui::test]
+fn the_chevron_collapses_to_the_intent_and_progress_line(cx: &mut gpui::TestAppContext) {
+    let (_panel, vcx) = docked_plan(cx, 900.);
+    let open = dock_height(vcx);
+    let toggle = vcx.debug_bounds("pinned-todo-toggle").expect("toggle shown");
+    vcx.simulate_click(toggle.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("todo-card-body").is_none());
+    assert!(vcx.debug_bounds("pinned-todo-resize").is_none());
+    assert!(vcx.debug_bounds("pinned-todo-intention").is_some());
+    assert!(vcx.debug_bounds("pinned-todo-count").is_some());
+    assert!(dock_height(vcx) < open);
+    let toggle = vcx.debug_bounds("pinned-todo-toggle").unwrap();
+    vcx.simulate_click(toggle.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("todo-card-body").is_some());
+    assert_eq!(dock_height(vcx), open);
+}
+
+#[gpui::test]
+fn keyboard_collapses_restores_and_resizes_from_the_composer(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = docked_plan(cx, 900.);
+    let open = dock_height(vcx);
+    vcx.simulate_keystrokes("ctrl-shift-down");
+    vcx.run_until_parked();
+    assert!((dock_height(vcx) - (open + 32.)).abs() <= 1.);
+    vcx.simulate_keystrokes("ctrl-shift-t");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("todo-card-body").is_none());
+    vcx.simulate_keystrokes("ctrl-shift-t");
+    vcx.run_until_parked();
+    assert!((dock_height(vcx) - (open + 32.)).abs() <= 1., "restores its size");
+    // Shrinking past the floor collapses, growing restores.
+    for _ in 0..40 {
+        vcx.simulate_keystrokes("ctrl-shift-up");
+        vcx.run_until_parked();
+    }
+    vcx.run_until_parked();
+    assert!(panel.read_with(vcx, |panel, _| panel.todo_dock_collapsed()));
+    vcx.simulate_keystrokes("ctrl-shift-down");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("todo-card-body").is_some());
+    // The keys never typed into the composer.
+    assert_eq!(
+        panel.read_with(vcx, |panel, cx| panel.input.read(cx).content.to_string()),
+        ""
+    );
+}

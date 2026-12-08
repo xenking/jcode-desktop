@@ -801,6 +801,19 @@ impl Render for Panel {
             .on_action(cx.listener(|panel, _: &shortcuts::ToggleCleanChat, _, cx| {
                 panel.toggle_clean_chat(cx);
             }))
+            .on_action(cx.listener(|panel, _: &shortcuts::ToggleTodoPanel, _, cx| {
+                if panel.has_pinned_todo_dock() {
+                    panel.toggle_todo_dock(cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|panel, _: &shortcuts::GrowTodoPanel, window, cx| {
+                panel.step_todo_dock(true, window, cx);
+            }))
+            .on_action(cx.listener(|panel, _: &shortcuts::ShrinkTodoPanel, window, cx| {
+                panel.step_todo_dock(false, window, cx);
+            }))
             .on_action(
                 cx.listener(|panel, _: &shortcuts::BackgroundRunningTool, _, cx| {
                     panel.background_running_tool_if_any(cx);
@@ -858,27 +871,7 @@ impl Render for Panel {
             .children(self.render_chat_blockers(active_error, window, cx))
             .children(publish_tracker)
             .children(self.render_rewind_hint())
-            .children(pinned_todo.map(|payload| {
-                div()
-                    .id("pinned-todo-scroll")
-                    .debug_selector(|| "pinned-todo-card".into())
-                    .flex_none()
-                    .px_3()
-                    .pt_1()
-                    .mb_2()
-                    .max_h(px(
-                        (f32::from(window.viewport_size().height) * 0.3).min(280.)
-                    ))
-                    .overflow_y_scroll()
-                    .child(render_todo_card_with_style(
-                        &payload,
-                        TodoCardStyle::Pinned,
-                        "pinned-todo",
-                        &self.transcript_selection,
-                        window,
-                        cx,
-                    ))
-            }))
+            .children(pinned_todo.map(|payload| self.render_todo_dock(&payload, window, cx)))
             .child(
                 div()
                     .flex_1()
