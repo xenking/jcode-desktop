@@ -1128,8 +1128,7 @@ fn dismiss_gone(vcx: &mut gpui::VisualTestContext, w: &Entity<Workspace>) {
 fn shows_open(vcx: &mut gpui::VisualTestContext, w: &Entity<Workspace>, session: &str) -> bool {
     w.read_with(vcx, |w, cx| {
         w.gone_sessions.is_empty()
-            && w
-                .slots
+            && w.slots
                 .iter()
                 .any(|s| !s.closing && s.panel.session_id(cx) == session)
     })

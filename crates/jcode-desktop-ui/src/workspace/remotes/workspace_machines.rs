@@ -154,6 +154,8 @@ pub(super) struct Machines {
     pub(super) pairing_task: Option<gpui::Task<()>>,
     /// One editable project path per paired machine, keyed by host.
     pub(super) path_inputs: std::collections::HashMap<String, Entity<PromptInput>>,
+    /// One editable name per paired machine, keyed by host.
+    pub(super) label_inputs: std::collections::HashMap<String, Entity<PromptInput>>,
     /// The latest connect failure or edit error per machine host.
     pub(super) row_notices: std::collections::HashMap<String, RowNotice>,
     pub(super) details_open: std::collections::HashSet<String>,

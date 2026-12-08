@@ -381,8 +381,7 @@ impl Workspace {
             .iter()
             .map(jcode_desktop_harness::paired::Destination::host)
             .filter(|host| {
-                self.remotes.machine_status.get(host)
-                    == Some(&machines::MachineStatus::Connected)
+                self.remotes.machine_status.get(host) == Some(&machines::MachineStatus::Connected)
             })
             .collect()
     }

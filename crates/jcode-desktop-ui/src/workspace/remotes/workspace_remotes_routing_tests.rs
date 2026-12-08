@@ -474,6 +474,75 @@ fn machine_rows_keep_their_actions_inside_the_row_at_narrow_and_wide_widths(
 }
 
 #[gpui::test]
+fn a_second_paired_machine_can_be_renamed_in_place(cx: &mut gpui::TestAppContext) {
+    let store = tempfile::tempdir().unwrap();
+    let _isolated = paired::isolate_store_for_tests(store.path());
+    let (workspace, vcx, commands) = paired_workspace(cx);
+    let lab = paired::Destination {
+        id: "fedcba9876543210fedcba9876543210".into(),
+        endpoint: "https://lab.example".into(),
+        label: "LAB".into(),
+        working_dir: "/lab".into(),
+    };
+    let lab_host = lab.host();
+    let work = workspace.read_with(vcx, |w, _| w.remotes.paired[0].clone());
+    paired::write_all_for_tests(&[work.clone(), lab.clone()]).unwrap();
+    workspace.update(vcx, |w, cx| {
+        w.remotes.paired.push(lab.clone());
+        w.remotes.default_host = Some(WORK_HOST.into());
+        w.show_machines(cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("machine-pair").is_some());
+    assert!(vcx.debug_bounds("machine-name-2").is_some());
+    assert!(vcx.debug_bounds("machine-name-3").is_some());
+    assert!(vcx.debug_bounds("machine-rename-3").is_none());
+
+    let rename = |vcx: &mut gpui::VisualTestContext, text: &str| {
+        workspace.update(vcx, |w, cx| {
+            w.remotes.label_inputs[&lab_host]
+                .update(cx, |input, cx| input.set_content(text.into(), cx));
+        });
+        vcx.run_until_parked();
+        click(vcx, "machine-rename-3");
+    };
+    for bad in ["   ", "two\u{7}bells"] {
+        rename(vcx, bad);
+        workspace.read_with(vcx, |w, _| {
+            assert_eq!(w.remotes.paired[1].label, "LAB");
+            assert!(w.remotes.row_notices.contains_key(&lab_host));
+        });
+    }
+    rename(vcx, "GPU box");
+    workspace.read_with(vcx, |w, _| {
+        assert_eq!(
+            w.remotes.paired,
+            vec![
+                work.clone(),
+                paired::Destination {
+                    label: "GPU box".into(),
+                    ..lab.clone()
+                }
+            ]
+        );
+        assert_eq!(w.remotes.default_host.as_deref(), Some(WORK_HOST));
+        assert!(!w.remotes.row_notices.contains_key(&lab_host));
+    });
+    assert_eq!(machines::machine_label(&lab_host), "GPU box");
+    assert_eq!(machines::machine_label(WORK_HOST), "WORK");
+    let stored = paired::list().unwrap();
+    assert_eq!(stored[1].label, "GPU box");
+    assert_eq!(
+        (stored[1].id.as_str(), stored[1].endpoint.as_str()),
+        (lab.id.as_str(), "https://lab.example")
+    );
+    assert_eq!(stored[0], work);
+    // Renaming neither re-pairs nor connects.
+    assert!(commands.try_recv().is_err());
+    assert!(workspace.read_with(vcx, |w, _| w.remotes.pairing.is_none()));
+}
+
+#[gpui::test]
 fn paired_machine_path_is_editable_and_must_be_absolute(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx, commands) = paired_workspace(cx);
     assert!(vcx.debug_bounds("machine-path-save-2").is_none());

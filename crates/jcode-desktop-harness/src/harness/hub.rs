@@ -128,9 +128,13 @@ pub(super) fn run_with_transports(
                 query,
                 generation,
                 hosts,
-            } => {
-                search::spawn_search(updates.clone(), query, generation, hosts, transports.clone())
-            }
+            } => search::spawn_search(
+                updates.clone(),
+                query,
+                generation,
+                hosts,
+                transports.clone(),
+            ),
             Command::CreateSession {
                 working_dir,
                 request_id,

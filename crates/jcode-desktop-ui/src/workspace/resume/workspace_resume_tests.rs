@@ -1195,7 +1195,8 @@ fn resume_aliases_open_locally_from_startup_in_both_modes(cx: &mut gpui::TestApp
 fn resume_groups_sessions_by_source_and_keeps_duplicate_ids_apart() {
     let work = "paired:0123456789abcdef0123456789abcdef";
     let home = "paired:fedcba9876543210fedcba9876543210";
-    let on = |host: &str, id: &str| session_info(&crate::harness::remote_session_id(host, id), None);
+    let on =
+        |host: &str, id: &str| session_info(&crate::harness::remote_session_id(host, id), None);
     let sessions = vec![
         on(work, "session_same"),
         session_info("session_same", None),
@@ -1204,10 +1205,19 @@ fn resume_groups_sessions_by_source_and_keeps_duplicate_ids_apart() {
         session_info("session_c", None),
     ];
     let grouped = group_by_source(sessions, &[home.to_owned(), work.to_owned()]);
-    let sources: Vec<_> = grouped.iter().map(|s| session_source(&s.session_id)).collect();
+    let sources: Vec<_> = grouped
+        .iter()
+        .map(|s| session_source(&s.session_id))
+        .collect();
     assert_eq!(
         sources,
-        vec![None, None, Some(home.into()), Some(work.into()), Some(work.into())]
+        vec![
+            None,
+            None,
+            Some(home.into()),
+            Some(work.into()),
+            Some(work.into())
+        ]
     );
     // Rank inside a source holds, and the same id on three machines stays three rows.
     assert_eq!(grouped[0].session_id, "session_same");
