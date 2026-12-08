@@ -8,6 +8,8 @@ use std::rc::Rc;
 pub(crate) struct VerticalResize {
     state: Rc<Cell<ResizeState>>,
     collapsible: bool,
+    /// The handle sits below the content, so dragging down grows it.
+    downward: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -28,6 +30,26 @@ impl VerticalResize {
             collapsible: true,
             ..Self::default()
         }
+    }
+
+    /// A handle under top-docked content: dragging down grows it.
+    pub(crate) fn downward() -> Self {
+        Self {
+            downward: true,
+            // The floor is a size the owner can keep, not a reset.
+            collapsible: true,
+            ..Self::default()
+        }
+    }
+
+    /// Whether the user dragged the handle and it is still held.
+    pub(crate) fn dragging(&self) -> bool {
+        self.state.get().drag.is_some()
+    }
+
+    /// Moves the edge by `delta` from `from`, as the keyboard path does.
+    pub(crate) fn nudge(&self, from: Pixels, delta: Pixels, bounds: RangeInclusive<Pixels>) {
+        self.set_height(from + delta, bounds);
     }
 
     pub(crate) fn requested_height(&self) -> Option<Pixels> {
@@ -87,10 +109,13 @@ impl VerticalResize {
                             }
                             if let Some(drag) = moving.state.get().drag {
                                 if event.dragging() {
-                                    moving.set_height(
-                                        drag.height + drag.y - event.position.y,
-                                        bounds.clone(),
-                                    );
+                                    let moved = event.position.y - drag.y;
+                                    let height = if moving.downward {
+                                        drag.height + moved
+                                    } else {
+                                        drag.height - moved
+                                    };
+                                    moving.set_height(height, bounds.clone());
                                     cx.notify(owner);
                                 } else {
                                     moving.end_drag();

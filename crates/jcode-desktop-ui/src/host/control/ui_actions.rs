@@ -156,7 +156,10 @@ gpui::actions!(
         JumpToLatest,
         JumpToLatestIfEmpty,
         BackgroundRunningTool,
-        ToggleCleanChat
+        ToggleCleanChat,
+        ToggleTodoPanel,
+        GrowTodoPanel,
+        ShrinkTodoPanel
     ]
 );
 
