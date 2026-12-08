@@ -107,10 +107,13 @@ pub(super) enum MachineStatus {
 impl MachineStatus {
     /// What a machine's header says: its link, except that a connected machine
     /// whose sessions cannot be listed must not look complete.
-    pub(super) fn header_label(self, listing_failed: bool) -> &'static str {
+    /// The header's words for this link. A healthy connection has none: the
+    /// header shows a green dot instead, named for screen readers.
+    pub(super) fn header_label(self, listing_failed: bool) -> Option<&'static str> {
         match self {
-            Self::Connected if listing_failed => "Can't list sessions",
-            other => other.label(),
+            Self::Connected if listing_failed => Some("Can't list sessions"),
+            Self::Connected => None,
+            other => Some(other.label()),
         }
     }
 

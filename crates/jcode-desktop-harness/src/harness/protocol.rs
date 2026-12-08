@@ -381,6 +381,9 @@ pub enum Command {
     SearchSessions {
         query: String,
         generation: u64,
+        /// Connected paired machines to search too, in the order their
+        /// results are listed. Their hits come back with namespaced ids.
+        hosts: Vec<String>,
     },
     RefreshRuntime {
         session_id: String,

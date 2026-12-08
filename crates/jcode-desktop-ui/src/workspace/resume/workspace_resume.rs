@@ -169,6 +169,34 @@ pub(super) fn filtered_sessions(
     sessions
 }
 
+/// Where a listed session lives: `None` for this machine.
+pub(super) fn session_source(session_id: &str) -> Option<String> {
+    crate::harness::remote_host(session_id)
+}
+
+/// What a source's group is called.
+pub(super) fn source_label(source: Option<&str>) -> String {
+    source.map_or_else(|| "Local".to_owned(), machines::machine_label)
+}
+
+/// Keep each source's sessions together: this machine first, then paired
+/// machines in `order`, then any other host. The order inside a source is
+/// kept, so ranking still holds within each group.
+pub(super) fn group_by_source(
+    mut sessions: Vec<jcode_sdk::SessionInfo>,
+    order: &[String],
+) -> Vec<jcode_sdk::SessionInfo> {
+    let rank = |session: &jcode_sdk::SessionInfo| match session_source(&session.session_id) {
+        None => (0, 0, None),
+        Some(host) => match order.iter().position(|known| *known == host) {
+            Some(index) => (1, index, None),
+            None => (2, 0, Some(host)),
+        },
+    };
+    sessions.sort_by_cached_key(rank);
+    sessions
+}
+
 impl Workspace {
     pub(super) fn resume_snapshot(&self, cx: &App) -> Snapshot {
         match &self.resume {
@@ -328,14 +356,35 @@ impl Workspace {
             .into_iter()
             .map(|(id, _)| id)
             .collect();
-        filtered_sessions(
+        let matches = filtered_sessions(
             self.resume_sessions(cx),
             &state.query,
             state.filter,
             &self.resume_working(cx),
             &content,
             self.session_catalog,
-        )
+        );
+        let order: Vec<String> = self
+            .remotes
+            .paired
+            .iter()
+            .map(jcode_desktop_harness::paired::Destination::host)
+            .collect();
+        group_by_source(matches, &order)
+    }
+
+    /// Paired machines that answer, in sidebar order: each is searched with
+    /// this machine and its hits are listed under its own name.
+    pub(super) fn search_hosts(&self) -> Vec<String> {
+        self.remotes
+            .paired
+            .iter()
+            .map(jcode_desktop_harness::paired::Destination::host)
+            .filter(|host| {
+                self.remotes.machine_status.get(host)
+                    == Some(&machines::MachineStatus::Connected)
+            })
+            .collect()
     }
 
     /// Every list row: each matching session, then its message hits.
@@ -397,8 +446,12 @@ impl Workspace {
                 }
                 let query = state.daemon.query().to_string();
                 cx.notify();
-                this.bridge
-                    .send(Command::SearchSessions { query, generation });
+                let hosts = this.search_hosts();
+                this.bridge.send(Command::SearchSessions {
+                    query,
+                    generation,
+                    hosts,
+                });
             });
         }));
     }
