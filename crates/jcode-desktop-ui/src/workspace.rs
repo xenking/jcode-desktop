@@ -1024,11 +1024,11 @@ impl Render for Workspace {
                 })
             })
             .clone();
-        let sidebar_shown = (self.show_sidebar || self.sidebar_hover_open) && !compact;
-        let sidebar_width = if self.show_sidebar && !compact {
+        // Only a pinned sidebar takes layout space. The hover-revealed
+        // sidebar floats over the canvas and never resizes panes.
+        let sidebar_shown = self.show_sidebar && !compact;
+        let sidebar_width = if sidebar_shown {
             self.sidebar_custom_width
-        } else if self.sidebar_hover_open && !compact {
-            self.sidebar_custom_width * hover_sidebar_progress
         } else {
             0.0
         };
@@ -1046,12 +1046,7 @@ impl Render for Workspace {
             0.
         };
         let files_width = self.files_width(f32::from(viewport.width));
-        let layout_sidebar_width = if self.sidebar_hover_open && !self.show_sidebar && !compact {
-            self.sidebar_custom_width
-        } else {
-            sidebar_width
-        };
-        let hover_sliding = layout_sidebar_width != sidebar_width;
+        let layout_sidebar_width = sidebar_width;
         let sidebar_top = if cfg!(target_os = "macos") {
             STRIP_PADDING_TOP + FOLDER_CONTENT_INSET
         } else {
@@ -1387,7 +1382,6 @@ impl Render for Workspace {
                     .min_h_0()
                     .flex()
                     .flex_row()
-                    .when(hover_sliding, |root| root.overflow_hidden())
                     .on_mouse_move(cx.listener(Self::handle_sidebar_hover_mouse_move))
                     .when(self.show_sidebar && !compact, |root| {
                         root.child(
@@ -1400,41 +1394,11 @@ impl Render for Workspace {
                                 .child(sidebar_chrome.clone()),
                         )
                     })
-                    .when(
-                        !self.show_sidebar && !compact && self.sidebar_hover_open,
-                        |root| {
-                            let full_w = self.sidebar_custom_width;
-                            let visible_w = sidebar_width;
-                            root.child(
-                                div()
-                                    .id("hover-sidebar-column")
-                                    .debug_selector(|| "hover-sidebar-column".into())
-                                    .relative()
-                                    .flex_shrink_0()
-                                    .w(px(visible_w))
-                                    .h_full()
-                                    .overflow_hidden()
-                                    .opacity(hover_sidebar_progress)
-                                    .child(
-                                        div()
-                                            .absolute()
-                                            .top(px(sidebar_top))
-                                            .bottom_0()
-                                            .left(px(visible_w - full_w))
-                                            .w(px(full_w))
-                                            .child(sidebar_chrome.clone()),
-                                    ),
-                            )
-                        },
-                    )
                     .child(
                         div()
                             .relative()
-                            .when(!hover_sliding, |el| el.flex_1().min_w_0())
-                            .when(hover_sliding, |el| {
-                                el.flex_shrink_0()
-                                    .w(px(canvas_w + connector_width + right_margin))
-                            })
+                            .flex_1()
+                            .min_w_0()
                             .min_h_0()
                             .flex()
                             .flex_col()
@@ -1489,6 +1453,39 @@ impl Render for Workspace {
                                 .child(files),
                         )
                     })
+                    // The hover-revealed sidebar floats above the canvas.
+                    .when(
+                        !self.show_sidebar && !compact && self.sidebar_hover_open,
+                        |root| {
+                            let full_w = self.sidebar_custom_width;
+                            let visible_w = full_w * hover_sidebar_progress;
+                            root.child(
+                                div()
+                                    .id("hover-sidebar-column")
+                                    .debug_selector(|| "hover-sidebar-column".into())
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .w(px(visible_w))
+                                    .h_full()
+                                    .overflow_hidden()
+                                    .occlude()
+                                    .bg(Theme::global().HEADER_BG)
+                                    .border_r_1()
+                                    .border_color(Theme::global().PANEL_BORDER)
+                                    .opacity(hover_sidebar_progress)
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .top(px(sidebar_top))
+                                            .bottom_0()
+                                            .left(px(visible_w - full_w))
+                                            .w(px(full_w))
+                                            .child(sidebar_chrome.clone()),
+                                    ),
+                            )
+                        },
+                    )
                     // Last, so it paints and hit-tests above the canvas, its
                     // panels and the floating chrome, none of which may cover the edge.
                     .when(self.show_sidebar && !compact, |body| {

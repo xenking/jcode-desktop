@@ -737,7 +737,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn hover_edge_reveals_and_hides_unpinned_sidebar_pushing_canvas(cx: &mut gpui::TestAppContext) {
+    fn hover_edge_reveals_and_hides_unpinned_sidebar_as_overlay(cx: &mut gpui::TestAppContext) {
         let (workspace, vcx) = cx.add_window_view(|_, cx| {
             let mut w = Workspace::for_test(learning::Coach::new(), cx);
             w.show_sidebar = false;
@@ -769,8 +769,9 @@ mod tests {
         }
         let canvas_open = vcx.debug_bounds("workspace-canvas").unwrap();
         assert_eq!(sidebar_bounds.size.width, px(SIDEBAR_WIDTH));
-        assert!(canvas_open.origin.x >= sidebar_bounds.right());
-        assert!(canvas_open.size.width < canvas_before.size.width);
+        // The revealed sidebar overlays the canvas: pane bounds never change.
+        assert_eq!(canvas_open, canvas_before);
+        assert!(sidebar_bounds.right() > canvas_open.left());
 
         // Moving within the revealed sidebar keeps it open.
         vcx.simulate_mouse_move(

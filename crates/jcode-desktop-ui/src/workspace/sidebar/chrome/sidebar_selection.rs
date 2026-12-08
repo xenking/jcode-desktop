@@ -19,6 +19,25 @@ impl Selection {
         self.ids.len()
     }
 
+    pub fn select_all(&mut self, order: &[String]) {
+        self.ids = order.iter().cloned().collect();
+        self.anchor = order.first().cloned();
+    }
+
+    pub fn clear(&mut self) {
+        self.ids.clear();
+        self.anchor = None;
+    }
+
+    /// Selected IDs in sidebar order, so bulk actions apply top to bottom.
+    pub fn ordered(&self, order: &[String]) -> Vec<String> {
+        order
+            .iter()
+            .filter(|id| self.ids.contains(*id))
+            .cloned()
+            .collect()
+    }
+
     pub fn remove(&mut self, id: &str) {
         self.ids.remove(id);
     }
@@ -70,6 +89,57 @@ impl Selection {
 }
 
 impl Workspace {
+    /// Move the selected open sessions onto workspace `row`. Reversible:
+    /// nothing closes, and sessions in another machine's space stay put.
+    /// Returns how many panels moved.
+    pub(super) fn move_sidebar_sessions_to_row(
+        &mut self,
+        ids: &[String],
+        row: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        if row >= self.row_count() {
+            return 0;
+        }
+        let mut moved = None;
+        let mut count = 0;
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            if slot.closing
+                || slot.row == row
+                || slot.row / ROWS_PER_SPACE != row / ROWS_PER_SPACE
+                || !ids.iter().any(|id| *id == slot.panel.session_id(cx))
+            {
+                continue;
+            }
+            slot.row = row;
+            count += 1;
+            moved.get_or_insert(index);
+        }
+        if let Some(index) = moved {
+            self.row_focus[row] = Some(self.slots[index].panel.entity_id());
+            self.begin_map_navigation(row);
+            self.active_row = row;
+            self.set_active(index, cx);
+            self.retarget_camera();
+            self.focus_active(window, cx);
+            cx.notify();
+        }
+        count
+    }
+
+    /// Pin (bookmark) or unpin every selected session.
+    pub(super) fn pin_sidebar_sessions(
+        &mut self,
+        ids: &[String],
+        pinned: bool,
+        cx: &mut Context<Self>,
+    ) {
+        for id in ids {
+            self.set_session_pinned(id, pinned, cx);
+        }
+    }
+
     pub(super) fn close_sidebar_sessions(
         &mut self,
         ids: Vec<String>,
@@ -349,6 +419,95 @@ mod interaction_tests {
     #[gpui::test]
     fn shift_click_and_bulk_close_normal_sidebar(cx: &mut gpui::TestAppContext) {
         exercise_sidebar(cx, crate::config::LayoutMode::Normal);
+    }
+
+    /// Real pointer clicks drive every reversible bulk action; none closes
+    /// or deletes a session.
+    #[gpui::test]
+    fn bulk_bar_selects_all_pins_moves_and_clears(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::bind_workspace_keys);
+        let (bridge, commands) = harness::spawn_recording();
+        let ids = ["home", "away-a", "away-b"];
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut w = Workspace::for_test(learning::Coach::new(), cx);
+            w.set_test_bridge(bridge);
+            for id in ids {
+                w.push_test_panel(id, cx);
+                w.sessions
+                    .push(crate::workspace::tests::session_info(id, Some(id)));
+            }
+            w.slots[1].row = 1;
+            w.slots[2].row = 1;
+            w.set_active(0, cx);
+            w
+        });
+        vcx.run_until_parked();
+        let ctrl = gpui::Modifiers {
+            control: true,
+            ..Default::default()
+        };
+        let click = |vcx: &mut gpui::VisualTestContext, sel: &'static str, m| {
+            let b = vcx
+                .debug_bounds(sel)
+                .unwrap_or_else(|| panic!("{sel} missing"));
+            vcx.simulate_click(b.center(), m);
+            vcx.run_until_parked();
+        };
+        assert!(vcx.debug_bounds("sidebar-selection-bar").is_none());
+        click(vcx, "sidebar-session-0", ctrl);
+        workspace.read_with(vcx, |w, _| assert_eq!(w.sidebar_selection.len(), 1));
+        click(vcx, "sidebar-select-all", gpui::Modifiers::none());
+        workspace.read_with(vcx, |w, _| assert_eq!(w.sidebar_selection.len(), 3));
+        assert!(vcx.debug_bounds("sidebar-select-all").is_none());
+
+        click(vcx, "sidebar-pin-selected", gpui::Modifiers::none());
+        let mut pinned = Vec::new();
+        while let Ok(command) = commands.try_recv() {
+            if let Command::SetSessionSaved { session_id, saved } = command {
+                pinned.push((session_id, saved));
+            }
+        }
+        pinned.sort();
+        let mut expected: Vec<_> = ids.iter().map(|id| (id.to_string(), true)).collect();
+        expected.sort();
+        assert_eq!(pinned, expected);
+        workspace.read_with(vcx, |w, _| {
+            assert!(w.sessions.iter().all(|s| s.saved));
+            assert_eq!(w.sidebar_selection.len(), 3, "pinning keeps the selection");
+        });
+        // All pinned: the same control now unpins, so the action is reversible.
+        click(vcx, "sidebar-pin-selected", gpui::Modifiers::none());
+        workspace.read_with(vcx, |w, _| assert!(w.sessions.iter().all(|s| !s.saved)));
+
+        click(vcx, "sidebar-move-selected", gpui::Modifiers::none());
+        workspace.read_with(vcx, |w, _| {
+            assert!(w.slots.iter().all(|s| s.row == 0 && !s.closing));
+            assert_eq!(w.active_row, 0);
+            assert_eq!(w.sessions.len(), 3);
+        });
+
+        click(vcx, "sidebar-clear-selection", gpui::Modifiers::none());
+        workspace.read_with(vcx, |w, _| assert!(w.sidebar_selection.is_empty()));
+        assert!(vcx.debug_bounds("sidebar-selection-bar").is_none());
+    }
+
+    #[gpui::test]
+    fn move_selection_never_crosses_machine_spaces(cx: &mut gpui::TestAppContext) {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut w = Workspace::for_test(learning::Coach::new(), cx);
+            w.push_test_panel("local", cx);
+            w
+        });
+        vcx.update(|window, cx| {
+            workspace.update(cx, |w, cx| {
+                let beyond = w.row_count();
+                assert_eq!(
+                    w.move_sidebar_sessions_to_row(&["local".into()], beyond, window, cx),
+                    0
+                );
+                assert_eq!(w.slots[0].row, 0);
+            })
+        });
     }
 
     #[gpui::test]

@@ -716,41 +716,101 @@ impl Workspace {
             list = list.child(self.render_machine_header(machine, true, cx));
         }
         if !self.sidebar_selection.is_empty() {
+            let selected = self.sidebar_selection.ordered(&selection_order);
+            let all_pinned = selected.iter().all(|id| {
+                self.sessions
+                    .iter()
+                    .any(|session| &session.session_id == id && session.saved)
+            });
+            let all_selected = selected.len() == selection_order.len();
+            let button = |id: &'static str, label: &'static str, hint: &'static str| {
+                div()
+                    .id(id)
+                    .debug_selector(move || id.into())
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(Theme::global().ACCENT_DIM)
+                    .cursor_pointer()
+                    .hover(|el| el.bg(Theme::global().TOOL_BG))
+                    .tooltip(crate::components::Tooltip::text(hint).builder())
+                    .child(label)
+            };
+            let owner = cx.weak_entity();
+            let act = move |f: fn(&mut Workspace, Vec<String>, &mut Window, &mut Context<Workspace>)| {
+                let owner = owner.clone();
+                let selected = selected.clone();
+                move |window: &mut Window, cx: &mut gpui::App| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    let selected = selected.clone();
+                    let _ = owner.update(cx, |this, cx| f(this, selected, window, cx));
+                }
+            };
+            let order = selection_order.clone();
+            let owner = cx.weak_entity();
+            let select_all = move |window: &mut Window, cx: &mut gpui::App| {
+                window.prevent_default();
+                cx.stop_propagation();
+                let _ = owner.update(cx, |this, cx| {
+                    this.sidebar_selection.select_all(&order);
+                    cx.notify();
+                });
+            };
             list = list.child(
                 div()
+                    .id("sidebar-selection-bar")
+                    .debug_selector(|| "sidebar-selection-bar".into())
                     .flex_none()
                     .px_3()
                     .py_2()
                     .flex()
+                    .flex_wrap()
                     .items_center()
-                    .gap_2()
+                    .gap_1()
                     .text_size(px(11.0))
-                    .child(format!("{} selected", self.sidebar_selection.len()))
                     .child(
                         div()
-                            .id("sidebar-close-selected")
-                            .debug_selector(|| "sidebar-close-selected".into())
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(Theme::global().ACCENT_DIM)
-                            .cursor_pointer()
-                            .child("Close selected")
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(|this, _, window, cx| {
-                                    window.prevent_default();
-                                    cx.stop_propagation();
-                                    let ids = this
-                                        .sidebar_session_layout
-                                        .iter()
-                                        .filter(|s| this.sidebar_selection.contains(&s.session_id))
-                                        .map(|s| s.session_id.clone())
-                                        .collect();
-                                    this.close_sidebar_sessions(ids, window, cx);
-                                }),
-                            ),
-                    ),
+                            .debug_selector(|| "sidebar-selection-count".into())
+                            .mr_1()
+                            .child(format!("{} selected", self.sidebar_selection.len())),
+                    )
+                    .child(crate::keyboard::press_button(
+                        button("sidebar-move-selected", "Move here", "Move selected sessions to this workspace"),
+                        act(|this, ids, window, cx| {
+                            let row = this.active_row;
+                            this.move_sidebar_sessions_to_row(&ids, row, window, cx);
+                        }),
+                    ))
+                    .child(crate::keyboard::press_button(
+                        if all_pinned {
+                            button("sidebar-pin-selected", "Unpin", "Remove selected sessions from bookmarks")
+                        } else {
+                            button("sidebar-pin-selected", "Pin", "Bookmark selected sessions")
+                        },
+                        if all_pinned {
+                            act(|this, ids, _, cx| this.pin_sidebar_sessions(&ids, false, cx))
+                        } else {
+                            act(|this, ids, _, cx| this.pin_sidebar_sessions(&ids, true, cx))
+                        },
+                    ))
+                    .when(!all_selected, |bar| {
+                        bar.child(crate::keyboard::press_button(
+                            button("sidebar-select-all", "Select all", "Select every open session"),
+                            select_all,
+                        ))
+                    })
+                    .child(crate::keyboard::press_button(
+                        button("sidebar-clear-selection", "Clear", "Clear selection"),
+                        act(|this, _, _, cx| {
+                            this.sidebar_selection.clear();
+                            cx.notify();
+                        }),
+                    ))
+                    .child(crate::keyboard::press_button(
+                        button("sidebar-close-selected", "Close", "Close selected panels; sessions stay in history"),
+                        act(|this, ids, window, cx| this.close_sidebar_sessions(ids, window, cx)),
+                    )),
             );
         }
         if !ordered_sessions.is_empty() {
