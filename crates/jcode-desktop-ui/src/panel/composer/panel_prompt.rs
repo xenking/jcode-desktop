@@ -4,6 +4,8 @@ use std::rc::Rc;
 
 // Preserve the transcript row's inter-message spacing independently of the header.
 pub(super) const PROMPT_TOP_PADDING: f32 = 10.;
+// The divider, its gap, label line, and bottom padding precede the card.
+pub(super) const PROMPT_HEADER_HEIGHT: f32 = 28.;
 const PIN_DISCLOSURE_WIDTH: f32 = 22.;
 const PIN_DISCLOSURE_GAP: f32 = 6.;
 
@@ -145,7 +147,8 @@ fn prompt_visibility_from_list(
             bounds.bottom() > viewport.top() && bounds.top() < viewport.bottom()
         });
     let position = |bounds: gpui::Bounds<gpui::Pixels>| {
-        let card_top = bounds.top() - viewport.top() + px(PROMPT_TOP_PADDING);
+        let card_top =
+            bounds.top() - viewport.top() + px(PROMPT_TOP_PADDING + PROMPT_HEADER_HEIGHT);
         if bounds.bottom() <= viewport.top() || card_top <= px(0.) {
             PromptPosition::AboveOrAtTop
         } else if bounds.top() < viewport.bottom() {
@@ -1280,16 +1283,19 @@ mod tests {
                 let original = vcx.debug_bounds("user-prompt-0").unwrap();
                 assert_number_geometry(vcx, original, false);
                 let viewport = vcx.debug_bounds("transcript").unwrap();
-                assert_eq!(original.top(), viewport.top() + px(PROMPT_TOP_PADDING));
+                assert_eq!(
+                    original.top(),
+                    viewport.top() + px(PROMPT_TOP_PADDING + PROMPT_HEADER_HEIGHT)
+                );
                 // Cross in both directions, including an exactly aligned card,
                 // fractional pixel offsets, and a still mostly visible row.
                 for (offset, expected_pinned) in [
-                    (9.5, false),
-                    (10., true),
-                    (10.5, true),
-                    (15., true),
-                    (10., true),
-                    (9.5, false),
+                    (37.5, false),
+                    (38., true),
+                    (38.5, true),
+                    (43., true),
+                    (38., true),
+                    (37.5, false),
                     (0., false),
                 ] {
                     panel.update(vcx, |panel, cx| {
@@ -1807,7 +1813,7 @@ mod tests {
             panel.stick_to_bottom = false;
             panel.transcript_list.scroll_to(gpui::ListOffset {
                 item_ix: 0,
-                offset_in_item: px(15.),
+                offset_in_item: px(PROMPT_TOP_PADDING + PROMPT_HEADER_HEIGHT + 5.),
             });
             cx.notify();
         });
