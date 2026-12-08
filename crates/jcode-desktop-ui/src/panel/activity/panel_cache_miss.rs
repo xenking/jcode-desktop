@@ -89,21 +89,24 @@ impl CacheMissNotice {
         }
     }
 
-    /// Supporting evidence (` · low read · prefix unchanged · 98% hit`).
+    /// The ratio uses the expected reusable prefix, not the entire request.
     pub(super) fn details(&self) -> String {
         let mut parts = Vec::new();
         let reason = self.reason.trim().replace('_', " ");
-        if !reason.is_empty() {
+        let unexplained = matches!(self.reason.as_str(), "low_read" | "zero_read")
+            && !self.harness_caused
+            && self.documented_cause.is_none();
+        if !reason.is_empty() && !unexplained {
             parts.push(reason);
-        }
-        if self.message.contains("[prefix unchanged]") {
-            parts.push("prefix unchanged".to_string());
         }
         if self.expected_tokens > 0 {
             let pct = ((self.read_tokens as f64 / self.expected_tokens as f64) * 100.0)
                 .round()
                 .clamp(0.0, 100.0);
-            parts.push(format!("{pct:.0}% hit"));
+            parts.push(format!("{pct:.0}% of expected prefix read"));
+        }
+        if unexplained {
+            parts.push("cause unknown".into());
         }
         if parts.is_empty() {
             String::new()
@@ -224,23 +227,21 @@ mod tests {
     }
 
     #[test]
-    fn formats_compact_tui_style_summary() {
+    fn partial_hit_does_not_treat_a_legacy_prefix_label_as_wire_proof() {
         let notice = CacheMissNotice::from_event(&ApiEvent::KvCacheMiss {
             session_id: "cache".into(),
             reason: "low_read".into(),
             harness_caused: false,
-            missed_tokens: 2_050,
-            expected_tokens: 84_300,
-            read_tokens: 82_300,
+            missed_tokens: 84_670,
+            expected_tokens: 367_934,
+            read_tokens: 283_264,
             documented_cause: None,
-            message: "KV cache miss [low_read] [prefix unchanged]: ~2.05K tokens resent".into(),
+            message: "KV cache miss [low_read] [prefix unchanged]: ~84.7K tokens resent".into(),
         })
         .unwrap();
-        assert_eq!(notice.label(), "2.05K KV cache miss");
-        assert_eq!(notice.details(), " · low read · prefix unchanged · 98% hit");
         assert_eq!(
             notice.text(),
-            "2.05K KV cache miss · low read · prefix unchanged · 98% hit"
+            "84.7K KV cache miss · 77% of expected prefix read · cause unknown"
         );
     }
 
