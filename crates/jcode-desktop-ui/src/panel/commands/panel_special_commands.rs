@@ -333,7 +333,7 @@ mod tests {
             assert!(matches!(panel.items.last(), Some(Item::Error(_))));
         });
         let captured: Vec<_> = commands.try_iter().collect();
-        assert_eq!(captured.len(), 9);
+        assert_eq!(captured.len(), 10);
         for command in captured {
             assert!(
                 matches!(command, Command::RuntimeCommand { session_id, .. } if session_id == "special-source")
