@@ -80,17 +80,9 @@ fn is_user_reply(item: &Item) -> bool {
     )
 }
 
-/// Whether a row belongs to the assistant's side of the conversation.
+/// Visible answer rows carry the assistant heading in both display modes.
 fn is_assistant_row(item: &Item) -> bool {
-    !is_user_reply(item)
-        && matches!(
-            item,
-            Item::Assistant(_)
-                | Item::AssistantOutput { .. }
-                | Item::Reasoning(_)
-                | Item::Tool { .. }
-                | Item::BackgroundTask { .. }
-        )
+    matches!(item, Item::Assistant(_) | Item::AssistantOutput { .. })
 }
 
 /// A row that ends the previous turn and starts the next one.
