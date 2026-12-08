@@ -177,15 +177,7 @@ impl Panel {
                     .text_size(px(11.))
                     .text_color(theme.TEXT_DIM)
                     .child(summary),
-            )
-            .when(expandable, |header| {
-                header.child(
-                    div()
-                        .flex_none()
-                        .text_color(theme.TEXT_DIM)
-                        .child(if expanded { "▾" } else { "▸" }),
-                )
-            });
+            );
 
         let header = if expandable {
             let tool_id = match item {

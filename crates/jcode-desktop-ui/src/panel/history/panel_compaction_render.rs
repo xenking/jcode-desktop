@@ -165,15 +165,6 @@ impl super::Panel {
                         .child(time.to_owned()),
                 )
             });
-        if row.has_detail() {
-            line = line.child(
-                div()
-                    .flex_none()
-                    .text_size(px(10.))
-                    .text_color(theme.TEXT_DIM)
-                    .child(if expanded { "▾" } else { "▸" }),
-            );
-        }
         line = line.child(div().flex_1().h(px(1.)).bg(theme.PANEL_BORDER));
 
         // Only a divider with a body is clickable, and `id`/`on_click` turn the
@@ -181,6 +172,7 @@ impl super::Panel {
         let line = if row.has_detail() {
             let entity = cx.entity().downgrade();
             crate::keyboard::button(line.id((selector, index)))
+                .aria_expanded(expanded)
                 .cursor_pointer()
                 .on_click(move |_, _, cx| {
                     let _ = entity.update(cx, |panel, cx| {

@@ -71,7 +71,7 @@ impl Panel {
                         div()
                             .flex_none()
                             .text_color(theme.TEXT_DIM)
-                            .child(if expanded { "▾" } else { "▸" }),
+                            .child(if expanded { "Hide" } else { "Show" }),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();

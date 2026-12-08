@@ -544,6 +544,7 @@ impl Render for Panel {
                                     && matches!(item, Item::Stopped(_) | Item::CacheMiss(_))
                                     || matches!(item, Item::ResponseStats(_) | Item::AgentMessage { .. } | Item::SideQuestion(_))
                                     || matches!(item, Item::Tool { .. }) && follows_tool
+                                    || follows_tool && matches!(item, Item::Wake(_) | Item::BackgroundTask { .. })
                                 {
                                     2.0
                                 } else {

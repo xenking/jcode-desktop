@@ -130,72 +130,63 @@ pub(super) fn receipt_title(call: &CodemodeCall) -> String {
 }
 
 pub(super) fn render_rollup(summary: &CodemodeSummary) -> Option<gpui::Div> {
-    let mut calls = summary.calls.iter().filter(|call| match tool_name(call) {
-        "swarm" => call.action.is_some(),
-        "todo" | "bash" | "read" | "edit" | "agentgrep" | "bg" => true,
-        _ => false,
-    });
-    let (first, second) = (calls.next()?, calls.next()?);
+    let mut calls = summary.calls.iter();
+    let first = calls.next()?;
     let theme = Theme::global();
     Some(
         div()
             .debug_selector(|| "codemode-rollup".into())
             .min_w_0()
-            .max_w(gpui::relative(0.28))
+            .max_w(gpui::relative(0.8))
             .overflow_hidden()
             .flex()
             .items_center()
             .gap_1()
             .text_size(px(11.))
             .text_color(theme.TEXT_DIM)
-            .children(
-                [first, second]
-                    .into_iter()
-                    .chain(calls.take(1))
-                    .map(|call| {
-                        let name = tool_name(call);
-                        let detail = if name == "swarm" {
-                            swarm_card::from_codemode(call, "").receipt_peer()
+            .children(std::iter::once(first).chain(calls.take(2)).map(|call| {
+                let name = tool_name(call);
+                let detail = if name == "swarm" {
+                    swarm_card::from_codemode(call, "").receipt_peer()
+                } else {
+                    call.action.clone().unwrap_or_default()
+                };
+                let label = match detail.as_str() {
+                    "" => name.to_owned(),
+                    "await_members" if name == "swarm" => "swarm await".to_owned(),
+                    _ => format!("{name} {detail}"),
+                };
+                let status = receipt_status(call);
+                let failed = matches!(
+                    status,
+                    crate::tool_icon::Status::Failed | crate::tool_icon::Status::Cancelled
+                );
+                div()
+                    .debug_selector(move || {
+                        if failed {
+                            "codemode-chip-with-issue"
                         } else {
-                            call.action.clone().unwrap_or_default()
-                        };
-                        let label = match detail.as_str() {
-                            "" => name.to_owned(),
-                            "await_members" if name == "swarm" => "swarm await".to_owned(),
-                            _ => format!("{name} {detail}"),
-                        };
-                        let status = receipt_status(call);
-                        let failed = matches!(
-                            status,
-                            crate::tool_icon::Status::Failed | crate::tool_icon::Status::Cancelled
-                        );
-                        div()
-                            .debug_selector(move || {
-                                if failed {
-                                    "codemode-chip-with-issue"
-                                } else {
-                                    "codemode-chip"
-                                }
-                                .into()
-                            })
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .rounded_full()
-                            .bg(theme.INLINE_CODE_BG)
-                            .when(failed, |el| {
-                                el.child(
-                                    div()
-                                        .flex_none()
-                                        .text_color(theme.ERROR)
-                                        .child(status.glyph()),
-                                )
-                            })
-                            .child(div().min_w_0().truncate().child(label))
-                    }),
-            ),
+                            "codemode-chip"
+                        }
+                        .into()
+                    })
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .rounded_full()
+                    .bg(theme.INLINE_CODE_BG)
+                    .when(failed, |el| {
+                        el.child(
+                            div()
+                                .flex_none()
+                                .text_color(theme.ERROR)
+                                .child(status.glyph()),
+                        )
+                    })
+                    .child(div().min_w_0().truncate().child(label))
+            })),
     )
 }
 
@@ -249,6 +240,12 @@ fn compact_details(summary: Option<&CodemodeSummary>) -> bool {
     summary.is_some_and(|summary| !summary.calls.is_empty() || summary.calls_omitted != 0)
 }
 
+fn wrapper_intent(input: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(input).ok()?;
+    let intent = value.get("intent")?.as_str()?.trim();
+    (!intent.is_empty()).then(|| intent.to_owned())
+}
+
 pub(super) fn detail_segments(
     index: usize,
     call_id: &str,
@@ -259,6 +256,9 @@ pub(super) fn detail_segments(
     regions: &HashSet<String>,
 ) -> Vec<(String, String)> {
     let mut rows = Vec::new();
+    if let Some(intent) = wrapper_intent(input) {
+        rows.push((format!("codemode-intent-{index}"), intent));
+    }
     let report = report_body(
         output,
         summary.and_then(|summary| summary.report_body_bytes),
@@ -446,6 +446,15 @@ impl Panel {
             .flex()
             .flex_col()
             .gap_1()
+            .when_some(wrapper_intent(input), |el, intent| {
+                el.child(text_selection::plain(
+                    self.transcript_selection.clone(),
+                    format!("codemode-intent-{index}"),
+                    intent,
+                    window,
+                    cx,
+                ))
+            })
             .when_some(error, |el, error| {
                 el.child(self.render_wrapper_error(index, "Codemode error", error, window, cx))
             })
@@ -518,7 +527,7 @@ impl Panel {
             .text_size(px(11.))
             .text_color(theme.TEXT_DIM)
             .hover(|el| el.bg(theme.TOOL_BORDER))
-            .child(format!("{} {label}", if expanded { "▾" } else { "▸" }))
+            .child(label)
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.toggle_line(&key, cx);
@@ -975,14 +984,14 @@ mod tests {
     }
 
     #[gpui::test]
-    fn single_todo_uses_a_native_badge_on_its_group(cx: &mut gpui::TestAppContext) {
+    fn single_todo_uses_a_chip_on_its_group(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = test_panel(cx);
         panel.update(vcx, |panel, cx| {
             panel.load_history(vec![history_call("fixture-codemode-todo")], vec![], cx);
         });
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("tool-group-header").is_some());
-        assert!(vcx.debug_bounds("codemode-native-todo").is_some());
+        assert!(vcx.debug_bounds("codemode-chip").is_some());
     }
 
     #[test]
@@ -1147,7 +1156,7 @@ mod tests {
         vcx.simulate_click(source.center(), gpui::Modifiers::none());
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("codemode-source").is_some());
-        assert!(vcx.debug_bounds("tool-group-stats").is_some());
+        assert!(vcx.debug_bounds("tool-group-stats").is_none());
     }
 
     #[gpui::test]
