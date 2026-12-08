@@ -266,6 +266,9 @@ impl Panel {
             self.history_paging = Some(previous);
             return;
         }
+        // A fresh window: ordinals below its prompt offset are only markers.
+        self.reset_rail_prompts();
+        self.preload_rail_prompts(prompt_offset.unwrap_or(0));
         self.history_paging = Some(HistoryPaging {
             visible: 0,
             remaining: 0,

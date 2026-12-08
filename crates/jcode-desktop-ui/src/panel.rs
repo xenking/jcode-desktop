@@ -181,6 +181,8 @@ mod compaction_render;
 mod history_items;
 #[path = "panel/history/panel_history_paging.rs"]
 mod history_paging;
+#[path = "panel/history/panel_rail_prompts.rs"]
+mod rail_prompts;
 
 #[path = "panel/activity/panel_activity.rs"]
 mod activity;
@@ -606,6 +608,8 @@ pub struct Panel {
     speed: speed::SessionSpeed,
     history_loaded: bool,
     history_paging: Option<history_paging::HistoryPaging>,
+    /// Prompt text for rail markers whose history is not paged in.
+    rail_prompts: jcode_desktop_model::rail_prompts::RailPromptCache,
     reconnect_response: Option<jcode_sdk::HistoryMessage>,
     disconnected_output: Option<assistant_output::DisconnectedOutput>,
     restored_transcript: bool,
