@@ -122,12 +122,14 @@ impl Destination {
     }
 }
 
+#[cfg(feature = "test-support")]
 thread_local! {
     static STORE_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Point this thread's paired store at `dir` until the guard drops, so a test
 /// in another crate never reads or writes the owner's real machines file.
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn isolate_store_for_tests(dir: &std::path::Path) -> impl Drop {
     struct Restore(Option<PathBuf>);
@@ -140,6 +142,7 @@ pub fn isolate_store_for_tests(dir: &std::path::Path) -> impl Drop {
 }
 
 fn path() -> PathBuf {
+    #[cfg(feature = "test-support")]
     if let Some(dir) = STORE_DIR.with_borrow(Clone::clone) {
         return dir.join("desktop-paired-machines.json");
     }
@@ -178,6 +181,7 @@ pub fn find(host: &str) -> Result<Destination, String> {
     Ok(destination)
 }
 
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn write_all_for_tests(destinations: &[Destination]) -> Result<(), String> {
     write_all(destinations)
