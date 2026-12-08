@@ -733,6 +733,10 @@ mod tests {
         ));
         assert!(matches!(
             commands.try_recv(),
+            Ok(Command::GetPromptPreviews { from: 0, .. })
+        ));
+        assert!(matches!(
+            commands.try_recv(),
             Ok(Command::GetHistoryPage {
                 before: Some(_),
                 ..
@@ -793,6 +797,10 @@ mod tests {
         assert!(matches!(
             commands.try_recv(),
             Ok(Command::ListSessionImages { .. })
+        ));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::GetPromptPreviews { from: 0, .. })
         ));
         assert!(matches!(
             commands.try_recv(),
@@ -862,6 +870,10 @@ mod tests {
         assert!(matches!(
             commands.try_recv(),
             Ok(Command::ListSessionImages { .. })
+        ));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::GetPromptPreviews { from: 0, .. })
         ));
         assert!(
             matches!(commands.try_recv(), Ok(Command::GetHistoryPage { before, .. }) if before.as_deref() == Some("cursor1"))
