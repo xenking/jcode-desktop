@@ -254,16 +254,6 @@ impl Workspace {
         self.sessions = sessions;
         self.slots.clear();
         self.active = self.open_session(coordinator, cx);
-        let ids = self.slots[self.active]
-            .panel
-            .read_chat(cx)
-            .map(Panel::swarm_card_worker_ids)
-            .unwrap_or_default();
-        let usage =
-            jcode_desktop_harness::swarm_usage::usage_for(&fixtures.join("usage_home"), &ids);
-        self.slots[self.active]
-            .panel
-            .update_chat(cx, |panel, cx| panel.set_swarm_usage(usage, cx));
         self.sync_swarm_strips(cx);
     }
 

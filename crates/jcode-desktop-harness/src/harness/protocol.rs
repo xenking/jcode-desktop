@@ -91,6 +91,10 @@ pub enum Update {
         token: u64,
         result: Result<jcode_sdk::desktop_state::DesktopStatePut, String>,
     },
+    SessionUsage {
+        session_id: String,
+        totals: Option<jcode_sdk::UsageTotals>,
+    },
     DraftModels {
         current: Option<String>,
         routes: Vec<jcode_sdk::ModelRouteInfo>,

@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 #[derive(Clone, Default)]
 pub(in crate::panel) struct CacheTelemetry {
     usage: Usage,
+    session_usage: Option<jcode_sdk::UsageTotals>,
     keepalive: jcode_sdk::api::CacheKeepaliveUsage,
     route: Option<(String, String)>,
     touches: BTreeMap<(String, String), (i64, u64)>,
@@ -88,8 +89,8 @@ impl CacheTelemetry {
         render_misses(&self.misses, theme)
     }
 
-    fn session_tokens(&self) -> Option<Tokens> {
-        self.usage.session
+    pub(in crate::panel) fn has_session_usage(&self) -> bool {
+        self.session_usage.is_some()
     }
 
     fn last_tokens(&self) -> Option<Tokens> {
@@ -101,10 +102,6 @@ impl CacheTelemetry {
     /// the previous request's figures under it.
     fn last_unreported(&self) -> bool {
         self.usage.last_unreported()
-    }
-
-    pub(in crate::panel) fn request_count(&self) -> usize {
-        self.usage.count()
     }
 
     /// Requests that carried a cache reading; an attempt with no usage or no
@@ -134,7 +131,7 @@ impl CacheTelemetry {
             return self
                 .before_last
                 .and_then(Tokens::percent)
-                .or_else(|| self.usage.session_hit_rate());
+                .or_else(|| session_percent(self.session_usage.as_ref()));
         }
         self.usage.last_hit_rate()
     }
@@ -233,6 +230,17 @@ impl Panel {
         (bare(current) != bare(model)).then(|| format!("{provider} · {model}"))
     }
 
+    pub(crate) fn set_session_usage(
+        &mut self,
+        totals: Option<jcode_sdk::UsageTotals>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.cache_telemetry.session_usage != totals {
+            self.cache_telemetry.session_usage = totals;
+            cx.notify();
+        }
+    }
+
     pub(crate) fn apply_cache_card_fixture(&mut self, warning: bool, cx: &mut Context<Self>) {
         let provider = self.provider.clone().unwrap_or_else(|| "anthropic".into());
         let model = self
@@ -294,6 +302,18 @@ impl Panel {
         }
         self.cache_telemetry
             .age_touch(&(provider, model), if warning { 48 } else { 12 } * 60_000);
+        self.set_session_usage(
+            Some(jcode_sdk::UsageTotals {
+                requests: 214,
+                input_tokens: 96_400,
+                cache_read_tokens: 5_101_000,
+                cache_write_tokens: 489_000,
+                cache_write_reported_requests: 214,
+                cache_hit_ratio: Some(0.98),
+                ..Default::default()
+            }),
+            cx,
+        );
     }
 }
 
@@ -388,9 +408,7 @@ pub(in crate::panel) struct CacheView {
 impl Panel {
     pub(in crate::panel) fn cache_view(&self) -> CacheView {
         let telemetry = self.cache_telemetry.clone();
-        // The title names the model the session runs now, the same one the
-        // composer chip shows. The cache below belongs to the last request,
-        // which may have run on a model the session has since left.
+        // The title names the current model. The live request may have used a different route.
         let (provider, model) = match (self.model.as_deref(), telemetry.route.as_ref()) {
             (Some(_), _) => (self.provider.clone(), self.model.clone()),
             (None, Some((provider, model))) => (Some(provider.clone()), Some(model.clone())),
@@ -445,24 +463,17 @@ impl Render for CacheTooltip {
                     .child(title),
             )
             .children(previous_route.map(|route| {
-                meter::meter_detail(format!("Figures below are from {route}").into(), theme)
+                meter::meter_detail(format!("This request ran on {route}").into(), theme)
                     .debug_selector(|| "panel-cache-previous-route".into())
             }))
             .children(pill.as_ref().map(|pill| {
                 meter::meter_detail(pill.caption.into(), theme)
                     .debug_selector(|| "panel-cache-footer-metric".into())
             }))
-            .child(usage_row(
-                "session",
-                "Session",
-                telemetry.session_tokens(),
-                telemetry.request_count(),
-                None,
-                theme,
-            ))
+            .child(session_usage_row(telemetry.session_usage.as_ref(), theme))
             .child(usage_row(
                 "last-request",
-                "Last request",
+                "This request",
                 if telemetry.last_unreported() {
                     None
                 } else {
@@ -486,7 +497,7 @@ impl Render for CacheTooltip {
             }))
             .child(telemetry.render_misses(theme))
             .child(meter::meter_detail(
-                "Requests and misses observed in this panel".into(),
+                "Session totals are from the server. Misses are observed live.".into(),
                 theme,
             ))
     }
@@ -532,6 +543,39 @@ fn meter_ids(id: &str, value: &str) -> meter::MeterIds {
         value: format!("panel-cache-{id}-value-{value}"),
         bar: format!("panel-cache-{id}-bar"),
     }
+}
+
+fn session_percent(totals: Option<&jcode_sdk::UsageTotals>) -> Option<f32> {
+    Some((totals?.cache_hit_ratio? * 100.0) as f32)
+}
+
+fn session_usage_row(totals: Option<&jcode_sdk::UsageTotals>, theme: &Palette) -> gpui::Div {
+    let pct = session_percent(totals);
+    let value = pct.map_or_else(|| NOT_REPORTED.into(), |pct| format!("{pct:.0}% cached"));
+    let detail = totals.map(|totals| {
+        let written =
+            (totals.cache_write_reported_requests > 0).then_some(totals.cache_write_tokens);
+        let units = if totals.requests == 1 {
+            "request"
+        } else {
+            "requests"
+        };
+        format!(
+            "{} read · {} written · {} fresh · {} {units}",
+            amount(Some(totals.cache_read_tokens)),
+            amount(written),
+            amount(Some(totals.input_tokens)),
+            totals.requests,
+        )
+    });
+    meter::meter_row(
+        meter_ids("session", &value),
+        "Session".into(),
+        value,
+        pct.map(|pct| (pct, cache_color(pct, theme))),
+        detail,
+        theme,
+    )
 }
 
 fn usage_row(
@@ -886,7 +930,7 @@ mod tests {
         for selector in [
             "panel-cache-tooltip",
             "panel-cache-footer-metric",
-            "panel-cache-session-value-90% cached",
+            "panel-cache-session-value-98% cached",
             "panel-cache-session-bar",
             "panel-cache-last-request-value-83% cached",
             "panel-cache-last-request-bar",
@@ -898,6 +942,64 @@ mod tests {
             "panel-cache-miss-2",
         ] {
             assert!(vcx.debug_bounds(selector).is_some(), "missing {selector}");
+        }
+    }
+
+    #[gpui::test]
+    fn hover_reads_session_usage_from_daemon_after_reopen(cx: &mut gpui::TestAppContext) {
+        let totals = jcode_sdk::UsageTotals {
+            requests: 5,
+            input_tokens: 10,
+            cache_read_tokens: 30,
+            cache_write_tokens: 50,
+            cache_write_reported_requests: 5,
+            cache_hit_ratio: Some(0.75),
+            ..Default::default()
+        };
+        for reopened in [false, true] {
+            let (workspace, vcx) = cx.add_window_view(|_, cx| {
+                let mut workspace =
+                    crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+                workspace.push_test_panel("cache-card", cx);
+                workspace
+            });
+            let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0).unwrap());
+            if !reopened {
+                panel.update(vcx, |panel, cx| panel.apply(&usage("live", 9, 0, 1), cx));
+            }
+            workspace.update(vcx, |workspace, cx| {
+                workspace.apply(
+                    jcode_desktop_harness::harness::Update::SessionUsage {
+                        session_id: "cache-card".into(),
+                        totals: Some(totals.clone()),
+                    },
+                    cx,
+                );
+            });
+            vcx.run_until_parked();
+            let position = vcx
+                .debug_bounds("panel-cache")
+                .expect("cache pill")
+                .center();
+            vcx.simulate_mouse_move(position, None, Default::default());
+            vcx.run_until_parked();
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            vcx.run_until_parked();
+            assert!(
+                vcx.debug_bounds("panel-cache-session-value-75% cached")
+                    .is_some(),
+                "Session must show the ledger ratio (reopened={reopened})"
+            );
+            let request_reading = if reopened {
+                "panel-cache-last-request-value-not reported"
+            } else {
+                "panel-cache-last-request-value-90% cached"
+            };
+            assert!(
+                vcx.debug_bounds(request_reading).is_some(),
+                "{request_reading}"
+            );
         }
     }
 
@@ -945,7 +1047,7 @@ mod tests {
             .advance_clock(std::time::Duration::from_secs(1));
         vcx.run_until_parked();
         for selector in [
-            "panel-cache-session-value-90% cached",
+            "panel-cache-session-value-98% cached",
             "panel-cache-last-request-value-interrupted · no usage",
         ] {
             assert!(vcx.debug_bounds(selector).is_some(), "missing {selector}");
@@ -1111,11 +1213,15 @@ mod tests {
         telemetry.miss(&compaction_notice(130_000));
         assert!(telemetry.last_was_rewrite());
         assert_eq!(telemetry.last_hit_rate().map(f32::round), Some(98.0));
-        // No earlier request to carry: the session's rate stands in.
         let mut first = CacheTelemetry::default();
         first.observe(&usage("only", 0, 130_000, 4));
         first.miss(&compaction_notice(130_000));
-        assert_eq!(first.last_hit_rate(), Some(0.0));
+        assert_eq!(first.last_hit_rate(), None);
+        first.session_usage = Some(jcode_sdk::UsageTotals {
+            cache_hit_ratio: Some(0.75),
+            ..Default::default()
+        });
+        assert_eq!(first.last_hit_rate(), Some(75.0));
 
         telemetry.observe(&usage("next", 130_000, 200, 100));
         assert!(!telemetry.last_was_rewrite());
@@ -1146,7 +1252,7 @@ mod tests {
             Some(98.0),
             "an attempt with no usage must not turn the carried rewrite into 0%"
         );
-        assert_eq!(telemetry.request_count(), 3);
+        assert_eq!(telemetry.usage.count(), 3);
     }
 
     #[gpui::test]

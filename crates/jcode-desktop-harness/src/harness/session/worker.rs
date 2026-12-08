@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::time::Duration;
 
 use jcode_sdk::{ApiEvent, Error, ErrorKind, JcodeClient, SessionInfo};
@@ -33,6 +33,42 @@ use crate::harness::updates::UpdateSender;
 const SKILLS_RETRY_INTERVAL: Duration = Duration::from_secs(2);
 #[cfg(test)]
 const SKILLS_RETRY_INTERVAL: Duration = Duration::from_millis(20);
+
+type UsageQueries = (SyncSender<()>, Receiver<Option<jcode_sdk::UsageTotals>>);
+
+fn session_usage_queries(client: &JcodeClient, real_id: &str) -> Option<UsageQueries> {
+    if !client.supports(jcode_sdk::USAGE_STATS_CAPABILITY) {
+        return None;
+    }
+    let (refresh, pending) = mpsc::sync_channel(1);
+    let (results, snapshots) = mpsc::channel();
+    let client = client.clone();
+    let real_id = real_id.to_owned();
+    std::thread::Builder::new()
+        .name("session-usage-stats".into())
+        .spawn(move || {
+            while pending.recv().is_ok() {
+                let Ok(stats) = client.usage_stats(jcode_sdk::UsageStatsQuery {
+                    session_ids: vec![real_id.clone()],
+                    group_by_session: true,
+                    ..Default::default()
+                }) else {
+                    continue;
+                };
+                let totals = stats
+                    .by_session
+                    .into_iter()
+                    .find(|row| row.session_id == real_id)
+                    .map(|row| row.totals);
+                if results.send(totals).is_err() {
+                    break;
+                }
+            }
+        })
+        .ok()?;
+    let _ = refresh.try_send(());
+    Some((refresh, snapshots))
+}
 
 #[cfg(test)]
 pub(in crate::harness) fn session_worker(
@@ -547,6 +583,13 @@ pub(in crate::harness) fn session_worker_with_connector(
         // A resumed conversation must not wait behind optional task and skill queries.
         let mut history = history::HistoryRecovery::default();
         history.load(&client, real_id, &session_id, &updates);
+        let usage_queries = session_usage_queries(&client, real_id);
+        if usage_queries.is_none() {
+            let _ = updates.send(Update::SessionUsage {
+                session_id: session_id.clone(),
+                totals: None,
+            });
+        }
 
         if client.supports(jcode_sdk::api::BACKGROUND_TASKS_CAPABILITY) {
             watch_background_tasks(
@@ -1751,6 +1794,14 @@ pub(in crate::harness) fn session_worker_with_connector(
             if !turn_active && tab_wait.refresh_due() {
                 tab_wait.refresh(&client, real_id, &session_id, &updates);
             }
+            if let Some((_, snapshots)) = &usage_queries
+                && let Some(totals) = snapshots.try_iter().last()
+            {
+                let _ = updates.send(Update::SessionUsage {
+                    session_id: session_id.clone(),
+                    totals,
+                });
+            }
             let event_wait_started = std::time::Instant::now();
             if let Some(event) = events.next_timeout(Duration::from_millis(100)) {
                 reported_disconnected_events = false;
@@ -1857,10 +1908,19 @@ pub(in crate::harness) fn session_worker_with_connector(
                     skills_loaded =
                         load_skill_catalog(&client, real_id, &session_id, None, &updates);
                 }
+                let refresh_usage = matches!(
+                    event,
+                    ApiEvent::RequestUsage { .. }
+                        | ApiEvent::TurnDone { .. }
+                        | ApiEvent::TurnStopped { .. }
+                ) || (was_active && !turn_active);
                 let _ = updates.send(Update::Event {
                     session_id: session_id.clone(),
                     event: namespace_event(event, &address),
                 });
+                if refresh_usage && let Some((refresh, _)) = &usage_queries {
+                    let _ = refresh.try_send(());
+                }
                 if was_active && !turn_active {
                     held_pins_retry_at = std::time::Instant::now();
                     tab_wait.refresh(&client, real_id, &session_id, &updates);

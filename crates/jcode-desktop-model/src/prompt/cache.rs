@@ -104,17 +104,6 @@ impl Tokens {
             (self.uncached(), "uncached")
         }
     }
-
-    fn add(self, next: Self) -> Self {
-        fn sum(a: Option<u64>, b: Option<u64>) -> Option<u64> {
-            a?.checked_add(b?)
-        }
-        Self {
-            prompt: sum(self.prompt, next.prompt),
-            read: sum(self.read, next.read),
-            written: sum(self.written, next.written),
-        }
-    }
 }
 
 #[derive(Clone, Default)]
@@ -122,11 +111,9 @@ pub struct Usage {
     requests: HashSet<String>,
     /// Attempts that reported a cache reading and can end first-write warming.
     reported: usize,
-    pub session: Option<Tokens>,
     pub last: Option<Tokens>,
     /// The newest recorded request settled without provider usage (for example
-    /// a cancelled attempt). `last` and `session` still describe the requests
-    /// that did report any, so one unreported attempt cannot erase them.
+    /// a cancelled attempt). `last` keeps the last reported reading.
     last_unreported: bool,
 }
 
@@ -140,14 +127,13 @@ impl Usage {
         if tokens.percent().is_some() {
             self.reported = self.reported.saturating_add(1);
         }
-        self.session = Some(self.session.map_or(tokens, |sum| sum.add(tokens)));
         self.last = Some(tokens);
         true
     }
 
     /// An attempt that settled without reporting any usage, for example a
     /// cancelled request. That is not a zero-token request: it says nothing
-    /// about the cache, so the session sum and the last reported request stay.
+    /// about the cache, so the last reported reading stays.
     /// Callers decide this from the event's own fields, not from normalized
     /// counters that a provider may leave unknown for other reasons.
     pub fn record_unreported(&mut self, request_id: &str) -> bool {
@@ -177,11 +163,6 @@ impl Usage {
     /// How much of the latest request's prompt the cache served.
     pub fn last_hit_rate(&self) -> Option<f32> {
         self.last?.percent()
-    }
-
-    /// How much of the session's prompts the cache served.
-    pub fn session_hit_rate(&self) -> Option<f32> {
-        self.session?.percent()
     }
 }
 
@@ -348,22 +329,20 @@ mod tests {
     }
 
     #[test]
-    fn distinct_calls_are_weighted_by_prompt_size_and_redelivery_is_ignored() {
+    fn redelivery_does_not_replace_the_latest_request() {
         let mut usage = Usage::default();
         let warm = Tokens::new(Some(900), Some(810), Some(80));
         let cold = Tokens::new(Some(100), Some(0), Some(0));
-        assert_eq!(usage.session, None);
+        assert_eq!(usage.last, None);
         assert!(usage.record("first", warm));
         assert!(usage.record("second", cold));
         assert!(!usage.record("first", warm));
         assert_eq!(usage.count(), 2);
         assert_eq!(usage.last.unwrap().percent(), Some(0.0));
-        assert_eq!(usage.session.unwrap().percent(), Some(81.0));
-        assert_eq!(usage.session.unwrap().uncached(), Some(110));
     }
 
     #[test]
-    fn an_attempt_without_usage_does_not_erase_the_session_totals() {
+    fn an_attempt_without_usage_does_not_erase_the_last_reading() {
         let mut usage = Usage::default();
         let reported = Tokens::new(Some(100_000), Some(90_000), Some(0));
         assert!(usage.record("first", reported));
@@ -372,13 +351,12 @@ mod tests {
         assert_eq!(usage.count(), 2);
         assert_eq!(usage.reported_count(), 1);
         assert!(usage.last_unreported());
-        assert_eq!(usage.session.unwrap().percent(), Some(90.0));
         assert_eq!(usage.last.unwrap().percent(), Some(90.0));
         // A later reported request clears the interrupted reading.
         assert!(usage.record("next", Tokens::new(Some(1_000), Some(500), Some(0))));
         assert!(!usage.last_unreported());
         assert_eq!(usage.reported_count(), 2);
-        assert_eq!(usage.session.unwrap().read, Some(90_500));
+        assert_eq!(usage.last.unwrap().read, Some(500));
     }
 
     #[test]
@@ -391,7 +369,7 @@ mod tests {
         assert_eq!(no_write.uncached(), None);
         assert!(usage.record("first", no_write));
         assert!(usage.record("second", no_read));
-        assert_eq!(usage.session.unwrap().percent(), None);
+        assert_eq!(usage.last_hit_rate(), None);
         assert_eq!(Tokens::new(Some(0), Some(0), Some(0)).percent(), None);
     }
 

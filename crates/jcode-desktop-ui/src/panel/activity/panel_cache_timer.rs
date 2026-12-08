@@ -114,7 +114,10 @@ impl Panel {
     fn cache_pill_value(&self) -> Option<CacheStatus> {
         let retention = self.cache_facts();
         let known_ttl = retention.is_some() || self.cache_retention().is_some();
-        (known_ttl || self.cache_telemetry.has_requests()).then(|| CacheStatus {
+        (known_ttl
+            || self.cache_telemetry.has_requests()
+            || self.cache_telemetry.has_session_usage())
+        .then(|| CacheStatus {
             retention,
             hit_rate: self.cache_telemetry.last_hit_rate(),
             rewritten: self.cache_telemetry.last_was_rewrite(),

@@ -511,8 +511,6 @@ pub struct Panel {
     swarm_trigger_focus: FocusHandle,
     /// Animated status marks (activity icon, worker spinner and rows).
     swarm_marks: crate::swarm_glyph::Marks,
-    /// Worker spend (model, provider, total tokens) for inline swarm cards.
-    swarm_usage: HashMap<String, jcode_desktop_harness::swarm_usage::WorkerUsage>,
     swarm_row_focus: std::cell::RefCell<HashMap<String, gpui::FocusHandle>>,
     voice: voice_state::VoiceState,
     image_pane_open: bool,
