@@ -11,8 +11,14 @@ impl Panel {
         window: &Window,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let Item::User(prompt) = self.items.get(row)? else {
-            return None;
+        let prompt = match self.items.get(row)? {
+            Item::User(prompt)
+            | Item::AgentMessage {
+                message: prompt,
+                is_prompt: true,
+                ..
+            } => prompt,
+            _ => return None,
         };
         if prompt.pastes().is_empty() {
             return None;

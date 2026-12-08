@@ -303,7 +303,8 @@ impl Panel {
                 self.items.push(Item::AgentMessage {
                     from_session: from_session.clone(),
                     from_name: from_name.clone(),
-                    message: message.clone(),
+                    is_prompt: false,
+                    message: message.clone().into(),
                     timestamp_ms: response_stats::now_ms(),
                 });
             }
@@ -936,15 +937,18 @@ impl Panel {
                 }
             }
             ApiEvent::SoftInterruptInjected {
+                author,
                 content,
                 display_role,
                 timestamp_ms,
                 ..
             } => {
                 self.settle_assistant_output(AssistantOutputPhase::Update);
-                if let Some(row) = display_role.as_deref().and_then(|role| {
-                    compaction::WakeRow::new(role, content.as_deref()?, *timestamp_ms)
-                }) && Item::wake_position(&self.items, &row).is_none()
+                if matches!(author, None | Some(jcode_session_types::MessageAuthor::Human))
+                    && let Some(row) = display_role.as_deref().and_then(|role| {
+                        compaction::WakeRow::new(role, content.as_deref()?, *timestamp_ms)
+                    })
+                    && Item::wake_position(&self.items, &row).is_none()
                 {
                     self.items.push(Item::Wake(row));
                 }

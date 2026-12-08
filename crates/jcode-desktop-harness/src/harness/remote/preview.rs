@@ -59,6 +59,7 @@ mod tests {
             response_stats: None,
             timestamp_ms: None,
             tool: None,
+            author: None,
             role: role.into(),
             content: content.into(),
             ask: None,

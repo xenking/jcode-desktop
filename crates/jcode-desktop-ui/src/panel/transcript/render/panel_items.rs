@@ -243,7 +243,9 @@ pub enum Item {
     AgentMessage {
         from_session: String,
         from_name: Option<String>,
-        message: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        is_prompt: bool,
+        message: UserPrompt,
         /// Local arrival time for notifications, or the stored time for history.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         timestamp_ms: Option<i64>,

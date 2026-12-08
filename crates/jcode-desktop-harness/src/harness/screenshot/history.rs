@@ -56,6 +56,7 @@ pub(super) fn session() -> Session {
         content: text("After compaction".into()).into(),
         attachment_data: None,
         display_role: None,
+        author: None,
         timestamp: Some(chrono::Utc::now() + std::time::Duration::from_secs(1)),
         tool_duration_ms: None,
         token_usage: None,
@@ -86,6 +87,7 @@ pub(super) fn reply(session: &Session, command: &Command) -> Option<Update> {
         .into_iter()
         .map(|row| jcode_sdk::HistoryMessage {
             memory: None,
+            author: row.author,
             role: row.role,
             content: row.content,
             timestamp_ms: row.timestamp_ms,

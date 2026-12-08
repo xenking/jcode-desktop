@@ -142,16 +142,17 @@ pub(super) fn build(
                     message.attachments,
                     images_by_prompt.contains_key(&user_ordinal),
                     message.timestamp_ms,
+                    message.author.as_ref(),
                 );
                 if let Some(at) = message.timestamp_ms
                     && matches!(prompt, Item::User(_))
                 {
                     user_times.insert(items.len(), at);
                 }
-                let is_prompt = classify::is_pinnable_prompt(&prompt);
+                let has_image_owner = classify::accepts_prompt_images(&prompt);
                 items.push(prompt);
                 if let Some(images) = images_by_prompt.remove(&user_ordinal)
-                    && is_prompt
+                    && has_image_owner
                 {
                     items.extend(
                         images
@@ -269,7 +270,7 @@ mod client_decision_tests {
     use super::*;
 
     fn system_row(ask: Option<Box<jcode_session_types::AskRecord>>) -> jcode_sdk::HistoryMessage {
-        jcode_sdk::HistoryMessage {
+        jcode_sdk::HistoryMessage { author: None,
             memory: None,
             timestamp_ms: None,
             response_stats: None,

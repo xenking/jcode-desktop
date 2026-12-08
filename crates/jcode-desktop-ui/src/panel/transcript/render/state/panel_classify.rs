@@ -65,6 +65,17 @@ pub(super) fn is_pinnable_prompt(item: &Item) -> bool {
         .any(|prefix| text.starts_with(prefix))
 }
 
+pub(super) fn accepts_prompt_images(item: &Item) -> bool {
+    is_pinnable_prompt(item)
+        || matches!(
+            item,
+            Item::AgentMessage {
+                is_prompt: true,
+                ..
+            }
+        )
+}
+
 pub(super) fn is_user_turn(item: &Item) -> bool {
     is_pinnable_prompt(item)
         || matches!(item, Item::Tool { name, done: true, ask: Some(_), error: None, .. } if name == "ask")

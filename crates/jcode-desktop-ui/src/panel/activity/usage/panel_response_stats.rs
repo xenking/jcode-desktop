@@ -433,7 +433,7 @@ mod tests {
             panel.items.clear();
             panel.history_loaded = false;
             let message =
-                |role: &str, content: &str, at: i64, stats: bool| jcode_sdk::HistoryMessage {
+                |role: &str, content: &str, at: i64, stats: bool| jcode_sdk::HistoryMessage { author: None,
                     memory: None,
                     attachments: Vec::new(),
                     role: role.into(),
@@ -717,7 +717,7 @@ mod tests {
         let panel = workspace.read_with(vcx, |w, _| w.test_panel(0).unwrap());
         let history = || {
             vec![
-                jcode_sdk::HistoryMessage {
+                jcode_sdk::HistoryMessage { author: None,
                     memory: None,
                     attachments: Vec::new(),
                     role: "user".into(),
@@ -727,7 +727,7 @@ mod tests {
                     tool: None,
                     ask: None,
                 },
-                jcode_sdk::HistoryMessage {
+                jcode_sdk::HistoryMessage { author: None,
                     memory: None,
                     attachments: Vec::new(),
                     timestamp_ms: None,

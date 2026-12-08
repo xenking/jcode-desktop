@@ -58,6 +58,7 @@ pub(crate) fn render(session: &jcode_base::session::Session) -> History {
                     input: call.input,
                     ask: message.ask,
                 }),
+            author: message.author,
             role: message.role,
             content: message.content,
             ask: None,

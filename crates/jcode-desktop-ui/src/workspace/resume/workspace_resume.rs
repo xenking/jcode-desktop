@@ -1106,6 +1106,7 @@ pub(super) fn load_preview_history(id: &str) -> Result<PreviewHistory, String> {
             response_stats: None,
             timestamp_ms: None,
             tool: None,
+            author: None,
             role: role.into(),
             content,
             ask: None,
