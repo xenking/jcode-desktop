@@ -840,17 +840,29 @@ fn automation_receipt(id: &str, point: &str) -> ApiEvent {
 
 fn assert_automation_rows(panel: &Panel, expected: usize) {
     let rows = panel.transcript_render_rows_with_display(&crate::config::display());
-    assert_eq!(rows.len(), expected, "each automation delivery has one visible row");
+    assert_eq!(
+        rows.len(),
+        expected,
+        "each automation delivery has one visible row"
+    );
     for row in rows {
-        assert!(matches!(&panel.items[row.index], Item::AgentMessage { from_name: Some(name), message, .. }
-            if name == "Automation review-hub" && message == "Review the changes"));
+        assert!(
+            matches!(&panel.items[row.index], Item::AgentMessage { from_name: Some(name), message, .. }
+            if name == "Automation review-hub" && message == "Review the changes")
+        );
     }
 }
 
 #[gpui::test]
 fn replayed_automation_receipt_does_not_duplicate_live_prompt(cx: &mut gpui::TestAppContext) {
     let panel = cx.new(|cx| {
-        Panel::new("queue-test".into(), None, None, crate::harness::spawn_inert(), cx)
+        Panel::new(
+            "queue-test".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
     });
     panel.update(cx, |panel, cx| {
         panel.set_clean_chat(Some(true), cx);
@@ -869,7 +881,13 @@ fn already_delivered_automation_receipt_does_not_duplicate_restored_history(
     cx: &mut gpui::TestAppContext,
 ) {
     let panel = cx.new(|cx| {
-        Panel::new("queue-test".into(), None, None, crate::harness::spawn_inert(), cx)
+        Panel::new(
+            "queue-test".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
     });
     panel.update(cx, |panel, cx| {
         panel.set_clean_chat(Some(true), cx);

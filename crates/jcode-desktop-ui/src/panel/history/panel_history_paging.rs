@@ -429,7 +429,8 @@ mod tests {
     fn rows(values: &[(&str, &str)]) -> Vec<jcode_sdk::HistoryMessage> {
         values
             .iter()
-            .map(|(role, content)| jcode_sdk::HistoryMessage { author: None,
+            .map(|(role, content)| jcode_sdk::HistoryMessage {
+                author: None,
                 memory: None,
                 attachments: Vec::new(),
                 role: (*role).into(),
@@ -949,7 +950,8 @@ mod tests {
         let handle = vcx.update(|window, _| window.window_handle());
         vcx.simulate_window_resize(handle, gpui::size(px(600.), px(500.)));
         let messages = (0..50)
-            .map(|i| jcode_sdk::HistoryMessage { author: None,
+            .map(|i| jcode_sdk::HistoryMessage {
+                author: None,
                 memory: None,
                 attachments: Vec::new(),
                 role: "user".into(),
@@ -1223,7 +1225,8 @@ mod tests {
         let handle = vcx.update(|window, _| window.window_handle());
         vcx.simulate_window_resize(handle, gpui::size(px(600.), px(500.)));
         let mut initial = rows(&[("system", marker())]);
-        initial.extend((0..50).map(|i| jcode_sdk::HistoryMessage { author: None,
+        initial.extend((0..50).map(|i| jcode_sdk::HistoryMessage {
+            author: None,
             memory: None,
             attachments: Vec::new(),
             role: "user".into(),

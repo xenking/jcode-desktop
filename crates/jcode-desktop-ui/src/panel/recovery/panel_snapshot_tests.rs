@@ -13,7 +13,8 @@ fn setup(cx: &mut gpui::TestAppContext) -> (Entity<Panel>, &mut gpui::VisualTest
 
 fn history(rows: &[(&str, &str)]) -> Vec<jcode_sdk::HistoryMessage> {
     rows.iter()
-        .map(|(role, content)| jcode_sdk::HistoryMessage { author: None,
+        .map(|(role, content)| jcode_sdk::HistoryMessage {
+            author: None,
             memory: None,
             attachments: Vec::new(),
             role: (*role).into(),
@@ -249,7 +250,8 @@ fn reconnect_recovery_respects_user_boundary_and_hydrates_newer_turns(
 }
 
 fn wake(content: &str, at: i64) -> jcode_sdk::HistoryMessage {
-    jcode_sdk::HistoryMessage { author: None,
+    jcode_sdk::HistoryMessage {
+        author: None,
         role: jcode_session_types::WakeKinds::from(
             jcode_session_types::WakeKind::BackgroundFinished,
         )

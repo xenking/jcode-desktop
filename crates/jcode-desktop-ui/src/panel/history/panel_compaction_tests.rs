@@ -60,7 +60,8 @@ fn wake_rows_replay_from_typed_roles_and_expand_the_actual_input(cx: &mut gpui::
         let body = "A payload with no identifying prefix.\n\nThe full model input.";
         let messages = kinds
             .into_iter()
-            .map(|kind| jcode_sdk::HistoryMessage { author: None,
+            .map(|kind| jcode_sdk::HistoryMessage {
+                author: None,
                 role: WakeKinds::from(kind).display_role(),
                 content: body.into(),
                 timestamp_ms: Some(STORED_AT),
@@ -149,7 +150,8 @@ fn a_live_wake_before_the_first_history_reply_stays_one_row(cx: &mut gpui::TestA
         .unwrap();
         panel.apply(&live, cx);
         panel.load_history(
-            vec![jcode_sdk::HistoryMessage { author: None,
+            vec![jcode_sdk::HistoryMessage {
+                author: None,
                 role,
                 content: "Build · exit 0".into(),
                 timestamp_ms: Some(1_794_720_074_000),

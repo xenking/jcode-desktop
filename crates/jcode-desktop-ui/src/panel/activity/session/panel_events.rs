@@ -944,11 +944,12 @@ impl Panel {
                 ..
             } => {
                 self.settle_assistant_output(AssistantOutputPhase::Update);
-                if matches!(author, None | Some(jcode_session_types::MessageAuthor::Human))
-                    && let Some(row) = display_role.as_deref().and_then(|role| {
-                        compaction::WakeRow::new(role, content.as_deref()?, *timestamp_ms)
-                    })
-                    && Item::wake_position(&self.items, &row).is_none()
+                if matches!(
+                    author,
+                    None | Some(jcode_session_types::MessageAuthor::Human)
+                ) && let Some(row) = display_role.as_deref().and_then(|role| {
+                    compaction::WakeRow::new(role, content.as_deref()?, *timestamp_ms)
+                }) && Item::wake_position(&self.items, &row).is_none()
                 {
                     self.items.push(Item::Wake(row));
                 }

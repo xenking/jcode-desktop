@@ -31,7 +31,8 @@ fn memory_rows(items: &[Item]) -> Vec<CompactionRow> {
 
 #[test]
 fn organization_tool_rows_are_restored_after_a_reload() {
-    let message = jcode_sdk::HistoryMessage { author: None,
+    let message = jcode_sdk::HistoryMessage {
+        author: None,
         memory: None,
         attachments: Vec::new(),
         timestamp_ms: None,
@@ -51,7 +52,8 @@ fn organization_tool_rows_are_restored_after_a_reload() {
 
 #[test]
 fn stored_memory_tool_calls_survive_a_reload() {
-    let message = jcode_sdk::HistoryMessage { author: None,
+    let message = jcode_sdk::HistoryMessage {
+        author: None,
         memory: None,
         attachments: Vec::new(),
         timestamp_ms: None,
@@ -420,7 +422,8 @@ fn restored_memory_calls_paint_the_same_rows_as_live_events(cx: &mut gpui::TestA
         |id: &str,
          input: serde_json::Value,
          output: &str,
-         memory: Box<jcode_sdk::api::MemoryDisplay>| jcode_sdk::HistoryMessage { author: None,
+         memory: Box<jcode_sdk::api::MemoryDisplay>| jcode_sdk::HistoryMessage {
+            author: None,
             memory: Some(memory),
             ask: None,
             attachments: Vec::new(),

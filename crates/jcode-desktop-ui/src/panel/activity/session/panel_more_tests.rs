@@ -821,7 +821,8 @@ fn history_restores_pasted_images_after_their_user_prompt(cx: &mut gpui::TestApp
     panel.update(vcx, |panel, cx| {
         panel.items.clear();
         panel.load_history(
-            vec![jcode_sdk::HistoryMessage { author: None,
+            vec![jcode_sdk::HistoryMessage {
+                author: None,
                 memory: None,
                 attachments: Vec::new(),
                 response_stats: None,

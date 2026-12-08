@@ -513,7 +513,8 @@ fn restored_alternating_history_still_overflows_and_scrolls(cx: &mut gpui::TestA
 
     panel.update(vcx, |panel, cx| {
         let history = (0..80)
-            .map(|index| jcode_sdk::HistoryMessage { author: None,
+            .map(|index| jcode_sdk::HistoryMessage {
+                author: None,
                 memory: None,
                 attachments: Vec::new(),
                 response_stats: None,

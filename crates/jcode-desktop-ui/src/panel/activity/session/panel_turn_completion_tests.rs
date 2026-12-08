@@ -145,7 +145,8 @@ fn reconnect_history_does_not_extend_a_preceding_framed_answer(cx: &mut gpui::Te
         ] {
             panel.apply(&event, cx);
         }
-        let message = |role: &str, content: &str| jcode_sdk::HistoryMessage { author: None,
+        let message = |role: &str, content: &str| jcode_sdk::HistoryMessage {
+            author: None,
             memory: None,
             role: role.into(),
             content: content.into(),
@@ -263,7 +264,8 @@ fn reconnect_history_does_not_replay_previous_answer_over_a_new_turn(
         panel.streaming_text = "new partial".into();
         panel.load_history(
             vec![
-                jcode_sdk::HistoryMessage { author: None,
+                jcode_sdk::HistoryMessage {
+                    author: None,
                     memory: None,
                     attachments: Vec::new(),
                     response_stats: None,
@@ -273,7 +275,8 @@ fn reconnect_history_does_not_replay_previous_answer_over_a_new_turn(
                     content: "old answer".into(),
                     ask: None,
                 },
-                jcode_sdk::HistoryMessage { author: None,
+                jcode_sdk::HistoryMessage {
+                    author: None,
                     memory: None,
                     attachments: Vec::new(),
                     response_stats: None,

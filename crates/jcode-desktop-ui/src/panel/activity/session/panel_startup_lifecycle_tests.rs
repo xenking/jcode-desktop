@@ -2,7 +2,8 @@
 use super::*;
 
 fn history(prompt: &str) -> Vec<jcode_sdk::HistoryMessage> {
-    vec![jcode_sdk::HistoryMessage { author: None,
+    vec![jcode_sdk::HistoryMessage {
+        author: None,
         memory: None,
         attachments: Vec::new(),
         response_stats: None,
