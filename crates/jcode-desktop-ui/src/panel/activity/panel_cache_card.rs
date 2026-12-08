@@ -93,6 +93,18 @@ impl CacheTelemetry {
         self.session_usage.is_some()
     }
 
+    fn set_session_usage(&mut self, totals: Option<jcode_sdk::UsageTotals>) -> bool {
+        if self.session_usage == totals {
+            return false;
+        }
+        self.session_usage = totals;
+        true
+    }
+
+    fn render_session_usage(&self, theme: &Palette) -> gpui::Div {
+        session_usage_row(self.session_usage.as_ref(), theme)
+    }
+
     fn last_tokens(&self) -> Option<Tokens> {
         self.usage.last
     }
@@ -235,8 +247,7 @@ impl Panel {
         totals: Option<jcode_sdk::UsageTotals>,
         cx: &mut Context<Self>,
     ) {
-        if self.cache_telemetry.session_usage != totals {
-            self.cache_telemetry.session_usage = totals;
+        if self.cache_telemetry.set_session_usage(totals) {
             cx.notify();
         }
     }
@@ -470,7 +481,7 @@ impl Render for CacheTooltip {
                 meter::meter_detail(pill.caption.into(), theme)
                     .debug_selector(|| "panel-cache-footer-metric".into())
             }))
-            .child(session_usage_row(telemetry.session_usage.as_ref(), theme))
+            .child(telemetry.render_session_usage(theme))
             .child(usage_row(
                 "last-request",
                 "This request",

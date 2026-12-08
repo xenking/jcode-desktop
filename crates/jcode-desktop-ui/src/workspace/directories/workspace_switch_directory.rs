@@ -277,6 +277,12 @@ mod tests {
     }
 
     fn click_location(vcx: &mut gpui::VisualTestContext) {
+        // A newly opened panel can be mid-transition: selector bounds exist
+        // before the location control reaches its clickable final position.
+        vcx.run_until_parked();
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(2));
+        vcx.run_until_parked();
         let pill = vcx
             .debug_bounds("composer-location")
             .expect("the location pill paints");
