@@ -400,7 +400,9 @@ fn message_hits_list_under_their_session_and_open_marked(cx: &mut gpui::TestAppC
     vcx.run_until_parked();
     let generation = std::iter::from_fn(|| commands.try_recv().ok())
         .find_map(|command| match command {
-            Command::SearchSessions { query, generation, .. } if query == "walrus" => Some(generation),
+            Command::SearchSessions {
+                query, generation, ..
+            } if query == "walrus" => Some(generation),
             _ => None,
         })
         .expect("the debounced query reaches the daemon");

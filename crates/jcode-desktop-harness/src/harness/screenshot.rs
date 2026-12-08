@@ -357,7 +357,8 @@ pub(super) fn run(update_tx: UpdateSender, command_rx: Receiver<Command>) {
         }
         let Command::SearchSessions {
             query, generation, ..
-        } = command else {
+        } = command
+        else {
             continue;
         };
         let started = std::time::Instant::now();

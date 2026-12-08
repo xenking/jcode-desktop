@@ -100,8 +100,12 @@ fn search_sources(
 ) -> SearchResult {
     let (tx, rx) = std::sync::mpsc::channel();
     for host in hosts {
-        let (tx, host, query, searcher) =
-            (tx.clone(), host.clone(), query.to_owned(), Arc::clone(searcher));
+        let (tx, host, query, searcher) = (
+            tx.clone(),
+            host.clone(),
+            query.to_owned(),
+            Arc::clone(searcher),
+        );
         let _ = std::thread::Builder::new()
             .name("jcode-bridge-search-remote".into())
             .spawn(move || {
@@ -133,8 +137,11 @@ fn merge_sources(
 ) -> SearchResult {
     let mut merged: Option<jcode_sdk::SessionSearchResults> = None;
     let mut first_error = None;
-    let answers = std::iter::once((None, local))
-        .chain(remotes.into_iter().map(|(host, result)| (Some(host), result)));
+    let answers = std::iter::once((None, local)).chain(
+        remotes
+            .into_iter()
+            .map(|(host, result)| (Some(host), result)),
+    );
     for (host, result) in answers {
         let mut results = match result {
             Ok(results) => results,

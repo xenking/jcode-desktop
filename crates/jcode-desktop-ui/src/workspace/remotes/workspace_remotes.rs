@@ -64,12 +64,19 @@ impl Workspace {
             .remotes
             .paired
             .iter()
-            .map(|m| (m.host(), m.working_dir.clone()))
+            .map(|m| (m.host(), m.working_dir.clone(), m.label.clone()))
             .collect();
         self.remotes
+            .label_inputs
+            .retain(|host, _| hosts.iter().any(|(h, _, _)| h == host));
+        self.remotes
             .path_inputs
-            .retain(|host, _| hosts.iter().any(|(h, _)| h == host));
-        for (host, dir) in hosts {
+            .retain(|host, _| hosts.iter().any(|(h, _, _)| h == host));
+        for (host, dir, label) in hosts {
+            if !self.remotes.label_inputs.contains_key(&host) {
+                let input = Self::text_input(cx, "Machine name", &label);
+                self.remotes.label_inputs.insert(host.clone(), input);
+            }
             if !self.remotes.path_inputs.contains_key(&host) {
                 let input = Self::text_input(cx, "Absolute remote project path", &dir);
                 self.remotes.path_inputs.insert(host, input);
@@ -94,6 +101,44 @@ impl Workspace {
             .get(host)
             .map(|input| input.read(cx).snapshot().content.trim().to_owned())
             .unwrap_or_default()
+    }
+
+    fn row_label(&self, host: &str, cx: &App) -> String {
+        self.remotes
+            .label_inputs
+            .get(host)
+            .map(|input| input.read(cx).snapshot().content.trim().to_owned())
+            .unwrap_or_default()
+    }
+
+    /// Rename a paired machine without pairing it again. Its id, address,
+    /// token, project path, default and sessions are untouched.
+    fn rename_machine(&mut self, host: &str, cx: &mut Context<Self>) {
+        let label = self.row_label(host, cx);
+        let Some(id) = crate::remote_targets::paired_id(host) else {
+            return;
+        };
+        match paired::rename(id, &label) {
+            Ok(updated) => {
+                if let Some(machine) = self.remotes.paired.iter_mut().find(|m| m.id == updated.id) {
+                    *machine = updated;
+                }
+                self.remotes.row_notices.remove(host);
+                paired::publish_labels(&self.remotes.paired);
+                self.sync_spaces();
+            }
+            Err(error) => {
+                self.remotes.row_notices.insert(
+                    host.to_owned(),
+                    RowNotice {
+                        summary: error,
+                        action: None,
+                        detail: None,
+                    },
+                );
+            }
+        }
+        cx.notify();
     }
 
     fn save_machine_path(&mut self, host: &str, cx: &mut Context<Self>) {
@@ -247,6 +292,7 @@ impl Workspace {
                             None => this.remotes.paired.push(destination),
                         }
                         this.remotes.path_inputs.remove(&host);
+                        this.remotes.label_inputs.remove(&host);
                         this.ensure_path_inputs(cx);
                         this.remotes.row_notices.remove(&host);
                         this.remotes.pairing = None;
@@ -792,7 +838,12 @@ impl Workspace {
                 .cursor_pointer()
                 .bg(theme.ACCENT_DIM)
                 .on_click(cx.listener(|this, _, _, cx| this.open_pairing(cx)))
-                .child("Pair a machine"),
+                .debug_selector(|| "machine-pair".into())
+                .child(if self.remotes.paired.is_empty() {
+                    "Pair a machine"
+                } else {
+                    "Pair another machine"
+                }),
         );
         if self
             .remotes
@@ -1122,6 +1173,58 @@ impl Workspace {
                     .child(sessions)
                     .child(default),
             );
+        let name_line = paired.map(|machine| {
+            let host = machine.host();
+            let dirty = self.row_label(&host, cx) != machine.label;
+            let focus_host = host.clone();
+            let save_host = host.clone();
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().flex_none().text_color(theme.TEXT_DIM).child("Name"))
+                .child(
+                    div()
+                        .id(("machine-name", index))
+                        .debug_selector(move || format!("machine-name-{index}"))
+                        .flex_1()
+                        .min_w_0()
+                        .px_3()
+                        .py_1()
+                        .rounded(px(6.0))
+                        .bg(theme.PANEL_BG)
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(move |this, _, window, cx| {
+                                if let Some(input) = this.remotes.label_inputs.get(&focus_host) {
+                                    let focus = input.read(cx).editor_focus();
+                                    if let Some(i) = this.machines_panel_index(cx) {
+                                        this.set_active(i, cx);
+                                    }
+                                    window.focus(&focus, cx);
+                                    this.focus_pending = false;
+                                }
+                                cx.stop_propagation();
+                            }),
+                        )
+                        .children(self.remotes.label_inputs.get(&host).cloned()),
+                )
+                .children(dirty.then(|| {
+                    div()
+                        .id(("machine-rename", index))
+                        .debug_selector(move || format!("machine-rename-{index}"))
+                        .flex_none()
+                        .px_3()
+                        .py_1()
+                        .rounded(px(6.0))
+                        .cursor_pointer()
+                        .bg(theme.ACCENT_DIM)
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.rename_machine(&save_host, cx)),
+                        )
+                        .child("Rename")
+                }))
+        });
         let path_line =
             paired.map(|machine| {
                 let host = machine.host();
@@ -1289,6 +1392,7 @@ impl Workspace {
             .flex_col()
             .gap_1p5()
             .child(header)
+            .children(name_line)
             .children(path_line)
             .children(notice_block)
             .children(repair_form)

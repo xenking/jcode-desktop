@@ -57,20 +57,19 @@ impl Workspace {
         let listing_failed =
             host.is_some_and(|host| self.remotes.listing_failed.contains_key(host));
         let status = link.and_then(|link| link.header_label(listing_failed));
-        let connected_dot = (link == Some(machines::MachineStatus::Connected)
-            && status.is_none())
-        .then(|| {
-            div()
-                .id(("space-connected", space))
-                .debug_selector(move || format!("space-connected-{space}"))
-                .role(gpui::Role::Status)
-                .aria_label(format!("{name}: Connected"))
-                .tooltip(crate::components::Tooltip::text("Connected").builder())
-                .flex_none()
-                .size(px(6.0))
-                .rounded_full()
-                .bg(theme.OK)
-        });
+        let connected_dot = (link == Some(machines::MachineStatus::Connected) && status.is_none())
+            .then(|| {
+                div()
+                    .id(("space-connected", space))
+                    .debug_selector(move || format!("space-connected-{space}"))
+                    .role(gpui::Role::Status)
+                    .aria_label(format!("{name}: Connected"))
+                    .tooltip(crate::components::Tooltip::text("Connected").builder())
+                    .flex_none()
+                    .size(px(6.0))
+                    .rounded_full()
+                    .bg(theme.OK)
+            });
         let offline = dim && self.machine_offline(space);
         let pills = (0..ROWS_PER_SPACE).map(|offset| {
             let row = first + offset;

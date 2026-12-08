@@ -122,7 +122,27 @@ impl Destination {
     }
 }
 
+thread_local! {
+    static STORE_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Point this thread's paired store at `dir` until the guard drops, so a test
+/// in another crate never reads or writes the owner's real machines file.
+#[doc(hidden)]
+pub fn isolate_store_for_tests(dir: &std::path::Path) -> impl Drop {
+    struct Restore(Option<PathBuf>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            STORE_DIR.with_borrow_mut(|dir| *dir = self.0.take());
+        }
+    }
+    Restore(STORE_DIR.with_borrow_mut(|old| old.replace(dir.to_path_buf())))
+}
+
 fn path() -> PathBuf {
+    if let Some(dir) = STORE_DIR.with_borrow(Clone::clone) {
+        return dir.join("desktop-paired-machines.json");
+    }
     #[cfg(test)]
     if let Some(context) = &*TEST_CONTEXT.lock().unwrap() {
         return context.home.join("desktop-paired-machines.json");
@@ -156,6 +176,11 @@ pub fn find(host: &str) -> Result<Destination, String> {
         &destination.working_dir,
     )?;
     Ok(destination)
+}
+
+#[doc(hidden)]
+pub fn write_all_for_tests(destinations: &[Destination]) -> Result<(), String> {
+    write_all(destinations)
 }
 
 pub(crate) fn write_all(destinations: &[Destination]) -> Result<(), String> {
@@ -216,6 +241,23 @@ pub fn set_working_dir(id: &str, working_dir: &str) -> Result<Destination, Strin
         .find(|d| d.id == id)
         .ok_or("Paired machine not found")?;
     let updated = Destination::with_id(slot.id.clone(), &slot.endpoint, &slot.label, working_dir)?;
+    *slot = updated.clone();
+    write_all(&destinations)?;
+    Ok(updated)
+}
+
+/// Rename a paired machine. Only its label changes: id, endpoint, project
+/// path and token stay, so sessions and the default keep pointing at it.
+pub fn rename(id: &str, label: &str) -> Result<Destination, String> {
+    let _guard = WRITE_LOCK
+        .lock()
+        .map_err(|_| "Paired machine storage unavailable")?;
+    let mut destinations = list()?;
+    let slot = destinations
+        .iter_mut()
+        .find(|d| d.id == id)
+        .ok_or("Paired machine not found")?;
+    let updated = Destination::with_id(slot.id.clone(), &slot.endpoint, label, &slot.working_dir)?;
     *slot = updated.clone();
     write_all(&destinations)?;
     Ok(updated)
@@ -413,6 +455,42 @@ mod tests {
         let d = Destination::new("https://host", "Work", "/work").unwrap();
         assert!(crate::remote_targets::paired_id(&d.host()).is_some());
         assert!(!serde_json::to_string(&d).unwrap().contains("token"));
+    }
+
+    #[test]
+    fn two_paired_machines_survive_a_restart_and_rename_touches_only_one_label() {
+        with_home(|home| {
+            let work = Destination::new("https://work.example", "Work", "/work").unwrap();
+            let lab = Destination::new("https://lab.example", "Lab", "/lab").unwrap();
+            set_test_token(&work.id, "tok-work-SECRET");
+            set_test_token(&lab.id, "tok-lab-SECRET");
+            write_all(&[work.clone(), lab.clone()]).unwrap();
+            // A restart reads the store from disk again.
+            let listed = list().unwrap();
+            assert_eq!(listed, vec![work.clone(), lab.clone()]);
+            assert_ne!(work.host(), lab.host());
+
+            for bad in ["", "   ", "Bad\nName", "Tab\there"] {
+                assert!(rename(&lab.id, bad).is_err(), "{bad:?}");
+            }
+            assert!(rename("missing", "X").is_err());
+            assert_eq!(list().unwrap(), vec![work.clone(), lab.clone()]);
+
+            let renamed = rename(&lab.id, "  GPU box ").unwrap();
+            assert_eq!(renamed.label, "GPU box");
+            assert_eq!(
+                (&renamed.id, &renamed.endpoint, &renamed.working_dir),
+                (&lab.id, &lab.endpoint, &lab.working_dir)
+            );
+            let after = list().unwrap();
+            assert_eq!(after, vec![work.clone(), renamed.clone()]);
+            assert_eq!(find(&lab.host()).unwrap().label, "GPU box");
+            publish_labels(&after);
+            assert_eq!(label(&lab.host()).as_deref(), Some("GPU box"));
+            assert_eq!(label(&work.host()).as_deref(), Some("Work"));
+            let file = std::fs::read_to_string(home.join("desktop-paired-machines.json")).unwrap();
+            assert!(!file.contains("SECRET") && !file.contains("tok-"));
+        });
     }
 
     fn url(text: &str) -> reqwest::Url {

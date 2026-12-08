@@ -153,3 +153,42 @@ fn paired_gateways_report_why_they_fail_and_recover_on_retry() {
         assert_eq!(missing.action(), FailureAction::Repair);
     });
 }
+
+/// Two machines paired by code, each with its own token, both connect; renaming
+/// one changes only its label and it still reaches its own gateway.
+#[test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "fixture gateways need the debug-only loopback pairing"
+)]
+fn two_paired_gateways_stay_distinct_and_renaming_keeps_the_link() {
+    crate::paired::with_home(|_| {
+        crate::paired::enable_debug_loopback();
+        let start = |token: &'static str| {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let endpoint = format!("http://{}", listener.local_addr().unwrap());
+            gateway_on(listener, token);
+            endpoint
+        };
+        let work = crate::paired::Destination::new(&start(GOOD_TOKEN), "Work", "/work").unwrap();
+        let lab = crate::paired::Destination::new(&start(STALE_TOKEN), "Lab", "/lab").unwrap();
+        crate::paired::set_test_token(&work.id, GOOD_TOKEN);
+        crate::paired::set_test_token(&lab.id, STALE_TOKEN);
+        crate::paired::write_all(&[work.clone(), lab.clone()]).unwrap();
+
+        assert!(classify(&work.host()).is_ok());
+        assert!(classify(&lab.host()).is_ok());
+        let renamed = crate::paired::rename(&lab.id, "GPU box").unwrap();
+        assert_eq!(renamed.host(), lab.host());
+        assert!(
+            classify(&lab.host()).is_ok(),
+            "renamed machine keeps its token"
+        );
+        assert!(classify(&work.host()).is_ok());
+        let listed = crate::paired::list().unwrap();
+        assert_eq!(
+            listed.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(),
+            ["Work", "GPU box"]
+        );
+    });
+}
