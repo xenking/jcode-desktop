@@ -1217,6 +1217,63 @@ mod tests {
             .collect()
     }
 
+    #[gpui::test]
+    fn expanding_a_truncated_unloaded_prompt_requests_its_full_history(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let panel = cx.new(|cx| Panel::new("expand-old".into(), None, None, bridge, cx));
+        panel.update(cx, |panel, cx| {
+            panel.load_bounded_history(
+                crate::harness::BoundedHistoryPage {
+                    messages: vec![
+                        serde_json::from_value(serde_json::json!({"role":"user","content":"tail"}))
+                            .unwrap(),
+                    ],
+                    images: vec![],
+                    before: Some("older".into()),
+                    prompt_offset: Some(1),
+                },
+                cx,
+            );
+            let (generation, from) = commands
+                .try_iter()
+                .find_map(|cmd| match cmd {
+                    crate::harness::Command::GetPromptPreviews {
+                        generation, from, ..
+                    } => Some((generation, from)),
+                    _ => None,
+                })
+                .expect("prefetch");
+            panel.load_rail_prompts(
+                generation,
+                from,
+                Ok(crate::harness::PromptPreviewPage {
+                    total: 2,
+                    previews: vec![jcode_sdk::PromptPreview {
+                        ordinal: 0,
+                        text: "preview only".into(),
+                        truncated: true,
+                        ask: false,
+                    }],
+                }),
+                cx,
+            );
+            panel.user_message_rail.set_hovered(
+                Some(Slot::Turn(0)),
+                Instant::now(),
+                Duration::ZERO,
+            );
+            panel.toggle_rail_prompt(cx);
+            assert!(panel.user_message_rail.prompt_expanded);
+            assert!(
+                commands
+                    .try_iter()
+                    .any(|cmd| matches!(cmd, crate::harness::Command::GetHistoryPage { .. }))
+            );
+        });
+    }
+
     fn leak(selector: String) -> &'static str {
         Box::leak(selector.into_boxed_str())
     }
