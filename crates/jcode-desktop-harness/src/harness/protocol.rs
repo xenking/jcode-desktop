@@ -191,6 +191,14 @@ pub enum Update {
         key: String,
         result: Result<String, String>,
     },
+    /// Text-only owner prompt previews from ordinal `from` (see
+    /// [`Command::GetPromptPreviews`]).
+    PromptPreviews {
+        session_id: String,
+        generation: u64,
+        from: usize,
+        result: Result<PromptPreviewPage, String>,
+    },
     /// A streaming event for one session. The worker supplies the session id
     /// because some important events (notably errors) do not include one.
     Event {
@@ -427,6 +435,15 @@ pub enum Command {
     GetHistoryImage {
         session_id: String,
         key: String,
+    },
+    /// Owner prompt text for rail markers of history not paged in yet. The
+    /// session's own worker answers, so local and remote hosts never mix.
+    GetPromptPreviews {
+        session_id: String,
+        /// Echoed in the reply so the panel can drop answers it reset.
+        generation: u64,
+        from: usize,
+        limit: usize,
     },
     ListSessionImages {
         session_id: String,
@@ -764,4 +781,11 @@ pub enum AskResponseError {
     Stale,
     ConnectionChanged,
     Failed(String),
+}
+
+/// One bounded window of owner prompt previews plus the session's total.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromptPreviewPage {
+    pub total: usize,
+    pub previews: Vec<jcode_sdk::PromptPreview>,
 }

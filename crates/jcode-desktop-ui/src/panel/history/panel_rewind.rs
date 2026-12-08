@@ -321,6 +321,7 @@ impl Panel {
         self.cancel_transcript_momentum();
         self.history_loaded = false;
         self.history_paging = None;
+        self.reset_rail_prompts();
         self.restored_transcript = false;
         self.pending_history_scroll = None;
         // Prompts sent while the rewind reply was in flight still belong to the

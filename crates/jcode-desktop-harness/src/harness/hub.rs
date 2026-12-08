@@ -349,6 +349,23 @@ pub(super) fn run_with_transports(
                     |session_id| spawn_session_worker(session_id, &updates, &transports),
                 );
             }
+            Command::GetPromptPreviews {
+                session_id,
+                generation,
+                from,
+                limit,
+            } => {
+                send_to_session_worker(
+                    &mut workers,
+                    session_id,
+                    SessionCommand::GetPromptPreviews {
+                        generation,
+                        from,
+                        limit,
+                    },
+                    |session_id| spawn_session_worker(session_id, &updates, &transports),
+                );
+            }
             Command::ListSessionImages { session_id } => {
                 send_to_session_worker(
                     &mut workers,

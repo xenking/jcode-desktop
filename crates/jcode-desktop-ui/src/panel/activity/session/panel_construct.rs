@@ -689,6 +689,7 @@ impl Panel {
             demo: false,
             history_loaded: false,
             history_paging: None,
+            rail_prompts: Default::default(),
             reconnect_response: None,
             disconnected_output: None,
             restored_transcript: false,

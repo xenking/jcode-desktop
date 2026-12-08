@@ -33,6 +33,11 @@ pub(super) enum SessionCommand {
     GetCompactedHistory(usize),
     GetHistoryPage(Option<String>),
     GetHistoryImage(String),
+    GetPromptPreviews {
+        generation: u64,
+        from: usize,
+        limit: usize,
+    },
     ResolveFileReferences {
         references: Vec<String>,
         reply: async_channel::Sender<Result<Vec<jcode_sdk::api::FileReferenceResolution>, String>>,

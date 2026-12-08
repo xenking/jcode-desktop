@@ -728,6 +728,25 @@ pub(in crate::harness) fn session_worker_with_connector(
                             result,
                         });
                     }
+                    SessionCommand::GetPromptPreviews {
+                        generation,
+                        from,
+                        limit,
+                    } => {
+                        let result =
+                            client
+                                .get_prompt_previews(real_id, from, limit)
+                                .map(|(total, previews)| {
+                                    crate::harness::protocol::PromptPreviewPage { total, previews }
+                                })
+                                .map_err(|error| error.to_string());
+                        let _ = updates.send(Update::PromptPreviews {
+                            session_id: session_id.clone(),
+                            generation,
+                            from,
+                            result,
+                        });
+                    }
                     SessionCommand::ResolveFileReferences { references, reply } => {
                         let result = super::file_reference_request(&client, || {
                             client.resolve_file_references(real_id, references)

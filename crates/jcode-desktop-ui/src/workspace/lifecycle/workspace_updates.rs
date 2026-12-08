@@ -665,6 +665,18 @@ impl Workspace {
                         .update_chat(cx, |panel, cx| panel.load_history_image(key, result, cx));
                 }
             }
+            Update::PromptPreviews {
+                session_id,
+                generation,
+                from,
+                result,
+            } => {
+                if let Some(slot) = self.history_recipient(&session_id, cx) {
+                    slot.panel.update_chat(cx, |panel, cx| {
+                        panel.load_rail_prompts(generation, from, result, cx)
+                    });
+                }
+            }
             Update::SessionUsage { session_id, totals } => {
                 if let Some(slot) = self.history_recipient(&session_id, cx) {
                     slot.panel
