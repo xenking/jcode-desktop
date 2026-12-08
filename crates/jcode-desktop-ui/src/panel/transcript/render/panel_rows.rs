@@ -582,6 +582,8 @@ impl Panel {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let cleaned = (!reasoning).then(|| jcode_desktop_model::citation_display::clean(text));
+        let text = cleaned.as_deref().unwrap_or(text);
         let on_preview = self.media_preview_handler(cx);
         if !display.screenshot_mode
             && !self.clean_chat_with_display(display)

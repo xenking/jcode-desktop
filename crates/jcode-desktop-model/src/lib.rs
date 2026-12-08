@@ -31,6 +31,7 @@ pub mod learning;
 pub mod machine_state;
 #[path = "text/markdown_file.rs"]
 pub mod markdown_file;
+pub mod citation_display;
 #[path = "transcript/memory_card.rs"]
 pub mod memory_card;
 #[path = "transcript/message_rail.rs"]
