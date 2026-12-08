@@ -14,8 +14,9 @@ import tomllib
 
 
 API_REQUIREMENTS = {
+    "crates/jcode-harness-api/src/events/session_info.rs": (r"pub\s+user_connected\s*:\s*bool",),
     "crates/jcode-harness-api/src/events.rs": (
-        r"pub\s+user_connected\s*:\s*bool",
+        r"pub\s+use\s+session_info::SessionInfo",
         r"account_label\s*:\s*Option<String>",
         r"effective_budget\s*:\s*Option<usize>",
         r"\bToolReceipts\s*\{",

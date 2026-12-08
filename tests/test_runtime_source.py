@@ -19,8 +19,9 @@ class RuntimeSourceTests(unittest.TestCase):
             sources[path] = f'[package]\nname = "{package}"\n[features]\n' + ''.join(
                 f'"{feature}" = []\n' for feature in features)
         sources.update({
+            'crates/jcode-harness-api/src/events/session_info.rs': 'pub user_connected: bool',
             'crates/jcode-harness-api/src/events.rs': (
-                'pub user_connected: bool\naccount_label: Option<String>\neffective_budget: Option<usize>\n'
+                'pub use session_info::SessionInfo;\naccount_label: Option<String>\neffective_budget: Option<usize>\n'
                 'ToolReceipts {\n'
             ),
             'crates/jcode-harness-api/src/events/history.rs': (

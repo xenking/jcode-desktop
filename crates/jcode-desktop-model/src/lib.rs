@@ -10,6 +10,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod citation_display;
 #[path = "prompt/command_workflows.rs"]
 pub mod command_workflows;
 #[path = "usage/context_bar.rs"]
@@ -31,7 +32,6 @@ pub mod learning;
 pub mod machine_state;
 #[path = "text/markdown_file.rs"]
 pub mod markdown_file;
-pub mod citation_display;
 #[path = "transcript/memory_card.rs"]
 pub mod memory_card;
 #[path = "transcript/message_rail.rs"]
