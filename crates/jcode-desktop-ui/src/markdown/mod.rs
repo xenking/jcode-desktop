@@ -1292,6 +1292,31 @@ pub(crate) fn render_inline_answer(
     )
 }
 
+pub(crate) fn render_ask_text(
+    source: &str,
+    row: usize,
+    key_prefix: &str,
+    selection: &gpui::Entity<TextSelection>,
+    window: &gpui::Window,
+    cx: &gpui::App,
+    on_preview: MediaPreviewHandler,
+) -> gpui::AnyElement {
+    let document = cached_parse(source, true);
+    render_blocks(
+        &document.blocks,
+        row,
+        key_prefix,
+        selection,
+        window,
+        cx,
+        false,
+        Some(on_preview),
+        false,
+        None,
+        None,
+    )
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "render signature carries the row's data"

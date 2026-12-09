@@ -1746,7 +1746,7 @@ impl Panel {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        crate::markdown::render_inline_answer(
+        crate::markdown::render_ask_text(
             source,
             MARKDOWN_ROW,
             &format!("ask-{}-{key}", card.request_id),

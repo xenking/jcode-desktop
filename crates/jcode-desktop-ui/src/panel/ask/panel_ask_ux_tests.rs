@@ -88,6 +88,46 @@ fn card_height(vcx: &mut gpui::VisualTestContext) -> gpui::Pixels {
         .height
 }
 
+#[gpui::test]
+fn question_line_breaks_paint_and_answers_remain_intact(cx: &mut gpui::TestAppContext) {
+    let text = "First line\nSecond line\nThird line";
+    let (panel, vcx) = open(cx, None, vec![json!({
+        "question": text, "options": options(&[("One", ""), ("Two", "")])
+    })]);
+    let height = vcx.debug_bounds("ask-question-0").unwrap().size.height;
+    assert!(
+        height >= gpui::px(48.),
+        "three explicit lines must occupy three lines: {height:?}"
+    );
+    vcx.simulate_keystrokes("2");
+    vcx.run_until_parked();
+    assert_eq!(card(&panel, vcx, |card| card.chosen[0].clone()), [1]);
+    let option = vcx.debug_bounds("ask-option-0-0").unwrap();
+    vcx.simulate_click(option.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    card(&panel, vcx, |card| {
+        assert_eq!(card.chosen[0], [0]);
+        assert_eq!(card.questions[0].question, text);
+    });
+}
+
+#[gpui::test]
+fn question_paragraph_and_commands_paint(cx: &mut gpui::TestAppContext) {
+    let text = "Choose a command:\nfirst step\nsecond step\n\n```sh\necho one\necho two\n```";
+    let (panel, vcx) = open(cx, None, vec![json!({
+        "question": text, "options": options(&[("One", "")])
+    })]);
+    let height = vcx.debug_bounds("ask-question-0").unwrap().size.height;
+    assert!(
+        height >= gpui::px(90.),
+        "paragraph and code must occupy distinct lines: {height:?}"
+    );
+    assert_eq!(
+        card(&panel, vcx, |card| card.questions[0].question.clone()),
+        text
+    );
+}
+
 const REGIONS: [(&str, &str); 12] = [
     ("us-east", ""),
     ("us-west", ""),
