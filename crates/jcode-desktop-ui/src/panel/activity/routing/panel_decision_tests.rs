@@ -1,5 +1,23 @@
 use super::*;
 
+#[test]
+fn a_wait_receipt_on_its_own_page_does_not_become_an_owner_turn() {
+    let page = |receipt: bool| {
+        let row = serde_json::from_value(serde_json::json!({
+            "role": "tool", "content": "User answers:\n1. Route? -> North",
+            "tool": { "id": "waiting", "name": "ask", "ask_receipt": receipt,
+                      "input": { "action": "wait", "request_id": "r1" } }
+        }))
+        .unwrap();
+        history_items::build(vec![row], vec![]).0
+    };
+    assert!(page(true).is_empty());
+    assert!(matches!(
+        &page(false)[..],
+        [Item::Tool { ask: Some(_), .. }]
+    ));
+}
+
 #[gpui::test]
 fn wait_echo_is_hidden_only_for_the_same_settled_open(cx: &mut gpui::TestAppContext) {
     let record = ask::resolve_record(
