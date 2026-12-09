@@ -251,10 +251,7 @@ mod tests {
                     text: "Invalid rows are quarantined.".into(),
                     message_id: None,
                 },
-                ApiEvent::TurnDone {
-                    session_id: "side".into(),
-                    pending_soft_interrupts: None,
-                },
+                jcode_desktop_harness::synthetic_turn_done("side"),
             ] {
                 workspace.apply(
                     crate::harness::Update::Event {

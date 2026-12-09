@@ -288,10 +288,7 @@ fn text_delta(session_id: &str, text: &str) -> jcode_sdk::ApiEvent {
 }
 
 fn turn_done(session_id: &str) -> jcode_sdk::ApiEvent {
-    jcode_sdk::ApiEvent::TurnDone {
-        session_id: session_id.into(),
-        pending_soft_interrupts: None,
-    }
+    jcode_desktop_harness::synthetic_turn_done(session_id)
 }
 
 #[gpui::test]

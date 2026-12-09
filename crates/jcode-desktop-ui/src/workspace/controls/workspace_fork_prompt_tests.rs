@@ -96,10 +96,7 @@ fn workspace_fork_with_prompt_shows_the_question_and_working_indicator(
         workspace.apply(
             Update::Event {
                 session_id: "fork-1".into(),
-                event: jcode_sdk::ApiEvent::TurnDone {
-                    session_id: "fork-1".into(),
-                    pending_soft_interrupts: None,
-                },
+                event: jcode_desktop_harness::synthetic_turn_done("fork-1"),
             },
             cx,
         );

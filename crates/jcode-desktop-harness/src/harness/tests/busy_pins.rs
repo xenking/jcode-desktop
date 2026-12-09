@@ -63,10 +63,7 @@ fn a_mode_pinned_during_a_turn_applies_after_it_without_an_error() {
                 .is_err(),
             "the daemon refuses a pin mid-turn; the worker must hold it"
         );
-        server.event(ApiEvent::TurnDone {
-            session_id: "same-id".into(),
-            pending_soft_interrupts: None,
-        });
+        server.event(crate::synthetic_turn_done("same-id"));
         assert_eq!(pinned(server.next()), "quiet");
         assert_eq!(pinned(server.next()), "plan");
         wait_update(&updates, |u| {

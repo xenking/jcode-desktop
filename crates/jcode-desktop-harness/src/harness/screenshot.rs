@@ -318,10 +318,7 @@ pub(super) fn run(update_tx: UpdateSender, command_rx: Receiver<Command>) {
                             message_id: None,
                             text: "The retry policy uses a short backoff.".into(),
                         },
-                        ApiEvent::TurnDone {
-                            session_id: child.into(),
-                            pending_soft_interrupts: None,
-                        },
+                        crate::synthetic_turn_done(child),
                     ] {
                         let _ = update_tx.send(Update::Event {
                             session_id: child.into(),

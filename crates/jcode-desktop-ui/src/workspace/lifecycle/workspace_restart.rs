@@ -826,10 +826,7 @@ mod tests {
                 workspace.apply(
                     Update::Event {
                         session_id: (*id).into(),
-                        event: ApiEvent::TurnDone {
-                            session_id: (*id).into(),
-                            pending_soft_interrupts: None,
-                        },
+                        event: jcode_desktop_harness::synthetic_turn_done((*id)),
                     },
                     cx,
                 );

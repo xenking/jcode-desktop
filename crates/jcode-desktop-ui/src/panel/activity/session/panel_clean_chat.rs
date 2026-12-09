@@ -802,10 +802,7 @@ mod tests {
     }
 
     fn turn_done() -> ApiEvent {
-        ApiEvent::TurnDone {
-            session_id: "clean-phases".into(),
-            pending_soft_interrupts: None,
-        }
+        jcode_desktop_harness::synthetic_turn_done("clean-phases")
     }
 
     #[gpui::test]

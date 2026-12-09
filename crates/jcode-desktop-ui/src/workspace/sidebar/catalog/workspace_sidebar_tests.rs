@@ -1336,10 +1336,7 @@ fn accounts_scroll_independently_and_prioritize_active(cx: &mut gpui::TestAppCon
         workspace.apply(
             Update::Event {
                 session_id: "active".into(),
-                event: jcode_sdk::ApiEvent::TurnDone {
-                    session_id: "active".into(),
-                    pending_soft_interrupts: None,
-                },
+                event: jcode_desktop_harness::synthetic_turn_done("active"),
             },
             cx,
         );

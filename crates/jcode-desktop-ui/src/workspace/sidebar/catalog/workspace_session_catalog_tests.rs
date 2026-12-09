@@ -1144,10 +1144,9 @@ fn live_sdk_events_advance_sidebar_recency_at_turn_boundaries(cx: &mut gpui::Tes
         assert!(workspace.apply(
             Update::Event {
                 session_id: "session_fox_1234567890000_deadbeef".into(),
-                event: jcode_sdk::ApiEvent::TurnDone {
-                    session_id: "session_fox_1234567890000_deadbeef".into(),
-                    pending_soft_interrupts: None,
-                },
+                event: jcode_desktop_harness::synthetic_turn_done(
+                    "session_fox_1234567890000_deadbeef"
+                ),
             },
             cx,
         ));
@@ -1352,10 +1351,7 @@ fn sidebar_mark_shows_only_while_open_session_is_active(cx: &mut gpui::TestAppCo
             workspace.apply(
                 Update::Event {
                     session_id: "sidebar-activity".into(),
-                    event: jcode_sdk::ApiEvent::TurnDone {
-                        session_id: "sidebar-activity".into(),
-                        pending_soft_interrupts: None,
-                    },
+                    event: jcode_desktop_harness::synthetic_turn_done("sidebar-activity"),
                 },
                 cx,
             );

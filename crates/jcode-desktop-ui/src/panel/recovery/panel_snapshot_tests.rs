@@ -43,10 +43,7 @@ fn done_stays_distinct_from_idle_after_ui_reload(cx: &mut gpui::TestAppContext) 
     let (original, original_view) = setup(cx);
     original.update(original_view, |panel, cx| {
         panel.apply(
-            &ApiEvent::TurnDone {
-                session_id: "reload-test".into(),
-                pending_soft_interrupts: None,
-            },
+            &jcode_desktop_harness::synthetic_turn_done("reload-test"),
             cx,
         );
     });
@@ -450,10 +447,7 @@ fn assert_missed_turn_before_live_wake(
                 cx,
             );
             panel.apply(
-                &ApiEvent::TurnDone {
-                    session_id: "reload-test".into(),
-                    pending_soft_interrupts: None,
-                },
+                &jcode_desktop_harness::synthetic_turn_done("reload-test"),
                 cx,
             );
         }

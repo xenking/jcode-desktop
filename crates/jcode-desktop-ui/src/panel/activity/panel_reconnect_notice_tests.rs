@@ -111,13 +111,7 @@ fn reload_recovery_shows_activity_until_output_or_completion(cx: &mut gpui::Test
             cx,
         );
         assert_eq!(panel.status_line(), "Running tools");
-        panel.apply(
-            &ApiEvent::TurnDone {
-                session_id,
-                pending_soft_interrupts: None,
-            },
-            cx,
-        );
+        panel.apply(&jcode_desktop_harness::synthetic_turn_done(&session_id), cx);
         assert!(!panel.activity_active());
     });
 }
