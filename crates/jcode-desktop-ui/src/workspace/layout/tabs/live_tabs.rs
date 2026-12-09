@@ -666,6 +666,9 @@ pub(super) struct TabMotion {
     version_width: f32,
     /// Motion key of the tab under the pointer, popped out for inspection.
     hovered: Option<u64>,
+    /// Pointer position that caused the current tab to expand.
+    hover_origin: Option<gpui::Point<gpui::Pixels>>,
+    suppress_close_release: bool,
     /// A panel must not claim the release of a tab press during row motion.
     pub(super) tab_pointer_press: bool,
     overflow_open: bool,
@@ -828,14 +831,14 @@ impl Workspace {
             .justify_center()
             .rounded_full()
             .cursor_pointer()
-            .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
-                cx.stop_propagation();
-                window.prevent_default();
-            })
     }
 
     fn render_tab_rename(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         Self::tab_action("rename-session-button", TAB_RENAME_SIZE)
+            .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
+                cx.stop_propagation();
+                window.prevent_default();
+            })
             .debug_selector(|| "rename-session-button".into())
             .hover(|style| style.bg(Theme::global().PANEL_BG))
             .tooltip(tab_tooltip("Rename session").key_hint("F2").builder())
@@ -854,6 +857,7 @@ impl Workspace {
     fn render_tab_close(
         &self,
         index: usize,
+        hover_key: u64,
         diameter: f32,
         colors: TabCloseColors,
         focus: &gpui::FocusHandle,
@@ -865,6 +869,24 @@ impl Workspace {
         )
         .debug_selector(move || format!("close-session-button-{index}"))
         .group("tab-close-hitbox")
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                window.prevent_default();
+                // An expanded tab can put its close button under the resting
+                // pointer. Treat that first press as tab selection, not close.
+                let collided = this.live_tabs.hover_origin.is_some_and(|origin| {
+                    (event.position.x - origin.x).abs() <= px(3.0)
+                        && (event.position.y - origin.y).abs() <= px(3.0)
+                }) && this.live_tabs.hovered == Some(hover_key);
+                this.live_tabs.suppress_close_release = collided;
+                if collided {
+                    this.live_tabs.tab_pointer_press = true;
+                    this.activate_live_tab(index, window, cx);
+                }
+            }),
+        )
         .tooltip(
             tab_tooltip("Close tab")
                 .key_hint(if cfg!(target_os = "macos") {
@@ -874,8 +896,13 @@ impl Workspace {
                 })
                 .builder(),
         )
-        .on_click(cx.listener(move |this, _, window, cx| {
+        .on_click(cx.listener(move |this, event, window, cx| {
             cx.stop_propagation();
+            if matches!(event, gpui::ClickEvent::Mouse(_)) && this.live_tabs.suppress_close_release
+            {
+                this.live_tabs.suppress_close_release = false;
+                return;
+            }
             this.set_active(index, cx);
             this.close_panel(&ClosePanel, window, cx);
         }))
@@ -1599,6 +1626,7 @@ impl Workspace {
                                 .when(show_rename, |el| el.child(self.render_tab_rename(cx)))
                                 .child(self.render_tab_close(
                                     index,
+                                    key,
                                     diameter,
                                     close_colors,
                                     &focus,
@@ -1607,8 +1635,10 @@ impl Workspace {
                         )
                     })
                     .when(target != TabTarget::Empty, |el| {
-                        el.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        el.on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                             if this.live_tabs.hover(key, *hovered) {
+                                this.live_tabs.hover_origin =
+                                    hovered.then(|| window.mouse_position());
                                 cx.notify();
                             }
                         }))
