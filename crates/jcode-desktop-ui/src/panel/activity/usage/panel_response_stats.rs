@@ -521,14 +521,8 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("response-time").is_none());
         panel.update(vcx, |panel, cx| {
-            panel.apply(
-                &jcode_desktop_harness::synthetic_turn_done("stats"),
-                cx,
-            );
-            panel.apply(
-                &jcode_desktop_harness::synthetic_turn_done("stats"),
-                cx,
-            );
+            panel.apply(&jcode_desktop_harness::synthetic_turn_done("stats"), cx);
+            panel.apply(&jcode_desktop_harness::synthetic_turn_done("stats"), cx);
             panel.apply(
                 &ApiEvent::SessionStatus {
                     session_id: "stats".into(),

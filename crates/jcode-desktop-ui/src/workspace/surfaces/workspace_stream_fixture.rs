@@ -129,10 +129,7 @@ pub(super) fn spawn<T: 'static>(
                     return;
                 }
             }
-            if !send(
-                jcode_desktop_harness::synthetic_turn_done(&session_id),
-                cx,
-            ) {
+            if !send(jcode_desktop_harness::synthetic_turn_done(&session_id), cx) {
                 return;
             }
             executor.timer(turn_gap).await;

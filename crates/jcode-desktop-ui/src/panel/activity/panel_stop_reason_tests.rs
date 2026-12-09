@@ -234,10 +234,7 @@ fn all_stop_categories_preserve_partial_output_settle_tools_and_pause_queue(
             );
             assert!(!notice[0].provisional);
             // Compatibility completion/status events must not drain a stopped queue.
-            panel.apply(
-                &jcode_desktop_harness::synthetic_turn_done("stop-test"),
-                cx,
-            );
+            panel.apply(&jcode_desktop_harness::synthetic_turn_done("stop-test"), cx);
             panel.apply(
                 &ApiEvent::SessionStatus {
                     session_id: "stop-test".into(),
@@ -271,10 +268,7 @@ fn natural_done_preserves_output_without_a_stop_notice(cx: &mut gpui::TestAppCon
         if let Item::Tool { done, .. } = &mut panel.items[2] {
             *done = true;
         }
-        panel.apply(
-            &jcode_desktop_harness::synthetic_turn_done("stop-test"),
-            cx,
-        );
+        panel.apply(&jcode_desktop_harness::synthetic_turn_done("stop-test"), cx);
         assert_settled_partial_output(panel);
         assert!(notices(panel).is_empty());
         assert!(!panel.prompt_queue.paused);

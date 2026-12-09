@@ -895,10 +895,7 @@ mod tests {
                 assert_inline_status(vcx);
             }
             panel.update(vcx, |panel, cx| match terminal {
-                "done" => panel.apply(
-                    &jcode_desktop_harness::synthetic_turn_done("tail-test"),
-                    cx,
-                ),
+                "done" => panel.apply(&jcode_desktop_harness::synthetic_turn_done("tail-test"), cx),
                 "error" => panel.apply(
                     &ApiEvent::Error {
                         code: jcode_sdk::api::ErrorCode::Internal,

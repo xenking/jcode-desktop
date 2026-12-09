@@ -268,10 +268,7 @@ pub(crate) fn run_showcase(
                 }
             }
             let _ = panel.update(cx, |panel, cx| {
-                panel.demo_event(
-                    jcode_desktop_harness::synthetic_turn_done(&session_id),
-                    cx,
-                )
+                panel.demo_event(jcode_desktop_harness::synthetic_turn_done(&session_id), cx)
             });
             sleep(LAP_GAP).await;
         }

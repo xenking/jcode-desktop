@@ -17,7 +17,7 @@ use jcode_applet_types::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The user's capability decisions, keyed by applet id. An applet may use a
 /// capability only when its manifest declares it AND the user granted it.

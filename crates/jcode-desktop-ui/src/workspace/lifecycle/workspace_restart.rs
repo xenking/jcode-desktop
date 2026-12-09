@@ -185,7 +185,11 @@ impl ManifestWriter {
 }
 
 /// Compare idle manifests without retaining a second copy of every document.
-fn manifest_key(args: &[String], env: &[(String, String)], snapshot: &serde_json::Value) -> [u8; 32] {
+fn manifest_key(
+    args: &[String],
+    env: &[(String, String)],
+    snapshot: &serde_json::Value,
+) -> [u8; 32] {
     let mut hash = Sha256::new();
     serde_json::to_writer(&mut hash, &(args, env, snapshot))
         .expect("JSON values and strings serialize to an infallible hash writer");
@@ -964,9 +968,15 @@ mod tests {
         let key = manifest_key(&manifest.args, &manifest.env, &manifest.snapshot);
         assert_eq!(key.len(), 32);
         manifest.updated_at_ms += 1;
-        assert_eq!(key, manifest_key(&manifest.args, &manifest.env, &manifest.snapshot));
+        assert_eq!(
+            key,
+            manifest_key(&manifest.args, &manifest.env, &manifest.snapshot)
+        );
         manifest.args.push("changed".into());
-        assert_ne!(key, manifest_key(&manifest.args, &manifest.env, &manifest.snapshot));
+        assert_ne!(
+            key,
+            manifest_key(&manifest.args, &manifest.env, &manifest.snapshot)
+        );
         assert!(stage_windows(dir.path(), &[manifest]).is_err());
     }
 

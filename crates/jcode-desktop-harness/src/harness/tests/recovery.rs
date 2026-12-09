@@ -20,7 +20,13 @@ fn recovery_fence(worker: &Worker, expected_notices: usize) {
     });
     let notices = std::cell::Cell::new(0);
     worker.wait_for(|update| {
-        if matches!(update, Update::Event { event: ApiEvent::SessionRecovery { .. }, .. }) {
+        if matches!(
+            update,
+            Update::Event {
+                event: ApiEvent::SessionRecovery { .. },
+                ..
+            }
+        ) {
             notices.set(notices.get() + 1);
         }
         matches!(
@@ -36,7 +42,11 @@ fn recovery_fence(worker: &Worker, expected_notices: usize) {
 
 #[test]
 fn interrupted_session_recovery_only_displays_state_without_sending_input() {
-    let worker = Worker::new(|_| vec![ApiEvent::MessageAccepted { session_id: "s1".into() }]);
+    let worker = Worker::new(|_| {
+        vec![ApiEvent::MessageAccepted {
+            session_id: "s1".into(),
+        }]
+    });
     worker.event(recovery_event("s1"));
     worker.wait_for(|update| {
         matches!(update, Update::Event {
@@ -45,8 +55,15 @@ fn interrupted_session_recovery_only_displays_state_without_sending_input() {
         } if session_id == "s1" && target == "s1")
     });
     recovery_fence(&worker, 0);
-    assert!(worker.requests.try_recv().is_err(), "daemon owns continuation, Desktop must not send a reminder");
-    worker.event(ApiEvent::SessionStatus { session_id: "s1".into(), status: "running".into(), pending_soft_interrupts: None });
+    assert!(
+        worker.requests.try_recv().is_err(),
+        "daemon owns continuation, Desktop must not send a reminder"
+    );
+    worker.event(ApiEvent::SessionStatus {
+        session_id: "s1".into(),
+        status: "running".into(),
+        pending_soft_interrupts: None,
+    });
     worker.wait_for(|update| matches!(update, Update::Event { event: ApiEvent::SessionStatus { status, .. }, .. } if status == "running"));
     worker.event(recovery_event("s1"));
     recovery_fence(&worker, 0);

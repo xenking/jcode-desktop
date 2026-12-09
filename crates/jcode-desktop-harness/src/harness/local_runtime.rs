@@ -48,6 +48,7 @@ pub(crate) fn connect(client_name: &str) -> jcode_sdk::Result<JcodeClient> {
         })?;
         generation::verify_local_bridge(client.runtime_identity.as_ref())?;
         generation::verify_capabilities(&client)?;
+        generation::note_local_daemon_ready();
         Ok(client)
     };
     match attempt() {
