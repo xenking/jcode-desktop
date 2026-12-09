@@ -1,6 +1,78 @@
 use super::*;
 
 #[gpui::test]
+fn wait_echo_is_hidden_only_for_the_same_settled_open(cx: &mut gpui::TestAppContext) {
+    let record = ask::resolve_record("ask", None, "User answers:\n1. Which? -> B (comment: note)\n2. When? -> Later").unwrap();
+    let tool = |id: &str, input: &str, output: &str, ask: Option<Box<jcode_session_types::AskRecord>>| Item::Tool {
+        call_id: id.into(), name: "ask".into(), input: input.into(), output: output.into(), done: true, error: None, ask,
+    };
+    let items = vec![
+        tool("open-1", r#"{"action":"open"}"#, r#"{"request_id":"r1","revision":0}"#, Some(record.clone())),
+        tool("wait-1", r#"{"action":"wait","request_id":"r1"}"#, "answer", Some(record.clone())),
+        tool("open-2", r#"{"action":"open"}"#, r#"{"request_id":"r2","revision":0}"#, Some(record.clone())),
+        tool("wait-2", r#"{"action":"wait","request_id":"r2"}"#, "answer", Some(record.clone())),
+        tool("wait-3", r#"{"action":"wait","request_id":"r3"}"#, "answer", Some(record)),
+    ];
+    let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new("dedup".into(), None, None, crate::harness::spawn_inert(), cx));
+    panel.update(vcx, |panel, cx| {
+        *panel.items = items;
+        for clean in [false, true] {
+            panel.set_clean_chat(Some(clean), cx);
+            let indices: Vec<_> = panel.transcript_render_rows().iter().map(|row| row.index).collect();
+            assert_eq!(indices, vec![0, 2, 4]);
+            assert_eq!(prompt::prompt_number(&panel.items, 2), Some(2));
+        }
+    });
+}
+
+#[gpui::test]
+fn restored_open_wait_echo_preserves_the_updated_record(cx: &mut gpui::TestAppContext) {
+    let record = ask::resolve_record("ask", None, "User answers:\n1. Updated? -> B (comment: note)\n2. When? -> Later").unwrap();
+    let messages: Vec<jcode_sdk::HistoryMessage> = serde_json::from_value(serde_json::json!([
+        {"role":"tool", "content":"{\"request_id\":\"r1\",\"revision\":0}", "tool":{"id":"open", "name":"ask", "input":{"action":"open","questions":[{"question":"Before update?"}]}, "ask":record}},
+        {"role":"tool", "content":"User answers:\n1. Updated? -> B (comment: note)\n2. When? -> Later", "tool":{"id":"wait", "name":"ask", "input":{"action":"wait","request_id":"r1"}, "ask":record}}
+    ])).unwrap();
+    let (items, _) = history_items::build(messages, vec![]);
+    let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new("replay".into(), None, None, crate::harness::spawn_inert(), cx));
+    panel.update(vcx, |panel, cx| {
+        *panel.items = items;
+        for clean in [false, true] {
+            panel.set_clean_chat(Some(clean), cx);
+            let rows = panel.transcript_render_rows();
+            assert_eq!(rows.iter().map(|row| row.index).collect::<Vec<_>>(), vec![0]);
+            let Item::Tool { ask: Some(actual), .. } = &panel.items[0] else { panic!("missing record") };
+            assert_eq!(actual, &record);
+            assert_eq!(actual.questions.len(), 2);
+            assert_eq!(actual.response.answers.as_ref().unwrap()[0].comments["B"], "note");
+        }
+    });
+}
+
+#[gpui::test]
+fn streamed_settlement_deduplicates_even_when_wait_has_no_record(cx: &mut gpui::TestAppContext) {
+    let answer = ask::resolve_record("ask", None, "User answers:\n1. Updated? -> B").unwrap();
+    let open = Item::Tool {
+        call_id: "open".into(), name: "ask".into(), input: r#"{"action":"open"}"#.into(),
+        output: r#"{"request_id":"r1","revision":0}"#.into(), done: true, error: None, ask: None,
+    };
+    let wait = Item::Tool {
+        call_id: "wait".into(), name: "ask".into(), input: r#"{"action":"wait","request_id":"r1"}"#.into(),
+        output: "User answers:\n1. Updated? -> B".into(), done: true, error: None, ask: None,
+    };
+    let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new("stream".into(), None, None, crate::harness::spawn_inert(), cx));
+    panel.update(vcx, |panel, cx| {
+        *panel.items = vec![open, wait];
+        assert!(!decision::duplicate_waits(&panel.items).contains(&1));
+        let event = |record| serde_json::from_value(serde_json::json!({
+            "ev":"ask_settled", "session_id":"stream", "tool_call_id":"open", "record":record
+        })).unwrap();
+        panel.apply(&event(answer), cx);
+        assert!(decision::duplicate_waits(&panel.items).contains(&1));
+        assert_eq!(panel.transcript_render_rows().iter().map(|row| row.index).collect::<Vec<_>>(), vec![0]);
+    });
+}
+
+#[gpui::test]
 fn open_decision_settlement_renders_identically_live_and_restored(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = cx.add_window_view(|_, cx| {
         Panel::new(

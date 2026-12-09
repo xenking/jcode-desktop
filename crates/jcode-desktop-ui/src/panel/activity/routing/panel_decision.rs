@@ -115,6 +115,36 @@ pub(super) fn management_receipt(input: &str) -> bool {
     )
 }
 
+/// A successful wait echoes the settled open identified by its request ID.
+pub(super) fn duplicate_waits(items: &[Item]) -> std::collections::HashSet<usize> {
+    fn request_id(json: &str) -> Option<String> {
+        let value: serde_json::Value = serde_json::from_str(json).ok()?;
+        value
+            .get("request_id")?
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+    }
+    let settled: std::collections::HashSet<_> = items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Tool { name, input, output, ask: Some(_), done: true, error: None, .. }
+                if name == "ask" && matches!(action(input), Some(Action::Open)) => request_id(output),
+            _ => None,
+        })
+        .collect();
+    items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| match item {
+            Item::Tool { name, input, done: true, error: None, .. }
+                if name == "ask" && matches!(action(input), Some(Action::Wait))
+                    && request_id(input).is_some_and(|id| settled.contains(&id)) => Some(index),
+            _ => None,
+        })
+        .collect()
+}
+
 fn terminal_status(
     ask: Option<&AskRecord>,
     input: &str,
