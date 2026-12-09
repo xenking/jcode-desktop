@@ -114,9 +114,33 @@ fn verify_bridge_target(
     }
 }
 
+const DAEMON_HANDOFF_GRACE: Duration = Duration::from_secs(5);
+
+fn missing_daemon_grace_elapsed(
+    first_missing: &mut Option<std::time::Instant>,
+    alive: bool,
+    now: std::time::Instant,
+) -> bool {
+    if alive {
+        *first_missing = None;
+        return false;
+    }
+    now.saturating_duration_since(*first_missing.get_or_insert(now)) >= DAEMON_HANDOFF_GRACE
+}
+
 pub(crate) fn daemon_allows_bridge_revive() -> bool {
+    static MISSING: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
     let socket = jcode_sdk::api::legacy_socket_path();
-    let verdict = generation::probe_socket_identity(&socket, Duration::from_millis(200))
+    let identity = generation::probe_socket_identity(&socket, Duration::from_millis(200));
+    let alive = identity.is_ok() || jcode_sdk::socket_accepts(&socket);
+    if missing_daemon_grace_elapsed(
+        &mut MISSING.lock().unwrap_or_else(|error| error.into_inner()),
+        alive,
+        std::time::Instant::now(),
+    ) {
+        return true;
+    }
+    let verdict = identity
         .map(|identity| generation::assess_reconnect(&identity, Duration::from_secs(30)));
     match verdict {
         Ok(GenerationVerdict::Ready(_)) => true,
@@ -133,6 +157,17 @@ pub(crate) fn daemon_allows_bridge_revive() -> bool {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn missing_daemon_gets_a_handoff_window_not_a_permanent_veto() {
+        let now = std::time::Instant::now();
+        let mut missing = None;
+        assert!(!missing_daemon_grace_elapsed(&mut missing, false, now));
+        let later = now + DAEMON_HANDOFF_GRACE;
+        assert!(missing_daemon_grace_elapsed(&mut missing, false, later));
+        assert!(!missing_daemon_grace_elapsed(&mut missing, true, later));
+        assert!(!missing_daemon_grace_elapsed(&mut missing, false, later));
+    }
 
     fn target() -> ImmutableTarget {
         ImmutableTarget {

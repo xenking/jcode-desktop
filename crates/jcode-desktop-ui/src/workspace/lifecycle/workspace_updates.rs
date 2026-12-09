@@ -301,6 +301,22 @@ impl Workspace {
                 }
                 self.status = status;
             }
+            Update::StartupRetry(status) => {
+                if self.remotes.default_host.is_none() {
+                    for slot in &self.slots {
+                        if let Some(panel) = slot.panel.chat()
+                            && panel.read(cx).is_startup_draft()
+                        {
+                            panel.update(cx, |panel, cx| {
+                                if panel.status != status {
+                                    panel.status.clone_from(&status);
+                                    cx.notify();
+                                }
+                            });
+                        }
+                    }
+                }
+            }
             Update::RemoteStatus {
                 host,
                 message,

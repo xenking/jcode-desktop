@@ -74,10 +74,7 @@ fn resumed_or_completed_turn_suppresses_stale_recovery() {
             call_id: "call-1".into(),
             name: "read".into(),
         },
-        ApiEvent::TurnDone {
-            session_id: "s1".into(),
-            pending_soft_interrupts: None,
-        },
+        crate::synthetic_turn_done("s1"),
         ApiEvent::SessionStatus {
             session_id: "s1".into(),
             status: "cancelled".into(),
@@ -114,10 +111,7 @@ fn user_submission_supersedes_automatic_continuation() {
     assert!(
         matches!(worker.request(), ApiRequest::SendMessage { content, .. } if content == "new instructions")
     );
-    worker.event(ApiEvent::TurnDone {
-        session_id: "s1".into(),
-        pending_soft_interrupts: None,
-    });
+    worker.event(crate::synthetic_turn_done("s1"));
     worker.event(recovery_event("s1"));
     recovery_fence(&worker, 0);
     assert!(worker.requests.try_recv().is_err());

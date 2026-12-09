@@ -10,6 +10,7 @@
 use super::{LaunchSnapshot, Workspace, WorkspaceSnapshot};
 use gpui::{App, Entity, Window};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     ffi::OsString,
     fs,
@@ -103,12 +104,13 @@ fn strip_transient(args: &[String]) -> Vec<String> {
 
 #[derive(Default)]
 struct ManifestWriter {
-    last: Option<(serde_json::Value, LaunchSnapshot)>,
+    last: Option<[u8; 32]>,
     pending: Option<PendingManifest>,
 }
 
 struct PendingManifest {
     content: (serde_json::Value, LaunchSnapshot),
+    key: [u8; 32],
     first_change: Instant,
     last_change: Instant,
 }
@@ -131,7 +133,8 @@ impl ManifestWriter {
         // The snapshot structs also contain #[serde(skip)] runtime fields.
         // Compare the persisted value, not those fields or JSON object order.
         let content = (serde_json::to_value(snapshot)?, launch);
-        if self.last.as_ref() == Some(&content) {
+        let key = manifest_key(&content.1.args, &content.1.env, &content.0);
+        if self.last == Some(key) {
             self.pending = None;
             return Ok(false);
         }
@@ -140,14 +143,16 @@ impl ManifestWriter {
             None => {
                 self.pending = Some(PendingManifest {
                     content,
+                    key,
                     first_change: now,
                     last_change: now,
                 });
                 return Ok(self.last.is_none());
             }
         };
-        if pending.content != content {
+        if pending.key != key {
             pending.content = content;
+            pending.key = key;
             pending.last_change = now;
         }
         Ok(self.last.is_none()
@@ -174,9 +179,17 @@ impl ManifestWriter {
             snapshot: snapshot.clone(),
         };
         write_atomic(path, &serde_json::to_vec(&manifest)?)?;
-        self.last = self.pending.take().map(|pending| pending.content);
+        self.last = self.pending.take().map(|pending| pending.key);
         Ok(())
     }
+}
+
+/// Compare idle manifests without retaining a second copy of every document.
+fn manifest_key(args: &[String], env: &[(String, String)], snapshot: &serde_json::Value) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    serde_json::to_writer(&mut hash, &(args, env, snapshot))
+        .expect("JSON values and strings serialize to an infallible hash writer");
+    hash.finalize().into()
 }
 
 /// Keep this window's manifest current. The loop holds only weak handles, so
@@ -263,21 +276,22 @@ pub(crate) fn install(workspace: &Entity<Workspace>, window: &mut Window, app: &
     .detach();
 }
 
-/// The snapshot a `/restart-all` relaunch left for this window, consumed once.
-pub(crate) fn take_restore_state(window: &Window, app: &App) -> Option<WorkspaceSnapshot> {
+/// Keep the source until the host successfully activates the restored root.
+pub(crate) fn read_restore_state(
+    window: &Window,
+    app: &App,
+) -> Option<(WorkspaceSnapshot, PathBuf)> {
     let launch =
         jcode_desktop_api::WindowLaunches::get(app, window.window_handle().window_id().as_u64());
     let path = launch
         .args
         .iter()
         .find_map(|arg| arg.to_str()?.strip_prefix(RESTORE_FLAG).map(PathBuf::from))?;
-    let bytes = fs::read(&path).ok();
-    let _ = fs::remove_file(&path);
-    let snapshot = decode_restore(&bytes?);
+    let snapshot = decode_restore(&fs::read(&path).ok()?);
     if snapshot.is_none() {
         eprintln!("ignoring invalid restart state {}", path.display());
     }
-    snapshot
+    snapshot.map(|snapshot| (snapshot, path))
 }
 
 fn decode_restore(bytes: &[u8]) -> Option<WorkspaceSnapshot> {
@@ -521,18 +535,33 @@ fn launch_rank(args: &[String]) -> u8 {
     }
 }
 
-fn relaunch(executable: &Path, restore_dir: &Path, manifests: &[Manifest], log: &mut Log) {
-    let mut ordered: Vec<&Manifest> = manifests.iter().collect();
+fn stage_windows<'a>(
+    restore_dir: &Path,
+    manifests: &'a [Manifest],
+) -> anyhow::Result<Vec<(&'a Manifest, PathBuf)>> {
+    let mut ordered: Vec<_> = manifests.iter().collect();
     ordered.sort_by_key(|manifest| (launch_rank(&manifest.args), manifest.updated_at_ms));
+    ordered
+        .into_iter()
+        .enumerate()
+        .map(|(index, manifest)| {
+            let state = restore_dir.join(format!("window-{index}.json"));
+            let bytes = serde_json::to_vec(&manifest.snapshot)?;
+            anyhow::ensure!(
+                decode_restore(&bytes).is_some(),
+                "invalid workspace snapshot for window {}",
+                manifest.window
+            );
+            write_atomic(&state, &bytes)?;
+            Ok((manifest, state))
+        })
+        .collect()
+}
+
+fn relaunch(executable: &Path, staged: &[(&Manifest, PathBuf)], log: &mut Log) {
     let shared_socket = instance_socket(Some(jcode_desktop_api::SHARED_SINGLE_PANEL));
     let mut shared_host_started = false;
-    for (index, manifest) in ordered.iter().enumerate() {
-        let state = restore_dir.join(format!("window-{index}.json"));
-        let bytes = serde_json::to_vec(&manifest.snapshot).unwrap_or_default();
-        if let Err(error) = write_atomic(&state, &bytes) {
-            log.line(format!("could not stage window {index}: {error}"));
-            continue;
-        }
+    for (index, (manifest, state)) in staged.iter().enumerate() {
         let mut args = strip_transient(&manifest.args);
         args.push(format!("{RESTORE_FLAG}{}", state.display()));
         let single_panel = jcode_desktop_api::LaunchMode::shared_single_panel(&args);
@@ -624,6 +653,15 @@ pub fn run_worker(args: impl IntoIterator<Item = OsString>) -> i32 {
         log.line(format!("cannot create {}: {error}", restore_dir.display()));
         return 1;
     }
+    let staged = match stage_windows(&restore_dir, &manifests) {
+        Ok(staged) => staged,
+        Err(error) => {
+            log.line(format!(
+                "cannot stage all windows, leaving Desktop running: {error:#}"
+            ));
+            return 1;
+        }
+    };
     stop_processes(&pids, &mut log);
     for manifest in &manifests {
         let _ = fs::remove_file(dir.join(format!("{}-{}.json", manifest.pid, manifest.window)));
@@ -631,7 +669,7 @@ pub fn run_worker(args: impl IntoIterator<Item = OsString>) -> i32 {
     if restart_server {
         reload_server(&mut log);
     }
-    relaunch(&executable, &restore_dir, &manifests, &mut log);
+    relaunch(&executable, &staged, &mut log);
     // Relaunched windows consume their files. Leave the directory briefly for
     // slow starts, then remove whatever is left from older restarts.
     if let Ok(entries) = fs::read_dir(&root) {
@@ -891,7 +929,18 @@ mod tests {
     #[test]
     fn restore_state_discards_dead_terminal_handles_and_transient_launch() {
         let bytes = br#"{"format_version":1,"slots":[{"panel":{"session_id":"x","title":"t","working_dir":"/tmp","draft":{"content":"hello","selection_start":0,"selection_end":0,"selection_reversed":false,"history":[],"history_index":null,"live_draft":"","attachments":[]},"scroll_x":0,"scroll_y":0,"stick_to_bottom":true,"terminal_resource_id":7,"terminal_output_cursor":9},"row":0,"width_fraction":0.5,"restore_fraction":null}],"active":0,"active_row":0,"row_focus":[null,null,null,null],"previous":null,"camera_x":[0,0,0,0],"camera_target":[0,0,0,0],"overview":false,"hints_overlay":false,"folder_picker_dir":null,"folder_picker_error":null,"folder_search":null,"focus":"Workspace","launch":{"args":["--single-panel","--new-process","--session=x"],"env":[]}}"#;
-        let snapshot = decode_restore(bytes).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let manifests = [Manifest {
+            pid: 1,
+            window: 7,
+            updated_at_ms: 1,
+            args: vec![],
+            env: vec![],
+            snapshot: serde_json::from_slice(bytes).unwrap(),
+        }];
+        let staged = stage_windows(root.path(), &manifests).unwrap();
+        assert_eq!(staged.len(), 1);
+        let snapshot = decode_restore(&fs::read(&staged[0].1).unwrap()).unwrap();
         assert_eq!(snapshot.slots[0].panel.session_id, "terminal");
         assert_eq!(snapshot.slots[0].panel.terminal_resource_id, None);
         assert_eq!(snapshot.slots[0].panel.terminal_output_cursor, None);
@@ -899,6 +948,26 @@ mod tests {
         assert_eq!(snapshot.slots[0].panel.turn_outcome, None);
         assert!(!snapshot.slots[0].panel.finished_unseen);
         assert_eq!(snapshot.launch.unwrap().args, vec!["--single-panel"]);
+    }
+
+    #[test]
+    fn staging_rejects_unrestorable_snapshots_and_bounds_idle_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut manifest = Manifest {
+            pid: 1,
+            window: 2,
+            updated_at_ms: 3,
+            args: vec![],
+            env: vec![],
+            snapshot: serde_json::json!({"document": "x".repeat(1024 * 1024)}),
+        };
+        let key = manifest_key(&manifest.args, &manifest.env, &manifest.snapshot);
+        assert_eq!(key.len(), 32);
+        manifest.updated_at_ms += 1;
+        assert_eq!(key, manifest_key(&manifest.args, &manifest.env, &manifest.snapshot));
+        manifest.args.push("changed".into());
+        assert_ne!(key, manifest_key(&manifest.args, &manifest.env, &manifest.snapshot));
+        assert!(stage_windows(dir.path(), &[manifest]).is_err());
     }
 
     #[test]

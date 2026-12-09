@@ -130,10 +130,7 @@ pub(super) fn spawn<T: 'static>(
                 }
             }
             if !send(
-                jcode_sdk::ApiEvent::TurnDone {
-                    session_id: session_id.clone(),
-                    pending_soft_interrupts: None,
-                },
+                jcode_desktop_harness::synthetic_turn_done(&session_id),
                 cx,
             ) {
                 return;

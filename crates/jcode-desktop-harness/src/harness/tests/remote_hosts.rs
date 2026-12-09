@@ -512,10 +512,7 @@ fn remote_worker_routes_every_native_operation_and_namespaces_outputs() {
         session_id, event: ApiEvent::TextDone { session_id: inner, message_id: Some(id) }
     } if session_id == &ui_id && inner == &ui_id && id == "response-id")
     });
-    server.event(ApiEvent::TurnDone {
-        session_id: "same-id".into(),
-        pending_soft_interrupts: None,
-    });
+    server.event(crate::synthetic_turn_done("same-id"));
     wait_update(&updates, |u| {
         matches!(
             u,
@@ -1258,10 +1255,7 @@ fn set_model_during_active_turn_defers_until_turn_done_without_blocking_stream()
     });
 
     // Finish the turn; only the latest requested model should now be sent.
-    server.event(ApiEvent::TurnDone {
-        session_id: "same-id".into(),
-        pending_soft_interrupts: None,
-    });
+    server.event(crate::synthetic_turn_done("same-id"));
     assert!(matches!(
         server.next(),
         ApiRequest::SetModel { session_id, model }

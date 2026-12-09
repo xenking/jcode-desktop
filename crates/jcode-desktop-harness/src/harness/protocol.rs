@@ -101,6 +101,8 @@ pub enum Update {
     },
     /// Connection lifecycle status line, shown until connected.
     Status(String),
+    /// A local startup draft is waiting for its next connection attempt.
+    StartupRetry(String),
     /// Remote status persists independently of local runtime startup.
     RemoteStatus {
         host: String,

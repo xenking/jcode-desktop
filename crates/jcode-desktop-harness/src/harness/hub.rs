@@ -159,21 +159,23 @@ pub(super) fn run_with_transports(
                                     break;
                                 }
                                 Err(error) => {
+                                    let retry = spawn_profile::retry_startup(request_id.as_deref());
                                     if let Some(session_id) = &request_id
-                                        && !spawn_profile::retry_startup(Some(session_id))
+                                        && !retry
                                     {
                                         let _ = updates.send(Update::CommandFailed {
                                             session_id: session_id.clone(),
                                             reason: format!("Could not start session: {error}"),
                                         });
                                     }
-                                    if updates
-                                        .send(Update::Status(format!(
-                                            "create session failed: {error}"
-                                        )))
-                                        .is_err()
-                                        || !spawn_profile::retry_startup(request_id.as_deref())
-                                    {
+                                    let status = if retry {
+                                        Update::StartupRetry(format!(
+                                            "Local session unavailable: {error}. Retrying…"
+                                        ))
+                                    } else {
+                                        Update::Status(format!("create session failed: {error}"))
+                                    };
+                                    if updates.send(status).is_err() || !retry {
                                         break;
                                     }
                                     // Keep the startup draft usable across a daemon

@@ -202,6 +202,23 @@ use workspace::{
     WidthPreset2, WidthPreset3, WidthPreset4, Workspace,
 };
 
+#[cfg(test)]
+#[gpui::test]
+fn opening_more_windows_does_not_grow_the_app_keymap(cx: &mut gpui::TestAppContext) {
+    static GENERATION: u8 = 0;
+    cx.update(|cx| {
+        activate_keymap(cx, &GENERATION);
+        application_menu::init(cx);
+        let count = cx.key_bindings().borrow().bindings().len();
+        assert!(count > 0);
+        for _ in 0..32 {
+            activate_keymap(cx, &GENERATION);
+            application_menu::init(cx);
+        }
+        assert_eq!(cx.key_bindings().borrow().bindings().len(), count);
+    });
+}
+
 /// Key context for chords only the workspace handles. Bindings that stay
 /// context-free are the ones that must also work, or win over a deeper
 /// binding, outside it: navigation (which recovers focus after a reload and
@@ -507,11 +524,17 @@ unsafe extern "C-unwind" fn activate(
     // SAFETY: The same ABI contract makes the app pointer valid here.
     let activation_app = unsafe { &*app.cast::<App>() };
     let recovery = workspace::recovery::Recovery::for_window(activation_window, activation_app);
+    let mut restored_path = None;
     let (snapshot, crash_owner, handoff) = if snapshot_len == 0 {
         let recovered = recovery
             .as_ref()
             .and_then(workspace::recovery::Recovery::load);
-        let restart = workspace::restart::take_restore_state(activation_window, activation_app);
+        let restart = workspace::restart::read_restore_state(activation_window, activation_app);
+        let (restart, path) = restart.map_or((None, None), |(snapshot, path)| {
+            (Some(snapshot), Some(path))
+        });
+        // Retire the handoff only after activation, including when a newer crash snapshot wins.
+        restored_path = path;
         match recovered {
             Some(restored) if restored.crash_owner.is_some() || restart.is_none() => {
                 (Some(restored.snapshot), restored.crash_owner, false)
@@ -533,6 +556,7 @@ unsafe extern "C-unwind" fn activate(
         }
     };
 
+    let restored_workspace = snapshot.is_some();
     let activated = catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: the host passes exclusive pointers to its live Window and App for the duration of this callback, per the plugin ABI.
         let window = unsafe { &mut *window.cast::<Window>() };
@@ -659,8 +683,8 @@ unsafe extern "C-unwind" fn activate(
                 != jcode_desktop_api::LaunchMode::SinglePanel
                 && (!fixture || std::env::var_os("JCODE_DESKTOP_SCREENSHOT_CHANGELOG").is_some());
             if changelog_enabled && changelog::should_open(snapshot_len != 0) {
-                if snapshot_len != 0 {
-                    // A hot reload must never move the user. Offer the notes
+                if restored_workspace {
+                    // Restoring from disk or a hot reload must never move the user. Offer the notes
                     // beside the restored layout instead of jumping to them.
                     workspace.open_changelog_in_background(cx);
                 } else {
@@ -688,6 +712,14 @@ unsafe extern "C-unwind" fn activate(
         // rebuild must not steal OS focus if the user switched applications.
     }));
     if activated.is_ok() {
+        if let Some(path) = restored_path {
+            if let Err(error) = std::fs::remove_file(&path) {
+                eprintln!(
+                    "could not consume restored workspace {}: {error}",
+                    path.display()
+                );
+            }
+        }
         ACTIVATE_OK
     } else {
         ACTIVATE_FAILED

@@ -150,10 +150,7 @@ pub(crate) fn run_showcase(
                         if in_turn {
                             let _ = panel.update(cx, |panel, cx| {
                                 panel.demo_event(
-                                    ApiEvent::TurnDone {
-                                        session_id: session_id.clone(),
-                                        pending_soft_interrupts: None,
-                                    },
+                                    jcode_desktop_harness::synthetic_turn_done(&session_id),
                                     cx,
                                 )
                             });
@@ -272,10 +269,7 @@ pub(crate) fn run_showcase(
             }
             let _ = panel.update(cx, |panel, cx| {
                 panel.demo_event(
-                    ApiEvent::TurnDone {
-                        session_id: session_id.clone(),
-                        pending_soft_interrupts: None,
-                    },
+                    jcode_desktop_harness::synthetic_turn_done(&session_id),
                     cx,
                 )
             });

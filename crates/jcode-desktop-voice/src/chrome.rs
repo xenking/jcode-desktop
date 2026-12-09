@@ -98,8 +98,27 @@ pub fn short_voice_status(error: &str) -> String {
         "No speech detected".into()
     } else if lower.contains("not configured") {
         "Voice not configured".into()
+    } else if lower.starts_with("configure a valid nari api key") {
+        "Set a valid Nari API key".into()
+    } else if lower.starts_with("nari credits are exhausted") {
+        "Add Nari credits".into()
+    } else if lower.starts_with("nari rejected the voice session") {
+        "Nari rejected the session".into()
+    } else if lower.starts_with("no supported microphone") {
+        "Check microphone access".into()
+    } else if lower.starts_with("unable to reach the voice transcription service") {
+        "Nari unreachable · Check connection".into()
+    } else if lower.starts_with("sign in to jcode") {
+        "Sign in to Jcode".into()
+    } else if lower.starts_with("voice transcription is unavailable for this subscription") {
+        "Voice unavailable on this plan".into()
+    } else if lower.starts_with("audio must be a nonempty mono pcm16 wav") {
+        "Invalid audio · Record a shorter clip".into()
+    } else if lower.starts_with("voice transcription response exceeds the size limit") {
+        "Response too large · Try a shorter clip".into()
     } else if error.chars().count() > 40 {
-        "Voice failed".into()
+        // Unknown errors can contain private details. Never echo them into the OS pill.
+        "Voice error · Check Desktop log".into()
     } else {
         error.trim_end_matches('.').to_string()
     }
@@ -257,6 +276,62 @@ fn voice_swap_frame(t: f32, shortcut: bool) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_pill_identifies_common_recording_failures() {
+        for (error, label) in [
+            (
+                "Configure a valid Nari API key to use voice transcription",
+                "Set a valid Nari API key",
+            ),
+            (
+                "Nari credits are exhausted. Add credits before retrying",
+                "Add Nari credits",
+            ),
+            (
+                "Nari rejected the voice session. Check your key, credits, and settings",
+                "Nari rejected the session",
+            ),
+            (
+                "No supported microphone is available. Check microphone permissions",
+                "Check microphone access",
+            ),
+            (
+                "Unable to reach the voice transcription service",
+                "Nari unreachable · Check connection",
+            ),
+            (
+                "Sign in to Jcode to use voice transcription",
+                "Sign in to Jcode",
+            ),
+        ] {
+            assert_eq!(global_pill_error(error), label);
+        }
+    }
+
+    #[test]
+    fn long_backend_errors_keep_a_cause_or_direct_users_to_the_log() {
+        for (error, label) in [
+            (
+                "Voice transcription is unavailable for this subscription",
+                "Voice unavailable on this plan",
+            ),
+            (
+                "Audio must be a nonempty mono PCM16 WAV, at most 5 minutes and 10 MiB",
+                "Invalid audio · Record a shorter clip",
+            ),
+            (
+                "Voice transcription response exceeds the size limit",
+                "Response too large · Try a shorter clip",
+            ),
+            (
+                "An unknown backend returned a long diagnostic with private details",
+                "Voice error · Check Desktop log",
+            ),
+        ] {
+            assert_eq!(global_pill_error(error), label);
+        }
+    }
 
     #[test]
     fn voice_button_sleeps_through_holds_and_ticks_only_while_crossfading() {

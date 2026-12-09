@@ -56,6 +56,19 @@ fn request(
     }
 }
 
+#[gpui::test]
+fn local_startup_retry_is_visible_without_failing_the_draft(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx, _) = setup(cx);
+    workspace.update(vcx, |w, cx| {
+        w.push_test_panel(Panel::STARTUP_SESSION_ID, cx);
+        let reason = "Local session unavailable: connection refused. Retrying…";
+        w.apply(Update::StartupRetry(reason.into()), cx);
+        assert_eq!(w.slots[1].panel.read(cx).status, reason);
+        assert!(!w.remotes.startup_failed);
+        assert_ne!(w.slots[0].panel.read(cx).status, reason);
+    });
+}
+
 fn setup(
     cx: &mut gpui::TestAppContext,
 ) -> (

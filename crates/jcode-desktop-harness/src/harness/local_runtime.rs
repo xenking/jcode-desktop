@@ -79,9 +79,8 @@ pub(super) const RUNTIME_REVIVE_INTERVAL: Duration = Duration::from_secs(2);
 /// Respawn the harness API bridge when the daemon is up but the bridge is not.
 /// Returns whether a revive was attempted and succeeded.
 ///
-/// A missing daemon is left alone on purpose: a self-dev reload takes the
-/// daemon socket away for a moment, and spawning a competing `jcode serve`
-/// from every reconnecting panel would fight the handoff.
+/// A missing daemon gets a handoff grace period before a restart is allowed.
+/// A live daemon still has to attest that its generation is ready.
 pub(super) fn revive_local_runtime() -> bool {
     if !generation::daemon_allows_bridge_revive() {
         return false;
