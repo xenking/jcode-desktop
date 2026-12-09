@@ -3,6 +3,49 @@ use super::*;
 gpui::actions!(jcode_desktop_host, [CloseWindow]);
 
 #[gpui::test]
+fn expanding_tab_does_not_put_close_under_stationary_pointer(cx: &mut gpui::TestAppContext) {
+    for intentional in [false, true] {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut w = Workspace::for_test(learning::Coach::new(), cx);
+            w.show_sidebar = false;
+            for i in 0..18 {
+                w.active_row = usize::from(i >= 16);
+                w.push_test_panel(&format!("close-collision-{i}"), cx);
+                w.slots[i].width_fraction = 0.5;
+            }
+            w.set_active(0, cx);
+            w
+        });
+        let handle = vcx.update(|window, _| window.window_handle());
+        vcx.simulate_window_resize(handle, gpui::size(px(1500.0), px(700.0)));
+        vcx.run_until_parked();
+        let resting = vcx
+            .debug_bounds("live-session-tab-17-slot")
+            .unwrap()
+            .center();
+        vcx.simulate_mouse_move(resting, None, Default::default());
+        let target = if intentional {
+            let close = vcx
+                .debug_bounds("close-session-button-17")
+                .unwrap()
+                .center();
+            vcx.simulate_mouse_move(close, None, Default::default());
+            close
+        } else {
+            gpui::point(resting.x + px(2.0), resting.y)
+        };
+        vcx.simulate_click(target, Default::default());
+        vcx.run_until_parked();
+        workspace.read_with(vcx, |w, _| {
+            assert_eq!(w.slots[17].closing, intentional);
+            if !intentional {
+                assert_eq!(w.active, 17);
+            }
+        });
+    }
+}
+
+#[gpui::test]
 fn clicking_hovered_tab_in_second_workspace_activates_its_content_and_focus(
     cx: &mut gpui::TestAppContext,
 ) {
