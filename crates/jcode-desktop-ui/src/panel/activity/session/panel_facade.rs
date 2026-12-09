@@ -214,6 +214,12 @@ impl Panel {
         cx.notify();
     }
 
+    pub(crate) fn note_startup_retry(&mut self, status: &str, cx: &mut Context<Self>) {
+        if self.is_startup_draft() && self.status != status {
+            self.set_status(status, cx);
+        }
+    }
+
     pub(crate) fn set_working_dir(&mut self, directory: Option<String>, cx: &mut Context<Self>) {
         self.working_dir = directory;
         cx.notify();
