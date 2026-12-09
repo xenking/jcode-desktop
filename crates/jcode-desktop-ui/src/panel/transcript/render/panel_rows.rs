@@ -291,6 +291,7 @@ impl Panel {
             self.items.as_slice()
         };
         let mut rows: Vec<TranscriptRenderRow> = Vec::with_capacity(self.items.len() + 2);
+        let duplicate_waits = decision::duplicate_waits(&self.items);
         let mut previous_role = None;
         let mut inline_images = HashSet::new();
         let mut user_attachments_end = 0;
@@ -366,6 +367,9 @@ impl Panel {
                 rows.push(applet_row(ordinal, instance));
             }
             let mut source = TranscriptRowSource::Settled(index);
+            if duplicate_waits.contains(&index) {
+                continue;
+            }
             if !clean_chat && matches!(item, Item::SideQuestion(_)) {
                 continue;
             }

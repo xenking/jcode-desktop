@@ -26,11 +26,13 @@ pub(super) fn fixture_items() -> Vec<Item> {
 #[cfg(test)]
 fn prompt_distance(items: &[Item], index: usize) -> Option<usize> {
     items.get(index).filter(|item| is_user_turn(item))?;
+    let duplicate_waits = decision::duplicate_waits(items);
     Some(
         items
             .iter()
+            .enumerate()
             .skip(index + 1)
-            .filter(|item| is_user_turn(item))
+            .filter(|(index, item)| is_user_turn(item) && !duplicate_waits.contains(index))
             .count(),
     )
 }
@@ -38,10 +40,12 @@ fn prompt_distance(items: &[Item], index: usize) -> Option<usize> {
 /// Oldest genuine prompt is one. Later arrivals never renumber history.
 pub(super) fn prompt_number(items: &[Item], index: usize) -> Option<usize> {
     items.get(index).filter(|item| is_user_turn(item))?;
+    let duplicate_waits = decision::duplicate_waits(items);
     Some(
         items[..=index]
             .iter()
-            .filter(|item| is_user_turn(item))
+            .enumerate()
+            .filter(|(index, item)| is_user_turn(item) && !duplicate_waits.contains(index))
             .count(),
     )
 }
