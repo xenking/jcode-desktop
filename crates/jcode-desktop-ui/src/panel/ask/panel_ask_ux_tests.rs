@@ -91,9 +91,13 @@ fn card_height(vcx: &mut gpui::VisualTestContext) -> gpui::Pixels {
 #[gpui::test]
 fn question_line_breaks_paint_and_answers_remain_intact(cx: &mut gpui::TestAppContext) {
     let text = "First line\nSecond line\nThird line";
-    let (panel, vcx) = open(cx, None, vec![json!({
-        "question": text, "options": options(&[("One", ""), ("Two", "")])
-    })]);
+    let (panel, vcx) = open(
+        cx,
+        None,
+        vec![json!({
+            "question": text, "options": options(&[("One", ""), ("Two", "")])
+        })],
+    );
     let height = vcx.debug_bounds("ask-question-0").unwrap().size.height;
     assert!(
         height >= gpui::px(48.),
@@ -114,9 +118,13 @@ fn question_line_breaks_paint_and_answers_remain_intact(cx: &mut gpui::TestAppCo
 #[gpui::test]
 fn question_paragraph_and_commands_paint(cx: &mut gpui::TestAppContext) {
     let text = "Choose a command:\nfirst step\nsecond step\n\n```sh\necho one\necho two\n```";
-    let (panel, vcx) = open(cx, None, vec![json!({
-        "question": text, "options": options(&[("One", "")])
-    })]);
+    let (panel, vcx) = open(
+        cx,
+        None,
+        vec![json!({
+            "question": text, "options": options(&[("One", "")])
+        })],
+    );
     let height = vcx.debug_bounds("ask-question-0").unwrap().size.height;
     assert!(
         height >= gpui::px(90.),

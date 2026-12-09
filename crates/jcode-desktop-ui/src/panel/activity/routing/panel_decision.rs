@@ -128,8 +128,15 @@ pub(super) fn duplicate_waits(items: &[Item]) -> std::collections::HashSet<usize
     let settled: std::collections::HashSet<_> = items
         .iter()
         .filter_map(|item| match item {
-            Item::Tool { name, input, output, ask: Some(_), done: true, error: None, .. }
-                if name == "ask" && matches!(action(input), Some(Action::Open)) => request_id(output),
+            Item::Tool {
+                name,
+                input,
+                output,
+                ask: Some(_),
+                done: true,
+                error: None,
+                ..
+            } if name == "ask" && matches!(action(input), Some(Action::Open)) => request_id(output),
             _ => None,
         })
         .collect();
@@ -137,9 +144,18 @@ pub(super) fn duplicate_waits(items: &[Item]) -> std::collections::HashSet<usize
         .iter()
         .enumerate()
         .filter_map(|(index, item)| match item {
-            Item::Tool { name, input, done: true, error: None, .. }
-                if name == "ask" && matches!(action(input), Some(Action::Wait))
-                    && request_id(input).is_some_and(|id| settled.contains(&id)) => Some(index),
+            Item::Tool {
+                name,
+                input,
+                done: true,
+                error: None,
+                ..
+            } if name == "ask"
+                && matches!(action(input), Some(Action::Wait))
+                && request_id(input).is_some_and(|id| settled.contains(&id)) =>
+            {
+                Some(index)
+            }
             _ => None,
         })
         .collect()

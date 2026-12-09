@@ -185,6 +185,10 @@ pub(super) fn build(
                 }
             }
             "tool" => {
+                // The settled opener can live on a different history page.
+                if message.tool.as_ref().is_some_and(|tool| tool.ask_receipt) {
+                    continue;
+                }
                 if let Some(index) = assistant_before_tool.take()
                     && message.tool.is_some()
                     && let Item::Assistant(text) = &mut items[index]
