@@ -342,7 +342,11 @@ impl AskCard {
             ),
             ApprovalChoice::AllowForSession => (
                 choice.label().into(),
-                "Allow computer use on this Mac for this session",
+                if self.kind == AskKind::ComputerUse {
+                    "Allow computer use on this Mac for this session"
+                } else {
+                    "Run this tool without asking for the rest of this session"
+                },
                 "approval-allow-session",
             ),
             ApprovalChoice::AlwaysAllowTool => (
