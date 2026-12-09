@@ -81,6 +81,7 @@ class Fixture(VERIFY.Instance):
                     raise
 
     def start_desktop(self, env, modes, suffix=""):
+        self.desktop_env, self.desktop_modes = dict(env), list(modes)
         super().start_desktop({**env, "JCODE_TEST_SESSION": "1"}, modes, suffix)
 
     def screenshot(self, name, selector=None):
@@ -195,6 +196,24 @@ class Fixture(VERIFY.Instance):
         self.drive("click", {"selector": f"sent-paste-{row}-1"})
         assert self.panel()["expanded_paste"] == [row, 1]
         proof["expanded"] = self.screenshot("paste-sent-expanded.png")
+        sid = self.target["session_id"]
+        self.runtime_stop(self.process)
+        self.runtime_stop(self.api_bridge)
+        self.runtime_stop(self.daemon)
+        self.api_socket.unlink(missing_ok=True)
+        self.legacy_socket.unlink(missing_ok=True)
+        self.start_background_daemon()
+        self.start_desktop(self.desktop_env, self.desktop_modes, suffix="-reopened")
+        assert self.target["session_id"] == sid
+        def restored():
+            rows = self.panel()["loaded_transcript_items"]
+            return next(((i, row["User"]) for i, row in enumerate(rows)
+                         if isinstance(row.get("User"), dict) and row["User"]["text"] == compact), None)
+        row, prompt = self.runtime_wait(restored, "both persisted pastes after restart")
+        assert prompt["pastes"] == [{"text": a["text"], "anchor": a["anchor"]} for a in attachments]
+        self.drive("click", {"selector": f"sent-paste-{row}-1"})
+        assert self.panel()["expanded_paste"] == [row, 1]
+        proof["reopened"] = self.screenshot("paste-reopened-expanded.png")
         return {**proof, "wire": "paste-wire.jsonl", "model": "paste-model-visible.txt",
                 "history_exact": True, "attachment_lines": [15, 150]}
 
