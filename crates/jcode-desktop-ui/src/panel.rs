@@ -570,7 +570,6 @@ pub struct Panel {
     offscreen_prompt: Option<usize>,
     offscreen_prompt_clip: Option<gpui::Pixels>,
     expanded_pinned_prompt: Option<usize>,
-    expanded_paste: Option<(usize, usize)>,
     user_message_rail: user_message_rail::RailState,
     /// User turns bookmarked on the message rail, by prompt item index.
     rail_bookmarks: crate::message_rail::TurnBookmarks,
