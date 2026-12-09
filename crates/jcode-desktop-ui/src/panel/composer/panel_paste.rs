@@ -75,6 +75,56 @@ impl Panel {
         Some(contents.into_any_element())
     }
 
+    fn sent_prompt_mut(&mut self, row: usize) -> Option<&mut super::items::UserPrompt> {
+        match self.items.get_mut(row)? {
+            Item::User(prompt)
+            | Item::AgentMessage {
+                message: prompt,
+                is_prompt: true,
+                ..
+            } => Some(prompt),
+            _ => None,
+        }
+    }
+
+    /// Opens or closes one sent paste and remeasures its row, so the
+    /// disclosure takes space instead of drawing over the next message.
+    pub(super) fn toggle_sent_paste(&mut self, row: usize, slot: usize) {
+        let Some(paste) = self
+            .sent_prompt_mut(row)
+            .and_then(|prompt| prompt.paste_mut(slot))
+        else {
+            return;
+        };
+        paste.expanded = !paste.expanded;
+        self.transcript_measurements.note_changed_tool(row);
+    }
+
+    /// The first open paste as `(row, slot)`, for fixture control readouts.
+    pub(super) fn expanded_paste(&self) -> Option<(usize, usize)> {
+        self.items
+            .iter()
+            .enumerate()
+            .filter_map(|(row, item)| match item {
+                Item::User(prompt)
+                | Item::AgentMessage {
+                    message: prompt,
+                    is_prompt: true,
+                    ..
+                } => Some((row, prompt)),
+                _ => None,
+            })
+            .flat_map(|(row, prompt)| {
+                prompt
+                    .pastes()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, paste)| paste.expanded)
+                    .map(move |(slot, _)| (row, slot))
+            })
+            .next()
+    }
+
     fn render_paste_pill(
         &self,
         row: usize,
@@ -83,7 +133,7 @@ impl Panel {
         cx: &Context<Self>,
     ) -> AnyElement {
         let theme = Theme::global();
-        let expanded = self.expanded_paste == Some((row, slot));
+        let expanded = paste.expanded;
         let label = jcode_session_types::paste_label(
             paste.anchor.unwrap_or((slot + 1) as u32),
             &paste.text,
@@ -103,8 +153,7 @@ impl Panel {
             .cursor_pointer()
             .child(label)
             .on_click(cx.listener(move |panel, _, _, cx| {
-                panel.expanded_paste =
-                    (panel.expanded_paste != Some((row, slot))).then_some((row, slot));
+                panel.toggle_sent_paste(row, slot);
                 cx.notify();
             }));
         div()

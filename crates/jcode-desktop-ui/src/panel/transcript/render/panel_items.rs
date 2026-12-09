@@ -111,10 +111,32 @@ impl<'a> IntoIterator for &'a mut Transcript {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// One sent paste. Disclosure state lives on the paste itself, so it moves
+/// with its message when history is prepended or rows shift, and two
+/// messages that both use `[#paste 1]` never share it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserPaste {
     pub(super) anchor: Option<u32>,
     pub(super) text: String,
+    #[serde(skip)]
+    pub(super) expanded: bool,
+}
+
+impl UserPaste {
+    pub(super) fn new(text: String, anchor: Option<u32>) -> Self {
+        Self {
+            anchor,
+            text,
+            expanded: false,
+        }
+    }
+}
+
+/// Disclosure is view state, not content: an open paste equals its history copy.
+impl PartialEq for UserPaste {
+    fn eq(&self, other: &Self) -> bool {
+        self.anchor == other.anchor && self.text == other.text
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -135,7 +157,7 @@ impl UserPrompt {
                 .into_iter()
                 .filter_map(|attachment| match attachment {
                     jcode_sdk::api::Attachment::PastedText { text, anchor } => {
-                        Some(UserPaste { text, anchor })
+                        Some(UserPaste::new(text, anchor))
                     }
                     _ => None,
                 })
@@ -153,7 +175,7 @@ impl UserPrompt {
                 .into_iter()
                 .filter_map(|attachment| match attachment {
                     jcode_session_types::StoredAttachment::PastedText { text, anchor } => {
-                        Some(UserPaste { text, anchor })
+                        Some(UserPaste::new(text, anchor))
                     }
                     _ => None,
                 })
@@ -166,6 +188,13 @@ impl UserPrompt {
             Self::Plain(text)
         } else {
             Self::Attached { text, pastes }
+        }
+    }
+
+    pub(super) fn paste_mut(&mut self, slot: usize) -> Option<&mut UserPaste> {
+        match self {
+            Self::Plain(_) => None,
+            Self::Attached { pastes, .. } => pastes.get_mut(slot),
         }
     }
 

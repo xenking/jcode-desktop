@@ -365,3 +365,73 @@ fn width_change_remeasures_visible_rows_without_content_invalidation(
         );
     });
 }
+
+#[gpui::test]
+fn sent_paste_opens_in_place_and_stays_with_its_message(cx: &mut gpui::TestAppContext) {
+    let user = |text: &str, paste: &str| jcode_sdk::HistoryMessage {
+        role: "user".into(),
+        content: text.into(),
+        author: None,
+        attachments: vec![jcode_session_types::StoredAttachment::PastedText {
+            text: paste.into(),
+            anchor: Some(1),
+        }],
+        timestamp_ms: None,
+        response_stats: None,
+        tool: None,
+        ask: None,
+        memory: None,
+    };
+    let (panel, vcx) = cx.add_window_view(|_, cx| {
+        let mut panel = Panel::new(
+            "paste-test".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        );
+        panel.load_history(
+            vec![
+                user(
+                    "First [#paste 1] end",
+                    "fixture one\n\n  fixture three\nfour\nfive\nsix",
+                ),
+                user("Second [#paste 1] end", "other fixture"),
+            ],
+            vec![],
+            cx,
+        );
+        panel
+    });
+    vcx.run_until_parked();
+    let click = |vcx: &mut gpui::VisualTestContext, selector: &'static str| {
+        let bounds = vcx.debug_bounds(selector).expect(selector);
+        vcx.simulate_click(bounds.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+    };
+    assert!(vcx.debug_bounds("sent-paste-content-0-0").is_none());
+    click(vcx, "sent-paste-0-0");
+    let content = vcx
+        .debug_bounds("sent-paste-content-0-0")
+        .expect("the clicked paste opens");
+    assert!(vcx.debug_bounds("sent-paste-content-1-0").is_none());
+    let next = vcx.debug_bounds("sent-paste-1-0").expect("second chip");
+    assert!(
+        next.top() >= content.bottom(),
+        "the opened paste must be measured, not drawn under the next message: {content:?} {next:?}"
+    );
+    // History arriving before the opened message moves it to another row.
+    panel.update(vcx, |panel, cx| {
+        panel.insert_transcript_item(0, Item::Assistant("earlier".into()));
+        panel.transcript_measurements.invalidate();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("sent-paste-content-1-0").is_some(),
+        "the open paste follows its message"
+    );
+    assert!(vcx.debug_bounds("sent-paste-content-2-0").is_none());
+    click(vcx, "sent-paste-1-0");
+    assert!(vcx.debug_bounds("sent-paste-content-1-0").is_none());
+}
