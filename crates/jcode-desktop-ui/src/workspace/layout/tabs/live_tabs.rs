@@ -666,6 +666,8 @@ pub(super) struct TabMotion {
     version_width: f32,
     /// Motion key of the tab under the pointer, popped out for inspection.
     hovered: Option<u64>,
+    /// A panel must not claim the release of a tab press during row motion.
+    pub(super) tab_pointer_press: bool,
     overflow_open: bool,
     overflow_focus: Option<gpui::FocusHandle>,
 }
@@ -1631,16 +1633,19 @@ impl Workspace {
                         crate::keyboard::press_button(el, move |window, cx| {
                             cx.stop_propagation();
                             window.prevent_default();
-                            let _ = entity.update(cx, |this, cx| match target {
-                                TabTarget::Panel(index) => {
-                                    this.activate_live_tab(index, window, cx)
-                                }
-                                TabTarget::ClosedRoot => {
-                                    if let Some(root) = tab_root.clone() {
-                                        this.activate_session(root, window, cx);
+                            let _ = entity.update(cx, |this, cx| {
+                                this.live_tabs.tab_pointer_press = true;
+                                match target {
+                                    TabTarget::Panel(index) => {
+                                        this.activate_live_tab(index, window, cx)
                                     }
+                                    TabTarget::ClosedRoot => {
+                                        if let Some(root) = tab_root.clone() {
+                                            this.activate_session(root, window, cx);
+                                        }
+                                    }
+                                    TabTarget::Empty => {}
                                 }
-                                TabTarget::Empty => {}
                             });
                         })
                     }),
@@ -1720,6 +1725,7 @@ impl Workspace {
                         cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             window.prevent_default();
+                            this.live_tabs.tab_pointer_press = true;
                             let position = this.active_position_in_row();
                             this.select_row(row, position);
                             this.overview = false;

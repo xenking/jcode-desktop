@@ -3,6 +3,74 @@ use super::*;
 gpui::actions!(jcode_desktop_host, [CloseWindow]);
 
 #[gpui::test]
+fn clicking_hovered_tab_in_second_workspace_activates_its_content_and_focus(
+    cx: &mut gpui::TestAppContext,
+) {
+    for selected in [16, 17] {
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut w = Workspace::for_test(learning::Coach::new(), cx);
+            w.show_sidebar = false;
+            for i in 0..18 {
+                w.active_row = usize::from(i >= 16);
+                w.push_test_panel(&format!("click-workspace-{i}"), cx);
+                w.slots[i].width_fraction = 0.5;
+            }
+            w.set_active(0, cx);
+            w
+        });
+        let handle = vcx.update(|window, cx| {
+            workspace.update(cx, |w, cx| w.focus_active(window, cx));
+            window.window_handle()
+        });
+        vcx.simulate_window_resize(handle, gpui::size(px(1500.0), px(700.0)));
+        vcx.run_until_parked();
+        let selector = format!("live-session-tab-{selected}-slot");
+        let resting = vcx.debug_bounds(selector.leak()).unwrap().center();
+        vcx.simulate_mouse_move(resting, None, gpui::Modifiers::default());
+        workspace.read_with(vcx, |w, _| {
+            assert_eq!(
+                w.live_tabs.hovered,
+                Some(w.slots[selected].panel.entity_id().as_u64()),
+                "hover target"
+            );
+        });
+        let body = vcx
+            .debug_bounds(format!("live-session-tab-{selected}").leak())
+            .unwrap();
+        let target = gpui::point(body.left() + px(12.0), body.center().y);
+        vcx.simulate_mouse_move(target, None, gpui::Modifiers::default());
+        vcx.simulate_mouse_down(target, gpui::MouseButton::Left, Default::default());
+        workspace.read_with(vcx, |w, _| assert_eq!(w.active, selected, "down target"));
+        vcx.simulate_mouse_up(target, gpui::MouseButton::Left, Default::default());
+        vcx.run_until_parked();
+        workspace.update_in(vcx, |w, window, cx| {
+            assert_eq!(w.active_row, 1, "selected={selected} target={target:?}");
+            assert_eq!(w.active, selected);
+            assert_eq!(w.navigation_state(window, cx)["keyboard_panel"], selected);
+            assert_eq!(
+                w.slots[w.active].panel.read(cx).session_id,
+                format!("click-workspace-{selected}")
+            );
+            assert!(
+                w.slots[selected]
+                    .panel
+                    .read(cx)
+                    .input_focus_handle(cx)
+                    .is_focused(window)
+            );
+        });
+        std::thread::sleep(transition::policy(Transition::Row).duration * 2);
+        workspace.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        let panel = vcx
+            .debug_bounds(format!("panel-{selected}").leak())
+            .unwrap();
+        assert!(panel.left() >= px(0.0) && panel.right() <= px(1500.0));
+        assert!(panel.top() >= px(0.0) && panel.bottom() <= px(700.0));
+    }
+}
+
+#[gpui::test]
 fn next_workspace_pill_reaches_the_next_occupied_workspace_by_mouse(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut w = Workspace::for_test(learning::Coach::new(), cx);

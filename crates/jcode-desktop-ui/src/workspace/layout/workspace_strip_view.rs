@@ -422,6 +422,7 @@ impl Workspace {
                 .capture_any_mouse_down(cx.listener(
                     move |this, event: &gpui::MouseDownEvent, _window, cx| {
                         if event.button == gpui::MouseButton::Left {
+                            this.live_tabs.tab_pointer_press = false;
                             this.clicked_to_focus(index, cx);
                             this.set_active(index, cx);
                         }
@@ -437,17 +438,13 @@ impl Workspace {
                         cx.notify();
                     }),
                 )
-                // Selectable transcript text intentionally consumes mouse-down
-                // so it can retain keyboard focus for copy. Mouse-up still
-                // bubbles, which lets an inactive panel become active without
-                // stealing that focus. This is especially important after a
-                // hot reload, when every restored panel contains a fresh text
-                // selection model.
                 .on_mouse_up(
                     gpui::MouseButton::Left,
                     cx.listener(move |this, _event, _window, cx| {
-                        this.clicked_to_focus(index, cx);
-                        this.set_active(index, cx);
+                        if !this.live_tabs.tab_pointer_press {
+                            this.clicked_to_focus(index, cx);
+                            this.set_active(index, cx);
+                        }
                     }),
                 )
                 .child(
