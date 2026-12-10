@@ -56,6 +56,11 @@ impl SuggestionRow {
         }
     }
 
+    /// Take the advice snapshot `event` carries, if any.
+    pub(super) fn observe(&mut self, event: &ApiEvent) -> bool {
+        self.advice.observe(event)
+    }
+
     pub(super) fn mode_state(&self, mode: &str) -> Option<&jcode_sdk::api::ModeState> {
         self.advice.mode_state(mode)
     }
@@ -74,26 +79,6 @@ impl SuggestionRow {
 }
 
 impl Panel {
-    pub(super) fn apply_skill_advice(
-        &mut self,
-        advice: jcode_sdk::api::SkillAdvice,
-        cx: &mut Context<Self>,
-    ) {
-        self.skill_suggestion.advice.replace(advice);
-        cx.notify();
-    }
-
-    /// `data.skill_advice` of `skills`, or the whole reply of `skill_suggestion`.
-    pub(super) fn apply_skill_advice_payload(
-        &mut self,
-        payload: Option<&serde_json::Value>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.skill_suggestion.advice.replace_from_payload(payload) {
-            cx.notify();
-        }
-    }
-
     /// Answer the shown suggestion. The row hides now, not when the daemon's
     /// next snapshot arrives. Run takes the typed `/<skill>` path, so the
     /// draft stays in the composer.
