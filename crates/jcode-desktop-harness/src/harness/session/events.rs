@@ -141,6 +141,7 @@ pub(in crate::harness) fn event_session_id(event: &ApiEvent) -> Option<&str> {
         | ApiEvent::FileStatus { session_id, .. }
         | ApiEvent::Compacted { session_id, .. }
         | ApiEvent::SessionRenamed { session_id, .. }
+        | ApiEvent::SkillAdvice { session_id, .. }
         | ApiEvent::History { session_id, .. } => Some(session_id.as_str()),
         _ => None,
     }
@@ -233,6 +234,7 @@ pub(in crate::harness) fn namespace_event(
         | ApiEvent::FileStatus { session_id, .. }
         | ApiEvent::Compacted { session_id, .. }
         | ApiEvent::SessionRenamed { session_id, .. }
+        | ApiEvent::SkillAdvice { session_id, .. }
         | ApiEvent::History { session_id, .. } => *session_id = address.ui_id(session_id),
         ApiEvent::RuntimeCommandResult { session_id, .. } => {
             *session_id = address.ui_id(session_id);

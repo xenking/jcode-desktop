@@ -143,6 +143,7 @@ mod workspace_command_parse;
 // edits there do not recompile this one. Re-exported under their old paths.
 pub(crate) use jcode_desktop_harness::{
     accounts, connect_failure, harness, managed_cloud, platform, remote_targets, routing,
+    skill_advice,
 };
 // GPUI-free models (diff previews, learning coach, Todoist, PDF rendering).
 pub use jcode_desktop_model::todoist;

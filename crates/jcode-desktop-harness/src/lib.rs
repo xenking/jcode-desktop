@@ -18,6 +18,7 @@ pub mod paired;
 pub mod platform;
 pub mod remote_targets;
 pub mod routing;
+pub mod skill_advice;
 #[path = "swarm/grants.rs"]
 pub mod swarm_grants;
 #[path = "swarm/status.rs"]

@@ -299,6 +299,24 @@ fn connection_scoped_ask_with_empty_identity_is_not_filtered_out() {
     assert_eq!(event_session_id(&event), None);
 }
 
+/// The API socket broadcasts advice for every attached session. Another
+/// session's suggestion must never reach this panel, and a remote one keeps
+/// its machine namespace.
+#[test]
+fn skill_advice_is_scoped_to_its_session_and_namespaced() {
+    let event = ApiEvent::SkillAdvice {
+        session_id: "shared-id".into(),
+        advice: jcode_sdk::api::SkillAdvice::default(),
+    };
+    assert_eq!(event_session_id(&event), Some("shared-id"));
+    let remote_id = remote::namespace("user@desktop", "shared-id");
+    let address = remote::SessionAddress::parse(&remote_id).unwrap();
+    assert!(matches!(
+        namespace_event(event, &address),
+        ApiEvent::SkillAdvice { session_id, .. } if session_id == remote_id
+    ));
+}
+
 /// The daemon replays occupancy right after an attach. Without a session
 /// identity the event would reach whichever panel shares the connection and
 /// paint another session's context ring.
