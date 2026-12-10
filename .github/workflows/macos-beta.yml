@@ -59,11 +59,11 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: xenking/jcode
-          ref: 706a023733904e7dd741efc7c656f9c7480f4927
+          ref: ebd28a772f9953e3e6388d05e098eb4023dd5fac
           path: jcode
           submodules: recursive
       - name: Verify runtime source compatibility
-        run: python3 jcode-desktop/scripts/verify-runtime-source.py --runtime jcode --expected-commit 706a023733904e7dd741efc7c656f9c7480f4927
+        run: python3 jcode-desktop/scripts/verify-runtime-source.py --runtime jcode --expected-commit ebd28a772f9953e3e6388d05e098eb4023dd5fac
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
