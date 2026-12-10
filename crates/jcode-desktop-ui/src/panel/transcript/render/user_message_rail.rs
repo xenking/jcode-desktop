@@ -45,7 +45,7 @@ const DASH_HEIGHT: f32 = 2.0;
 const STRIP_WIDTH: f32 = DASH_RIGHT + DASH_HOVER_WIDTH + 4.0;
 /// Shortest visible transcript that still shows the rail.
 const MIN_VIEWPORT: f32 = 48.0;
-const CARD_WIDTH: f32 = 300.0;
+const CARD_WIDTH: f32 = 460.0;
 const CARD_GAP: f32 = 8.0;
 /// Space kept between a card and the transcript viewport's edges.
 const CARD_MARGIN: f32 = 4.0;
@@ -74,9 +74,70 @@ fn card_width(preview: &TurnPreview, available: f32) -> f32 {
         .map(|line| line.chars().count())
         .max()
         .unwrap_or(0);
-    (chars.min(60) as f32 * 7.0 + 24.0)
-        .clamp(180.0, CARD_WIDTH)
+    (chars.min(64) as f32 * 7.0 + 24.0)
+        .clamp(300.0, CARD_WIDTH)
         .min(available.max(1.0))
+}
+
+fn decision_prompt(record: &jcode_session_types::AskRecord) -> String {
+    if record.questions.is_empty() {
+        return record
+            .response
+            .fields
+            .as_ref()
+            .map(|fields| {
+                fields
+                    .iter()
+                    .map(|(name, value)| {
+                        format!(
+                            "{name}\n{}",
+                            value
+                                .as_str()
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| value.to_string())
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n\n")
+            })
+            .unwrap_or_else(|| "Decision".into());
+    }
+    record
+        .questions
+        .iter()
+        .enumerate()
+        .map(|(index, question)| {
+            let mut lines = vec![question.question.clone()];
+            if let Some(answer) = record
+                .response
+                .answers
+                .as_ref()
+                .and_then(|answers| answers.get(index))
+            {
+                for selected in &answer.selected {
+                    lines.push(selected.clone());
+                    if let Some(comment) = answer
+                        .comments
+                        .get(selected)
+                        .filter(|s| !s.trim().is_empty())
+                    {
+                        lines.push(format!("Note: {comment}"));
+                    }
+                }
+                if let Some(other) = answer.other.as_ref().filter(|s| !s.trim().is_empty()) {
+                    lines.push(other.clone());
+                }
+                if !answer.other_images.is_empty() || !answer.comment_images.is_empty() {
+                    lines.push("Image attached".into());
+                }
+            }
+            if lines.len() == 1 {
+                lines.push("Unanswered".into());
+            }
+            lines.join("\n")
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 /// Per-panel transient state for the rail. Bookmarks are transcript state,
@@ -279,7 +340,14 @@ pub(super) fn turn_preview(
             let (text, images) = strip_image_markers(&super::voice::tag::strip(prompt.as_str()).0);
             (text.trim().to_owned(), images)
         }
-        Some(Item::Tool { output, .. }) => strip_image_markers(output.trim()),
+        Some(Item::Tool {
+            name, output, ask, ..
+        }) => {
+            let text = crate::panel::ask::resolve_record(name, ask.as_deref(), output)
+                .map(|record| decision_prompt(&record))
+                .unwrap_or_else(|| "Decision unavailable".into());
+            strip_image_markers(&text)
+        }
         _ => (String::new(), 0),
     };
     let slice = items
@@ -436,7 +504,22 @@ impl Panel {
             return Rc::new(self.unloaded_rail_prompt(turn).map_or_else(
                 || unloaded_preview(turn, index.len()),
                 |preview| {
-                    let (prompt, images) = strip_image_markers(&preview.text);
+                    let text = if preview.ask {
+                        crate::panel::ask::resolve_record("ask", None, &preview.text)
+                            .map(|record| decision_prompt(&record))
+                            .unwrap_or_else(|| {
+                                if preview.text.starts_with('{')
+                                    || preview.text.starts_with("User answers:")
+                                {
+                                    "Decision in older history. Click to load it.".into()
+                                } else {
+                                    preview.text.clone()
+                                }
+                            })
+                    } else {
+                        preview.text.clone()
+                    };
+                    let (prompt, images) = strip_image_markers(&text);
                     TurnPreview {
                         prompt,
                         images,
@@ -831,20 +914,24 @@ impl Panel {
             )
             .when(prompt.1, |card| {
                 card.child(
-                    Button::new(
-                        "rail-expand-prompt",
-                        if self.user_message_rail.prompt_expanded {
-                            "Collapse request"
-                        } else {
-                            "Expand request"
-                        },
-                    )
-                    .debug_selector("rail-expand-prompt")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_rail_prompt(cx);
-                        cx.stop_propagation();
-                        cx.notify();
-                    })),
+                    div().self_start().child(
+                        Button::new(
+                            "rail-expand-prompt",
+                            if self.user_message_rail.prompt_expanded {
+                                "Collapse request"
+                            } else {
+                                "Expand request"
+                            },
+                        )
+                        .debug_selector("rail-expand-prompt")
+                        .text_size(TextSize::XSmall)
+                        .h(px(24.0))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_rail_prompt(cx);
+                            cx.stop_propagation();
+                            cx.notify();
+                        })),
+                    ),
                 )
             });
 
@@ -862,21 +949,25 @@ impl Panel {
             );
             if truncated {
                 card = card.child(
-                    Button::new(
-                        "rail-expand-reply",
-                        if self.user_message_rail.reply_expanded {
-                            "Collapse answer"
-                        } else {
-                            "Expand answer"
-                        },
-                    )
-                    .debug_selector("rail-expand-reply")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.user_message_rail.reply_expanded =
-                            !this.user_message_rail.reply_expanded;
-                        cx.stop_propagation();
-                        cx.notify();
-                    })),
+                    div().self_start().child(
+                        Button::new(
+                            "rail-expand-reply",
+                            if self.user_message_rail.reply_expanded {
+                                "Collapse answer"
+                            } else {
+                                "Expand answer"
+                            },
+                        )
+                        .debug_selector("rail-expand-reply")
+                        .text_size(TextSize::XSmall)
+                        .h(px(24.0))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.user_message_rail.reply_expanded =
+                                !this.user_message_rail.reply_expanded;
+                            cx.stop_propagation();
+                            cx.notify();
+                        })),
+                    ),
                 );
             }
         }
@@ -1737,6 +1828,56 @@ mod tests {
         let rows = settled_rows(&items);
         let turns = turn_anchors(&rows, &items);
         assert_eq!(turns, vec![RailTurn::new(0, 0), RailTurn::new(4, 4)]);
+    }
+
+    #[test]
+    fn card_width_adapts_to_available_space() {
+        let preview = TurnPreview {
+            prompt: "a".repeat(120),
+            ..Default::default()
+        };
+        assert_eq!(card_width(&preview, 700.0), 460.0);
+        assert_eq!(card_width(&preview, 220.0), 220.0);
+    }
+
+    #[test]
+    fn decision_preview_shows_questions_and_answers_instead_of_receipts() {
+        let output = "User answers:\n1. Which? -> B (comment: first\nsecond)\n2. When? -> Later";
+        let items = vec![
+            Item::Tool {
+                call_id: "ask".into(),
+                name: "ask".into(),
+                input: r#"{"action":"open"}"#.into(),
+                output: r#"{"request_id":"internal","revision":0}"#.into(),
+                done: true,
+                error: None,
+                ask: crate::panel::ask::resolve_record("ask", None, output),
+            },
+            Item::Assistant("Done".into()),
+        ];
+        let preview = turn_preview(&items, 0, items.len(), &HashMap::new(), None);
+        assert!(preview.prompt.contains("Which?"), "{}", preview.prompt);
+        assert!(preview.prompt.contains("B"));
+        assert!(preview.prompt.contains("first\nsecond"));
+        assert!(preview.prompt.contains("When?"));
+        assert!(!preview.prompt.contains("request_id"));
+        assert!(!preview.prompt.contains("User answers:"));
+        assert_eq!(preview.summary.as_deref(), Some("Done"));
+    }
+
+    #[test]
+    fn decision_preview_shows_legacy_answers_without_protocol_headers() {
+        let items = vec![Item::Tool {
+            call_id: "ask".into(),
+            name: "ask".into(),
+            input: "{}".into(),
+            output: "User answers:\n1. Which? -> B (comment: note)".into(),
+            done: true,
+            error: None,
+            ask: None,
+        }];
+        let preview = turn_preview(&items, 0, 1, &HashMap::new(), None);
+        assert_eq!(preview.prompt, "Which?\nB\nNote: note");
     }
 
     #[test]
