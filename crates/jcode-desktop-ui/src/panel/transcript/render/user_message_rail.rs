@@ -1428,7 +1428,7 @@ mod tests {
 
     #[gpui::test]
     fn long_preview_controls_are_independent_and_reachable(cx: &mut gpui::TestAppContext) {
-        let (panel, vcx) = rail_panel(cx, 460., 900., 3, 40);
+        let (panel, vcx) = rail_panel(cx, 700., 900., 3, 40);
         panel.update(vcx, |panel, cx| {
             panel.items[0] = Item::User("long request words ".repeat(20).into());
             panel.items[40] = Item::Assistant("long answer words ".repeat(20));
@@ -1441,6 +1441,10 @@ mod tests {
         let card = vcx.debug_bounds("user-message-rail-card").expect("card");
         let viewport = panel.read_with(vcx, |panel, _| panel.transcript_list.viewport_bounds());
         assert_inside(card, viewport, "preview");
+        assert!(
+            card.size.width > px(300.0),
+            "card should use available width"
+        );
         for (selector, prompt, reply) in [
             ("rail-expand-prompt", true, false),
             ("rail-expand-prompt", false, false),
@@ -1448,6 +1452,12 @@ mod tests {
             ("rail-expand-reply", false, false),
         ] {
             let button = vcx.debug_bounds(selector).expect(selector);
+            assert_inside(button, card, selector);
+            assert!(
+                button.size.width < card.size.width / 2.0,
+                "{selector} must be compact"
+            );
+            assert!(button.size.height <= px(24.0), "{selector} must be compact");
             vcx.simulate_mouse_move(button.center(), None, Modifiers::none());
             vcx.run_until_parked();
             vcx.simulate_click(button.center(), Modifiers::none());
