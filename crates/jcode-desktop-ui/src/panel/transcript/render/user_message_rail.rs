@@ -80,6 +80,15 @@ fn card_width(preview: &TurnPreview, available: f32) -> f32 {
 }
 
 fn decision_prompt(record: &jcode_session_types::AskRecord) -> String {
+    fn field_text(value: &serde_json::Value) -> String {
+        match value {
+            serde_json::Value::String(text) => text.clone(),
+            serde_json::Value::Array(values) => {
+                values.iter().map(field_text).collect::<Vec<_>>().join(", ")
+            }
+            value => value.to_string(),
+        }
+    }
     if record.questions.is_empty() {
         return record
             .response
@@ -88,15 +97,7 @@ fn decision_prompt(record: &jcode_session_types::AskRecord) -> String {
             .map(|fields| {
                 fields
                     .iter()
-                    .map(|(name, value)| {
-                        format!(
-                            "{name}\n{}",
-                            value
-                                .as_str()
-                                .map(str::to_owned)
-                                .unwrap_or_else(|| value.to_string())
-                        )
-                    })
+                    .map(|(name, value)| format!("{name}\n{}", field_text(value)))
                     .collect::<Vec<_>>()
                     .join("\n\n")
             })
@@ -130,6 +131,13 @@ fn decision_prompt(record: &jcode_session_types::AskRecord) -> String {
                 if !answer.other_images.is_empty() || !answer.comment_images.is_empty() {
                     lines.push("Image attached".into());
                 }
+            } else if let Some(value) = record
+                .response
+                .fields
+                .as_ref()
+                .and_then(|fields| fields.get(&format!("question_{}", index + 1)))
+            {
+                lines.push(field_text(value));
             }
             if lines.len() == 1 {
                 lines.push("Unanswered".into());
@@ -1915,6 +1923,16 @@ mod tests {
                 "Which?\nB\nNote: reason"
             );
         });
+    }
+
+    #[test]
+    fn decision_preview_shows_field_answers_for_questions() {
+        let record: jcode_session_types::AskRecord = serde_json::from_value(serde_json::json!({
+            "questions": [{"question": "Which?", "options": []}],
+            "response": {"fields": {"question_1": "Postgres"}}
+        }))
+        .unwrap();
+        assert_eq!(decision_prompt(&record), "Which?\nPostgres");
     }
 
     #[test]
