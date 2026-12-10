@@ -79,75 +79,6 @@ fn card_width(preview: &TurnPreview, available: f32) -> f32 {
         .min(available.max(1.0))
 }
 
-fn decision_prompt(record: &jcode_session_types::AskRecord) -> String {
-    fn field_text(value: &serde_json::Value) -> String {
-        match value {
-            serde_json::Value::String(text) => text.clone(),
-            serde_json::Value::Array(values) => {
-                values.iter().map(field_text).collect::<Vec<_>>().join(", ")
-            }
-            value => value.to_string(),
-        }
-    }
-    if record.questions.is_empty() {
-        return record
-            .response
-            .fields
-            .as_ref()
-            .map(|fields| {
-                fields
-                    .iter()
-                    .map(|(name, value)| format!("{name}\n{}", field_text(value)))
-                    .collect::<Vec<_>>()
-                    .join("\n\n")
-            })
-            .unwrap_or_else(|| "Decision".into());
-    }
-    record
-        .questions
-        .iter()
-        .enumerate()
-        .map(|(index, question)| {
-            let mut lines = vec![question.question.clone()];
-            if let Some(answer) = record
-                .response
-                .answers
-                .as_ref()
-                .and_then(|answers| answers.get(index))
-            {
-                for selected in &answer.selected {
-                    lines.push(selected.clone());
-                    if let Some(comment) = answer
-                        .comments
-                        .get(selected)
-                        .filter(|s| !s.trim().is_empty())
-                    {
-                        lines.push(format!("Note: {comment}"));
-                    }
-                }
-                if let Some(other) = answer.other.as_ref().filter(|s| !s.trim().is_empty()) {
-                    lines.push(other.clone());
-                }
-                if !answer.other_images.is_empty() || !answer.comment_images.is_empty() {
-                    lines.push("Image attached".into());
-                }
-            } else if let Some(value) = record
-                .response
-                .fields
-                .as_ref()
-                .and_then(|fields| fields.get(&format!("question_{}", index + 1)))
-            {
-                lines.push(field_text(value));
-            }
-            if lines.len() == 1 {
-                lines.push("Unanswered".into());
-            }
-            lines.join("\n")
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n")
-}
-
 /// Per-panel transient state for the rail. Bookmarks are transcript state,
 /// kept on the panel as `rail_bookmarks` beside the other item-indexed state
 /// that shifts when items are inserted. Hover names a dash by its place on
@@ -352,7 +283,7 @@ pub(super) fn turn_preview(
             name, output, ask, ..
         }) => {
             let text = crate::panel::ask::resolve_record(name, ask.as_deref(), output)
-                .map(|record| decision_prompt(&record))
+                .map(|record| record.preview_text())
                 .unwrap_or_else(|| "Decision unavailable".into());
             strip_image_markers(&text)
         }
@@ -514,7 +445,7 @@ impl Panel {
                 |preview| {
                     let text = if preview.ask {
                         crate::panel::ask::resolve_record("ask", None, &preview.text)
-                            .map(|record| decision_prompt(&record))
+                            .map(|record| record.preview_text())
                             .unwrap_or_else(|| {
                                 if preview.text.starts_with('{')
                                     || preview.text.starts_with("User answers:")
@@ -1932,7 +1863,7 @@ mod tests {
             "response": {"fields": {"question_1": "Postgres"}}
         }))
         .unwrap();
-        assert_eq!(decision_prompt(&record), "Which?\nPostgres");
+        assert_eq!(record.preview_text(), "Which?\nPostgres");
     }
 
     #[test]
