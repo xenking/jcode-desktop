@@ -856,32 +856,43 @@ impl Workspace {
                 window.remove_window();
                 return;
             }
-            let closed_id = self.slots[closed].panel.entity_id();
-            let row = self.slots[closed].row;
-            self.slots[closed].closing = true;
-            self.slots[closed].close_progress.set(0.0, Instant::now());
-            self.bridge.send(Command::Unwatch { session_id });
-            if self.previous == Some(closed_id) {
-                self.previous = None;
-            }
-            let remaining: Vec<_> = self
-                .row_indices(row)
-                .filter(|&index| !self.slots[index].closing)
-                .collect();
-            if self.active == closed {
-                self.active = focus_after_close(closed, &remaining);
-                self.focus_pending = true;
-            }
-            if self.row_focus[row] == Some(closed_id) {
-                self.row_focus[row] = (!remaining.is_empty()).then(|| {
-                    self.slots[focus_after_close(closed, &remaining)]
-                        .panel
-                        .entity_id()
-                });
-            }
-            self.retarget_camera();
-            cx.notify();
+            self.dismiss_slot(closed, cx);
         }
+    }
+
+    /// Start closing the panel at `closed` as if the user had closed it, without
+    /// waiting for a frame. Machine sync reads `closing` on its own timer, which
+    /// keeps running while the window is occluded or asleep and paints nothing.
+    pub(super) fn dismiss_slot(&mut self, closed: usize, cx: &mut Context<Self>) {
+        let Some(slot) = self.slots.get(closed).filter(|slot| !slot.closing) else {
+            return;
+        };
+        let closed_id = slot.panel.entity_id();
+        let row = slot.row;
+        let session_id = slot.panel.session_id(cx).to_owned();
+        self.slots[closed].closing = true;
+        self.slots[closed].close_progress.set(0.0, Instant::now());
+        self.bridge.send(Command::Unwatch { session_id });
+        if self.previous == Some(closed_id) {
+            self.previous = None;
+        }
+        let remaining: Vec<_> = self
+            .row_indices(row)
+            .filter(|&index| !self.slots[index].closing)
+            .collect();
+        if self.active == closed {
+            self.active = focus_after_close(closed, &remaining);
+            self.focus_pending = true;
+        }
+        if self.row_focus[row] == Some(closed_id) {
+            self.row_focus[row] = (!remaining.is_empty()).then(|| {
+                self.slots[focus_after_close(closed, &remaining)]
+                    .panel
+                    .entity_id()
+            });
+        }
+        self.retarget_camera();
+        cx.notify();
     }
 
     pub(super) fn remove_finished_closing_panels(

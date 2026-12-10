@@ -401,9 +401,13 @@ fn a_panel_another_desktop_closed_closes_here_and_a_moved_one_moves(cx: &mut gpu
             .find(|s| s.panel.session_id(cx).ends_with("session_a"))
             .unwrap();
         assert_eq!((a.row, a.width_fraction), (ROWS_PER_SPACE + 2, 1.0));
-        assert_eq!(
-            w.gone_sessions,
-            [harness::remote_session_id(WORK, "session_b")]
+        let b = harness::remote_session_id(WORK, "session_b");
+        assert!(
+            w.slots
+                .iter()
+                .filter(|s| s.panel.session_id(cx) == b)
+                .all(|s| s.closing),
+            "B starts closing at once"
         );
     });
 }
@@ -1235,4 +1239,101 @@ fn a_stale_record_of_a_panel_neither_side_holds_does_not_close_it_when_opened(
         "a stale record closed the panel the user opened"
     );
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[gpui::test]
+fn a_panel_the_user_closes_stays_closed_while_the_machine_is_connected(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (w, vcx, commands) = new_workspace(cx, false);
+    w.update(vcx, |w, cx| {
+        w.push_test_panel("session_fox_1_aa", cx);
+        w.push_test_panel("session_owl_2_bb", cx);
+    });
+    link(vcx, &w, None, LinkStatus::Connected);
+    state(vcx, &w, None, snapshot(0, vec![]));
+    let seed = writes(&commands);
+    applied(vcx, &w, None, &seed[0], 1);
+    tick(vcx, &w);
+    let mut rev = 1;
+    for write in writes(&commands) {
+        rev += 1;
+        applied(vcx, &w, None, &write, rev);
+    }
+
+    w.update_in(vcx, |w, window, cx| {
+        w.set_active(1, cx);
+        w.close_panel(&ClosePanel, window, cx);
+    });
+    for _ in 0..6 {
+        tick(vcx, &w);
+        for write in writes(&commands) {
+            assert!(
+                !write
+                    .2
+                    .iter()
+                    .any(|c| c.key == "panel/session_owl_2_bb" && c.value.is_some()),
+                "the closed panel was written back: {write:?}"
+            );
+            rev += 1;
+            applied(vcx, &w, None, &write, rev);
+        }
+        dismiss_gone(vcx, &w);
+        vcx.run_until_parked();
+    }
+    assert!(!shows_open(vcx, &w, "session_owl_2_bb"), "the closed panel came back");
+}
+
+#[gpui::test]
+fn a_panel_another_desktop_closed_is_not_written_back_before_this_window_paints(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (w, vcx, commands) = new_workspace(cx, false);
+    w.update(vcx, |w, cx| {
+        w.push_test_panel("session_fox_1_aa", cx);
+        w.push_test_panel("session_owl_2_bb", cx);
+    });
+    link(vcx, &w, None, LinkStatus::Connected);
+    state(vcx, &w, None, snapshot(0, vec![]));
+    let seed = writes(&commands);
+    applied(vcx, &w, None, &seed[0], 1);
+    tick(vcx, &w);
+    assert!(writes(&commands).is_empty(), "nothing left to write");
+
+    // Another Desktop closes the fox panel. This window is occluded or asleep,
+    // so it does not paint, while the sync timer keeps running.
+    let closed = seed[0]
+        .2
+        .iter()
+        .filter(|c| c.key.ends_with("session_fox_1_aa"))
+        .map(|c| entry(&c.key, 2, None))
+        .collect();
+    // Everything below happens between two frames: no render runs.
+    w.update_in(vcx, |w, window, cx| {
+        w.apply(
+            Update::MachineState {
+                host: None,
+                event: changed(2, closed),
+            },
+            cx,
+        );
+        w.machine_sync_tick(window, cx);
+        w.machine_sync_tick(window, cx);
+    });
+    let mut rev = 2;
+    for _ in 0..4 {
+        for write in writes(&commands) {
+            assert!(
+                !write
+                    .2
+                    .iter()
+                    .any(|c| c.key == "panel/session_fox_1_aa" && c.value.is_some()),
+                "the panel the other Desktop closed was written back: {write:?}"
+            );
+            rev += 1;
+            applied(vcx, &w, None, &write, rev);
+        }
+        tick(vcx, &w);
+    }
+    assert!(!shows_open(vcx, &w, "session_fox_1_aa"));
 }

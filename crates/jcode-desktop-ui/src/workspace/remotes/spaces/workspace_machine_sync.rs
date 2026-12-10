@@ -810,6 +810,9 @@ impl Workspace {
     }
 
     /// Close a panel another Desktop closed, the way the user closing it would.
+    /// It starts closing now, not on the next frame: an occluded or sleeping
+    /// window paints nothing, and the sync timer would otherwise still read the
+    /// panel as open and write it back to the machine, reopening it everywhere.
     fn close_shared_panel(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(session_id) = self.slots[index]
             .panel
@@ -818,10 +821,8 @@ impl Workspace {
         else {
             return;
         };
-        self.sidebar_closed_sessions.insert(session_id.clone());
-        if !self.gone_sessions.contains(&session_id) {
-            self.gone_sessions.push(session_id);
-        }
+        self.sidebar_closed_sessions.insert(session_id);
+        self.dismiss_slot(index, cx);
     }
 
     /// Put panels in the rows, widths and order the machine's layout names.
