@@ -1519,7 +1519,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                                     Some(suggestion_id) => Update::SkillAcceptRefused {
                                         session_id: session_id.clone(),
                                         suggestion_id,
-                                        reason: error.to_string(),
+                                        reason: error.message,
                                     },
                                     None => Update::CommandFailed {
                                         session_id: session_id.clone(),

@@ -32,11 +32,11 @@ ASK = load(HERE.parent.parent / "jcode/scripts/accept-ask-reload.py", "ask_runti
 
 JUDGE_MARKER = "You watch a coding session"
 REVIEW_BODY = "REVIEW-HELPER-BODY-MARKER"
-TEST_BODY = "TEST-HELPER-BODY-MARKER"
+LINT_BODY = "LINT-MODE-BODY-MARKER"
 SKILLS = {
     "flow-mode": (
         "---\nname: flow-mode\ndescription: A staged plan and build workflow\nmode: true\n"
-        "suggests: review-helper, test-helper\nstates:\n"
+        "suggests: review-helper, test-helper, lint-mode, doc-helper\nstates:\n"
         "  - plan | Planning | 📝\n  - build | Building | check\n  - verify\n---\n"
         "Work in stages.\n"
     ),
@@ -44,10 +44,12 @@ SKILLS = {
         "---\nname: review-helper\ndescription: Review the finished change\n---\n"
         f"{REVIEW_BODY}\nReview the change.\n"
     ),
-    "test-helper": (
-        "---\nname: test-helper\ndescription: Write tests for the change\n---\n"
-        f"{TEST_BODY}\nWrite tests.\n"
+    "test-helper": "---\nname: test-helper\ndescription: Write tests for the change\n---\nWrite tests.\n",
+    "lint-mode": (
+        "---\nname: lint-mode\ndescription: Keep the linter clean while working\nmode: true\n"
+        f"icon: zap\n---\n{LINT_BODY}\nRun the linter.\n"
     ),
+    "doc-helper": "---\nname: doc-helper\ndescription: Document the change\n---\nWrite docs.\n",
 }
 
 
@@ -97,10 +99,13 @@ class Provider(ASK.Provider):
         prompt = str(messages[user]["content"]) if user is not None else ""
         results = sum(message["role"] == "tool" for message in messages[(user or 0) + 1:])
         self.turns.append({"prompt": prompt[-200:], "tool_results": results,
-                           "review_body": REVIEW_BODY in text,
-                           "test_body": TEST_BODY in text,
+                           "review_bodies": text.count(REVIEW_BODY),
+                           "lint_bodies": text.count(LINT_BODY),
+                           "accepted_review": "Use /review-helper for the current task." in text,
                            "last_tool": next((str(message["content"])[:600] for message in reversed(messages)
                                               if message["role"] == "tool"), None)})
+        if "Slow turn" in prompt:
+            time.sleep(4)
         active = 1 if "Plan the parser" in prompt else 2 if "Build the parser" in prompt else None
         if active and results == 0:
             return self.respond({"role": "assistant", "tool_calls": [{
@@ -179,6 +184,20 @@ class Fixture(VERIFY.Instance):
     def state_of(panel, mode="flow-mode"):
         return next((entry for entry in panel["skill_advice"]["mode_states"] if entry["mode"] == mode), None)
 
+    def daemon_pins(self):
+        return self.runtime_command(self.target["session_id"], "skills", [])["data"]["pinned_skills"]
+
+    def judged_after(self, count, timeout=10):
+        deadline = time.monotonic() + timeout
+        while len(Provider.judge_calls) == count and time.monotonic() < deadline:
+            time.sleep(.2)
+        time.sleep(1)
+        return len(Provider.judge_calls) > count
+
+    def suggestion(self, label, skill):
+        panel = self.until(label, lambda panel: (panel["skill_advice"]["suggestion"] or {}).get("skill") == skill)
+        return panel["skill_advice"]["suggestion"]
+
     def exercise(self):
         proof = {"frames": {}, "steps": []}
         step = lambda name, **facts: proof["steps"].append({"step": name, **facts})
@@ -187,77 +206,90 @@ class Fixture(VERIFY.Instance):
         assert self.state_of(panel) is None, "a mode with no todo has no state yet"
         assert panel["skill_advice"]["suggestion"] is None
         proof["frames"]["pinned"] = self.screenshot("1-pinned-no-state.png")
-        step("pinned", pin_reply=self.pin_reply.get("data"), active_modes=panel["active_modes"],
-             advice=panel["skill_advice"])
+        step("pinned", pin_reply=self.pin_reply.get("data"), active_modes=panel["active_modes"])
 
+        # A plain skill: Run accepts in the daemon, which runs it once and keeps the mode.
         self.submit("Plan the parser")
         panel = self.until("plan state", lambda panel: (self.state_of(panel) or {}).get("state") == "plan")
         step("plan-state", state=self.state_of(panel))
-        panel = self.until("first suggestion", lambda panel: panel["skill_advice"]["suggestion"])
-        first = panel["skill_advice"]["suggestion"]
-        assert first["skill"] == "review-helper", first
+        first = self.suggestion("plain suggestion", "review-helper")
         proof["frames"]["plan"] = self.screenshot("2-plan-state-and-suggestion.png")
-        step("suggested", suggestion=first)
-
-        self.drive("click", {"selector": "skill-suggestion-dismiss"})
-        panel = self.panel()
-        assert panel["skill_advice"]["suggestion"] is None, "dismiss hides at once"
-        time.sleep(1.5)
-        panel = self.panel()
-        assert panel["skill_advice"]["suggestion"] is None, "the daemon keeps it dismissed"
-        proof["frames"]["dismissed"] = self.screenshot("3-dismissed.png")
-        step("dismissed", advice=panel["skill_advice"])
-
-        self.submit("Build the parser")
-        panel = self.until("build state", lambda panel: (self.state_of(panel) or {}).get("state") == "build")
-        step("build-state", state=self.state_of(panel))
-        panel = self.until("second suggestion", lambda panel: (panel["skill_advice"]["suggestion"] or {}).get("id")
-                           not in (None, first["id"]))
-        second = panel["skill_advice"]["suggestion"]
-        assert second["skill"] == "review-helper", "a dismissal lasts for one task only"
-        proof["frames"]["build"] = self.screenshot("4-build-state-and-suggestion.png")
-        step("suggested-again", suggestion=second)
-
-        # Mute: the daemon keeps judging (the mode has states) but shows nothing.
-        self.drive("click", {"selector": "skill-suggestion-mute"})
-        assert self.panel()["skill_advice"]["suggestion"] is None, "mute hides at once"
-        judged = len(Provider.judge_calls)
-        self.submit("Anything else?")
-        self.until("turn after mute", lambda panel: any("Anything else?" in turn["prompt"]
-                                                          for turn in Provider.turns))
-        deadline = time.monotonic() + 10
-        while len(Provider.judge_calls) == judged and time.monotonic() < deadline:
-            time.sleep(.2)
-        time.sleep(1)
-        panel = self.panel()
-        assert len(Provider.judge_calls) > judged, "the judge ran after the muted turn"
-        assert panel["skill_advice"]["suggestion"] is None, "muted sessions get no suggestion"
-        proof["frames"]["muted"] = self.screenshot("5-muted.png")
-        step("muted", judge_verdicts_after_mute=[call["verdict"]["skill"] for call in Provider.judge_calls[judged:]],
-             advice=panel["skill_advice"])
-
-        # Unmute from outside, then Run the next suggestion like a typed `/<skill>`.
-        self.runtime_command(self.target["session_id"], "skill_suggestion", ["unmute"])
-        self.submit("What next?")
-        panel = self.until("suggestion after unmute", lambda panel: panel["skill_advice"]["suggestion"])
-        third = panel["skill_advice"]["suggestion"]
-        assert third["skill"] == "test-helper", "review-helper stays dismissed for this task"
-        step("suggested-after-unmute", suggestion=third)
         self.drive("set_composer", {"text": "Keep this draft"})
         self.drive("click", {"selector": "skill-suggestion-run"})
         panel = self.panel()
         assert panel["skill_advice"]["suggestion"] is None, "run hides at once"
         assert panel["composer"] == "Keep this draft", panel["composer"]
-        proof["frames"]["run"] = self.screenshot("6-run-keeps-draft.png")
+        self.until("accepted turn", lambda panel: any(turn["accepted_review"] for turn in Provider.turns))
+        panel = self.until("pins after accept", lambda panel: panel["active_modes"] == ["flow-mode"]
+                           and (self.state_of(panel) or {}).get("state") == "plan")
+        assert panel["composer"] == "Keep this draft", "the draft is untouched"
+        proof["frames"]["plain-run"] = self.screenshot("3-plain-run-keeps-mode.png")
+        step("ran-plain", suggestion=first, desktop_modes=panel["active_modes"],
+             state=self.state_of(panel), daemon_pins=self.daemon_pins())
+
+        # The next plain message must not unpin the mode or resend the skill.
         self.drive("send")
-        self.until("skill turn", lambda panel: any(turn["test_body"] for turn in Provider.turns))
-        time.sleep(2)
-        skills = self.runtime_command(self.target["session_id"], "skills", [])["data"]
-        step("ran", composer_kept=True,
-             skill_turn=next(turn["prompt"] for turn in Provider.turns
-                             if turn["test_body"]),
-             daemon_pins=skills.get("pinned_skills"), daemon_advice=skills.get("skill_advice"),
-             desktop_modes=self.panel()["active_modes"])
+        self.until("draft turn", lambda panel: any("Keep this draft" in turn["prompt"] for turn in Provider.turns))
+        time.sleep(1.5)
+        pins = self.daemon_pins()
+        assert pins == ["flow-mode"], pins
+        bodies = [turn["review_bodies"] for turn in Provider.turns if turn["review_bodies"]]
+        assert bodies and max(bodies) == 1, f"review-helper instructions per request: {bodies}"
+        panel = self.panel()
+        assert panel["active_modes"] == ["flow-mode"], panel["active_modes"]
+        step("plain-message-after-accept", daemon_pins=pins, review_bodies_per_request=bodies,
+             desktop_modes=panel["active_modes"])
+
+        # Dismiss.
+        self.submit("Build the parser")
+        panel = self.until("build state", lambda panel: (self.state_of(panel) or {}).get("state") == "build")
+        step("build-state", state=self.state_of(panel))
+        second = self.suggestion("second suggestion", "test-helper")
+        self.drive("click", {"selector": "skill-suggestion-dismiss"})
+        assert self.panel()["skill_advice"]["suggestion"] is None, "dismiss hides at once"
+        step("dismissed", suggestion=second)
+
+        # A mode: Run appends it to the pinned set and both show.
+        self.submit("Anything else?")
+        third = self.suggestion("mode suggestion", "lint-mode")
+        assert third["is_mode"], third
+        proof["frames"]["mode-suggested"] = self.screenshot("4-build-state-and-mode-suggestion.png")
+        self.drive("click", {"selector": "skill-suggestion-run"})
+        panel = self.until("grown pin set", lambda panel: panel["active_modes"] == ["flow-mode", "lint-mode"])
+        assert (self.state_of(panel) or {}).get("state") == "build", "the state survives"
+        self.until("mode turn", lambda panel: any(turn["lint_bodies"] for turn in Provider.turns))
+        time.sleep(1)
+        pins = self.daemon_pins()
+        assert pins == ["flow-mode", "lint-mode"], pins
+        proof["frames"]["mode-run"] = self.screenshot("5-mode-run-both-pinned.png")
+        step("ran-mode", suggestion=third, desktop_modes=panel["active_modes"], daemon_pins=pins,
+             state=self.state_of(panel))
+
+        # Busy: Run while a turn runs is refused and the row comes back for a retry.
+        self.submit("One more?")
+        fourth = self.suggestion("fourth suggestion", "doc-helper")
+        self.submit("Slow turn")
+        time.sleep(1)
+        self.drive("click", {"selector": "skill-suggestion-run"})
+        panel = self.until("row back after refusal", lambda panel:
+                           (panel["skill_advice"]["suggestion"] or {}).get("id") == fourth["id"], timeout=10)
+        proof["frames"]["refused"] = self.screenshot("6-busy-refusal-row-back.png")
+        step("refused", suggestion=fourth, status=panel["status"])
+
+        # Mute once the turn is over: the judge still runs, nothing shows.
+        time.sleep(5)  # the fake model holds "Slow turn" for 4 seconds
+        self.suggestion("suggestion after the slow turn", "doc-helper")
+        self.drive("click", {"selector": "skill-suggestion-mute"})
+        assert self.panel()["skill_advice"]["suggestion"] is None, "mute hides at once"
+        judged = len(Provider.judge_calls)
+        self.submit("Last one?")
+        self.until("turn after mute", lambda panel: any("Last one?" in turn["prompt"] for turn in Provider.turns))
+        assert self.judged_after(judged), "the judge ran after the muted turn"
+        panel = self.panel()
+        assert panel["skill_advice"]["suggestion"] is None, "muted sessions get no suggestion"
+        proof["frames"]["muted"] = self.screenshot("7-muted.png")
+        step("muted", judge_verdicts_after_mute=[call["verdict"]["skill"] for call in Provider.judge_calls[judged:]],
+             desktop_modes=panel["active_modes"], advice=panel["skill_advice"])
         return proof
 
 
