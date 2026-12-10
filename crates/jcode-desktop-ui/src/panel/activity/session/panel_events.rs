@@ -161,8 +161,12 @@ impl Panel {
                 }
                 // The reply to a suggestion row action is the new snapshot,
                 // already taken above. The row hid at once, so it adds nothing
-                // to the transcript.
+                // to the transcript. An accept also names the pinned set,
+                // which the accepted skill joins only when it is a mode.
                 if *command == jcode_sdk::api::RuntimeCommand::SkillSuggestion {
+                    if data["pinned_skills"].is_array() {
+                        self.adopt_runtime_pins(data, cx);
+                    }
                     return;
                 }
                 if *command == jcode_sdk::api::RuntimeCommand::BackgroundOutput {
@@ -213,22 +217,8 @@ impl Panel {
                     return;
                 }
                 if *command == jcode_sdk::api::RuntimeCommand::Mode {
-                    if data["pinned_skills"].is_array() {
-                        self.mode_multiselect = true;
-                    } else if data.get("pinned_skill").is_some() {
-                        self.mode_multiselect = false;
-                    }
-                    self.pinned_modes = crate::mode_catalog::pinned_names(data, "pinned_skill");
-                    // A modern daemon already applied these modes to its session.
-                    // Do not send its compatibility primary back as a legacy replacement.
-                    self.active_skill = if self.mode_multiselect {
-                        None
-                    } else {
-                        self.pinned_modes.first().cloned()
-                    };
-                    self.sync_mode_menu(cx);
+                    self.adopt_runtime_pins(data, cx);
                     if message.is_empty() {
-                        cx.notify();
                         return;
                     }
                 }
@@ -1108,5 +1098,26 @@ impl Panel {
             self.items.len()
         });
         self.insert_transcript_image(insertion, TranscriptImage::from_rendered(image));
+    }
+}
+
+impl Panel {
+    /// Take the daemon's pinned set from a `mode` or `skill_suggestion accept`
+    /// reply. A modern daemon already applied these modes to its session, so
+    /// later messages report no compatibility primary that could replace it.
+    fn adopt_runtime_pins(&mut self, data: &serde_json::Value, cx: &mut Context<Self>) {
+        if data["pinned_skills"].is_array() {
+            self.mode_multiselect = true;
+        } else if data.get("pinned_skill").is_some() {
+            self.mode_multiselect = false;
+        }
+        self.pinned_modes = crate::mode_catalog::pinned_names(data, "pinned_skill");
+        self.active_skill = if self.mode_multiselect {
+            None
+        } else {
+            self.pinned_modes.first().cloned()
+        };
+        self.sync_mode_menu(cx);
+        cx.notify();
     }
 }

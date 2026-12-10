@@ -17,13 +17,13 @@ pub enum SuggestionAction {
     Mute,
 }
 
-/// What the client sends for a [`SuggestionAction`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SuggestionRequest {
-    /// Start the skill through the client's typed `/<skill>` path.
-    Invoke { skill: String },
-    /// Send the `skill_suggestion` runtime command with these arguments.
-    SkillSuggestion { args: Vec<String> },
+/// The suggestion id a `skill_suggestion accept <id>` request names. A
+/// refusal (a turn is running) brings that suggestion back.
+pub fn accepted_id(command: RuntimeCommand, args: &[String]) -> Option<String> {
+    match (command, args) {
+        (RuntimeCommand::SkillSuggestion, [verb, id]) if verb == "accept" => Some(id.clone()),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -92,25 +92,22 @@ impl SessionAdvice {
         self.mode_states().iter().find(|state| state.mode == mode)
     }
 
-    /// Answer the shown suggestion. It hides at once; the returned request is
-    /// what the client must send. `None` when nothing is shown.
-    pub fn answer(&mut self, action: SuggestionAction) -> Option<SuggestionRequest> {
-        let suggestion = self.suggestion()?.clone();
-        self.answered.push(suggestion.id.clone());
-        let dismiss = |mute: bool| {
-            let mut args = vec!["dismiss".to_owned(), suggestion.id.clone()];
-            if mute {
-                args.push("--mute".to_owned());
-            }
-            SuggestionRequest::SkillSuggestion { args }
-        };
+    /// Answer the shown suggestion with the `skill_suggestion` arguments the
+    /// client must send. The row hides at once. `None` when nothing shows.
+    pub fn answer(&mut self, action: SuggestionAction) -> Option<Vec<String>> {
+        let id = self.suggestion()?.id.clone();
+        self.answered.push(id.clone());
         Some(match action {
-            SuggestionAction::Run => SuggestionRequest::Invoke {
-                skill: suggestion.skill,
-            },
-            SuggestionAction::Dismiss => dismiss(false),
-            SuggestionAction::Mute => dismiss(true),
+            SuggestionAction::Run => vec!["accept".to_owned(), id],
+            SuggestionAction::Dismiss => vec!["dismiss".to_owned(), id],
+            SuggestionAction::Mute => vec!["dismiss".to_owned(), id, "--mute".to_owned()],
         })
+    }
+
+    /// The daemon refused to accept suggestion `id`: show it again, if the
+    /// snapshot still offers it, so the user can retry.
+    pub fn refused(&mut self, id: &str) {
+        self.answered.retain(|answered| answered != id);
     }
 }
 
@@ -258,28 +255,13 @@ mod tests {
     #[test]
     fn each_action_sends_the_contract_request_and_hides_at_once() {
         let cases = [
-            (
-                SuggestionAction::Run,
-                SuggestionRequest::Invoke {
-                    skill: "review-helper".into(),
-                },
-            ),
-            (
-                SuggestionAction::Dismiss,
-                SuggestionRequest::SkillSuggestion {
-                    args: vec!["dismiss".into(), "sug-3".into()],
-                },
-            ),
-            (
-                SuggestionAction::Mute,
-                SuggestionRequest::SkillSuggestion {
-                    args: vec!["dismiss".into(), "sug-3".into(), "--mute".into()],
-                },
-            ),
+            (SuggestionAction::Run, vec!["accept", "sug-3"]),
+            (SuggestionAction::Dismiss, vec!["dismiss", "sug-3"]),
+            (SuggestionAction::Mute, vec!["dismiss", "sug-3", "--mute"]),
         ];
         for (action, request) in cases {
             let mut advice = observed(&[full()]);
-            assert_eq!(advice.answer(action), Some(request), "{action:?}");
+            assert_eq!(advice.answer(action), Some(request.iter().map(|arg| arg.to_string()).collect()), "{action:?}");
             assert!(advice.suggestion().is_none(), "{action:?} hides the row");
             assert_eq!(advice.answer(action), None, "{action:?} answers once");
             // A snapshot sent before the daemon saw the action stays hidden.
@@ -290,5 +272,27 @@ mod tests {
                 "skill": "review-helper", "reason": "", "is_mode": false}})));
             assert_eq!(advice.suggestion().unwrap().id, "sug-4");
         }
+    }
+
+    #[test]
+    fn a_refused_accept_brings_the_row_back_and_a_stale_reply_keeps_it_hidden() {
+        let mut advice = observed(&[full()]);
+        let args = advice.answer(SuggestionAction::Run).unwrap();
+        assert_eq!(
+            accepted_id(RuntimeCommand::SkillSuggestion, &args).as_deref(),
+            Some("sug-3")
+        );
+        assert_eq!(accepted_id(RuntimeCommand::SkillSuggestion, &["dismiss".into(), "sug-3".into()]), None);
+        assert_eq!(accepted_id(RuntimeCommand::Mode, &args), None);
+        // "Session is busy": the same suggestion shows again for a retry.
+        advice.refused("sug-3");
+        assert_eq!(advice.suggestion().unwrap().id, "sug-3");
+        // A stale id: `changed: false`, no `started`. The row stays hidden.
+        advice.answer(SuggestionAction::Run);
+        assert!(advice.observe(&reply(
+            RuntimeCommand::SkillSuggestion,
+            json!({"suggestion": null, "mode_states": [], "muted": false, "changed": false}),
+        )));
+        assert!(advice.suggestion().is_none());
     }
 }

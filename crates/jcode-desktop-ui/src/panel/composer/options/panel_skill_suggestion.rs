@@ -7,7 +7,7 @@ use super::*;
 use super::chrome::BAR_ICON;
 use crate::components::styles::TextSize;
 use crate::components::{Button, ButtonStyle, Tooltip};
-use crate::skill_advice::{SessionAdvice, SuggestionAction, SuggestionRequest};
+use crate::skill_advice::{SessionAdvice, SuggestionAction};
 use gpui::{AnyElement, ElementId};
 
 #[cfg(test)]
@@ -79,9 +79,9 @@ impl SuggestionRow {
 }
 
 impl Panel {
-    /// Answer the shown suggestion. The row hides now, not when the daemon's
-    /// next snapshot arrives. Run takes the typed `/<skill>` path, so the
-    /// draft stays in the composer.
+    /// Answer the shown suggestion with `skill_suggestion`. The row hides
+    /// now, not when the daemon's next snapshot arrives. Run is `accept`: the
+    /// daemon starts the turn itself, so the draft is never touched.
     pub(super) fn answer_skill_suggestion(
         &mut self,
         action: SuggestionAction,
@@ -89,24 +89,30 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         let had_focus = self.skill_suggestion.has_focus(window);
-        let Some(request) = self.skill_suggestion.advice.answer(action) else {
+        let Some(args) = self.skill_suggestion.advice.answer(action) else {
             return;
         };
-        match request {
-            SuggestionRequest::Invoke { skill } => {
-                self.handle_slash_command(&format!("/{skill}"), cx);
-            }
-            SuggestionRequest::SkillSuggestion { args } => {
-                self.bridge.send(Command::RuntimeCommand {
-                    session_id: self.session_id.clone(),
-                    command: jcode_sdk::api::RuntimeCommand::SkillSuggestion,
-                    args,
-                });
-            }
-        }
+        self.bridge.send(Command::RuntimeCommand {
+            session_id: self.session_id.clone(),
+            command: jcode_sdk::api::RuntimeCommand::SkillSuggestion,
+            args,
+        });
         if had_focus {
             self.focus_input(window, cx);
         }
+        cx.notify();
+    }
+
+    /// The daemon refused an accept, usually because a turn is running.
+    /// Show the row again so the user can retry, with the daemon's reason.
+    pub(crate) fn skill_accept_refused(
+        &mut self,
+        suggestion_id: &str,
+        reason: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.skill_suggestion.advice.refused(suggestion_id);
+        self.effort_notice(reason, cx);
         cx.notify();
     }
 

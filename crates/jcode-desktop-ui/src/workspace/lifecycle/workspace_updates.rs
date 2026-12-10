@@ -1027,6 +1027,20 @@ impl Workspace {
                     }
                 }
             }
+            Update::SkillAcceptRefused {
+                session_id,
+                suggestion_id,
+                reason,
+            } => {
+                for slot in &self.slots {
+                    if slot.panel.session_id(cx) == session_id {
+                        slot.panel.update_chat(cx, |panel, cx| {
+                            panel.skill_accept_refused(&suggestion_id, reason.clone(), cx);
+                        });
+                        break;
+                    }
+                }
+            }
             Update::RoutingIntentReply { session_id, result } => {
                 for slot in &self.slots {
                     if slot.panel.session_id(cx) == session_id {

@@ -166,45 +166,119 @@ fn dismiss_and_mute_send_the_contract_request_and_hide_at_once(cx: &mut gpui::Te
     }
 }
 
-#[gpui::test]
-fn run_takes_the_typed_skill_path_and_keeps_the_draft(cx: &mut gpui::TestAppContext) {
-    let state = |panel: &Entity<Panel>, vcx: &mut gpui::VisualTestContext| {
-        panel.read_with(vcx, |panel, _| {
-            (
-                panel.active_skill.clone(),
-                panel.items.iter().last().map(|item| format!("{item:?}")),
-            )
+/// The skill each message command carries, for every message sent.
+fn message_skills(commands: &std::sync::mpsc::Receiver<Command>) -> Vec<Option<String>> {
+    std::iter::from_fn(|| commands.try_recv().ok())
+        .filter_map(|command| match command {
+            Command::Send { .. } => Some(None),
+            Command::SendSkill { skill, .. } => Some(Some(skill)),
+            Command::SendAfterCachePause { skill, .. } => Some(skill),
+            Command::QueuePrompt { prompt, .. } => Some(prompt.active_skill),
+            _ => None,
         })
-    };
-    // What typing `/review-helper` does: the skill rides on the next message.
-    let typed = {
-        let (panel, vcx, _) = open(cx);
-        panel.update(vcx, |panel, cx| {
-            assert!(panel.handle_slash_command("/review-helper", cx));
-        });
-        state(&panel, vcx)
-    };
-    assert_eq!(typed.0.as_deref(), Some("review-helper"));
+        .collect()
+}
 
+fn accept_reply(panel: &Entity<Panel>, vcx: &mut gpui::VisualTestContext, data: serde_json::Value) {
+    panel.update(vcx, |panel, cx| {
+        panel.apply_event(
+            &ApiEvent::RuntimeCommandResult {
+                session_id: SESSION.into(),
+                command: RuntimeCommand::SkillSuggestion,
+                data,
+                message: "Running /review-helper for the current task.".into(),
+            },
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn run_accepts_through_the_daemon_and_keeps_the_pinned_mode(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, commands) = open(cx);
+    pin(&panel, vcx, &["flow-mode"]);
+    while commands.try_recv().is_ok() {}
+    let run = vcx.debug_bounds("skill-suggestion-run").unwrap();
+    vcx.simulate_click(run.center(), Default::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("skill-suggestion").is_none(), "hidden at once");
+    let sent_now: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+    assert!(
+        matches!(sent_now.as_slice(), [Command::RuntimeCommand {
+            command: RuntimeCommand::SkillSuggestion, args, session_id,
+        }] if args == &["accept", "sug-3"] && session_id == SESSION),
+        "exactly the accept request, no message: {}",
+        sent_now.len()
+    );
+    assert_eq!(draft(&panel, vcx), "Keep this draft", "the draft is untouched");
+    // A plain skill leaves the pinned set as it was.
+    accept_reply(&panel, vcx, serde_json::json!({"suggestion": null,
+        "mode_states": [{"mode": "flow-mode", "state": "build", "label": "Building",
+            "source": "judge"}],
+        "muted": false, "changed": true,
+        "accepted": {"skill": "review-helper", "is_mode": false},
+        "pinned_skills": ["flow-mode"], "started": true}));
+    panel.read_with(vcx, |panel, _| {
+        assert_eq!(panel.mode_names(), ["flow-mode"]);
+        assert_eq!(panel.active_skill, None, "the plain skill is never Desktop's active skill");
+    });
+    assert!(vcx.debug_bounds("panel-mode-state-flow-mode").is_some());
+    // The next plain message carries no skill that could replace the pins.
+    vcx.update(|window, app| window.focus(&panel.read(app).input_focus_handle(app), app));
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    let skills = message_skills(&commands);
+    assert!(!skills.is_empty(), "the draft was sent");
+    assert!(skills.iter().all(Option::is_none), "{skills:?}");
+}
+
+#[gpui::test]
+fn accepting_a_mode_adopts_the_grown_pin_set(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _) = open(cx);
+    pin(&panel, vcx, &["flow-mode"]);
+    let run = vcx.debug_bounds("skill-suggestion-run").unwrap();
+    vcx.simulate_click(run.center(), Default::default());
+    vcx.run_until_parked();
+    accept_reply(&panel, vcx, serde_json::json!({"suggestion": null, "mode_states": [],
+        "muted": false, "changed": true,
+        "accepted": {"skill": "build-mode", "is_mode": true},
+        "pinned_skills": ["flow-mode", "build-mode"], "started": true}));
+    panel.read_with(vcx, |panel, _| {
+        assert_eq!(panel.mode_names(), ["flow-mode", "build-mode"]);
+        assert_eq!(panel.active_skill, None);
+    });
+    assert!(vcx.debug_bounds("panel-mode-icon-layers-0").is_some());
+    assert!(vcx.debug_bounds("panel-mode-icon-zap-1").is_some());
+}
+
+#[gpui::test]
+fn a_busy_refusal_brings_the_row_back_and_a_stale_reply_hides_it(cx: &mut gpui::TestAppContext) {
     let (panel, vcx, commands) = open(cx);
     let run = vcx.debug_bounds("skill-suggestion-run").unwrap();
     vcx.simulate_click(run.center(), Default::default());
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("skill-suggestion").is_none());
-    assert!(sent(&commands).is_empty(), "accepting is not a dismissal");
-    assert_eq!(draft(&panel, vcx), "Keep this draft");
-    assert_eq!(state(&panel, vcx), typed);
-    vcx.update(|window, app| window.focus(&panel.read(app).input_focus_handle(app), app));
-    vcx.simulate_keystrokes("enter");
-    vcx.run_until_parked();
-    let send = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
-        Command::SendSkill { skill, content, .. } => Some((skill, content)),
-        _ => None,
+    panel.update(vcx, |panel, cx| {
+        panel.skill_accept_refused(
+            "sug-3",
+            "Session is busy. Retry this runtime command after the current turn.".into(),
+            cx,
+        );
     });
-    assert_eq!(
-        send,
-        Some(("review-helper".into(), "Keep this draft".into()))
-    );
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("skill-suggestion").is_some(), "back for a retry");
+    while commands.try_recv().is_ok() {}
+    // Retry; this time the id went stale. Nothing starts and the row stays hidden.
+    let run = vcx.debug_bounds("skill-suggestion-run").unwrap();
+    vcx.simulate_click(run.center(), Default::default());
+    vcx.run_until_parked();
+    assert_eq!(sent(&commands), vec![vec!["accept", "sug-3"]]);
+    let modes = panel.read_with(vcx, |panel, _| panel.mode_names().to_vec());
+    accept_reply(&panel, vcx, serde_json::json!({"suggestion": null, "mode_states": [],
+        "muted": false, "changed": false}));
+    assert!(vcx.debug_bounds("skill-suggestion").is_none());
+    assert_eq!(panel.read_with(vcx, |panel, _| panel.mode_names().to_vec()), modes);
 }
 
 #[gpui::test]
@@ -246,14 +320,11 @@ fn every_action_is_reachable_from_the_keyboard(cx: &mut gpui::TestAppContext) {
         assert_eq!(draft(&panel, vcx), "Keep this draft", "{key} types nothing");
     }
 
-    // Space on Run starts the skill.
-    let (panel, vcx, _) = open(cx);
+    // Space on Run accepts.
+    let (_, vcx, commands) = open(cx);
     vcx.simulate_keystrokes("alt-s");
     press(vcx, "space");
-    assert_eq!(
-        panel.read_with(vcx, |panel, _| panel.active_skill.clone()).as_deref(),
-        Some("review-helper")
-    );
+    assert_eq!(sent(&commands), vec![vec!["accept", "sug-3"]]);
 }
 
 #[gpui::test]

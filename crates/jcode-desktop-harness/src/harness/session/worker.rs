@@ -1480,6 +1480,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                         }
                         let held =
                             is_pin.then(|| SessionCommand::RuntimeCommand(command, args.clone()));
+                        let accepting = crate::skill_advice::accepted_id(command, &args);
                         // Route through the session's own client and native id,
                         // including remote transports, never the local runtime.
                         match client.runtime_command(real_id, command, args) {
@@ -1512,10 +1513,18 @@ pub(in crate::harness) fn session_worker_with_connector(
                                     },
                                 });
                             }
+                            // A refused accept brings its suggestion back.
                             Err(error) => {
-                                let _ = updates.send(Update::CommandFailed {
-                                    session_id: session_id.clone(),
-                                    reason: format!("Runtime command failed: {error}"),
+                                let _ = updates.send(match accepting {
+                                    Some(suggestion_id) => Update::SkillAcceptRefused {
+                                        session_id: session_id.clone(),
+                                        suggestion_id,
+                                        reason: error.to_string(),
+                                    },
+                                    None => Update::CommandFailed {
+                                        session_id: session_id.clone(),
+                                        reason: format!("Runtime command failed: {error}"),
+                                    },
                                 });
                             }
                         }

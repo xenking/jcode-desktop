@@ -244,6 +244,13 @@ pub enum Update {
         session_id: String,
         reason: String,
     },
+    /// The daemon refused to accept a skill suggestion, usually because a
+    /// turn is running. The suggestion row comes back for a retry.
+    SkillAcceptRefused {
+        session_id: String,
+        suggestion_id: String,
+        reason: String,
+    },
     /// Automatic retry of a failed turn gave up after `attempts` retries. The
     /// turn stays failed until someone retries or sends a message.
     RecoveryPaused {
