@@ -68,12 +68,14 @@ impl SessionAdvice {
             .filter(|suggestion| !self.snapshot.muted && !self.answered.contains(&suggestion.id))
     }
 
+    /// Every pinned mode with a current state, in pin order.
+    pub fn mode_states(&self) -> &[ModeState] {
+        &self.snapshot.mode_states
+    }
+
     /// The current state of pinned mode `mode`, if it declares one.
     pub fn mode_state(&self, mode: &str) -> Option<&ModeState> {
-        self.snapshot
-            .mode_states
-            .iter()
-            .find(|state| state.mode == mode)
+        self.mode_states().iter().find(|state| state.mode == mode)
     }
 
     /// Answer the shown suggestion. It hides at once; the returned request is
@@ -170,9 +172,10 @@ mod tests {
         assert_eq!(advice.mode_states[0].icon, None);
         let mut session = SessionAdvice::default();
         let skills = json!({"skills": [], "skill_advice": {
-            "suggestion": null, "mode_states": [], "muted": true, "later": []}});
+            "suggestion": {"id": "sug-2", "skill": "a", "reason": "", "is_mode": false},
+            "mode_states": [], "muted": true, "later": []}});
         assert!(session.replace_from_payload(skills.get("skill_advice")));
-        assert!(session.snapshot.muted);
+        assert!(session.suggestion().is_none(), "muted, so nothing shows");
     }
 
     #[test]

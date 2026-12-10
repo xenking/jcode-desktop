@@ -219,6 +219,8 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || selector.starts_with("background-job:")
         || selector.starts_with("agent-message:")
         || selector == "side-question-promote"
+        // The skill suggestion row's Run, Dismiss and Mute buttons.
+        || selector.starts_with("skill-suggestion-")
         || (side_questions() && selector.starts_with("side-question-"))
         || matches!(selector, "sidebar-resize-drag" | "sidebar-resize-narrow" | "sidebar-resize-up")
         || (ask_fixture()

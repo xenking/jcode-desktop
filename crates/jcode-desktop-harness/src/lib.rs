@@ -18,6 +18,7 @@ pub mod paired;
 pub mod platform;
 pub mod remote_targets;
 pub mod routing;
+#[path = "harness/session/skill_advice.rs"]
 pub mod skill_advice;
 #[path = "swarm/grants.rs"]
 pub mod swarm_grants;

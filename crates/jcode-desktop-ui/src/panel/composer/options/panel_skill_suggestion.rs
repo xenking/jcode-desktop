@@ -60,6 +60,14 @@ impl SuggestionRow {
         self.advice.mode_state(mode)
     }
 
+    /// What the row and the bar show, for Desktop control.
+    pub(super) fn control_state(&self) -> serde_json::Value {
+        serde_json::json!({
+            "suggestion": self.advice.suggestion(),
+            "mode_states": self.advice.mode_states(),
+        })
+    }
+
     fn has_focus(&self, window: &Window) -> bool {
         self.focus.iter().any(|handle| handle.is_focused(window))
     }
@@ -189,6 +197,11 @@ impl Panel {
                 .debug_selector(format!("skill-suggestion-{}", label.to_lowercase()))
                 .track_focus(focus)
                 .flex_none()
+                .relative()
+                .children(crate::fixture_control_targets::marker(
+                    || format!("skill-suggestion-{}", label.to_lowercase()),
+                    || Some(self.session_id.clone()),
+                ))
                 .tooltip(tip)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();

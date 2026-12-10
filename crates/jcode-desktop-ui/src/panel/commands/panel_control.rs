@@ -368,6 +368,7 @@ impl Panel {
             "pending_model": self.pending_model,
             "speed_mode": crate::fixture_control_targets::model_speed_picker().then(|| self.visible_speed()),
             "active_modes": self.mode_names(),
+            "skill_advice": self.skill_suggestion.control_state(),
             "mode_rows": self.picker_search.as_ref().map_or_else(|| self.input.read(cx), |(_, search)| search.read(cx)).mode_rows_for_control(),
             "picker": self.picker_search.as_ref().map(|(kind, _)| picker_name(*kind)),
             "composer": self.input.read(cx).snapshot().content,
