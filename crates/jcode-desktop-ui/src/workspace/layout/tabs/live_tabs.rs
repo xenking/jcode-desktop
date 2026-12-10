@@ -660,6 +660,7 @@ impl TabTween {
 pub(super) struct TabMotion {
     tabs: HashMap<u64, TabTween>,
     close_focus: HashMap<u64, gpui::FocusHandle>,
+    named_tabs: HashSet<u64>,
     available: Option<f32>,
     hit_targets: Vec<(usize, f32)>,
     header_offset: f32,
@@ -689,6 +690,7 @@ impl TabMotion {
         let keys: HashSet<_> = targets.iter().map(|(key, _)| *key).collect();
         self.tabs.retain(|key, _| keys.contains(key));
         self.close_focus.retain(|key, _| keys.contains(key));
+        self.named_tabs.retain(|key| keys.contains(key));
         targets
             .iter()
             .map(|(key, target)| {
@@ -1381,7 +1383,20 @@ impl Workspace {
                 let x = rest_left + rest_width / 2.0;
                 self.live_tabs.record_hit_target(index, x);
             }
-            let padding = (visible / 12.0).min(6.0);
+            let normally_named = !compact && (focused || visible >= 52.0);
+            if normally_named && !popped {
+                self.live_tabs.named_tabs.insert(key);
+            }
+            // Switching focus can leave a named tab just below the normal title threshold.
+            // Paint in its exposed strip only. Never change geometry or label a compact group.
+            let keep_title =
+                !compact && visible >= 40.0 && self.live_tabs.named_tabs.contains(&key);
+            let short_title = keep_title && !normally_named;
+            let padding = if short_title {
+                2.0
+            } else {
+                (visible / 12.0).min(6.0)
+            };
             let (title, emoji, ring, outline) = match index {
                 Some(index) => {
                     let panel = self.panel_metadata(&self.slots[index], cx);
@@ -1434,7 +1449,13 @@ impl Workspace {
             // Paint the title at the same width, but leave no visible text
             // inside the action hitboxes when they are revealed.
             let title_cover = (actions_width + border_width - title_inset - padding).max(0.0);
-            let fade_width = if show_close { 16.0 } else { 20.0 };
+            let fade_width = if short_title {
+                3.0
+            } else if show_close {
+                16.0
+            } else {
+                20.0
+            };
             let fade = gpui::linear_gradient(
                 90.0,
                 gpui::linear_color_stop(fill.opacity(0.0), 0.0),
@@ -1466,7 +1487,7 @@ impl Workspace {
                         .text_size(px((visible - 2.0 - 2.0 * padding).clamp(1.0, 14.0)))
                         .child(emoji),
                 )
-                .when(!compact && (focused || visible >= 52.0), |el| {
+                .when(normally_named || keep_title, |el| {
                     el.child(
                         div()
                             .debug_selector(move || match index {

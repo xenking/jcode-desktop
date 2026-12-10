@@ -935,6 +935,32 @@ fn identical_sdk_session_snapshots_do_not_invalidate_the_sidebar(cx: &mut gpui::
 }
 
 #[gpui::test]
+fn catalog_refresh_cannot_erase_the_title_of_an_open_tab(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx) =
+        cx.add_window_view(|_, cx| Workspace::for_test(learning::Coach::new(), cx));
+    workspace.update(vcx, |w, cx| {
+        let id = "session_fox_1234567890_deadbeef";
+        let slot = w.open_session(session_info(id, Some("Investigate a timeout")), cx);
+        for (reported, expected) in [
+            (None, "Investigate a timeout"),
+            (Some(" \n"), "Investigate a timeout"),
+            (Some("New title"), "New title"),
+        ] {
+            w.apply(
+                Update::Sessions {
+                    sessions: vec![session_info(id, reported)],
+                },
+                cx,
+            );
+            assert!(
+                w.slots[slot].panel.read(cx).is_titled(expected),
+                "catalog: {reported:?}"
+            );
+        }
+    });
+}
+
+#[gpui::test]
 fn session_refresh_updates_the_footer_directory_without_a_title(cx: &mut gpui::TestAppContext) {
     let (workspace, cx) =
         cx.add_window_view(|_window, cx| Workspace::for_test(learning::Coach::new(), cx));

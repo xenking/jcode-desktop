@@ -1210,6 +1210,49 @@ fn live_tabs_motion_expands_lifts_and_retargets_without_jumping() {
     );
 }
 
+#[gpui::test]
+fn switching_tabs_keeps_the_old_title_in_its_exposed_strip(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut w = Workspace::for_test(learning::Coach::new(), cx);
+        w.show_sidebar = false;
+        for i in 0..12 {
+            w.push_test_panel(&format!("session-{i}"), cx);
+        }
+        w
+    });
+    let handle = vcx.update(|window, _| window.window_handle());
+    // Pick a viewport in which each background tab still has room for a short title.
+    for width in (640..=1280).step_by(8) {
+        vcx.simulate_window_resize(handle, gpui::size(px(width as f32), px(600.)));
+        vcx.run_until_parked();
+        let slot = vcx.debug_bounds("live-session-tab-1-slot").unwrap();
+        if !(px(44.)..px(52.)).contains(&slot.size.width) {
+            continue;
+        }
+        assert!(vcx.debug_bounds("live-session-tab-0-title").is_some());
+        vcx.simulate_click(slot.center(), gpui::Modifiers::default());
+        vcx.simulate_mouse_move(
+            gpui::point(px(5.), px(450.)),
+            None,
+            gpui::Modifiers::default(),
+        );
+        vcx.run_until_parked();
+        workspace.update(vcx, |w, cx| {
+            w.live_tabs.settle();
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(workspace.read_with(vcx, |w, _| w.active), 1);
+        let title = vcx.debug_bounds("live-session-tab-0-title");
+        assert!(
+            title.is_some_and(|b| b.size.width >= px(12.)),
+            "previously visible name disappeared on switch: {title:?}"
+        );
+        return;
+    }
+    panic!("fixture never reached the narrow readable strip");
+}
+
 #[test]
 fn crowded_row_overlaps_instead_of_shrinking_the_focused_or_hovered_tab() {
     let width = 480.;

@@ -44,7 +44,7 @@ impl Workspace {
                 let title = session
                     .title
                     .as_ref()
-                    .filter(|title| !panel.is_titled(title));
+                    .filter(|title| !title.trim().is_empty() && !panel.is_titled(title));
                 // Restored panels can predate directory metadata. Refresh it
                 // along with the title so the identity footer stays current.
                 // Missing catalog metadata must not erase a known directory.
