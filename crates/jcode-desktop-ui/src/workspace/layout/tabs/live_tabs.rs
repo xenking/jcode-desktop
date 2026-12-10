@@ -15,7 +15,7 @@ const TAB_CLOSE_GLYPH_SIZE: f32 = 16.0;
 const TAB_STATUS_WIDTH: f32 = 88.0;
 const TAB_WINDOW_DRAG_WIDTH: f32 = 16.0;
 const TAB_OVERFLOW_WIDTH: f32 = 56.0;
-const MIN_TAB_EXPOSURE: f32 = 60.0;
+const MIN_TAB_EXPOSURE: f32 = 16.0;
 /// Compact windows and hidden sidebars need a sidebar menu button.
 const TAB_MENU_WIDTH: f32 = 36.0;
 const TAB_ACTION_GAP: f32 = 3.0;
@@ -120,9 +120,7 @@ fn fit_tabs(
     if entries.len() <= capacity(available).max(1) {
         return Vec::new();
     }
-    let visible = capacity(available - TAB_OVERFLOW_WIDTH)
-        .max(groups.min(((available - TAB_OVERFLOW_WIDTH) / 32.0).max(0.0) as usize))
-        .max(1);
+    let visible = capacity(available - TAB_OVERFLOW_WIDTH).max(1);
     // Keep the selected session and, where possible, a representative from
     // each workspace. Fill the remaining slots with the nearest neighbours.
     let active_row = entries[selected].1;
@@ -348,17 +346,18 @@ impl TabLayout {
             })
             .collect();
         let content = (available - spacing.iter().sum::<f32>()).max(0.0);
-        let compact_ideal = |count: usize| 72.0 * count as f32 + TAB_GAP * (count - 1) as f32;
+        let compact_ideal =
+            |count: usize| (56.0 + (56.0 + TAB_GAP) * (count - 1) as f32).min(144.0);
         let compact_total: f32 = groups
             .iter()
             .enumerate()
             .filter(|(i, _)| *i != active_group)
             .map(|(_, group)| compact_ideal(group.len()))
             .sum();
-        // Compact groups get their share of readable labels, without stretching on wide windows.
+        // Even hundreds of remote sessions must not squeeze the current row
+        // down to the same tiny tabs. Every remote session still gets a lip.
+        let compact_budget = compact_total.min(content * 0.35);
         let active = &groups[active_group];
-        let compact_share = (rows.len() - active.len()) as f32 / rows.len() as f32;
-        let compact_budget = compact_total.min(content * compact_share);
         let active_budget = content - compact_budget;
         let active_layout = Self::new(active_budget, active.len());
         let selected_in_group = selected - active.start;
@@ -398,9 +397,7 @@ impl TabLayout {
                 let tab_width = if group.len() == 1 {
                     width
                 } else {
-                    ((width - TAB_GAP * (group.len() - 1) as f32) / group.len() as f32)
-                        .max(width / group.len() as f32 * 0.9)
-                        .min(72.0)
+                    (width * 0.65).min(56.0)
                 };
                 let step = if group.len() == 1 {
                     0.0
@@ -426,21 +423,10 @@ impl TabLayout {
         let active_width = if count == 1 {
             available.min(208.0)
         } else {
-            (available * 0.55).min(208.0).min(
-                (available - MIN_TAB_EXPOSURE * (count - 1) as f32).max(available / count as f32),
-            )
-        };
-        let active_width = if active_width >= 1.0 {
-            active_width.floor()
-        } else {
-            active_width
-        };
-        let inactive_width = (active_width - 12.0).max(active_width * 0.9);
-        let inactive_width = if inactive_width >= 1.0 {
-            inactive_width.floor()
-        } else {
-            inactive_width
-        };
+            (available * 0.55).min(208.0)
+        }
+        .floor();
+        let inactive_width = (active_width - 12.0).max(active_width * 0.9).floor();
         let step = if count == 1 {
             0.0
         } else {
@@ -1395,8 +1381,7 @@ impl Workspace {
                 let x = rest_left + rest_width / 2.0;
                 self.live_tabs.record_hit_target(index, x);
             }
-            let tight = visible < 80.0;
-            let padding = if tight { 2.0 } else { 6.0 };
+            let padding = (visible / 12.0).min(6.0);
             let (title, emoji, ring, outline) = match index {
                 Some(index) => {
                     let panel = self.panel_metadata(&self.slots[index], cx);
@@ -1449,13 +1434,7 @@ impl Workspace {
             // Paint the title at the same width, but leave no visible text
             // inside the action hitboxes when they are revealed.
             let title_cover = (actions_width + border_width - title_inset - padding).max(0.0);
-            let fade_width = if tight {
-                4.0
-            } else if show_close {
-                16.0
-            } else {
-                20.0
-            };
+            let fade_width = if show_close { 16.0 } else { 20.0 };
             let fade = gpui::linear_gradient(
                 90.0,
                 gpui::linear_color_stop(fill.opacity(0.0), 0.0),
@@ -1472,7 +1451,7 @@ impl Workspace {
                 .h_full()
                 .flex()
                 .items_center()
-                .gap(px(if tight { 2.0 } else { 4.0 }))
+                .gap(px((visible / 12.0).min(4.0)))
                 .child(
                     div()
                         .debug_selector(move || match index {
@@ -1480,15 +1459,14 @@ impl Workspace {
                             None => "live-session-empty-tab-emoji".into(),
                         })
                         .flex_none()
-                        .size(px((visible - 2.0 - 2.0 * padding)
-                            .clamp(1.0, if tight { 14.0 } else { 20.0 })))
+                        .size(px((visible - 2.0 - 2.0 * padding).clamp(1.0, 20.0)))
                         .flex()
                         .items_center()
                         .justify_center()
                         .text_size(px((visible - 2.0 - 2.0 * padding).clamp(1.0, 14.0)))
                         .child(emoji),
                 )
-                .when(visible > 0.0, |el| {
+                .when(!compact && (focused || visible >= 52.0), |el| {
                     el.child(
                         div()
                             .debug_selector(move || match index {
