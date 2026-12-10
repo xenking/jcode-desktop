@@ -22,7 +22,7 @@ pub(crate) fn is_mode(name: &str, metadata: Option<&ModeMetadata>) -> bool {
 
 macro_rules! mode_icons {
     ($($variant:ident => $name:literal, $path:literal;)*) => {
-        #[derive(Clone, Copy)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub(crate) enum ModeIcon { $($variant,)* }
 
         impl ModeIcon {
@@ -152,6 +152,23 @@ pub(crate) fn icon(name: &str, metadata: Option<&ModeMetadata>) -> ModeIcon {
     }
 }
 
+/// How a pinned mode's state icon draws. The daemon sends a free string: a
+/// bundled icon name draws that glyph, anything else (often an emoji) draws
+/// as text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum StateMark {
+    Glyph(ModeIcon),
+    Text(String),
+}
+
+pub(crate) fn state_mark(icon: Option<&str>) -> Option<StateMark> {
+    let icon = icon.map(str::trim).filter(|icon| !icon.is_empty())?;
+    Some(match ModeIcon::named(icon) {
+        Some(glyph) => StateMark::Glyph(glyph),
+        None => StateMark::Text(icon.to_owned()),
+    })
+}
+
 pub(crate) fn pinned_names(data: &serde_json::Value, legacy_key: &str) -> Vec<String> {
     if let Some(pinned) = data["pinned_skills"].as_array() {
         return pinned
@@ -192,6 +209,23 @@ mod tests {
                 "{raw}"
             );
         }
+    }
+
+    #[test]
+    fn a_state_icon_draws_a_bundled_glyph_or_its_own_text() {
+        let glyph = |icon| match state_mark(Some(icon)) {
+            Some(StateMark::Glyph(glyph)) => Some(glyph.name()),
+            _ => None,
+        };
+        assert_eq!(glyph("check"), Some("check"));
+        assert_eq!(glyph(" plan "), Some("plan"));
+        assert_eq!(state_mark(Some("🔨")), Some(StateMark::Text("🔨".into())));
+        assert_eq!(
+            state_mark(Some("../crown.svg")),
+            Some(StateMark::Text("../crown.svg".into()))
+        );
+        assert_eq!(state_mark(Some("  ")), None);
+        assert_eq!(state_mark(None), None);
     }
 
     #[test]

@@ -824,6 +824,13 @@ impl Render for Panel {
                 }),
             )
             .on_action(
+                cx.listener(|panel, _: &shortcuts::FocusSkillSuggestion, window, cx| {
+                    if !panel.focus_skill_suggestion(window, cx) {
+                        cx.propagate();
+                    }
+                }),
+            )
+            .on_action(
                 cx.listener(|panel, _: &shortcuts::JumpToLatestIfEmpty, window, cx| {
                     panel.jump_to_latest_if_empty(window, cx);
                 }),

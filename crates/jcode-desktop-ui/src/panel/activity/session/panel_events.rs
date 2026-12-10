@@ -33,6 +33,7 @@ impl Panel {
                 | ApiEvent::ModelInfo { .. }
                 | ApiEvent::RuntimeInfo { .. }
                 | ApiEvent::SessionRenamed { .. }
+                | ApiEvent::SkillAdvice { .. }
         ) {
             self.transcript_measurements.invalidate();
         }
@@ -155,6 +156,12 @@ impl Panel {
                 {
                     return;
                 }
+                // The reply to a suggestion row action is the new snapshot.
+                // The row already hid, so it adds nothing to the transcript.
+                if *command == jcode_sdk::api::RuntimeCommand::SkillSuggestion {
+                    self.apply_skill_advice_payload(Some(data), cx);
+                    return;
+                }
                 if *command == jcode_sdk::api::RuntimeCommand::BackgroundOutput {
                     if let (Some(task_id), Some(output)) =
                         (data["task_id"].as_str(), data["output"].as_str())
@@ -269,6 +276,7 @@ impl Panel {
                     if !multiselect && self.active_skill.is_none() {
                         self.active_skill = self.pinned_modes.first().cloned();
                     }
+                    self.apply_skill_advice_payload(data.get("skill_advice"), cx);
                     self.sync_mode_menu(cx);
                     cx.notify();
                     if message.is_empty() {
@@ -284,6 +292,9 @@ impl Panel {
                 self.items.push(Item::Assistant(output.message.clone()));
                 self.apply_special_command_artifacts(&output, cx);
                 self.stick_to_bottom = true;
+            }
+            ApiEvent::SkillAdvice { advice, .. } => {
+                self.apply_skill_advice(advice.clone(), cx);
             }
             ApiEvent::PeerUserMessage { content, .. } => {
                 self.flush_reasoning();

@@ -554,6 +554,7 @@ impl Panel {
             pinned_modes: Vec::new(),
             mode_multiselect: true,
             mode_catalog: Default::default(),
+            skill_suggestion: skill_suggestion::SuggestionRow::new(cx),
             pending_model: None,
             pending_effort: None,
             pending_save_requests: 0,

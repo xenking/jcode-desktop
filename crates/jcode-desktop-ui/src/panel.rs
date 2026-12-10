@@ -249,6 +249,8 @@ mod effort_switch;
 mod mode_switch;
 #[path = "panel/composer/options/panel_model_switch.rs"]
 mod model_switch;
+#[path = "panel/composer/options/panel_skill_suggestion.rs"]
+pub(crate) mod skill_suggestion;
 #[path = "panel/composer/options/panel_speed.rs"]
 mod speed;
 // One disclosure model for every truncated line: tool titles, errors, output,
@@ -457,6 +459,8 @@ pub struct Panel {
     pinned_modes: Vec<String>,
     mode_multiselect: bool,
     mode_catalog: crate::mode_catalog::ModeCatalog,
+    /// The daemon's skill suggestion and pinned-mode states for this session.
+    skill_suggestion: skill_suggestion::SuggestionRow,
     /// A model switch the daemon accepted but holds until the running turn
     /// ends. The session keeps serving `model` meanwhile, so this is shown
     /// beside the model chip and never replaces it.

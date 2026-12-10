@@ -159,7 +159,8 @@ gpui::actions!(
         ToggleCleanChat,
         ToggleTodoPanel,
         GrowTodoPanel,
-        ShrinkTodoPanel
+        ShrinkTodoPanel,
+        FocusSkillSuggestion
     ]
 );
 

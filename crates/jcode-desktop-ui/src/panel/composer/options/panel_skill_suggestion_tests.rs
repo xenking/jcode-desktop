@@ -1,0 +1,365 @@
+use super::*;
+use jcode_sdk::api::RuntimeCommand;
+
+const SESSION: &str = "advice-session";
+
+fn advice(json: serde_json::Value) -> ApiEvent {
+    let mut event = serde_json::json!({"v": 1, "ev": "skill_advice", "session_id": SESSION});
+    event
+        .as_object_mut()
+        .unwrap()
+        .extend(json.as_object().unwrap().clone());
+    serde_json::from_value(event).unwrap()
+}
+
+fn suggesting() -> ApiEvent {
+    advice(serde_json::json!({
+        "suggestion": {"id": "sug-3", "skill": "review-helper",
+            "reason": "The parser is done and untested.", "is_mode": false},
+        "mode_states": [], "muted": false
+    }))
+}
+
+fn open(
+    cx: &mut gpui::TestAppContext,
+) -> (
+    Entity<Panel>,
+    &mut gpui::VisualTestContext,
+    std::sync::mpsc::Receiver<Command>,
+) {
+    cx.update(crate::input::bind_keys);
+    cx.update(super::shortcuts::bind_keys);
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let (panel, vcx) =
+        cx.add_window_view(|_, cx| Panel::new(SESSION.into(), None, None, bridge, cx));
+    vcx.update(|_, app| Panel::connect_input(&panel, app));
+    panel.update(vcx, |panel, cx| {
+        panel.load_history(vec![], vec![], cx);
+        panel.skills = vec![
+            ("review-helper".into(), "Review the change".into()),
+            ("flow-mode".into(), "A staged workflow".into()),
+        ];
+        panel.apply_event(&suggesting(), cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, app| window.focus(&panel.read(app).input_focus_handle(app), app));
+    vcx.simulate_input("Keep this draft");
+    while commands.try_recv().is_ok() {}
+    (panel, vcx, commands)
+}
+
+fn sent(commands: &std::sync::mpsc::Receiver<Command>) -> Vec<Vec<String>> {
+    std::iter::from_fn(|| commands.try_recv().ok())
+        .filter_map(|command| match command {
+            Command::RuntimeCommand {
+                command: RuntimeCommand::SkillSuggestion,
+                args,
+                session_id,
+            } => {
+                assert_eq!(session_id, SESSION);
+                Some(args)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A button click from the keyboard needs the key's release too.
+fn press(vcx: &mut gpui::VisualTestContext, key: &str) {
+    let keystroke = gpui::Keystroke::parse(key).unwrap();
+    vcx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    vcx.simulate_event(gpui::KeyUpEvent { keystroke });
+    vcx.run_until_parked();
+}
+
+fn draft(panel: &Entity<Panel>, vcx: &mut gpui::VisualTestContext) -> String {
+    panel.read_with(vcx, |panel, cx| panel.input.read(cx).content.to_string())
+}
+
+#[gpui::test]
+fn the_row_shows_the_skill_and_its_reason_on_one_line(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _) = open(cx);
+    let row = vcx.debug_bounds("skill-suggestion").unwrap();
+    let input = vcx.debug_bounds("composer-text-slot").unwrap();
+    assert!(row.bottom() <= input.top(), "the row sits above the composer");
+    assert_eq!(row.size.height, px(ROW_HEIGHT), "one line, never wrapped");
+    for part in [
+        "skill-suggestion-skill",
+        "skill-suggestion-reason",
+        "skill-suggestion-run",
+        "skill-suggestion-dismiss",
+        "skill-suggestion-mute",
+    ] {
+        let bounds = vcx.debug_bounds(part).unwrap();
+        assert!(bounds.top() >= row.top() && bounds.bottom() <= row.bottom(), "{part}");
+    }
+    // A long reason is cut, not wrapped, and keeps every button in the row.
+    panel.update(vcx, |panel, cx| {
+        panel.apply_event(
+            &advice(serde_json::json!({"suggestion": {"id": "sug-4", "skill": "review-helper",
+                "reason": "word ".repeat(200), "is_mode": false}})),
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    let long = vcx.debug_bounds("skill-suggestion").unwrap();
+    assert_eq!(long.size.height, px(ROW_HEIGHT));
+    let mute = vcx.debug_bounds("skill-suggestion-mute").unwrap();
+    assert!(mute.right() <= long.right() + px(0.5));
+    assert!(mute.top() >= long.top());
+}
+
+#[gpui::test]
+fn no_snapshot_and_an_empty_snapshot_show_no_row(cx: &mut gpui::TestAppContext) {
+    let (bridge, _) = crate::harness::spawn_recording();
+    let (panel, vcx) =
+        cx.add_window_view(|_, cx| Panel::new(SESSION.into(), None, None, bridge, cx));
+    panel.update(vcx, |panel, cx| panel.load_history(vec![], vec![], cx));
+    vcx.run_until_parked();
+    let input = vcx.debug_bounds("composer-text-slot").unwrap();
+    assert!(vcx.debug_bounds("skill-suggestion").is_none());
+    panel.update(vcx, |panel, cx| {
+        panel.apply_event(&suggesting(), cx);
+        panel.apply_event(
+            &advice(serde_json::json!({"suggestion": null, "mode_states": [], "muted": false})),
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("skill-suggestion").is_none());
+    assert_eq!(vcx.debug_bounds("composer-text-slot").unwrap(), input);
+}
+
+#[gpui::test]
+fn dismiss_and_mute_send_the_contract_request_and_hide_at_once(cx: &mut gpui::TestAppContext) {
+    for (button, expected) in [
+        ("skill-suggestion-dismiss", vec!["dismiss", "sug-3"]),
+        ("skill-suggestion-mute", vec!["dismiss", "sug-3", "--mute"]),
+    ] {
+        let (panel, vcx, commands) = open(cx);
+        let bounds = vcx.debug_bounds(button).unwrap();
+        vcx.simulate_click(bounds.center(), Default::default());
+        // Hidden before any reply or new snapshot arrives.
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("skill-suggestion").is_none(), "{button}");
+        assert_eq!(sent(&commands), vec![expected], "{button}");
+        assert_eq!(draft(&panel, vcx), "Keep this draft");
+        // The reply is the new snapshot and adds nothing to the transcript.
+        let items = panel.read_with(vcx, |panel, _| panel.items.len());
+        panel.update(vcx, |panel, cx| {
+            panel.apply_event(
+                &ApiEvent::RuntimeCommandResult {
+                    session_id: SESSION.into(),
+                    command: RuntimeCommand::SkillSuggestion,
+                    data: serde_json::json!({"suggestion": null, "mode_states": [],
+                        "muted": true, "changed": true}),
+                    message: "Skill suggestions muted for this session.".into(),
+                },
+                cx,
+            );
+        });
+        assert_eq!(panel.read_with(vcx, |panel, _| panel.items.len()), items);
+    }
+}
+
+#[gpui::test]
+fn run_takes_the_typed_skill_path_and_keeps_the_draft(cx: &mut gpui::TestAppContext) {
+    let state = |panel: &Entity<Panel>, vcx: &mut gpui::VisualTestContext| {
+        panel.read_with(vcx, |panel, _| {
+            (
+                panel.active_skill.clone(),
+                panel.items.iter().last().map(|item| format!("{item:?}")),
+            )
+        })
+    };
+    // What typing `/review-helper` does: the skill rides on the next message.
+    let typed = {
+        let (panel, vcx, _) = open(cx);
+        panel.update(vcx, |panel, cx| {
+            assert!(panel.handle_slash_command("/review-helper", cx));
+        });
+        state(&panel, vcx)
+    };
+    assert_eq!(typed.0.as_deref(), Some("review-helper"));
+
+    let (panel, vcx, commands) = open(cx);
+    let run = vcx.debug_bounds("skill-suggestion-run").unwrap();
+    vcx.simulate_click(run.center(), Default::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("skill-suggestion").is_none());
+    assert!(sent(&commands).is_empty(), "accepting is not a dismissal");
+    assert_eq!(draft(&panel, vcx), "Keep this draft");
+    assert_eq!(state(&panel, vcx), typed);
+    vcx.update(|window, app| window.focus(&panel.read(app).input_focus_handle(app), app));
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    let send = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
+        Command::SendSkill { skill, content, .. } => Some((skill, content)),
+        _ => None,
+    });
+    assert_eq!(
+        send,
+        Some(("review-helper".into(), "Keep this draft".into()))
+    );
+}
+
+#[gpui::test]
+fn every_action_is_reachable_from_the_keyboard(cx: &mut gpui::TestAppContext) {
+    // Alt+S takes the row, arrows move like option rows, Enter presses.
+    let (panel, vcx, commands) = open(cx);
+    vcx.simulate_keystrokes("alt-s");
+    vcx.run_until_parked();
+    let focused = |panel: &Entity<Panel>, vcx: &mut gpui::VisualTestContext| {
+        vcx.update(|window, app| {
+            panel.read(app).skill_suggestion.focus.iter().position(|f| f.is_focused(window))
+        })
+    };
+    assert_eq!(focused(&panel, vcx), Some(0));
+    vcx.simulate_keystrokes("right");
+    assert_eq!(focused(&panel, vcx), Some(1));
+    vcx.simulate_keystrokes("left left");
+    assert_eq!(focused(&panel, vcx), Some(2), "wraps like option rows");
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert_eq!(focused(&panel, vcx), None);
+    vcx.update(|window, app| assert!(panel.read(app).input.read(app).is_focused(window)));
+    vcx.simulate_keystrokes("alt-s right");
+    press(vcx, "enter");
+    assert_eq!(sent(&commands), vec![vec!["dismiss", "sug-3"]]);
+    assert!(vcx.debug_bounds("skill-suggestion").is_none());
+    vcx.update(|window, app| assert!(panel.read(app).input.read(app).is_focused(window)));
+    assert_eq!(draft(&panel, vcx), "Keep this draft");
+
+    // Single keys on the row: `m` mutes, `d` dismisses.
+    for (key, expected) in [
+        ("m", vec!["dismiss", "sug-3", "--mute"]),
+        ("d", vec!["dismiss", "sug-3"]),
+    ] {
+        let (panel, vcx, commands) = open(cx);
+        vcx.simulate_keystrokes(&format!("alt-s {key}"));
+        vcx.run_until_parked();
+        assert_eq!(sent(&commands), vec![expected], "{key}");
+        assert_eq!(draft(&panel, vcx), "Keep this draft", "{key} types nothing");
+    }
+
+    // Space on Run starts the skill.
+    let (panel, vcx, _) = open(cx);
+    vcx.simulate_keystrokes("alt-s");
+    press(vcx, "space");
+    assert_eq!(
+        panel.read_with(vcx, |panel, _| panel.active_skill.clone()).as_deref(),
+        Some("review-helper")
+    );
+}
+
+#[gpui::test]
+fn alt_s_types_on_when_nothing_is_suggested(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _) = open(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.apply_event(&advice(serde_json::json!({"suggestion": null})), cx);
+    });
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("alt-s");
+    vcx.run_until_parked();
+    vcx.update(|window, app| assert!(panel.read(app).input.read(app).is_focused(window)));
+}
+
+fn pin(panel: &Entity<Panel>, vcx: &mut gpui::VisualTestContext, modes: &[&str]) {
+    panel.update(vcx, |panel, cx| {
+        panel.apply_event(
+            &ApiEvent::RuntimeCommandResult {
+                session_id: SESSION.into(),
+                command: RuntimeCommand::Skills,
+                data: serde_json::json!({"pinned_skills": modes, "skills": [
+                    {"name": "flow-mode", "description": "Workflow", "mode": true, "icon": "layers"},
+                    {"name": "build-mode", "description": "Build", "mode": true, "icon": "zap"},
+                    {"name": "plain-mode", "description": "Plain", "mode": true, "icon": "moon"},
+                    {"name": "quiet-mode", "description": "Quiet", "mode": true, "icon": "crown"}
+                ]}),
+                message: String::new(),
+            },
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn mode_states_draw_a_glyph_emoji_or_label_beside_their_mode(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _) = open(cx);
+    let modes = ["flow-mode", "build-mode", "plain-mode", "quiet-mode"];
+    pin(&panel, vcx, &modes);
+    let before = vcx.debug_bounds("panel-mode").unwrap();
+    assert!(vcx.debug_bounds("panel-mode-state-flow-mode").is_none());
+    panel.update(vcx, |panel, cx| {
+        panel.apply_event(
+            &advice(serde_json::json!({"mode_states": [
+                {"mode": "flow-mode", "state": "verify", "label": "Verifying", "icon": "check",
+                    "source": "todo"},
+                {"mode": "build-mode", "state": "build", "label": "Building", "icon": "🔨",
+                    "source": "judge"},
+                {"mode": "plain-mode", "state": "plan", "label": "plan", "source": "todo"}
+            ]})),
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    // A named icon draws the bundled glyph right after its mode's icon.
+    let flow_icon = vcx.debug_bounds("panel-mode-icon-layers-0").unwrap();
+    let glyph = vcx.debug_bounds("panel-mode-state-glyph-check").unwrap();
+    let flow = vcx.debug_bounds("panel-mode-state-flow-mode").unwrap();
+    let build_icon = vcx.debug_bounds("panel-mode-icon-zap-1").unwrap();
+    assert!(flow_icon.right() <= flow.left() && flow.right() <= build_icon.left());
+    assert!(flow.contains(&glyph.center()));
+    // An emoji draws as text; no icon draws the label only.
+    let build = vcx.debug_bounds("panel-mode-state-build-mode").unwrap();
+    let text = vcx.debug_bounds("panel-mode-state-text").unwrap();
+    assert!(build.contains(&text.center()));
+    let plain = vcx.debug_bounds("panel-mode-state-plain-mode").unwrap();
+    assert!(vcx.debug_bounds("panel-mode-icon-moon-2").unwrap().right() <= plain.left());
+    assert!(
+        !plain.contains(&text.center()) && !plain.contains(&glyph.center()),
+        "label only"
+    );
+    // A mode with no state looks as it did.
+    assert!(vcx.debug_bounds("panel-mode-state-quiet-mode").is_none());
+    assert!(vcx.debug_bounds("panel-mode-icon-crown-3").is_some());
+
+    // The next snapshot replaces the states; an empty one restores the bar.
+    panel.update(vcx, |panel, cx| {
+        panel.apply_event(&advice(serde_json::json!({"mode_states": []})), cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("panel-mode-state-flow-mode").is_none());
+    assert_eq!(vcx.debug_bounds("panel-mode").unwrap().size, before.size);
+}
+
+#[gpui::test]
+fn the_skills_reply_carries_the_snapshot(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _) = open(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.apply_event(&advice(serde_json::json!({"suggestion": null})), cx);
+        panel.apply_event(
+            &ApiEvent::RuntimeCommandResult {
+                session_id: SESSION.into(),
+                command: RuntimeCommand::Skills,
+                data: serde_json::json!({"pinned_skills": ["flow-mode"], "skills": [
+                    {"name": "flow-mode", "description": "Workflow", "mode": true}],
+                    "skill_advice": {"suggestion": null, "muted": false, "mode_states": [
+                        {"mode": "flow-mode", "state": "plan", "label": "Planning",
+                         "icon": "📝", "source": "todo"}]}}),
+                message: String::new(),
+            },
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("panel-mode-state-flow-mode").is_some());
+    // An older daemon's reply has no snapshot and leaves the current one.
+    pin(&panel, vcx, &["flow-mode"]);
+    assert!(vcx.debug_bounds("panel-mode-state-flow-mode").is_some());
+}

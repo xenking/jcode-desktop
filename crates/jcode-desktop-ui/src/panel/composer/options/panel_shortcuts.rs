@@ -3,8 +3,8 @@ use super::*;
 // Declared in the leaf `ui_actions` module so the composer can bind them
 // without depending on the panel.
 pub(crate) use crate::ui_actions::{
-    BackgroundRunningTool, GrowTodoPanel, JumpToLatest, JumpToLatestIfEmpty, ShrinkTodoPanel,
-    ToggleCleanChat, ToggleTodoPanel,
+    BackgroundRunningTool, FocusSkillSuggestion, GrowTodoPanel, JumpToLatest, JumpToLatestIfEmpty,
+    ShrinkTodoPanel, ToggleCleanChat, ToggleTodoPanel,
 };
 
 pub(crate) const CLEAN_CHAT_CHORD: &str = "ctrl-shift-j";
@@ -20,6 +20,12 @@ pub(crate) fn bind_keys(cx: &mut gpui::App) {
         gpui::KeyBinding::new(TODO_PANEL_TOGGLE_CHORD, ToggleTodoPanel, Some("ChatPanel")),
         gpui::KeyBinding::new(TODO_PANEL_GROW_CHORD, GrowTodoPanel, Some("ChatPanel")),
         gpui::KeyBinding::new(TODO_PANEL_SHRINK_CHORD, ShrinkTodoPanel, Some("ChatPanel")),
+        // Falls through to typing when no suggestion shows.
+        gpui::KeyBinding::new(
+            super::skill_suggestion::FOCUS_CHORD,
+            FocusSkillSuggestion,
+            Some("ChatPanel"),
+        ),
         // The inline queue editor shares editing bindings, not this composer shortcut.
         gpui::KeyBinding::new(
             "space",
