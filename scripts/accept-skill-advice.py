@@ -184,6 +184,22 @@ class Fixture(VERIFY.Instance):
     def state_of(panel, mode="flow-mode"):
         return next((entry for entry in panel["skill_advice"]["mode_states"] if entry["mode"] == mode), None)
 
+    @staticmethod
+    def user_messages(panel, visible=False):
+        items = panel["visible_transcript_items"] or [] if visible else panel["loaded_transcript_items"]
+        items = [entry["item"] for entry in items] if visible else items
+        return [item["User"] for item in items if isinstance(item, dict) and "User" in item]
+
+    def accept_prompt_shown(self, prompt, frame):
+        """The daemon-started turn's user message shows as the user's own row."""
+        panel = self.until(f"user row {prompt}", lambda panel: prompt in self.user_messages(panel))
+        assert self.user_messages(panel).count(prompt) == 1, self.user_messages(panel)
+        # Visible rows come from the last painted frame, so wait for a repaint.
+        self.until(f"visible user row {prompt}", lambda panel: prompt in self.user_messages(panel, visible=True),
+                   timeout=10)
+        return {"prompt": prompt, "loaded_as_user": True, "visible": True,
+                "frame": self.screenshot(frame)}
+
     def daemon_pins(self):
         return self.runtime_command(self.target["session_id"], "skills", [])["data"]["pinned_skills"]
 
@@ -224,6 +240,9 @@ class Fixture(VERIFY.Instance):
                            and (self.state_of(panel) or {}).get("state") == "plan")
         assert panel["composer"] == "Keep this draft", "the draft is untouched"
         proof["frames"]["plain-run"] = self.screenshot("3-plain-run-keeps-mode.png")
+        proof["plain_accept_prompt"] = self.accept_prompt_shown(
+            "Use /review-helper for the current task.", "3b-plain-accept-user-row.png")
+        assert proof["plain_accept_prompt"]["visible"], "the accept prompt is on screen"
         step("ran-plain", suggestion=first, desktop_modes=panel["active_modes"],
              state=self.state_of(panel), daemon_pins=self.daemon_pins())
 
@@ -262,6 +281,8 @@ class Fixture(VERIFY.Instance):
         pins = self.daemon_pins()
         assert pins == ["flow-mode", "lint-mode"], pins
         proof["frames"]["mode-run"] = self.screenshot("5-mode-run-both-pinned.png")
+        proof["mode_accept_prompt"] = self.accept_prompt_shown(
+            "Use the /lint-mode mode for the current task.", "5b-mode-accept-user-row.png")
         step("ran-mode", suggestion=third, desktop_modes=panel["active_modes"], daemon_pins=pins,
              state=self.state_of(panel))
 

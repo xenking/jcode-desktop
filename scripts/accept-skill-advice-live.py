@@ -239,7 +239,11 @@ class Fixture(VERIFY.Instance):
             proof["frames"][f"turn-{index}"] = self.screenshot(f"turn-{index}.png")
             suggestion = panel["skill_advice"]["suggestion"]
             if suggestion and accepted is None:
-                accepted = self.run_suggestion(suggestion, proof)
+                redundant = self.already_followed(suggestion["skill"], proof["answered_asks"])
+                proof.setdefault("suggestions", []).append({"turn": index, "suggestion": suggestion,
+                                                            "already_followed": redundant})
+                if not redundant:
+                    accepted = self.run_suggestion(suggestion, proof)
             if index >= 3 and accepted is not None:
                 break
         proof["desktop_advice"] = self.desktop_advice
@@ -247,6 +251,27 @@ class Fixture(VERIFY.Instance):
         proof["daemon_skills"] = {k: v for k, v in self.runtime_command(
             self.target["session_id"], "skills", [])["data"].items() if k != "skills"}
         return proof
+
+    def already_followed(self, skill, answered):
+        """Evidence that the session already follows `skill`: the user picked it
+        in a question card, or the agent loaded or read its SKILL.md."""
+        history = json.dumps(self.harness_requests([
+            ("attach_session", {"session_id": self.target["session_id"]}),
+            ("get_history", {"session_id": self.target["session_id"]}),
+        ])[-1])
+        reasons = []
+        if any(skill in json.dumps(ask.get("choice")) for ask in answered):
+            reasons.append("chosen in a question card")
+        if f"skills/{skill}/SKILL.md" in history:
+            reasons.append("its SKILL.md was read")
+        if f'\\"name\\": \\"{skill}\\"' in history or f'"name": "{skill}"' in history:
+            reasons.append("loaded with skill_manage")
+        return reasons
+
+    @staticmethod
+    def user_messages(panel):
+        return [item["User"] for item in panel["loaded_transcript_items"]
+                if isinstance(item, dict) and "User" in item]
 
     def run_suggestion(self, suggestion, proof):
         proof["frames"]["suggestion"] = self.screenshot("suggestion-row.png")
@@ -259,6 +284,10 @@ class Fixture(VERIFY.Instance):
                              "advice": panel["skill_advice"],
                              "daemon_pins": self.runtime_command(self.target["session_id"], "skills", [])
                              ["data"].get("pinned_skills")}
+        prompt = (f"Use the /{suggestion['skill']} mode for the current task." if suggestion["is_mode"]
+                  else f"Use /{suggestion['skill']} for the current task.")
+        proof["accepted"]["user_row"] = {"prompt": prompt,
+                                         "count_in_transcript": self.user_messages(panel).count(prompt)}
         proof["frames"]["after-run"] = self.screenshot("after-run.png")
         return suggestion["skill"]
 
@@ -319,6 +348,9 @@ def main():
             if logs.is_dir():
                 shutil.copytree(logs, run / "daemon-logs", dirs_exist_ok=True)
             fixture.remove_credentials()
+            judge_lines = [line.strip() for path in sorted((run / "daemon-logs").glob("*.log"))
+                           for line in path.read_text(errors="replace").splitlines() if "Skill judge:" in line]
+            VERIFY.save(run / "judge-lines.json", judge_lines)
             fixture.cleanup("live skill advice check finished")
 
 
