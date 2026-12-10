@@ -45,7 +45,7 @@ const DASH_HEIGHT: f32 = 2.0;
 const STRIP_WIDTH: f32 = DASH_RIGHT + DASH_HOVER_WIDTH + 4.0;
 /// Shortest visible transcript that still shows the rail.
 const MIN_VIEWPORT: f32 = 48.0;
-const CARD_WIDTH: f32 = 460.0;
+const CARD_WIDTH: f32 = 640.0;
 const CARD_GAP: f32 = 8.0;
 /// Space kept between a card and the transcript viewport's edges.
 const CARD_MARGIN: f32 = 4.0;
@@ -74,7 +74,7 @@ fn card_width(preview: &TurnPreview, available: f32) -> f32 {
         .map(|line| line.chars().count())
         .max()
         .unwrap_or(0);
-    (chars.min(64) as f32 * 7.0 + 24.0)
+    (chars.min(90) as f32 * 7.0 + 24.0)
         .clamp(300.0, CARD_WIDTH)
         .min(available.max(1.0))
 }
@@ -1442,7 +1442,7 @@ mod tests {
         let viewport = panel.read_with(vcx, |panel, _| panel.transcript_list.viewport_bounds());
         assert_inside(card, viewport, "preview");
         assert!(
-            card.size.width > px(300.0),
+            card.size.width >= px(600.0),
             "card should use available width"
         );
         for (selector, prompt, reply) in [
@@ -1846,7 +1846,7 @@ mod tests {
             prompt: "a".repeat(120),
             ..Default::default()
         };
-        assert_eq!(card_width(&preview, 700.0), 460.0);
+        assert_eq!(card_width(&preview, 700.0), 640.0);
         assert_eq!(card_width(&preview, 220.0), 220.0);
     }
 
