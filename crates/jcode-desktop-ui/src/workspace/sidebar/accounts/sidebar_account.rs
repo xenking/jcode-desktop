@@ -216,7 +216,7 @@ impl Workspace {
                             format!("{name} {figure}")
                         }
                     } else {
-                        figure
+                        figure.clone()
                     };
                     let mut tooltip = crate::panel::usage::quota_card(account, &chip);
                     // The daemon's icon for the login wins over the default.
@@ -256,6 +256,8 @@ impl Workspace {
                     div()
                         .id(gpui::SharedString::from(id))
                         .debug_selector(move || selector.clone())
+                        .role(gpui::Role::Button)
+                        .aria_label(label)
                         .flex()
                         // Keep every chip whole and scroll the strip when needed.
                         .flex_none()
@@ -302,7 +304,7 @@ impl Workspace {
                                 .child(icon)
                         }))
                         .child(logo)
-                        .child(div().min_w_0().truncate().child(label))
+                        .child(div().min_w_0().truncate().child(figure))
                         .into_any_element()
                 })
                 .collect()

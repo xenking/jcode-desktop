@@ -445,6 +445,48 @@ mod tests {
     }
 
     #[gpui::test]
+    fn remote_quota_chip_is_as_compact_as_local_and_keeps_its_tooltip(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (workspace, vcx) = sectioned_workspace(cx, &["WORK"]);
+        workspace.update(vcx, |w, cx| {
+            let mut accounts =
+                crate::accounts::parse(r#"{"providers":[{"id":"claude","status":"available"}]}"#)
+                    .unwrap();
+            crate::accounts::merge_usage_for_tests(
+                &mut accounts,
+                r#"{"providers":[{"provider_name":"Anthropic (Claude)","limits":[{"name":"7-day window","usage_percent":65.0}],"error":null}]}"#,
+            );
+            cx.set_global(crate::account_status::StatusAccounts(accounts.clone()));
+            w.apply(
+                Update::MachineAccounts {
+                    host: w.remotes.paired[0].host(),
+                    accounts: Some(accounts),
+                },
+                cx,
+            );
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let local = vcx.debug_bounds("sidebar-quota-claude").unwrap();
+        let target = bounds(vcx, format!("space-workspace-{ROWS_PER_SPACE}")).unwrap();
+        vcx.simulate_click(target.center(), Default::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sidebar-account-machine").is_some());
+        let remote = vcx.debug_bounds("sidebar-quota-claude").unwrap();
+        assert_eq!(
+            remote.size.width, local.size.width,
+            "remote chip must not add an account name"
+        );
+        vcx.update(|window, cx| window.simulate_mouse_move(remote.center(), cx));
+        vcx.run_until_parked();
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("panel-limits-tooltip").is_some());
+    }
+
+    #[gpui::test]
     fn account_footer_names_the_selected_paired_workspace_even_when_empty(
         cx: &mut gpui::TestAppContext,
     ) {
