@@ -262,6 +262,59 @@ fn open_decision_settlement_renders_identically_live_and_restored(cx: &mut gpui:
 }
 
 #[gpui::test]
+fn decision_timing_is_trailing_for_open_and_answered(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = cx.add_window_view(|_, cx| {
+        Panel::new(
+            "decision-clock".into(),
+            None,
+            None,
+            crate::harness::spawn_inert(),
+            cx,
+        )
+    });
+    for action in ["open", "ask", "restored"] {
+        panel.update(vcx, |panel, cx| {
+            let input = serde_json::json!({"action": if action == "restored" { "ask" } else { action }, "questions":[{"question":"Which?","options":[{"label":"A"}]}]});
+            let output = "User answers:\n1. Which? -> A";
+            *panel.items = if action == "restored" {
+                let message = serde_json::from_value(serde_json::json!({
+                    "role":"tool", "content":output, "timestamp_ms":1_700_000_120_000_i64,
+                    "tool":{"id":"clock", "name":"ask", "input":input, "duration_ms":120_000}
+                })).unwrap();
+                history_items::build(vec![message], vec![]).0
+            } else { vec![Item::Tool {
+                call_id: "clock".into(), name: "ask".into(),
+                input: input.to_string(), output: output.into(), done: true, error: None, ask: None,
+            }] };
+            panel.tool_wall_times.insert("clock".into(), (Some(1_700_000_000_000), Some(1_700_000_120_000)));
+            panel.tool_durations.insert("clock".into(), std::time::Duration::from_secs(120));
+            cx.notify();
+        });
+        let handle = vcx.update(|window, _| window.window_handle());
+        for width in [900., 400.] {
+            vcx.simulate_window_resize(handle, gpui::size(px(width), px(800.)));
+            vcx.run_until_parked();
+            let header = vcx.debug_bounds("decision-header").unwrap();
+            let clock = vcx
+                .debug_bounds("tool-elapsed")
+                .expect("decision timing must be visible");
+            assert!(vcx.debug_bounds("tool-duration").is_some());
+            assert!(vcx.debug_bounds("tool-wall-clock").is_some());
+            assert!(
+                clock.right() <= header.right() && clock.right() + px(1.) >= header.right(),
+                "clock is not trailing: {header:?} {clock:?}"
+            );
+            assert!(clock.top() >= header.top() && clock.bottom() <= header.bottom());
+            let detail = vcx.debug_bounds("decision-detail").unwrap();
+            assert!(
+                detail.top() <= header.bottom() + px(5.),
+                "unexpected timing line: {header:?} {detail:?}"
+            );
+        }
+    }
+}
+
+#[gpui::test]
 fn answered_ask_is_a_user_decision_not_a_tool_row(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = cx.add_window_view(|_, cx| {
         Panel::new(

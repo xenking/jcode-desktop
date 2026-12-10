@@ -407,7 +407,6 @@ impl Panel {
         } else {
             ""
         };
-        let blocking = matches!(action(input), Some(Action::Ask) | None);
         let mut card = div()
             .id(("decision-card", index))
             .debug_selector(|| "decision-card".into())
@@ -426,22 +425,22 @@ impl Panel {
                     .id(("decision-header", index))
                     .debug_selector(|| "decision-header".into())
                     .flex()
+                    .min_w_0()
                     .gap_2()
                     .items_center()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Decision"))
-                    .child(div().text_color(Theme::global().TEXT_DIM).child(summary))
-                    .when(blocking, |header| {
-                        header.children(self.render_tool_clock(index, call_id, true, cx))
-                    }),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_2()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child("Decision"))
+                            .child(div().text_color(Theme::global().TEXT_DIM).child(summary)),
+                    )
+                    .children(self.render_tool_clock(index, call_id, true, cx)),
             );
-        card = card.when(blocking, |card| {
-            card.children(self.tool_timing_detail(call_id).map(|finished| {
-                div()
-                    .text_size(px(11.0))
-                    .text_color(Theme::global().TEXT_FAINT)
-                    .child(finished)
-            }))
-        });
         {
             let count = entries.len();
             let mut image_offset = 0;
