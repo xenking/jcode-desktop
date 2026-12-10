@@ -1850,6 +1850,73 @@ mod tests {
         assert_eq!(card_width(&preview, 220.0), 220.0);
     }
 
+    #[gpui::test]
+    fn unloaded_decisions_never_show_protocol_receipts(cx: &mut gpui::TestAppContext) {
+        let (bridge, commands) = crate::harness::spawn_recording();
+        let panel = cx.new(|cx| Panel::new("rail-history".into(), None, None, bridge, cx));
+        panel.update(cx, |panel, cx| {
+            panel.load_bounded_history(
+                crate::harness::BoundedHistoryPage {
+                    messages: vec![
+                        serde_json::from_value(
+                            serde_json::json!({"role":"user", "content":"latest"}),
+                        )
+                        .unwrap(),
+                    ],
+                    images: vec![],
+                    before: Some("older".into()),
+                    prompt_offset: Some(3),
+                },
+                cx,
+            );
+            let (generation, from) = commands
+                .try_iter()
+                .find_map(|command| match command {
+                    crate::harness::Command::GetPromptPreviews {
+                        generation, from, ..
+                    } => Some((generation, from)),
+                    _ => None,
+                })
+                .expect("history preview request");
+            panel.load_rail_prompts(
+                generation,
+                from,
+                Ok(crate::harness::PromptPreviewPage {
+                    total: 4,
+                    previews: [
+                        ("ordinary request\nsecond line", false),
+                        (r#"{"request_id":"internal","revision":0}"#, true),
+                        ("Which?\nB\nNote: reason", true),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(ordinal, (text, ask))| jcode_sdk::PromptPreview {
+                        ordinal,
+                        text: text.into(),
+                        truncated: false,
+                        ask,
+                    })
+                    .collect(),
+                }),
+                cx,
+            );
+            let rows = panel.transcript_render_rows();
+            let index = panel.rail_index(&rows);
+            assert_eq!(
+                panel.rail_preview(&index, 0).prompt,
+                "ordinary request\nsecond line"
+            );
+            assert_eq!(
+                panel.rail_preview(&index, 1).prompt,
+                "Decision in older history. Click to load it."
+            );
+            assert_eq!(
+                panel.rail_preview(&index, 2).prompt,
+                "Which?\nB\nNote: reason"
+            );
+        });
+    }
+
     #[test]
     fn decision_preview_shows_questions_and_answers_instead_of_receipts() {
         let output = "User answers:\n1. Which? -> B (comment: first\nsecond)\n2. When? -> Later";
