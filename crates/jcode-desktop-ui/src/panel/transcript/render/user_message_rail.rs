@@ -638,10 +638,11 @@ impl Panel {
                 card,
                 anchor_y: y,
                 viewport: CardViewport {
-                    top: -strip_top,
-                    bottom: available - strip_top,
-                    left: STRIP_WIDTH + STRIP_RIGHT - f32::from(viewport.size.width),
+                    top: f32::from(viewport.top()),
+                    bottom: f32::from(viewport.top()) + available,
+                    left: f32::from(viewport.left()),
                 },
+                strip_bounds: self.user_message_rail.bounds_handle(),
                 card_bounds: self.user_message_rail.card_bounds.clone(),
             }
         });
@@ -1132,8 +1133,7 @@ fn render_end_tooltip() -> AnyElement {
         .into_any_element()
 }
 
-/// Edges of the transcript viewport relative to the strip's origin, which a
-/// card must stay inside.
+/// Window-coordinate edges of the owning transcript viewport.
 #[derive(Clone, Copy, Debug)]
 struct CardViewport {
     top: f32,
@@ -1148,6 +1148,7 @@ struct RailCard {
     card: AnyElement,
     anchor_y: f32,
     viewport: CardViewport,
+    strip_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     card_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
@@ -1200,15 +1201,16 @@ impl gpui::Element for RailCard {
             window,
             cx,
         );
-        let (origin_x, origin_y) = (f32::from(bounds.left()), f32::from(bounds.top()));
+        let strip = self.strip_bounds.get().unwrap_or(bounds);
+        let (origin_x, origin_y) = (f32::from(strip.left()), f32::from(strip.top()));
         let top = card_top(
             origin_y + self.anchor_y,
             f32::from(card.height),
-            origin_y + self.viewport.top + CARD_MARGIN,
-            origin_y + self.viewport.bottom - CARD_MARGIN,
+            self.viewport.top + CARD_MARGIN,
+            self.viewport.bottom - CARD_MARGIN,
         );
         let left =
-            (origin_x - f32::from(card.width)).max(origin_x + self.viewport.left + CARD_MARGIN);
+            (origin_x - f32::from(card.width)).max(self.viewport.left + CARD_MARGIN);
         self.card_bounds
             .set(Some(Bounds::new(point(px(left), px(top)), card)));
         self.card.prepaint_at(point(px(left), px(top)), window, cx);
@@ -1378,8 +1380,13 @@ mod tests {
         vcx.simulate_mouse_move(dash.center(), None, Modifiers::none());
         vcx.run_until_parked();
         let card = vcx.debug_bounds("user-message-rail-card").expect("card");
+        let rail = vcx.debug_bounds("user-message-rail").expect("rail");
         let viewport = panel.read_with(vcx, |panel, _| panel.transcript_list.viewport_bounds());
         assert_inside(card, viewport, "preview");
+        assert!(
+            (card.right() - rail.left()).abs() <= px(1.0),
+            "preview must be anchored to the rail"
+        );
         assert!(
             card.size.width >= px(600.0),
             "card should use available width"
