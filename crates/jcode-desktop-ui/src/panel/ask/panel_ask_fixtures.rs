@@ -112,11 +112,11 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
         // An ask an attached client (a review hub) opened, not the agent.
         "ask-client" => vec![question(
             "Merge",
-            "Batch 1754 is approved. Merge it with merge-chain?",
+            "Пачка https://example.test/archives/fixture/p1754 заапрувлена. Мерджим через merge-chain?",
             false,
             vec![
-                option("Go", "Plan and run land-orc-mr-chain for this batch"),
-                option("No-go", "Leave the batch unmerged"),
+                option("Go", ""),
+                option("No-go", ""),
             ],
         )],
         "ask-many" => vec![question(
@@ -137,7 +137,7 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
 
 /// The context the client knows without a model: batch link, MRs, heads, approvers.
 pub(in crate::panel) fn client_body() -> Value {
-    json!({"type":"markdown", "text":"[Batch 1754](https://example.com/batches/1754)\n\n- orc/peon!412 `9f3c2a1b` approved by alice, bob\n- orc/war-pacts!88 `41d07e6c` approved by carol"})
+    json!({"type":"markdown", "key":"root", "text":"[Batch](https://example.test/archives/fixture/p1754)\n\n- orc/peon!412 `9f3c2a1b` approved by alice, bob"})
 }
 
 /// A decision a client asked earlier in the session, already answered.

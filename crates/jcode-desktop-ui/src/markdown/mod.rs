@@ -562,9 +562,20 @@ thread_local! {
     static SEARCH_TERMS: std::cell::RefCell<Vec<String>> =
         const { std::cell::RefCell::new(Vec::new()) };
     #[cfg(test)]
+    static LIST_LAYOUTS: std::cell::RefCell<Option<Vec<(String, gpui::TextLayout)>>> = const {std::cell::RefCell::new(None)};
+    #[cfg(test)]
     static PAINTED_PROMPT_TEXT: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     #[cfg(test)]
     static PAINTED_FONT_STYLES: std::cell::RefCell<Option<PaintedFontStyles>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn collect_list_layouts<R>(draw: impl FnOnce() -> R) -> Vec<(String, gpui::TextLayout)> {
+    LIST_LAYOUTS.with(|slot| {
+        slot.replace(Some(Vec::new()));
+        draw();
+        slot.take().unwrap()
+    })
 }
 
 #[cfg(test)]
@@ -1795,15 +1806,34 @@ fn list_row(
     avatar: bool,
     trailing: Option<TrailingLabel>,
 ) -> gpui::AnyElement {
+    let (leaf, _layout) = styled_inline_layout(
+        inline_spans(text),
+        selection,
+        key,
+        window,
+        cx,
+        avatar,
+        trailing,
+    );
+    #[cfg(test)]
+    LIST_LAYOUTS.with_borrow_mut(|slot| {
+        if let Some(list) = slot {
+            list.push((text.to_owned(), _layout.clone()));
+        }
+    });
+    // A shrinkable flex child can be measured at zero width and painted past the next block.
+    // Reserve a hanging indent and let the text wrap as an ordinary block.
+    let indent = px(depth as f32 * 14.0);
+    let gutter = px((marker.chars().count() as f32 * 8.0).max(14.) + 8.);
     div()
-        .flex()
-        .flex_row()
-        .gap_2()
-        .pl(px(depth as f32 * 14.0))
+        .relative()
+        .min_w_0()
+        .pl(indent + gutter)
         .child(
             div()
-                .flex_none()
-                .min_w(px(14.0))
+                .absolute()
+                .left(indent)
+                .top_0()
                 .text_color(marker_color)
                 .text_size(px(12.5))
                 .line_height(relative(1.55))
@@ -1811,24 +1841,13 @@ fn list_row(
         )
         .child(
             div()
-                .flex_1()
                 .min_w_0()
+                .whitespace_normal()
                 .line_height(relative(1.55))
                 .when(task == Some(true), |el| {
                     el.text_color(Theme::global().TEXT_DIM)
                 })
-                .child(
-                    styled_inline_layout(
-                        inline_spans(text),
-                        selection,
-                        key,
-                        window,
-                        cx,
-                        avatar,
-                        trailing,
-                    )
-                    .0,
-                ),
+                .child(leaf),
         )
         .into_any_element()
 }

@@ -323,6 +323,47 @@ fn reconnect_retires_missing_asks_and_late_ack_cannot_close_the_current_attempt(
 }
 
 #[gpui::test]
+fn review_hub_list_stays_in_the_body_after_attachment_and_resize(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        workspace.push_test_panel("session-a", cx);
+        workspace
+    });
+    let panel = workspace.read_with(vcx, |w, _| w.test_panel(0)).unwrap();
+    for width in [735., 390., 1000.] {
+        let painted = crate::markdown::collect_list_layouts(|| {
+            vcx.simulate_resize(gpui::size(px(width), px(650.)));
+            panel.update(vcx, |panel,cx| {
+                panel.apply(&serde_json::from_value(serde_json::json!({"ev":"ask_request","session_id":"session-a","request_id":"client-ask:review","tool_call_id":"client:review","revision":1,"requester_label":"Review hub","opened_by":{"client":"Review hub","key":"merge:fixture"},"body":ask_fixtures::client_body(),"questions":ask_fixtures::questions("ask-client").unwrap()})).unwrap(),cx);cx.notify();
+            });
+            vcx.run_until_parked();
+        });
+        let (_, layout) = painted
+            .iter()
+            .rev()
+            .find(|(s, _)| s.contains("orc/peon"))
+            .expect("paint a real review item");
+        let bounds = vcx.debug_bounds("ask-native-body").unwrap();
+        let text = layout.wrapped_text();
+        let plain = layout.text();
+        let option = vcx.debug_bounds("ask-option-0-0").unwrap();
+        assert!(
+            text.lines().count() <= 4,
+            "list collapsed into a column: {text:?}"
+        );
+        for (i, _) in plain.char_indices() {
+            let point = layout.position_for_index(i).unwrap()
+                + gpui::point(px(0.), layout.line_height() / 2.);
+            assert!(
+                bounds.contains(&point) && point.y < option.top(),
+                "width {width} body {bounds:?}, glyph {i} at {point:?}"
+            );
+        }
+    }
+}
+
+#[gpui::test]
 fn live_ask_survives_open_completion_and_replaces_the_rendered_revision(
     cx: &mut gpui::TestAppContext,
 ) {
