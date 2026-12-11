@@ -574,6 +574,23 @@ pub(crate) struct RouteQuota {
     /// quota window. When present it carries the amount and the reset, so
     /// `money` and `billing_reset` are not drawn beside it.
     pub credit: Option<crate::accounts::CreditMeter>,
+    pub compact_credit: Option<String>,
+}
+
+fn compact_amount(value: f64) -> String {
+    if value >= 1000.0 {
+        let rounded = (value / 100.0).round() / 10.0;
+        format!("{rounded}k")
+    } else {
+        format!("{value:.0}")
+    }
+}
+
+#[test]
+fn credit_amounts_use_compact_thousands() {
+    assert_eq!(compact_amount(29533.56), "29.5k");
+    assert_eq!(compact_amount(50000.0), "50k");
+    assert_eq!(compact_amount(450.0), "450");
 }
 
 impl RouteQuota {
@@ -735,12 +752,26 @@ pub(crate) fn route_quota_for_account(
         .and_then(|report| report.credits.as_ref())
         .and_then(crate::accounts::Credits::meter)
         .filter(|_| credit_billed || windows.is_empty());
+    let compact_credit = report.and_then(|report| report.credits.as_ref()).and_then(|credits| {
+        let (used, limit) = credits.used.zip(credits.limit)?;
+        if !credits.known || !used.is_finite() || !limit.is_finite() || limit <= 0.0 {
+            return None;
+        }
+        let left = credits.balance.filter(|value| value.is_finite() && *value >= 0.0)
+            .unwrap_or((limit - used).max(0.0));
+        let prefix = match credits.unit? {
+            jcode_base::usage::CreditUnit::Usd => "$",
+            jcode_base::usage::CreditUnit::Credits => "",
+        };
+        Some(format!("{prefix}{}/{prefix}{}", compact_amount(left), compact_amount(limit)))
+    });
     RouteQuota {
         windows,
         banked_resets,
         money,
         billing_reset,
         credit,
+        compact_credit,
     }
 }
 

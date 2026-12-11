@@ -60,6 +60,7 @@ pub(crate) struct Popup {
     gap: Pixels,
     dismiss: Option<Dismiss>,
     anchor: Anchor,
+    only_above: bool,
 }
 
 struct Sidecar(Option<AnyElement>);
@@ -85,11 +86,17 @@ impl Popup {
             gap,
             dismiss: None,
             anchor: Anchor::SearchInput,
+            only_above: false,
         }
     }
 
     pub(crate) fn at_composer(mut self) -> Self {
         self.anchor = Anchor::Composer;
+        self
+    }
+
+    pub(crate) fn only_above(mut self) -> Self {
+        self.only_above = true;
         self
     }
 
@@ -161,7 +168,11 @@ impl Element for Popup {
             (px(0.), px(0.))
         };
         let width = bounds.size.width.min((usable_width - reserve).max(px(0.)));
-        let (above, available) = available_side(bounds, viewport, self.gap);
+        let (above, available) = if self.only_above {
+            (true, (bounds.top() - self.gap - px(EDGE)).max(px(0.)))
+        } else {
+            available_side(bounds, viewport, self.gap)
+        };
         // max_h_full on the popup resolves against this definite space. Its
         // flex/min_h_0 scroll subtree shrinks without hiding borders or rows.
         let measured = self.child.layout_as_root(

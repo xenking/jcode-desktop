@@ -931,7 +931,6 @@ impl Panel {
         div()
             .relative()
             .w_full()
-            .max_w(px(1120.))
             .when(docked, |el| el.mx_auto())
             .flex()
             .flex_col()
