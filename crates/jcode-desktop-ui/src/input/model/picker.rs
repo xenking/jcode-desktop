@@ -1358,7 +1358,10 @@ impl PromptInput {
             .debug_selector(move || format!("model-picker-group-{index}"))
             .flex()
             .items_center()
-            .gap_2()
+            .gap_1p5()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
             .px_3()
             .pt_3()
             .pb_1()
@@ -1380,31 +1383,30 @@ impl PromptInput {
         let in_use = detail.is_some_and(|detail| {
             detail.account.is_some() && detail.account == self.current_account
         });
-        base.flex_wrap()
-            .children(icon.map(|icon| {
-                div()
-                    .debug_selector(move || format!("model-picker-account-icon-{index}"))
-                    .flex_none()
-                    .text_size(px(12.0))
-                    .child(icon)
-            }))
-            .child(logo_svg(parts.logo, &parts.provider, 13.0, faint))
-            .child(
-                div()
-                    .debug_selector(move || format!("model-picker-group-label-{index}"))
-                    .min_w_0()
-                    .truncate()
-                    .text_color(Theme::global().TEXT_DIM)
-                    .child(label),
-            )
-            .children(in_use.then(|| {
-                div()
-                    .debug_selector(move || format!("model-picker-account-active-{index}"))
-                    .flex_none()
-                    .text_color(Theme::global().ACCENT)
-                    .child("active")
-            }))
-            .children(quota.map(|quota| header_quota(index, &quota)))
+        base.children(icon.map(|icon| {
+            div()
+                .debug_selector(move || format!("model-picker-account-icon-{index}"))
+                .flex_none()
+                .text_size(px(12.0))
+                .child(icon)
+        }))
+        .child(logo_svg(parts.logo, &parts.provider, 13.0, faint))
+        .child(
+            div()
+                .debug_selector(move || format!("model-picker-group-label-{index}"))
+                .min_w(px(42.))
+                .truncate()
+                .text_color(Theme::global().TEXT_DIM)
+                .child(label),
+        )
+        .children(in_use.then(|| {
+            div()
+                .debug_selector(move || format!("model-picker-account-active-{index}"))
+                .flex_none()
+                .text_color(Theme::global().ACCENT)
+                .child("active")
+        }))
+        .children(quota.map(|quota| header_quota(index, &quota)))
     }
 
     /// The live quota of the credential serving `model`, if any is known.
@@ -1636,21 +1638,39 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
     let show_used = jcode_base::config::config().display.usage_display_used();
     let windows = quota.windows.iter().enumerate().map(|(window, limit)| {
         let used = limit.used;
-        let figure = if show_used {
-            format!("{used:.0}% used")
+        let (percent, reading) = if show_used {
+            (used, "used")
         } else {
-            format!("{:.0}% left", 100. - used)
+            (100. - used, "left")
         };
+        let figure = format!("{percent:.0}%");
         let color = crate::account_status::usage_color(used, theme);
+        let reset = limit.reset_in.as_ref().map(|reset| format!("· {reset}"));
+        let summary = match &limit.reset_in {
+            Some(reset) => format!("{} · {figure} {reading} · Resets in {reset}", limit.name),
+            None => format!("{} · {figure} {reading}", limit.name),
+        };
         div()
+            .id(gpui::SharedString::from(format!(
+                "model-picker-quota-window-{index}-{window}"
+            )))
             .debug_selector(move || format!("model-picker-quota-{index}-{window}"))
             .flex()
             .items_center()
-            .gap_1p5()
-            .child(div().text_color(theme.TEXT_FAINT).child(limit.name.clone()))
+            .min_w_0()
+            .overflow_hidden()
+            .gap_1()
             .child(
                 div()
-                    .w(px(44.))
+                    .min_w_0()
+                    .truncate()
+                    .text_color(theme.TEXT_FAINT)
+                    .child(limit.name.clone()),
+            )
+            .child(
+                div()
+                    .w(px(22.))
+                    .min_w_0()
                     .h(px(4.))
                     .rounded_full()
                     .overflow_hidden()
@@ -1663,32 +1683,48 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
                             .bg(color),
                     ),
             )
-            .child(div().text_color(color).child(figure))
-            .children(limit.reset_in.clone().map(|reset| {
+            .child(
                 div()
+                    .debug_selector(move || format!("model-picker-quota-figure-{index}-{window}"))
+                    .flex_none()
+                    .text_color(color)
+                    .child(figure),
+            )
+            .children(reset.map(|reset| {
+                div()
+                    .min_w_0()
+                    .truncate()
                     .text_color(theme.TEXT_FAINT)
-                    .child(format!("· {reset}"))
+                    .child(reset)
             }))
+            .tooltip(move |_, cx| {
+                cx.new(|_| crate::components::Tooltip::header_text(summary.clone()))
+                    .into()
+            })
     });
     div()
         .debug_selector(move || format!("model-picker-quota-{index}"))
-        .ml_1()
         .flex()
-        .flex_wrap()
         .items_center()
-        .gap_3()
+        .gap_2()
         .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
         .font_weight(gpui::FontWeight::NORMAL)
         .font_family(theme.FONT_MONO)
         .text_size(px(10.5))
         .children(windows)
         .children((quota.banked_resets > 0).then(|| {
             let count = quota.banked_resets;
-            div().text_color(theme.TEXT_DIM).child(if count == 1 {
-                "↻ 1 reset".to_string()
-            } else {
-                format!("↻ {count} resets")
-            })
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(theme.TEXT_DIM)
+                .child(if count == 1 {
+                    "↻ 1 reset".to_string()
+                } else {
+                    format!("↻ {count} resets")
+                })
         }))
         .children(
             quota
@@ -1701,7 +1737,13 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
                 .money
                 .clone()
                 .filter(|_| quota.credit.is_none())
-                .map(|money| div().text_color(theme.TEXT_DIM).child(money)),
+                .map(|money| {
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(theme.TEXT_DIM)
+                        .child(money)
+                }),
         )
         .children(
             quota
@@ -1710,6 +1752,8 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
                 .filter(|_| quota.credit.is_none())
                 .map(|reset| {
                     div()
+                        .min_w_0()
+                        .truncate()
                         .text_color(theme.TEXT_FAINT)
                         .child(crate::panel::usage::billing_cycle_note(reset, false))
                 }),
@@ -1728,10 +1772,13 @@ fn header_credit(
         .debug_selector(move || format!("model-picker-credit-{index}"))
         .flex()
         .items_center()
-        .gap_1p5()
+        .min_w_0()
+        .overflow_hidden()
+        .gap_1()
         .child(
             div()
-                .w(px(44.))
+                .flex_none()
+                .w(px(22.))
                 .h(px(4.))
                 .rounded_full()
                 .overflow_hidden()
@@ -1745,9 +1792,17 @@ fn header_credit(
                         .bg(color),
                 ),
         )
-        .child(div().text_color(color).child(credit.reading.clone()))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(color)
+                .child(credit.reading.clone()),
+        )
         .children(credit.reset.clone().map(|reset| {
             div()
+                .min_w_0()
+                .truncate()
                 .text_color(theme.TEXT_FAINT)
                 .child(format!("· {reset}"))
         }))

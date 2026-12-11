@@ -741,7 +741,9 @@ pub(super) fn header_parts(model: &str, details: &HashMap<String, ModelDetails>)
             auth: AuthKind::Other,
         };
     };
-    let provider = if detail.provider.is_empty() {
+    let provider = if is_openrouter(&detail.api_method) {
+        "OpenRouter".into()
+    } else if detail.provider.is_empty() {
         crate::accounts::pretty_provider_name(&detail.api_method)
     } else {
         crate::accounts::pretty_provider_name(&detail.provider)
@@ -751,6 +753,13 @@ pub(super) fn header_parts(model: &str, details: &HashMap<String, ModelDetails>)
         provider,
         auth: AuthKind::of(&detail.api_method),
     }
+}
+
+fn is_openrouter(api_method: &str) -> bool {
+    matches!(
+        jcode_provider_core::ModelRouteApiMethod::parse(api_method),
+        jcode_provider_core::ModelRouteApiMethod::OpenRouter
+    )
 }
 
 /// Logo id for the model's own family, so an OpenAI model reads as OpenAI
@@ -1420,7 +1429,7 @@ pub(super) fn group_label(
     };
     credential_label(
         &parts,
-        &detail.api_method,
+        detail,
         detail.account.as_deref().or(serving_account),
         detail.account_name.as_deref(),
     )
@@ -1430,14 +1439,26 @@ pub(super) fn group_label(
 /// routes bill against when one is named.
 fn credential_label(
     parts: &HeaderParts,
-    api_method: &str,
+    detail: &ModelDetails,
     account: Option<&str>,
     account_name: Option<&str>,
 ) -> String {
+    // OpenRouter sends the endpoint vendor in the provider field. Keep the
+    // endpoint visible without passing it off as the credential provider.
+    if is_openrouter(&detail.api_method) {
+        let endpoint = detail.provider.trim();
+        if !endpoint.is_empty() && !endpoint.eq_ignore_ascii_case(&parts.provider) {
+            return if endpoint.eq_ignore_ascii_case("auto") {
+                format!("{} · Auto", parts.provider)
+            } else {
+                format!("{} · {endpoint}", parts.provider)
+            };
+        }
+    }
     match parts.auth {
         AuthKind::ApiKey => {
             let label = account.and_then(|account| {
-                let provider = jcode_provider_core::route_pool_key(api_method)?;
+                let provider = jcode_provider_core::route_pool_key(&detail.api_method)?;
                 let (id, label) = account.split_once(':')?;
                 (id.eq_ignore_ascii_case(&provider) && !label.is_empty()).then_some(label)
             });
@@ -1690,7 +1711,7 @@ pub(super) fn sources_for_models(
                 .map(|detail| (detail.account.as_deref(), detail.account_name.as_deref()))
         });
         let label = match detail {
-            Some(detail) if mixed => credential_label(&parts, &detail.api_method, None, None),
+            Some(detail) if mixed => credential_label(&parts, detail, None, None),
             _ => group_label(sample, details, serving_account),
         };
         let account_icon = detail
@@ -1715,10 +1736,12 @@ pub(super) fn sources_for_models(
             }
         }
 
-        let compact_label = crate::accounts::logo(parts.logo)
-            .and_then(|_| label.strip_prefix(parts.provider.as_str()))
-            .and_then(|suffix| suffix.strip_prefix(" · "))
-            .map(str::to_owned);
+        let compact_label = (parts.logo != "openrouter"
+            && crate::accounts::logo(parts.logo).is_some())
+        .then(|| label.strip_prefix(parts.provider.as_str()))
+        .flatten()
+        .and_then(|suffix| suffix.strip_prefix(" · "))
+        .map(str::to_owned);
         items.push(SourceItem {
             filter: SourceFilter::Group(key),
             label: compact_label.unwrap_or(label),

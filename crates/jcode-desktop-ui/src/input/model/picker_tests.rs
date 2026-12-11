@@ -355,6 +355,30 @@ fn headers_show_quota_and_the_highlighted_row_offers_effort(cx: &mut gpui::TestA
         assert_eq!(input.row_effort("openai-oauth:gpt-5.6-sol"), Some("medium"));
     });
 
+    vcx.simulate_window_resize(handle, size(px(320.), px(800.)));
+    vcx.run_until_parked();
+    let assert_quota_row = |vcx: &mut gpui::VisualTestContext| {
+        let label = vcx.debug_bounds("model-picker-group-label-0").unwrap();
+        let first = vcx.debug_bounds("model-picker-quota-0-0").unwrap();
+        let second = vcx.debug_bounds("model-picker-quota-0-1").unwrap();
+        let header = vcx.debug_bounds("model-picker-group-0").unwrap();
+        assert!((label.center().y - first.center().y).abs() <= px(1.));
+        assert_eq!(first.center().y, second.center().y);
+        assert!(first.size.width > px(30.) && second.size.width > px(30.));
+        assert!(second.origin.x + second.size.width <= header.origin.x + header.size.width);
+        for (window, selector) in [
+            (first, "model-picker-quota-figure-0-0"),
+            (second, "model-picker-quota-figure-0-1"),
+        ] {
+            let figure = vcx.debug_bounds(selector).unwrap();
+            assert!(
+                figure.origin.x + figure.size.width <= window.origin.x + window.size.width,
+                "{selector}: {figure:?} is clipped by {window:?} in {header:?}"
+            );
+        }
+    };
+    assert_quota_row(vcx);
+
     input.update(vcx, |input, cx| {
         input.account_session_id = "paired://0123456789abcdef0123456789abcdef/session".into();
         cx.notify();
@@ -378,10 +402,7 @@ fn headers_show_quota_and_the_highlighted_row_offers_effort(cx: &mut gpui::TestA
     });
     input.update(vcx, |_, cx| cx.notify());
     vcx.run_until_parked();
-    assert!(
-        vcx.debug_bounds("model-picker-quota-0").is_some(),
-        "the paired host's quota is shown once received"
-    );
+    assert_quota_row(vcx);
     input.update(vcx, |input, cx| {
         input.account_session_id =
             "startup://draft/remote/paired:0123456789abcdef0123456789abcdef/request".into();
@@ -402,6 +423,72 @@ fn headers_show_quota_and_the_highlighted_row_offers_effort(cx: &mut gpui::TestA
         vcx.debug_bounds("model-picker-quota-0").is_none(),
         "unknown remote draft never uses local quota"
     );
+}
+
+#[gpui::test]
+fn source_rows_distinguish_direct_openai_keys_from_routed_openai_models(
+    cx: &mut gpui::TestAppContext,
+) {
+    let route =
+        |model: &str, provider: &str, api_method: &str, available| jcode_sdk::ModelRouteInfo {
+            model: model.into(),
+            provider: provider.into(),
+            api_method: api_method.into(),
+            available,
+            detail: String::new(),
+            account: None,
+            icon: None,
+            usage: None,
+            speed_options: Vec::new(),
+            reasoning_efforts: None,
+        };
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(750.), px(800.)));
+    for session in ["local", "paired://0123456789abcdef0123456789abcdef/work"] {
+        let mut routes = vec![
+            route("gpt-local", "OpenAI", "openai-oauth", true),
+            route("openai/gpt-routed", "OpenAI", "openrouter", true),
+            route("gpt-unavailable", "OpenAI", "openai-api-key", false),
+        ];
+        for configured in [false, true] {
+            if configured {
+                routes.push(route("gpt-direct", "OpenAI", "openai-api-key", true));
+            }
+            input.update_in(vcx, |input, window, cx| {
+                window.focus(&input.focus_handle, cx);
+                input.account_session_id = session.into();
+                input.set_model_routes(Vec::new(), &routes, None, cx);
+                input.start_picker_search("/model", Vec::new(), cx);
+            });
+            vcx.run_until_parked();
+            assert!(vcx.debug_bounds("model-picker-sources-pane").is_some());
+            input.read_with(vcx, |input, _| {
+                let sources = input.model_source_items();
+                assert!(
+                    sources.iter().any(|source| {
+                        source.provider == "OpenRouter"
+                            && source.logo == Some("openrouter")
+                            && source.label == "OpenRouter · OpenAI"
+                    }),
+                    "{session}: OpenRouter is the credential, not its endpoint"
+                );
+                assert_eq!(
+                    sources
+                        .iter()
+                        .filter(|source| {
+                            source.provider == "OpenAI" && source.label.contains("API key")
+                        })
+                        .count(),
+                    usize::from(configured),
+                    "{session}: show only a real direct OpenAI key",
+                );
+            });
+        }
+    }
 }
 
 /// A credit-billed account (Cursor's billing cycle) draws a usage bar with the
