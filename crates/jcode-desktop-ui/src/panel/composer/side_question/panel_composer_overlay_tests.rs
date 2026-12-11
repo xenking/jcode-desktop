@@ -161,6 +161,48 @@ fn side_question_overlays_transcript_and_remembers_drag_height(cx: &mut gpui::Te
 }
 
 #[gpui::test]
+fn model_picker_uses_the_panel_and_leaves_the_draft_and_mic_accessible(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (panel, vcx) = chat(cx);
+    let window = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(window, gpui::size(px(1420.), px(760.)));
+    vcx.run_until_parked();
+    let editor = vcx.debug_bounds("composer-text-slot").unwrap();
+    vcx.simulate_click(editor.center(), Default::default());
+    vcx.simulate_input("keep draft");
+    vcx.run_until_parked();
+    let mic = vcx
+        .debug_bounds("voice-toggle")
+        .expect("dictation before picker");
+    let model = vcx.debug_bounds("panel-model").unwrap();
+    vcx.simulate_click(model.center(), Default::default());
+    vcx.run_until_parked();
+    let popup = vcx.debug_bounds("slash-command-overlay").unwrap();
+    let dock = vcx.debug_bounds("composer-dock").unwrap();
+    assert!(
+        popup.size.width >= dock.size.width - px(48.),
+        "picker {popup:?} too narrow for panel {dock:?}"
+    );
+    assert!(popup.bottom() <= editor.top() && !popup.contains(&mic.center()));
+    assert_eq!(vcx.debug_bounds("voice-toggle"), Some(mic));
+    assert_eq!(vcx.debug_bounds("composer-text-slot"), Some(editor));
+    // Hit-test the control itself without starting real microphone capture.
+    vcx.update(|window, cx| window.simulate_mouse_move(mic.center(), cx));
+    vcx.run_until_parked();
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("voice-shortcut-tooltip").is_some());
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert_eq!(
+        panel.read_with(vcx, |p, cx| p.input.read(cx).content.to_string()),
+        "keep draft"
+    );
+}
+
+#[gpui::test]
 fn composer_picker_inputs_and_lists_overlay_without_moving_the_chat(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = chat(cx);
     let baseline = transcript(&panel, vcx);
