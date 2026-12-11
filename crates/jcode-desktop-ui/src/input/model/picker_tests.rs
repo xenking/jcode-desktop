@@ -299,9 +299,24 @@ fn headers_show_quota_and_the_highlighted_row_offers_effort(cx: &mut gpui::TestA
                             usage_percent: 100.,
                             reset_in: Some("2d 20h".into()),
                         },
+                        crate::accounts::UsageLimit {
+                            name: "7-day model window".into(),
+                            usage_percent: 0.,
+                            reset_in: Some("2d 20h".into()),
+                        },
                     ],
                     extra_info: Vec::new(),
-                    banked_reset: None,
+                    banked_reset: Some(crate::accounts::BankedReset {
+                        provider: crate::accounts::ResetProvider::OpenAi,
+                        available_count: 2,
+                        usable_count: Some(2),
+                        account_label: None,
+                        expires_at: None,
+                        cached_source: None,
+                        session_reset_available: None,
+                        limit_reached: false,
+                        next_available_at: None,
+                    }),
                 }],
             },
         ]))
@@ -363,12 +378,16 @@ fn headers_show_quota_and_the_highlighted_row_offers_effort(cx: &mut gpui::TestA
         let second = vcx.debug_bounds("model-picker-quota-0-1").unwrap();
         let header = vcx.debug_bounds("model-picker-group-0").unwrap();
         assert!((label.center().y - first.center().y).abs() <= px(1.));
+        let third = vcx.debug_bounds("model-picker-quota-0-2").unwrap();
         assert_eq!(first.center().y, second.center().y);
+        assert_eq!(second.center().y, third.center().y);
+        assert!(third.origin.x + third.size.width <= header.origin.x + header.size.width);
         assert!(first.size.width > px(30.) && second.size.width > px(30.));
         assert!(second.origin.x + second.size.width <= header.origin.x + header.size.width);
         for (window, selector) in [
             (first, "model-picker-quota-figure-0-0"),
             (second, "model-picker-quota-figure-0-1"),
+            (third, "model-picker-quota-figure-0-2"),
         ] {
             let figure = vcx.debug_bounds(selector).unwrap();
             assert!(
