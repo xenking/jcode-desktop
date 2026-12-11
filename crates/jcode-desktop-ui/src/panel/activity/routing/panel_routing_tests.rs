@@ -52,23 +52,6 @@ type Harness<'a> = (
     std::sync::mpsc::Receiver<Bridge>,
 );
 
-/// Set this thread's pool auto-switch for the panel's open path, clearing it
-/// when the test ends.
-struct PoolAutoSwitch;
-
-impl PoolAutoSwitch {
-    fn set(on: bool) -> Self {
-        super::TEST_POOL_AUTO_SWITCH.with(|cell| cell.set(Some(on)));
-        Self
-    }
-}
-
-impl Drop for PoolAutoSwitch {
-    fn drop(&mut self) {
-        super::TEST_POOL_AUTO_SWITCH.with(|cell| cell.set(None));
-    }
-}
-
 fn panel_with_bridge(cx: &mut gpui::TestAppContext) -> Harness<'_> {
     let (bridge, commands) = crate::harness::spawn_recording();
     let (panel, vcx) =
@@ -886,77 +869,6 @@ fn the_model_chips_account_icon_opens_the_routing_panel(cx: &mut gpui::TestAppCo
     );
 }
 
-/// A paired session shows its host's accounts without local routing controls.
-#[gpui::test]
-fn a_paired_session_keeps_the_local_routing_controls_out(cx: &mut gpui::TestAppContext) {
-    let (panel, vcx, _commands) = paired_panel_with_bridge(cx);
-    vcx.update(|_, cx| {
-        let accounts = crate::accounts::parse(
-            r#"{"providers":[{"id":"remote-provider","status":"available"}]}"#,
-        )
-        .unwrap();
-        cx.set_global(crate::account_status::RemoteStatusAccounts(
-            std::collections::HashMap::from([(
-                "paired:0123456789abcdef0123456789abcdef".into(),
-                accounts,
-            )]),
-        ));
-    });
-    panel.update(vcx, |panel, cx| {
-        panel.set_routing_view(Some(super::popover_tests::two_account_view()), cx);
-        panel.apply(
-            &event(serde_json::json!({
-                "ev": "runtime_info", "session_id": "session-a",
-                "provider": "Anthropic", "model": "claude-opus-4-8",
-                "account_label": "claude-fox", "auth_method": "oauth",
-                "routes": [
-                    {
-                        "account": "claude:claude-otter", "icon": "🦦",
-                        "model": "claude-opus-4-8", "provider": "Anthropic",
-                        "api_method": "claude-oauth@claude-otter", "available": true,
-                        "detail": ""
-                    },
-                    {
-                        "account": "claude:claude-fox", "icon": "🦊",
-                        "model": "claude-opus-4-8", "provider": "Anthropic",
-                        "api_method": "claude-oauth@claude-fox", "available": true,
-                        "detail": ""
-                    }
-                ],
-            })),
-            cx,
-        );
-        panel.apply(
-            &event(serde_json::json!({
-                "ev": "routing_decision", "session_id": "session-a",
-                "account": "claude:claude-fox", "reason": "priority 1",
-                "warnings": [], "pending": null,
-            })),
-            cx,
-        );
-    });
-    vcx.run_until_parked();
-    let icon = vcx
-        .debug_bounds("panel-model-account-icon")
-        .expect("the serving account's icon still leads the model chip");
-    vcx.simulate_click(icon.center(), gpui::Modifiers::default());
-    vcx.run_until_parked();
-    assert!(vcx.debug_bounds("routing-panel").is_some());
-    assert!(vcx.debug_bounds("routing-panel-remote-account-0").is_some());
-    for control in [
-        "routing-panel-controls",
-        "routing-panel-choice-0",
-        "routing-panel-choice-1",
-        "routing-panel-auto",
-    ] {
-        assert!(
-            vcx.debug_bounds(control).is_none(),
-            "{control} belongs to this machine and must not appear on a paired session"
-        );
-    }
-    assert!(panel.read_with(vcx, |panel, _| panel.picker_search.is_none()));
-}
-
 /// A paired session's own daemon can still move it and report an alert.
 #[gpui::test]
 fn a_paired_sessions_moved_account_keeps_a_passive_name(cx: &mut gpui::TestAppContext) {
@@ -1007,19 +919,250 @@ fn remote_routing_opens_without_a_view_or_cached_accounts(cx: &mut gpui::TestApp
     let (panel, vcx, commands) = paired_panel_with_bridge(cx);
     panel.update(vcx, |panel, cx| {
         panel.model = Some("claude-opus-4-8".into());
+        panel.set_routing_view(Some(super::popover_tests::two_account_view()), cx);
+        assert!(panel.routing_view.is_none());
         cx.notify();
     });
     vcx.run_until_parked();
     let route = vcx.debug_bounds("panel-model-route").unwrap();
     vcx.simulate_click(route.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("routing-panel-remote-waiting").is_some());
-    assert!(vcx.debug_bounds("routing-panel-controls").is_none());
+    assert!(vcx.debug_bounds("route-pin-unavailable").is_some());
+    assert!(vcx.debug_bounds("route-pin-choose").is_none());
     assert!(
         !commands
             .try_iter()
             .any(|command| matches!(command, Bridge::RoutingIntent { .. }))
     );
+}
+
+fn click_route_control(vcx: &mut gpui::VisualTestContext, selector: &'static str) {
+    let bounds = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("no {selector}"));
+    vcx.simulate_click(bounds.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+}
+
+fn exact_route() -> jcode_sdk::ModelRouteInfo {
+    jcode_sdk::ModelRouteInfo {
+        model: "claude-opus-4-8".into(),
+        provider: "Anthropic".into(),
+        account: Some("claude:work".into()),
+        api_method: "claude-oauth@work".into(),
+        available: true,
+        detail: "work login".into(),
+        speed_options: Vec::new(),
+        reasoning_efforts: None,
+        icon: None,
+        usage: None,
+    }
+}
+
+fn route_view(attachment_id: u64) -> crate::harness::RoutePinView {
+    crate::harness::RoutePinView {
+        attachment_id,
+        effective: None,
+        server: None,
+        routes: Ok(vec![exact_route()]),
+    }
+}
+
+fn pin(
+    scope: jcode_sdk::RoutingRoutePinScope,
+    expires_at: Option<u64>,
+) -> jcode_sdk::RoutingRoutePin {
+    let route = exact_route();
+    jcode_sdk::RoutingRoutePin {
+        model: route.model,
+        provider: route.provider,
+        api_method: route.api_method,
+        account: route.account.unwrap(),
+        scope,
+        expires_at,
+    }
+}
+
+fn check_pin_controls(cx: &mut gpui::TestAppContext, work: bool) {
+    cx.update(crate::bind_workspace_keys);
+    cx.update(crate::input::bind_keys);
+    let (panel, vcx, commands) = if work {
+        paired_panel_with_bridge(cx)
+    } else {
+        routed_panel(cx, "priority 1")
+    };
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &event(serde_json::json!({
+                "ev": "runtime_info", "session_id": "session-a", "model": "claude-opus-4-8",
+                "provider": "Anthropic", "auth_method": "oauth", "account_label": "work",
+                "routes": [exact_route()]
+            })),
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    let expected_id = panel.read_with(vcx, |panel, _| panel.session_id.clone());
+    click_route_control(vcx, "panel-model-route");
+    assert!(commands.try_iter().any(|command| matches!(command, Bridge::RefreshSessionRoutingView { session_id } if session_id == expected_id)));
+    assert!(vcx.debug_bounds("route-pin-choose").is_none());
+    panel.update(vcx, |panel, cx| {
+        let mut diagnostics = super::popover_tests::two_account_view();
+        diagnostics.mode = if work { "shadow" } else { "off" }.into();
+        panel.set_session_routing_view(Ok(diagnostics), cx);
+        panel.set_route_pins(Ok(route_view(7)), cx);
+    });
+    vcx.run_until_parked();
+
+    let pick = |vcx: &mut gpui::VisualTestContext| {
+        click_route_control(vcx, "route-pin-choose");
+        vcx.simulate_input("opus");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("route-pin-session").is_some());
+        assert!(!commands.try_iter().any(|command| matches!(
+            command,
+            Bridge::SetModel { .. } | Bridge::UpdateRoutePin { .. } | Bridge::Send { .. }
+        )));
+    };
+    let take = |id| {
+        commands
+            .try_iter()
+            .find_map(|command| match command {
+                Bridge::UpdateRoutePin {
+                    session_id,
+                    attachment_id,
+                    action,
+                } if session_id == expected_id && attachment_id == id => Some(action),
+                Bridge::SetModel { .. } => panic!("must pin rather than switch models"),
+                _ => None,
+            })
+            .expect("a pin command to the owning attachment")
+    };
+
+    if work {
+        click_route_control(vcx, "panel-model");
+        vcx.simulate_input("opus");
+        vcx.run_until_parked();
+        click_route_control(vcx, "model-picker-pin");
+        assert!(vcx.debug_bounds("route-pin-session").is_none());
+        let activity = commands.try_iter().collect::<Vec<_>>();
+        assert!(activity.iter().any(|command| matches!(command, Bridge::RefreshSessionRoutingView { session_id } if session_id == &expected_id)));
+        assert!(!activity.iter().any(|command| matches!(
+            command,
+            Bridge::SetModel { .. } | Bridge::UpdateRoutePin { .. } | Bridge::Send { .. }
+        )));
+        panel.update(vcx, |panel, cx| panel.set_route_pins(Ok(route_view(7)), cx));
+        vcx.run_until_parked();
+    } else {
+        pick(vcx);
+    }
+    click_route_control(vcx, "route-pin-session");
+    let route = exact_route();
+    assert_eq!(
+        take(7),
+        RoutingIntentAction::PinRoute {
+            model: route.model.clone(),
+            provider: route.provider.clone(),
+            api_method: route.api_method.clone(),
+            account: route.account.clone().unwrap(),
+            duration_secs: None,
+        }
+    );
+    assert!(
+        vcx.debug_bounds("route-pin-effective").is_none(),
+        "no optimistic pin"
+    );
+    let expiry = chrono::Utc::now().timestamp() as u64 + 3_600;
+    panel.update(vcx, |panel, cx| {
+        let mut view = route_view(7);
+        view.effective = Some(pin(jcode_sdk::RoutingRoutePinScope::Session, None));
+        panel.set_route_pins(Ok(view), cx);
+        panel.route_pin_settled(7, Ok(()), cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("route-pin-effective").is_some());
+    assert!(
+        vcx.debug_bounds("routing-panel-next").is_none(),
+        "an exact pin cannot advertise fallback"
+    );
+    click_route_control(vcx, "route-pin-unpin-session");
+    assert_eq!(take(7), RoutingIntentAction::UnpinRoute);
+
+    panel.update(vcx, |panel, cx| panel.connection_lost("test reconnect", cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("route-pin-unpin-session").is_none());
+    assert!(vcx.debug_bounds("route-pin-choose").is_none());
+    panel.update(vcx, |panel, cx| {
+        let mut view = route_view(8);
+        let server = pin(jcode_sdk::RoutingRoutePinScope::Server, Some(expiry));
+        view.effective = Some(server.clone());
+        view.server = Some(server);
+        panel.set_route_pins(Ok(view), cx);
+    });
+    vcx.run_until_parked();
+    pick(vcx);
+    click_route_control(vcx, "route-pin-scope");
+    assert!(
+        vcx.debug_bounds("route-pin-session").is_none(),
+        "server-wide pins require a duration"
+    );
+    click_route_control(vcx, "route-pin-hour");
+    assert_eq!(
+        take(8),
+        RoutingIntentAction::PinRouteForServer {
+            model: route.model,
+            provider: route.provider,
+            api_method: route.api_method,
+            account: route.account.unwrap(),
+            duration_secs: 3_600,
+        }
+    );
+    panel.update(vcx, |panel, cx| {
+        panel.route_pin_settled(8, Err("Host authorization is required.".into()), cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("route-pin-error").is_some());
+    click_route_control(vcx, "route-pin-hour");
+    assert!(matches!(
+        take(8),
+        RoutingIntentAction::PinRouteForServer { .. }
+    ));
+    panel.update(vcx, |panel, cx| panel.route_pin_settled(8, Ok(()), cx));
+    vcx.run_until_parked();
+    click_route_control(vcx, "route-pin-unpin-server");
+    assert_eq!(take(8), RoutingIntentAction::UnpinRouteForServer);
+}
+
+#[gpui::test]
+fn local_exact_pin_controls_use_the_runtime(cx: &mut gpui::TestAppContext) {
+    check_pin_controls(cx, false);
+}
+
+#[gpui::test]
+fn work_exact_pin_controls_reload_after_reconnect(cx: &mut gpui::TestAppContext) {
+    check_pin_controls(cx, true);
+}
+
+#[gpui::test]
+fn typed_exact_pin_uses_the_attachment_bound_command(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, commands) = paired_panel_with_bridge(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.set_route_pin_attachment(Some(19), cx);
+        assert!(panel.handle_acct_command(
+            "/acct pin-route claude:work claude-oauth@work claude-opus-4-8 90m",
+            cx
+        ));
+    });
+    let sent = commands.try_iter().collect::<Vec<_>>();
+    assert!(sent.iter().any(|command| matches!(command,
+        Bridge::UpdateRoutePin { attachment_id: 19, action: RoutingIntentAction::PinRoute { model, api_method, account, duration_secs: Some(5_400), .. }, .. }
+        if model == "claude-opus-4-8" && api_method == "claude-oauth@work" && account == "claude:work"
+    )));
+    assert!(!sent.iter().any(|command| matches!(
+        command,
+        Bridge::RoutingIntent { .. } | Bridge::SetModel { .. }
+    )));
 }
 
 /// The other machine's `/acct` answer still reaches the panel, while this
@@ -1035,12 +1178,7 @@ fn a_paired_sessions_acct_reply_shows_without_local_controls(cx: &mut gpui::Test
         vcx.debug_bounds("routing-panel-reply-0").is_some(),
         "the remote runtime's answer is shown"
     );
-    for control in [
-        "routing-panel-controls",
-        "routing-panel-choice-0",
-        "routing-panel-auto",
-        "routing-panel-manage",
-    ] {
+    for control in ["route-pin-choose", "routing-panel-manage"] {
         assert!(
             vcx.debug_bounds(control).is_none(),
             "{control} acts on this machine and must stay out of a paired session"
@@ -1049,38 +1187,9 @@ fn a_paired_sessions_acct_reply_shows_without_local_controls(cx: &mut gpui::Test
 }
 
 #[gpui::test]
-fn each_routing_control_dispatches_its_command(cx: &mut gpui::TestAppContext) {
-    let (panel, vcx, commands) = routed_panel(cx, "priority 1");
-    let icon = vcx.debug_bounds("panel-model-account-icon").unwrap();
-    vcx.simulate_click(icon.center(), gpui::Modifiers::default());
-    vcx.run_until_parked();
-
-    let choice = vcx
-        .debug_bounds("routing-panel-choice-1")
-        .expect("the second account in auto-switch order");
-    vcx.simulate_click(choice.center(), gpui::Modifiers::default());
-    vcx.run_until_parked();
-    assert_eq!(
-        intents(&commands),
-        vec![RoutingIntentAction::Pin {
-            account: Some("claude:claude-otter".into())
-        }],
-        "a choice pins the session to that account"
-    );
-
-    let auto = vcx.debug_bounds("routing-panel-auto").expect("auto pill");
-    assert!(panel.read_with(vcx, |panel, _| panel.auto_switch));
-    vcx.simulate_click(auto.center(), gpui::Modifiers::default());
-    vcx.run_until_parked();
-    assert!(
-        panel.read_with(vcx, |panel, _| !panel.auto_switch),
-        "the auto-switch pill flips the setting"
-    );
-    assert!(
-        intents(&commands).is_empty(),
-        "auto-switch is a local pool setting, not a routing intent"
-    );
-
+fn manage_accounts_stays_available_for_local_sessions(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _) = routed_panel(cx, "priority 1");
+    click_route_control(vcx, "panel-model-route");
     let seen = std::rc::Rc::new(std::cell::Cell::new(0usize));
     let counter = seen.clone();
     vcx.update(|_, cx| {
@@ -1097,56 +1206,6 @@ fn each_routing_control_dispatches_its_command(cx: &mut gpui::TestAppContext) {
     assert!(
         panel.read_with(vcx, |panel, _| panel.routing_popover.is_none()),
         "the panel closes behind it"
-    );
-}
-
-/// The pool's setting is what the panel shows, whichever path opens it. An
-/// `/acct` reply must not fall back to the constructor's `true`: a manual pool
-/// would read "Auto-switch On" and its pill would write "off" again.
-#[gpui::test]
-fn an_acct_reply_opens_the_panel_with_the_pools_auto_switch_off(cx: &mut gpui::TestAppContext) {
-    let _pool = PoolAutoSwitch::set(false);
-    let (panel, vcx, _commands) = routed_panel(cx, "priority 1");
-    panel.update(vcx, |panel, cx| {
-        panel.routing_intent_reply(Ok("Pinned this session to claude:claude-otter.".into()), cx);
-    });
-    vcx.run_until_parked();
-    assert!(
-        vcx.debug_bounds("routing-panel-reply-0").is_some(),
-        "the reply opens the panel"
-    );
-    assert!(
-        !panel.read_with(vcx, |panel, _| panel.auto_switch),
-        "the pool is manual, so the panel must not claim auto-switch is on"
-    );
-    let auto = vcx.debug_bounds("routing-panel-auto").expect("auto pill");
-    vcx.simulate_click(auto.center(), gpui::Modifiers::default());
-    vcx.run_until_parked();
-    assert!(
-        panel.read_with(vcx, |panel, _| panel.auto_switch),
-        "the pill turns the pool's auto-switch on"
-    );
-}
-
-#[gpui::test]
-fn the_panel_releases_a_pin_back_to_auto(cx: &mut gpui::TestAppContext) {
-    let (panel, vcx, commands) = routed_panel(cx, "pinned to claude:claude-fox");
-    let icon = vcx.debug_bounds("panel-model-account-icon").unwrap();
-    vcx.simulate_click(icon.center(), gpui::Modifiers::default());
-    vcx.run_until_parked();
-    assert!(
-        vcx.debug_bounds("routing-panel-now-reason").is_some(),
-        "the panel says why the session is on this account"
-    );
-    let release = vcx
-        .debug_bounds("routing-panel-release")
-        .expect("a pinned session can go back to auto");
-    vcx.simulate_click(release.center(), gpui::Modifiers::default());
-    vcx.run_until_parked();
-    assert_eq!(
-        intents(&commands),
-        vec![RoutingIntentAction::Pin { account: None }],
-        "releasing the pin clears it"
     );
 }
 

@@ -395,6 +395,7 @@ impl PromptInput {
             current_effort: None,
             speed_picker: None,
             on_model_speed: None,
+            on_model_pin: None,
             current_modes: Vec::new(),
             mode_catalog: Default::default(),
             picker_effort: None,
@@ -614,6 +615,14 @@ impl PromptInput {
 
     pub fn with_on_overlay_cancel(mut self, cancel: impl Fn(&mut App) -> bool + 'static) -> Self {
         self.on_overlay_cancel = Some(Box::new(cancel));
+        self
+    }
+
+    pub(crate) fn with_on_model_pin(
+        mut self,
+        pin: impl Fn(ModelPinChoice, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_model_pin = Some(Box::new(pin));
         self
     }
 

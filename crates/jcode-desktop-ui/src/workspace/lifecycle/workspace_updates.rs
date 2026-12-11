@@ -1051,6 +1051,55 @@ impl Workspace {
                     }
                 }
             }
+            Update::SessionRoutingView { session_id, result } => {
+                if let Some(slot) = self
+                    .slots
+                    .iter()
+                    .find(|slot| slot.panel.session_id(cx) == session_id)
+                {
+                    slot.panel
+                        .update_chat(cx, |panel, cx| panel.set_session_routing_view(result, cx));
+                }
+            }
+            Update::RoutePins { session_id, result } => {
+                if let Some(slot) = self
+                    .slots
+                    .iter()
+                    .find(|slot| slot.panel.session_id(cx) == session_id)
+                {
+                    slot.panel
+                        .update_chat(cx, |panel, cx| panel.set_route_pins(result, cx));
+                }
+            }
+            Update::RoutePinAttachment {
+                session_id,
+                attachment_id,
+            } => {
+                if let Some(slot) = self
+                    .slots
+                    .iter()
+                    .find(|slot| slot.panel.session_id(cx) == session_id)
+                {
+                    slot.panel.update_chat(cx, |panel, cx| {
+                        panel.set_route_pin_attachment(attachment_id, cx)
+                    });
+                }
+            }
+            Update::RoutePinSettled {
+                session_id,
+                attachment_id,
+                result,
+            } => {
+                if let Some(slot) = self
+                    .slots
+                    .iter()
+                    .find(|slot| slot.panel.session_id(cx) == session_id)
+                {
+                    slot.panel.update_chat(cx, |panel, cx| {
+                        panel.route_pin_settled(attachment_id, result, cx)
+                    });
+                }
+            }
             Update::QueueMutationCapability {
                 session_id,
                 supported,

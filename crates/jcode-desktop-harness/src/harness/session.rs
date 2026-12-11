@@ -7,6 +7,8 @@ pub(super) mod history;
 pub(super) mod oneshot;
 pub(super) mod private_route;
 pub(super) mod recovery;
+mod route_pins;
+pub(super) mod runtime_info;
 pub(super) mod search;
 pub(super) mod side_questions;
 pub(super) mod spawn_profile;
@@ -107,6 +109,11 @@ pub(super) enum SessionCommand {
         choice: jcode_sdk::RoutingGateChoice,
     },
     RoutingIntent(jcode_sdk::RoutingIntentAction),
+    RefreshRoutingView,
+    UpdateRoutePin {
+        attachment_id: u64,
+        action: jcode_sdk::RoutingIntentAction,
+    },
     Fork,
     ForkWithPrompt {
         prompt: String,

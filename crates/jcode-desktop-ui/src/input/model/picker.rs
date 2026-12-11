@@ -1447,6 +1447,39 @@ impl PromptInput {
             .filter(|quota| !quota.is_empty())
     }
 
+    pub(super) fn render_highlighted_pin(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<crate::components::Button> {
+        if self.pending_session
+            || self.select_model_only
+            || self.on_model_pin.is_none()
+            || self.model_stage != model_stage::ModelStage::Models
+        {
+            return None;
+        }
+        let route = self.model_details.get(&self.selected_model_row()?)?;
+        let choice = ModelPinChoice {
+            model: route.model.clone(),
+            provider: route.provider.clone(),
+            api_method: route.api_method.clone(),
+            account: route.account.clone(),
+        };
+        Some(
+            crate::components::Button::new("picker-pin-model", "Pin highlighted model…")
+                .button_style(crate::components::ButtonStyle::Subtle)
+                .debug_selector("model-picker-pin")
+                .aria_label("Pin the highlighted model and account")
+                .keep_focus()
+                .on_click(cx.listener(move |input, _, window, cx| {
+                    cx.stop_propagation();
+                    if let Some(pin) = &input.on_model_pin {
+                        pin(choice.clone(), window, cx);
+                    }
+                })),
+        )
+    }
+
     fn render_row_speeds(
         &self,
         spec: &str,

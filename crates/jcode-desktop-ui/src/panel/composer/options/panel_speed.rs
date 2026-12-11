@@ -64,10 +64,9 @@ impl Panel {
                 let decide = |account: &str, warnings: &[&str]| {
                     crate::harness::routing_fixture_decision(&id, account, warnings)
                 };
-                self.apply(
-                    &crate::harness::routing_fixture_runtime(&id, fixture != "routing-single"),
-                    cx,
-                );
+                let runtime =
+                    crate::harness::routing_fixture_runtime(&id, fixture != "routing-single");
+                self.apply(&runtime, cx);
                 match fixture {
                     "accounts" | "routing-popover" => {
                         // The session starts on one account and the daemon moves it.
@@ -83,7 +82,30 @@ impl Panel {
                 match fixture {
                     "accounts" => self.open_picker_search(PickerKind::Model, cx),
                     "routing-popover" | "routing-warning" => {
-                        self.load_auto_switch();
+                        if let ApiEvent::RuntimeInfo { routes, .. } = runtime {
+                            let effective = routes.iter().find_map(|route| {
+                                let account = route.account.as_ref()?;
+                                (account == "claude:claude-fox").then(|| {
+                                    jcode_sdk::RoutingRoutePin {
+                                        model: route.model.clone(),
+                                        provider: route.provider.clone(),
+                                        api_method: route.api_method.clone(),
+                                        account: account.clone(),
+                                        scope: jcode_sdk::RoutingRoutePinScope::Session,
+                                        expires_at: None,
+                                    }
+                                })
+                            });
+                            self.set_route_pins(
+                                Ok(crate::harness::RoutePinView {
+                                    attachment_id: 0,
+                                    effective,
+                                    server: None,
+                                    routes: Ok(routes),
+                                }),
+                                cx,
+                            );
+                        }
                         self.routing_popover = Some(Default::default());
                         cx.notify();
                     }

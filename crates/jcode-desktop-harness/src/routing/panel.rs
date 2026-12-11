@@ -40,11 +40,11 @@ pub struct Choice {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RoutingPanel {
-    pub now: Now,
-    pub next: Option<Next>,
+    now: Now,
+    next: Option<Next>,
     /// The last routing decision or `/acct` answer, in one sentence.
-    pub why: Option<String>,
-    pub warnings: Vec<String>,
+    why: Option<String>,
+    warnings: Vec<String>,
     /// Whether Jcode may move the session between accounts by itself.
     pub auto: bool,
     /// The pin this session holds, when a decision reported one.
@@ -54,6 +54,22 @@ pub struct RoutingPanel {
 }
 
 impl RoutingPanel {
+    pub fn now(&self) -> &Now {
+        &self.now
+    }
+
+    pub fn next(&self) -> Option<&Next> {
+        self.next.as_ref()
+    }
+
+    pub fn why(&self) -> Option<&str> {
+        self.why.as_deref()
+    }
+
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
     /// `view` is the runtime's routing configuration, `chip` its last decision,
     /// `pending` the account a warm session would move to next, `serving` the
     /// account the panel resolved when the daemon has not decided yet, and

@@ -895,6 +895,33 @@ impl PromptInput {
         true
     }
 
+    pub(crate) fn start_pin_model_search(
+        &mut self,
+        routes: &[jcode_sdk::ModelRouteInfo],
+        cx: &mut Context<Self>,
+    ) {
+        self.select_model_only = true;
+        let current = self.current_model.as_deref();
+        self.current_model = routes
+            .iter()
+            .position(|route| Some(model_menu::route_spec(route).as_str()) == current)
+            .map(|index| index.to_string());
+        self.model_details = routes
+            .iter()
+            .enumerate()
+            .filter_map(|(index, route)| {
+                Some((
+                    index.to_string(),
+                    model_menu::ModelDetails::pin_offer(route)?,
+                ))
+            })
+            .collect();
+        let mut models = self.model_details.keys().cloned().collect::<Vec<_>>();
+        model_menu::rank(&mut models, &self.model_details);
+        self.set_command_models(models, cx);
+        self.start_picker_search("/model", Vec::new(), cx);
+    }
+
     pub(crate) fn start_gate_model_search<'a>(
         &mut self,
         choices: impl Iterator<Item = (&'a str, &'a jcode_sdk::RoutingGateModelChoice)>,

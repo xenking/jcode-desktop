@@ -176,6 +176,7 @@ pub struct PromptInput {
     current_effort: Option<String>,
     speed_picker: Option<crate::speed_icon::SpeedPicker>,
     on_model_speed: Option<OnModelSpeed>,
+    on_model_pin: Option<OnModelPin>,
     current_modes: Vec<String>,
     mode_catalog: crate::mode_catalog::ModeCatalog,
     /// Level picked on a model row with the effort keys, sent with the
@@ -237,6 +238,16 @@ pub(crate) struct ModelSpeedChoice<'a> {
 }
 
 type OnModelSpeed = Box<dyn Fn(ModelSpeedChoice<'_>, &mut App)>;
+
+#[derive(Clone)]
+pub(crate) struct ModelPinChoice {
+    pub model: String,
+    pub provider: String,
+    pub api_method: String,
+    pub account: Option<String>,
+}
+
+type OnModelPin = Box<dyn Fn(ModelPinChoice, &mut Window, &mut App)>;
 
 impl PromptInput {
     fn remove_attachment(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -1731,6 +1742,15 @@ impl Render for PromptInput {
                                                 el.child(crate::components::Divider::horizontal())
                                             })
                                             .child(list_body)
+                                            .children(self.render_highlighted_pin(cx).map(|pin| {
+                                                div()
+                                                    .flex()
+                                                    .flex_none()
+                                                    .justify_end()
+                                                    .px_1()
+                                                    .py_1()
+                                                    .child(pin)
+                                            }))
                                     }
                                 }),
                             px(4.0 + 6.0 * (1.0 - menu_progress)),

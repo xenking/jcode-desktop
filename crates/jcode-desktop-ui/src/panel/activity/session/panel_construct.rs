@@ -650,7 +650,8 @@ impl Panel {
             routing_view: None,
             routing_pending: None,
             explicit_account: None,
-            auto_switch: true,
+            session_routing_view: None,
+            route_pin: Default::default(),
             routing_popover: None,
             routing_popover_focus: cx.focus_handle(),
             routing_trigger_focus: cx.focus_handle(),
@@ -785,6 +786,7 @@ impl Panel {
             let cancel_weak = weak.clone();
             let change_weak = weak.clone();
             let speed_weak = weak.clone();
+            let pin_weak = weak.clone();
             let session_image_base = this.session_image_base;
             this.input = cx.new(|cx| {
                 let mut input = PromptInput::new_with_queue_files(
@@ -827,6 +829,11 @@ impl Panel {
                 .with_on_model_speed(move |choice, app| {
                     let _ =
                         speed_weak.update(app, |panel, cx| panel.choose_model_speed(choice, cx));
+                })
+                .with_on_model_pin(move |choice, window, app| {
+                    let _ = pin_weak.update(app, |panel, cx| {
+                        panel.stage_model_route_pin(choice, window, cx)
+                    });
                 })
                 .with_ghost_completions({
                     let weak = change_weak.clone();

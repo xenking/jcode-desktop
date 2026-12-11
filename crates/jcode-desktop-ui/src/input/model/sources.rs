@@ -653,6 +653,7 @@ impl PromptInput {
                     })
             }))
             .child(div().flex_1())
+            .children(self.render_highlighted_pin(cx))
             .child(
                 div()
                     .relative()
