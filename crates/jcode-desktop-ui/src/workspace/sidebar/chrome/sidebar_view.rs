@@ -723,18 +723,24 @@ impl Workspace {
                     .any(|session| &session.session_id == id && session.saved)
             });
             let all_selected = selected.len() == selection_order.len();
-            let button = |id: &'static str, label: &'static str, hint: &'static str| {
+            let button = |id: &'static str, icon: &'static [u8], hint: &'static str| {
                 div()
                     .id(id)
                     .debug_selector(move || id.into())
-                    .px_2()
-                    .py_1()
+                    .aria_label(hint)
+                    .size(px(26.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .rounded_md()
                     .bg(Theme::global().ACCENT_DIM)
                     .cursor_pointer()
                     .hover(|el| el.bg(Theme::global().TOOL_BG))
                     .tooltip(crate::components::Tooltip::text(hint).builder())
-                    .child(label)
+                    .child(
+                        gpui::svg().data(icon).size(px(15.0)).text_color(Theme::global().TEXT),
+                    )
             };
             let owner = cx.weak_entity();
             let act =
@@ -766,20 +772,21 @@ impl Workspace {
                     .px_3()
                     .py_2()
                     .flex()
-                    .flex_wrap()
                     .items_center()
                     .gap_1()
                     .text_size(px(11.0))
                     .child(
                         div()
+                            .id("sidebar-selection-count")
                             .debug_selector(|| "sidebar-selection-count".into())
                             .mr_1()
-                            .child(format!("{} selected", self.sidebar_selection.len())),
+                            .child(format!("{}", self.sidebar_selection.len()))
+                            .tooltip(crate::components::Tooltip::text("Selected sessions").builder()),
                     )
                     .child(crate::keyboard::press_button(
                         button(
                             "sidebar-move-selected",
-                            "Move here",
+                            include_bytes!("../../../../../../assets/icons/arrow-right-to-line.svg"),
                             "Move selected sessions to this workspace",
                         ),
                         act(|this, ids, window, cx| {
@@ -791,11 +798,15 @@ impl Workspace {
                         if all_pinned {
                             button(
                                 "sidebar-pin-selected",
-                                "Unpin",
+                                include_bytes!("../../../../../../assets/icons/pin.svg"),
                                 "Remove selected sessions from bookmarks",
                             )
                         } else {
-                            button("sidebar-pin-selected", "Pin", "Bookmark selected sessions")
+                            button(
+                                "sidebar-pin-selected",
+                                include_bytes!("../../../../../../assets/icons/pin.svg"),
+                                "Bookmark selected sessions",
+                            )
                         },
                         if all_pinned {
                             act(|this, ids, _, cx| this.pin_sidebar_sessions(&ids, false, cx))
@@ -807,14 +818,18 @@ impl Workspace {
                         bar.child(crate::keyboard::press_button(
                             button(
                                 "sidebar-select-all",
-                                "Select all",
+                                include_bytes!("../../../../../../assets/icons/todo-check.svg"),
                                 "Select every open session",
                             ),
                             select_all,
                         ))
                     })
                     .child(crate::keyboard::press_button(
-                        button("sidebar-clear-selection", "Clear", "Clear selection"),
+                        button(
+                            "sidebar-clear-selection",
+                            br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 16L16 8" fill="none" stroke="currentColor" stroke-width="2"/></svg>"#,
+                            "Clear selection",
+                        ),
                         act(|this, _, _, cx| {
                             this.sidebar_selection.clear();
                             cx.notify();
@@ -823,7 +838,7 @@ impl Workspace {
                     .child(crate::keyboard::press_button(
                         button(
                             "sidebar-close-selected",
-                            "Close",
+                            include_bytes!("../../../../../../assets/icons/close.svg"),
                             "Close selected panels; sessions stay in history",
                         ),
                         act(|this, ids, window, cx| this.close_sidebar_sessions(ids, window, cx)),

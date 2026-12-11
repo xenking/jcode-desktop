@@ -456,6 +456,19 @@ mod interaction_tests {
         assert!(vcx.debug_bounds("sidebar-selection-bar").is_none());
         click(vcx, "sidebar-session-0", ctrl);
         workspace.read_with(vcx, |w, _| assert_eq!(w.sidebar_selection.len(), 1));
+        let controls = [
+            "sidebar-move-selected",
+            "sidebar-pin-selected",
+            "sidebar-select-all",
+            "sidebar-clear-selection",
+            "sidebar-close-selected",
+        ];
+        let bar = vcx.debug_bounds("sidebar-selection-bar").unwrap();
+        for control in controls {
+            let bounds = vcx.debug_bounds(control).unwrap();
+            assert_eq!(bounds.center().y, bar.center().y, "{control}");
+            assert!(bounds.right() <= bar.right(), "{control} overflows");
+        }
         click(vcx, "sidebar-select-all", gpui::Modifiers::none());
         workspace.read_with(vcx, |w, _| assert_eq!(w.sidebar_selection.len(), 3));
         assert!(vcx.debug_bounds("sidebar-select-all").is_none());
