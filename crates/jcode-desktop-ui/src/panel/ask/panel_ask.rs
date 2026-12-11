@@ -1978,9 +1978,6 @@ impl Panel {
                     .min_h(px(22.))
                     .pl(px(24.))
                     .pr(px(28.))
-                    .flex()
-                    .items_center()
-                    .gap_2()
                     .child(
                         Self::render_ask_mark(card, q, o)
                             .absolute()
@@ -1989,15 +1986,28 @@ impl Panel {
                     )
                     .child(
                         div()
-                            .flex_shrink_0()
-                            .max_w(gpui::relative(0.6))
+                            .min_w_0()
                             .debug_selector(move || format!("ask-label-{q}-{o}"))
                             .child({
-                                let text = StyledText::new(if o < MAX_NUMBERED {
+                                let mut title = if o < MAX_NUMBERED {
                                     format!("{}. {label}", o + 1)
                                 } else {
                                     label.to_owned()
+                                };
+                                let recommendation = recommended.then(|| {
+                                    title.push_str("  ");
+                                    let start = title.len();
+                                    title.push_str("Recommended");
+                                    (
+                                        start..title.len(),
+                                        gpui::HighlightStyle {
+                                            color: Some(theme.ACCENT.into()),
+                                            background_color: Some(theme.ACCENT_DIM.into()),
+                                            ..Default::default()
+                                        },
+                                    )
                                 });
+                                let text = StyledText::new(title).with_highlights(recommendation);
                                 #[cfg(test)]
                                 card.label_layouts
                                     .0
@@ -2006,18 +2016,6 @@ impl Panel {
                                 text
                             }),
                     )
-                    .when(recommended, |el| {
-                        el.child(
-                            div()
-                                .flex_none()
-                                .debug_selector(move || format!("ask-recommended-{q}-{o}"))
-                                .px_1p5()
-                                .rounded_full()
-                                .bg(theme.ACCENT_DIM)
-                                .text_color(theme.ACCENT)
-                                .child("Recommended"),
-                        )
-                    })
                     .child(
                         div()
                             .absolute()

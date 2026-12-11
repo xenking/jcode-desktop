@@ -631,6 +631,49 @@ fn the_card_never_covers_the_transcript_by_default_and_a_drag_stays_inside_the_w
 }
 
 #[gpui::test]
+fn a_long_recommended_label_does_not_paint_into_its_badge_or_comment(
+    cx: &mut gpui::TestAppContext,
+) {
+    let label = "По методу: POST/PUT свободно в trusted, DELETE всегда спрашивает";
+    let option = format!("{label} (Recommended)");
+    let (panel, vcx) = open(
+        cx,
+        None,
+        vec![question(
+            false,
+            &[(&option, "Long description below the choice.")],
+        )],
+    );
+    vcx.simulate_keystrokes("1");
+    for width in [710., 360., 960.] {
+        vcx.simulate_resize(gpui::size(px(width), px(650.)));
+        vcx.run_until_parked();
+        let bounds = vcx.debug_bounds("ask-label-0-0").unwrap();
+        let comment = vcx.debug_bounds("ask-comment-button-0-0").unwrap();
+        let description = vcx.debug_bounds("ask-description-0-0").unwrap();
+        let text = format!("1. {label}  Recommended");
+        card(&panel, vcx, |card| {
+            let layouts = card.label_layouts.0.borrow();
+            let layout = &layouts[&(0, 0)];
+            assert!(
+                layout.wrapped_text().ends_with("Recommended"),
+                "the full recommendation must follow the label in reading order"
+            );
+            for (index, _) in text.char_indices() {
+                let point = layout.position_for_index(index).unwrap()
+                    + gpui::point(px(1.), layout.line_height() / 2.);
+                assert!(
+                    bounds.contains(&point)
+                        && !comment.contains(&point)
+                        && !description.contains(&point),
+                    "width {width}: glyph at {point:?} overlaps a control or description"
+                );
+            }
+        });
+    }
+}
+
+#[gpui::test]
 fn a_long_description_shows_in_full_under_its_label_with_no_expand_control(
     cx: &mut gpui::TestAppContext,
 ) {
