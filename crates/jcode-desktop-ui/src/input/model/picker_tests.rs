@@ -491,6 +491,176 @@ fn source_rows_distinguish_direct_openai_keys_from_routed_openai_models(
     }
 }
 
+fn billing_route(
+    model: &str,
+    provider: &str,
+    method: &str,
+    account: Option<&str>,
+) -> jcode_sdk::ModelRouteInfo {
+    jcode_sdk::ModelRouteInfo {
+        model: model.into(),
+        provider: provider.into(),
+        api_method: method.into(),
+        account: account.map(str::to_owned),
+        available: true,
+        detail: String::new(),
+        icon: None,
+        usage: None,
+        speed_options: Vec::new(),
+        reasoning_efforts: None,
+    }
+}
+
+#[gpui::test]
+fn picker_sources_name_the_service_for_direct_and_compatible_api_keys(
+    cx: &mut gpui::TestAppContext,
+) {
+    let routes = [
+        billing_route(
+            "deepseek-v4-flash",
+            "OpenCode Go",
+            "openai-compatible:opencode-go",
+            None,
+        ),
+        billing_route(
+            "deepseek-v4-pro",
+            "OpenCode Go",
+            "openai-compatible:opencode-go",
+            Some("opencode-go:work"),
+        ),
+        billing_route(
+            "kimi-k2.5",
+            "OpenCode Go",
+            "openai-compatible:opencode-go",
+            Some("opencode-go:home"),
+        ),
+        billing_route(
+            "custom-model",
+            "North Inference",
+            "openai-compatible:north",
+            None,
+        ),
+        billing_route("gpt-5.6-pro", "OpenAI", "openai-api-key", None),
+    ];
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(640.), px(800.)));
+    for session in ["local", "paired://0123456789abcdef0123456789abcdef/work"] {
+        input.update_in(vcx, |input, window, cx| {
+            window.focus(&input.focus_handle, cx);
+            input.account_session_id = session.into();
+            input.set_model_routes(Vec::new(), &routes, None, cx);
+            input.start_picker_search("/model", Vec::new(), cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("model-picker-sources-pane").is_some());
+        input.read_with(vcx, |input, _| {
+            let sources = input.model_source_items();
+            let direct = sources
+                .iter()
+                .find(|source| source.provider == "OpenAI")
+                .unwrap();
+            assert_eq!(direct.label, "OpenAI · API key", "{session}");
+            assert_eq!(direct.logo, Some("openai"));
+            for source in sources.iter().filter(|source| {
+                source.provider == "OpenCode Go" || source.provider == "North Inference"
+            }) {
+                assert_ne!(source.logo, Some("openai"), "{}: {session}", source.label);
+                assert!(
+                    source.label.starts_with(&source.provider),
+                    "{}: {session}",
+                    source.label
+                );
+            }
+            for label in [
+                "OpenCode Go · API key",
+                "OpenCode Go · work · API key",
+                "OpenCode Go · home · API key",
+                "North Inference · API key",
+            ] {
+                assert!(
+                    sources.iter().any(|source| source.label == label),
+                    "{session}: missing {label}"
+                );
+            }
+        });
+    }
+}
+
+#[gpui::test]
+fn chatgpt_web_picker_shows_only_quota_attributed_to_the_browser_account(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::account_status::{RemoteStatusAccounts, StatusAccounts};
+
+    const PAIRED: &str = "0123456789abcdef0123456789abcdef";
+    let mut accounts = quota_accounts(Some(90.));
+    let mut browser = accounts[0].usage_reports[0].clone();
+    browser.account_label = Some("browser".into());
+    browser.limits[0].usage_percent = 27.;
+    accounts[0].usage_reports[0].account_label = None;
+    accounts[0].usage_reports[0].provider_name.push_str(" ✦");
+    accounts[0].usage_reports.push(browser);
+    cx.update(|cx| {
+        cx.set_global(StatusAccounts(accounts.clone()));
+        cx.set_global(RemoteStatusAccounts(
+            [(format!("paired:{PAIRED}"), accounts)].into(),
+        ));
+    });
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    let model = jcode_provider_core::CHATGPT_WEB_MODEL;
+    vcx.simulate_window_resize(handle, size(px(640.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    for session in ["local".to_owned(), format!("paired://{PAIRED}/work")] {
+        for account in [
+            None,
+            Some("openai"),
+            Some("openai:other"),
+            Some("openai:browser"),
+        ] {
+            input.update(vcx, |input, cx| {
+                input.account_session_id = session.clone();
+                input.set_model_routes(
+                    Vec::new(),
+                    &[billing_route(model, "OpenAI", "chatgpt-web", account)],
+                    None,
+                    cx,
+                );
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            let attributed = account == Some("openai:browser");
+            input.read_with(vcx, |input, cx| {
+                assert!(
+                    input
+                        .model_source_items()
+                        .iter()
+                        .any(|source| source.label == "ChatGPT Web")
+                );
+                let used = input
+                    .route_quota(model, cx)
+                    .map(|quota| quota.windows[0].used);
+                assert_eq!(used, attributed.then_some(27.), "{session}: {account:?}");
+            });
+            assert_eq!(
+                vcx.debug_bounds("model-picker-quota-0").is_some(),
+                attributed,
+                "{session}: {account:?}"
+            );
+        }
+    }
+}
+
 /// A credit-billed account (Cursor's billing cycle) draws a usage bar with the
 /// amount spent and the reset, like a quota window, not a line of text.
 #[gpui::test]
@@ -1295,8 +1465,7 @@ fn deleting_while_sources_has_focus_edits_sources_not_models(cx: &mut gpui::Test
     });
 }
 
-/// Routes on two OAuth logins, and two API keys whose routes share one
-/// `provider · api_method` group. `busy` is the API-key model usage favours.
+/// Routes on two OAuth logins and two API keys. `busy` is the API-key model usage favours.
 fn multi_account_routes(busy: usize) -> Vec<jcode_sdk::ModelRouteInfo> {
     let route = |model: &str, provider: &str, api_method: &str, account: &str, detail: &str| {
         jcode_sdk::ModelRouteInfo {
@@ -1414,10 +1583,8 @@ fn source_rows_keep_their_account_and_width_across_frames_and_usage_ticks(
     let labels: Vec<_> = first.iter().map(|(label, ..)| label.as_str()).collect();
     assert!(labels.contains(&"m***x@example.com"), "{labels:?}");
     assert!(labels.contains(&"x***g@example.com"), "{labels:?}");
-    assert!(
-        labels.contains(&"API key"),
-        "a group billed to two keys names neither: {labels:?}"
-    );
+    assert!(labels.contains(&"OpenAI · work · API key"), "{labels:?}");
+    assert!(labels.contains(&"OpenAI · home · API key"), "{labels:?}");
     let oauth = first
         .iter()
         .position(|(label, ..)| label == "m***x@example.com")
@@ -1433,8 +1600,12 @@ fn source_rows_keep_their_account_and_width_across_frames_and_usage_ticks(
     assert!(vcx.debug_bounds(quota_selector).is_some(), "8% left");
     let width = vcx.debug_bounds(label_selector).expect("label").size.width;
 
-    // Repainting with nothing changed is a no-op, and so is a usage tick that
-    // makes the other API key's route the group's busiest.
+    let sorted = |mut rows: Vec<_>| {
+        rows.sort();
+        rows
+    };
+    let first = sorted(first);
+    // Usage may reorder keys, but it never relabels a source or swaps its model.
     for busy in [0, 1, 0, 1] {
         vcx.update(|window, cx| window.draw(cx).clear(cx));
         input.update(vcx, |input, cx| {
@@ -1446,7 +1617,7 @@ fn source_rows_keep_their_account_and_width_across_frames_and_usage_ticks(
             );
         });
         vcx.run_until_parked();
-        assert_eq!(rows(vcx), first, "usage tick {busy}");
+        assert_eq!(sorted(rows(vcx)), first, "usage tick {busy}");
         assert_eq!(vcx.debug_bounds(label_selector).unwrap().size.width, width);
     }
 
@@ -1456,6 +1627,6 @@ fn source_rows_keep_their_account_and_width_across_frames_and_usage_ticks(
     input.update(vcx, |_, cx| cx.notify());
     vcx.run_until_parked();
     assert!(vcx.debug_bounds(quota_selector).is_none());
-    assert_eq!(rows(vcx), first);
+    assert_eq!(sorted(rows(vcx)), first);
     assert_eq!(vcx.debug_bounds(label_selector).unwrap().size.width, width);
 }
