@@ -1376,6 +1376,7 @@ impl PromptInput {
         // one bar per window with what is left and when it resets.
         let quota = self.route_quota(model, cx);
         let label = header.clone();
+        let label_tooltip = header;
         let detail = self.model_details.get(model);
         // The account's icon leads its group, and the group the session
         // runs on says so in words.
@@ -1393,18 +1394,28 @@ impl PromptInput {
         .child(logo_svg(parts.logo, &parts.provider, 13.0, faint))
         .child(
             div()
+                .id(gpui::SharedString::from(format!("model-picker-label-{index}")))
                 .debug_selector(move || format!("model-picker-group-label-{index}"))
                 .min_w(px(42.))
                 .truncate()
                 .text_color(Theme::global().TEXT_DIM)
-                .child(label),
+                .child(label)
+                .tooltip(move |_, cx| {
+                    cx.new(|_| crate::components::Tooltip::header_text(label_tooltip.clone()))
+                        .into()
+                }),
         )
         .children(in_use.then(|| {
             div()
                 .debug_selector(move || format!("model-picker-account-active-{index}"))
                 .flex_none()
                 .text_color(Theme::global().ACCENT)
-                .child("active")
+                .id(gpui::SharedString::from(format!("model-picker-active-{index}")))
+                .child("◆")
+                .tooltip(|_, cx| {
+                    cx.new(|_| crate::components::Tooltip::header_text("Active account"))
+                        .into()
+                })
         }))
         .children(quota.map(|quota| header_quota(index, &quota)))
     }
@@ -1678,10 +1689,9 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
         };
         let figure = format!("{percent:.0}%");
         let color = crate::account_status::usage_color(used, theme);
-        let reset = limit.reset_in.as_ref().map(|reset| format!("· {reset}"));
         let summary = match &limit.reset_in {
-            Some(reset) => format!("{} · {figure} {reading} · Resets in {reset}", limit.name),
-            None => format!("{} · {figure} {reading}", limit.name),
+            Some(reset) => format!("{} · {percent}% {reading} · Resets in {reset}", limit.name),
+            None => format!("{} · {percent}% {reading}", limit.name),
         };
         div()
             .id(gpui::SharedString::from(format!(
@@ -1690,8 +1700,7 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
             .debug_selector(move || format!("model-picker-quota-{index}-{window}"))
             .flex()
             .items_center()
-            .min_w_0()
-            .overflow_hidden()
+            .flex_none()
             .gap_1()
             .child(
                 div()
@@ -1702,19 +1711,11 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
             )
             .child(
                 div()
-                    .w(px(22.))
-                    .min_w_0()
-                    .h(px(4.))
+                    .flex_none()
+                    .w(px(6.))
+                    .h(px(6.))
                     .rounded_full()
-                    .overflow_hidden()
-                    .bg(theme.INLINE_CODE_BG)
-                    .child(
-                        div()
-                            .h_full()
-                            .w(relative(used / 100.))
-                            .rounded_full()
-                            .bg(color),
-                    ),
+                    .bg(color),
             )
             .child(
                 div()
@@ -1723,13 +1724,6 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
                     .text_color(color)
                     .child(figure),
             )
-            .children(reset.map(|reset| {
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(theme.TEXT_FAINT)
-                    .child(reset)
-            }))
             .tooltip(move |_, cx| {
                 cx.new(|_| crate::components::Tooltip::header_text(summary.clone()))
                     .into()
@@ -1740,7 +1734,7 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
         .flex()
         .items_center()
         .gap_2()
-        .min_w_0()
+        .flex_none()
         .overflow_hidden()
         .whitespace_nowrap()
         .font_weight(gpui::FontWeight::NORMAL)
@@ -1750,20 +1744,22 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
         .children((quota.banked_resets > 0).then(|| {
             let count = quota.banked_resets;
             div()
-                .min_w_0()
-                .truncate()
+                .id(gpui::SharedString::from(format!(
+                    "model-picker-resets-{index}"
+                )))
+                .flex_none()
                 .text_color(theme.TEXT_DIM)
-                .child(if count == 1 {
-                    "↻ 1 reset".to_string()
-                } else {
-                    format!("↻ {count} resets")
+                .child(format!("↻ {count}"))
+                .tooltip(move |_, cx| {
+                    cx.new(|_| crate::components::Tooltip::header_text(format!("{count} banked resets")))
+                        .into()
                 })
         }))
         .children(
             quota
                 .credit
                 .as_ref()
-                .map(|credit| header_credit(index, credit, theme)),
+                .map(|credit| header_credit(index, credit, quota.compact_credit.as_deref(), theme)),
         )
         .children(
             quota
@@ -1798,10 +1794,18 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
 fn header_credit(
     index: usize,
     credit: &crate::accounts::CreditMeter,
+    compact: Option<&str>,
     theme: &crate::theme::Palette,
-) -> gpui::Div {
+) -> gpui::Stateful<gpui::Div> {
     let color = crate::panel::meter::credit_color(credit, theme);
+    let summary = match &credit.reset {
+        Some(reset) => format!("{} · {reset}", credit.reading),
+        None => credit.reading.clone(),
+    };
     div()
+        .id(gpui::SharedString::from(format!(
+            "model-picker-credit-tooltip-{index}"
+        )))
         .debug_selector(move || format!("model-picker-credit-{index}"))
         .flex()
         .items_center()
@@ -1811,32 +1815,21 @@ fn header_credit(
         .child(
             div()
                 .flex_none()
-                .w(px(22.))
-                .h(px(4.))
+                .w(px(6.))
+                .h(px(6.))
                 .rounded_full()
-                .overflow_hidden()
-                .bg(theme.INLINE_CODE_BG)
-                .debug_selector(move || format!("model-picker-credit-bar-{index}"))
-                .child(
-                    div()
-                        .h_full()
-                        .w(relative(crate::panel::meter::credit_percent(credit) / 100.))
-                        .rounded_full()
-                        .bg(color),
-                ),
+                .bg(color)
+                .debug_selector(move || format!("model-picker-credit-bar-{index}")),
         )
         .child(
             div()
                 .min_w_0()
                 .truncate()
                 .text_color(color)
-                .child(credit.reading.clone()),
+                .child(compact.unwrap_or(&credit.reading).to_owned()),
         )
-        .children(credit.reset.clone().map(|reset| {
-            div()
-                .min_w_0()
-                .truncate()
-                .text_color(theme.TEXT_FAINT)
-                .child(format!("· {reset}"))
-        }))
+        .tooltip(move |_, cx| {
+            cx.new(|_| crate::components::Tooltip::header_text(summary.clone()))
+                .into()
+        })
 }

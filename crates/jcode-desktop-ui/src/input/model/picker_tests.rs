@@ -1421,6 +1421,11 @@ fn the_model_picker_keeps_a_usable_models_column_in_a_narrow_window(cx: &mut gpu
             popup.right() <= px(width),
             "the picker stays inside the window at {width} pt: {popup:?}"
         );
+        let input_bounds = vcx.debug_bounds("prompt-input").expect("input bounds");
+        assert!(
+            popup.size.width >= input_bounds.size.width - px(2.0),
+            "the picker fills the input at {width} pt: {popup:?}, {input_bounds:?}"
+        );
         // Sources only sit beside the list when both columns fit.
         assert_eq!(
             vcx.debug_bounds("model-picker-sources-pane").is_some(),

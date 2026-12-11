@@ -574,7 +574,11 @@ pub(crate) struct RouteQuota {
     /// quota window. When present it carries the amount and the reset, so
     /// `money` and `billing_reset` are not drawn beside it.
     pub credit: Option<crate::accounts::CreditMeter>,
+    pub compact_credit: Option<String>,
 }
+
+#[path = "credit.rs"]
+mod credit;
 
 impl RouteQuota {
     pub(crate) fn is_empty(&self) -> bool {
@@ -600,17 +604,6 @@ impl RouteQuota {
             return Some((format!("{display:.0}%"), used));
         }
         None
-    }
-}
-
-fn short_window_name(name: &str) -> String {
-    let lower = name.to_lowercase();
-    if lower.starts_with("5-hour") || lower.starts_with("5 hour") {
-        "5h".into()
-    } else if lower.starts_with("7-day") || lower.starts_with("7 day") || lower.contains("week") {
-        "7d".into()
-    } else {
-        name.split_whitespace().next().unwrap_or(name).to_owned()
     }
 }
 
@@ -687,7 +680,7 @@ pub(crate) fn route_quota_for_account(
         .iter()
         .filter(|limit| limit.usage_percent.is_finite())
         .map(|limit| QuotaWindow {
-            name: short_window_name(&limit.name),
+            name: credit::short_window_name(&limit.name),
             used: limit.usage_percent.clamp(0., 100.),
             reset_in: limit.reset_in.clone(),
         })
@@ -735,12 +728,14 @@ pub(crate) fn route_quota_for_account(
         .and_then(|report| report.credits.as_ref())
         .and_then(crate::accounts::Credits::meter)
         .filter(|_| credit_billed || windows.is_empty());
+    let compact_credit = report.and_then(|report| report.credits.as_ref()).and_then(credit::compact_credit);
     RouteQuota {
         windows,
         banked_resets,
         money,
         billing_reset,
         credit,
+        compact_credit,
     }
 }
 

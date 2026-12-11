@@ -931,27 +931,34 @@ impl Panel {
         div()
             .relative()
             .w_full()
-            .max_w(px(1120.))
-            .when(docked, |el| el.mx_auto())
             .flex()
             .flex_col()
-            .gap_2()
-            .when(
-                self.has_visible_queued_prompts() && (!docked || self.ask_card.is_none()),
-                |el| el.gap_0(),
-            )
-            .children(self.render_rollout_banner(cx))
-            .children(self.render_prompt_queue(cx))
-            .children(self.render_jarvis_pill(cx))
-            .children(self.render_voice_pending())
-            .child(self.render_composer(window, cx))
-            .when(
-                !docked
-                    || self
-                        .ask_card
-                        .as_ref()
-                        .is_none_or(|card| card.kind.is_human_approval()),
-                |el| el.child(startup::input_marker(bounds)),
+            .items_center()
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(1120.))
+                    .when(docked, |el| el.mx_auto())
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .when(
+                        self.has_visible_queued_prompts() && (!docked || self.ask_card.is_none()),
+                        |el| el.gap_0(),
+                    )
+                    .children(self.render_rollout_banner(cx))
+                    .children(self.render_prompt_queue(cx))
+                    .children(self.render_jarvis_pill(cx))
+                    .children(self.render_voice_pending())
+                    .child(self.render_composer(window, cx))
+                    .when(
+                        !docked
+                            || self
+                                .ask_card
+                                .as_ref()
+                                .is_none_or(|card| card.kind.is_human_approval()),
+                        |el| el.child(startup::input_marker(bounds)),
+                    ),
             )
             // Keep both popover inputs and results out of the measured dock.
             .children(overlays.into_iter().flatten().map(|overlay| {
