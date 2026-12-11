@@ -577,21 +577,8 @@ pub(crate) struct RouteQuota {
     pub compact_credit: Option<String>,
 }
 
-fn compact_amount(value: f64) -> String {
-    if value >= 1000.0 {
-        let rounded = (value / 100.0).round() / 10.0;
-        format!("{rounded}k")
-    } else {
-        format!("{value:.0}")
-    }
-}
-
-#[test]
-fn credit_amounts_use_compact_thousands() {
-    assert_eq!(compact_amount(29533.56), "29.5k");
-    assert_eq!(compact_amount(50000.0), "50k");
-    assert_eq!(compact_amount(450.0), "450");
-}
+#[path = "credit.rs"]
+mod credit;
 
 impl RouteQuota {
     pub(crate) fn is_empty(&self) -> bool {
@@ -617,17 +604,6 @@ impl RouteQuota {
             return Some((format!("{display:.0}%"), used));
         }
         None
-    }
-}
-
-fn short_window_name(name: &str) -> String {
-    let lower = name.to_lowercase();
-    if lower.starts_with("5-hour") || lower.starts_with("5 hour") {
-        "5h".into()
-    } else if lower.starts_with("7-day") || lower.starts_with("7 day") || lower.contains("week") {
-        "7d".into()
-    } else {
-        name.split_whitespace().next().unwrap_or(name).to_owned()
     }
 }
 
@@ -704,7 +680,7 @@ pub(crate) fn route_quota_for_account(
         .iter()
         .filter(|limit| limit.usage_percent.is_finite())
         .map(|limit| QuotaWindow {
-            name: short_window_name(&limit.name),
+            name: credit::short_window_name(&limit.name),
             used: limit.usage_percent.clamp(0., 100.),
             reset_in: limit.reset_in.clone(),
         })
@@ -752,19 +728,7 @@ pub(crate) fn route_quota_for_account(
         .and_then(|report| report.credits.as_ref())
         .and_then(crate::accounts::Credits::meter)
         .filter(|_| credit_billed || windows.is_empty());
-    let compact_credit = report.and_then(|report| report.credits.as_ref()).and_then(|credits| {
-        let (used, limit) = credits.used.zip(credits.limit)?;
-        if !credits.known || !used.is_finite() || !limit.is_finite() || limit <= 0.0 {
-            return None;
-        }
-        let left = credits.balance.filter(|value| value.is_finite() && *value >= 0.0)
-            .unwrap_or((limit - used).max(0.0));
-        let prefix = match credits.unit? {
-            jcode_base::usage::CreditUnit::Usd => "$",
-            jcode_base::usage::CreditUnit::Credits => "",
-        };
-        Some(format!("{prefix}{}/{prefix}{}", compact_amount(left), compact_amount(limit)))
-    });
+    let compact_credit = report.and_then(|report| report.credits.as_ref()).and_then(credit::compact_credit);
     RouteQuota {
         windows,
         banked_resets,
