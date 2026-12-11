@@ -1,5 +1,6 @@
 //! Real SDK socket-pair tests for the native SSH address routing boundary.
 use super::*;
+use crate::harness::session::runtime_info::saved_session_identity;
 include!("recovery_reconnect.rs");
 include!("recovery_acceptance.rs");
 include!("history_recovery.rs");
@@ -7,6 +8,7 @@ include!("protocol_recovery.rs");
 include!("turn_retry.rs");
 include!("remote_gone.rs");
 include!("busy_pins.rs");
+include!("exact_route_pins.rs");
 use jcode_sdk::api::{ApiRequest, ClientFrame, ServerFrame, read_frame, write_frame};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -70,7 +72,13 @@ impl Server {
         attach_failures: usize,
         pending_ask_ids: Option<Vec<String>>,
     ) -> (JcodeClient, Self) {
-        Self::with_ledger(history_failures, attach_failures, pending_ask_ids, None)
+        Self::with_ledger(
+            history_failures,
+            attach_failures,
+            pending_ask_ids,
+            None,
+            None,
+        )
     }
 
     fn with_ledger(
@@ -78,6 +86,7 @@ impl Server {
         mut attach_failures: usize,
         pending_ask_ids: Option<Vec<String>>,
         ledger: Option<Arc<Mutex<jcode_sdk::UsageTotals>>>,
+        routing: Option<Arc<Mutex<Option<jcode_sdk::RoutingRoutePin>>>>,
     ) -> (JcodeClient, Self) {
         let (socket, server) = UnixStream::pair().unwrap();
         let mut reader = BufReader::new(server.try_clone().unwrap());
@@ -95,6 +104,7 @@ impl Server {
                         server: "remote-test".into(),
                         capabilities: std::iter::once("runtime_commands".into())
                             .chain(ledger.as_ref().map(|_| jcode_sdk::USAGE_STATS_CAPABILITY.into()))
+                            .chain(routing.as_ref().into_iter().flat_map(|_| [jcode_sdk::ROUTING_CAPABILITY.into(), jcode_sdk::ROUTE_PIN_CAPABILITY.into()]))
                             .collect(),
                     },
                     ApiRequest::Ping => ApiEvent::Pong,
@@ -148,10 +158,17 @@ impl Server {
                         session_id: "same-id".into(),
                         provider: None,
                         model: None,
-                        routes: vec![],
+                        routes: routing.as_ref().into_iter().map(|_| exact_route_fixture()).collect(),
                         reasoning_effort: None,
                         auth_method: None,
                         account_label: None,
+                    },
+                    ApiRequest::GetRoutingView if routing.is_some() => ApiEvent::RoutingView {
+                        view: jcode_sdk::api::RoutingView { mode: "shadow".into(), ..Default::default() },
+                    },
+                    ApiRequest::RoutingIntent { session_id, action } if routing.is_some() => {
+                        assert_eq!(session_id, "same-id");
+                        exact_route_reply(action, &mut routing.as_ref().unwrap().lock().unwrap())
                     },
                     ApiRequest::SetModel { model, .. } if model == "retired-model" => {
                         ApiEvent::Error {
@@ -770,7 +787,8 @@ fn session_usage_queries_the_owning_daemon_on_attach_after_usage_and_on_reconnec
         session_worker_with_connector(worker_id, rx, tx, None, |address| {
             assert_eq!(address.host.as_deref(), Some("desktop"));
             assert_eq!(address.session_id, "same-id");
-            let (client, server) = Server::with_ledger(0, 0, None, Some(worker_ledger.clone()));
+            let (client, server) =
+                Server::with_ledger(0, 0, None, Some(worker_ledger.clone()), None);
             connections_tx.send(server).unwrap();
             Ok(client)
         })

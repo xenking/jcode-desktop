@@ -99,8 +99,8 @@ fn a_long_why_wraps_inside_the_panel_and_the_next_section_starts_below_it(
         "the Why follows Next, as the panel reads Now, Next, Why: {why:?} {next:?}"
     );
     let controls = vcx
-        .debug_bounds("routing-panel-controls")
-        .expect("controls");
+        .debug_bounds("route-pin-unavailable")
+        .expect("waiting for the runtime");
     assert!(
         controls.top() >= panel.top() && controls.bottom() <= panel.bottom(),
         "controls stay inside the panel: {controls:?} {panel:?}"
@@ -117,6 +117,11 @@ fn a_long_why_wraps_inside_the_panel_and_the_next_section_starts_below_it(
             "{bounds:?} inside {panel:?}"
         );
     }
+    let composer = vcx.debug_bounds("composer").expect("composer");
+    assert!(
+        (panel.right() - composer.right()).abs() <= px(8.),
+        "{panel:?} right-aligned to {composer:?}"
+    );
 }
 
 #[gpui::test]

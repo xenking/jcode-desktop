@@ -47,8 +47,8 @@ use crate::harness::session::events::{
     retry_countdown_phase, update_turn_activity, wait_for_reconnect,
 };
 use crate::harness::session::worker::{
-    MAX_RECONNECT_DELAY, SIDE_QUESTION_REMINDER, next_reconnect_delay, saved_session_identity,
-    session_worker, session_worker_with_connector, should_log_reconnect,
+    MAX_RECONNECT_DELAY, SIDE_QUESTION_REMINDER, next_reconnect_delay, session_worker,
+    session_worker_with_connector, should_log_reconnect,
 };
 use crate::harness::session::{
     SessionCommand, WorkerCommand, next_worker_command, recovery, send_to_session_worker,

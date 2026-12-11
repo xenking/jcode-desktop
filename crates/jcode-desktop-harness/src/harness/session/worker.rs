@@ -23,9 +23,10 @@ use crate::harness::session::events::{
     turn_retry_policy, unsupported_attachments, update_turn_activity, wait_for_reconnect,
     watch_background_tasks,
 };
+use crate::harness::session::runtime_info::{publish_runtime_info, saved_session_identity};
 use crate::harness::session::{
     SessionCommand, WorkerCommand, disconnect, history, next_worker_command, private_route,
-    recovery, tab_wait,
+    recovery, route_pins, tab_wait,
 };
 use crate::harness::updates::UpdateSender;
 
@@ -201,74 +202,6 @@ fn remote_session_is_gone(client: &JcodeClient, error: &jcode_sdk::Error, real_i
     )
 }
 
-/// Ask the runtime for this session's identity and model list and hand it to
-/// the panel. A failed request is reported, not swallowed: an empty model
-/// picker with no explanation is indistinguishable from "no accounts".
-///
-/// A runtime can answer with identity but no routes: its catalog was too big
-/// for the live push and arrived stripped of them. Its default catalog is the
-/// same list, so ask for that rather than call the machine empty.
-fn publish_runtime_info(
-    client: &JcodeClient,
-    real_id: &str,
-    session_id: &str,
-    updates: &UpdateSender,
-) {
-    let info = client.get_runtime_info(real_id).and_then(|mut info| {
-        if info.routes.is_empty() {
-            info.routes = client.list_draft_models()?.1;
-        }
-        Ok(info)
-    });
-    let update = match info {
-        Ok(info) if info.routes.is_empty() => Update::ModelCatalogFailed {
-            session_id: session_id.to_owned(),
-            reason: "the runtime returned no model routes".to_owned(),
-        },
-        Ok(info) => Update::Event {
-            session_id: session_id.to_owned(),
-            event: ApiEvent::RuntimeInfo {
-                speed_mode: info.speed_mode,
-                speed_options: info.speed_options,
-                session_id: session_id.to_owned(),
-                provider: info.provider,
-                model: info.model,
-                routes: info.routes,
-                reasoning_effort: info.reasoning_effort,
-                auth_method: info.auth_method,
-                account_label: info.account_label,
-            },
-        },
-        Err(error) => Update::ModelCatalogFailed {
-            session_id: session_id.to_owned(),
-            reason: error.to_string(),
-        },
-    };
-    let _ = updates.send(update);
-}
-
-pub(in crate::harness) fn saved_session_identity(
-    home: &std::path::Path,
-    real_id: &str,
-    session_id: &str,
-) -> Option<Update> {
-    let meta = jcode_sdk::worker_meta(home, real_id)?;
-    if meta.model.is_none() && meta.effort.is_none() {
-        return None;
-    }
-    Some(Update::Event {
-        session_id: session_id.to_owned(),
-        event: ApiEvent::ModelInfo {
-            session_id: session_id.to_owned(),
-            provider: meta.provider,
-            model: meta.model,
-            reasoning_effort: meta.effort,
-            auth_method: None,
-            account_label: None,
-        },
-    })
-}
-
 pub(super) struct RemoteIdentityLease<'a> {
     session_id: &'a str,
     updates: &'a UpdateSender,
@@ -420,6 +353,7 @@ pub(in crate::harness) fn session_worker_with_connector(
     // fires once the replacement transport is attached.
     let mut turn_retry = jcode_sdk::TurnRetry::new(turn_retry_policy());
     let mut background_output = None;
+    let mut watch_routing_view = false;
 
     // Reconnect in this same worker. The window and workspace stay resident,
     // and history refreshes the panel after the replacement runtime is ready.
@@ -539,6 +473,14 @@ pub(in crate::harness) fn session_worker_with_connector(
             continue;
         }
         let ask_attachment_id = NEXT_ASK_ATTACHMENT_ID.fetch_add(1, Ordering::Relaxed);
+        let route_pins =
+            route_pins::Attachment::new(&client, real_id, &session_id, &updates, ask_attachment_id);
+        let _ = updates.send(Update::RoutePinAttachment {
+            session_id: session_id.clone(),
+            attachment_id: client
+                .supports(jcode_sdk::ROUTE_PIN_CAPABILITY)
+                .then_some(ask_attachment_id),
+        });
         reconnect_delay = base_reconnect_delay;
         failed_attempts = 0;
         let processing = Cell::new(false);
@@ -583,6 +525,9 @@ pub(in crate::harness) fn session_worker_with_connector(
         // A resumed conversation must not wait behind optional task and skill queries.
         let mut history = history::HistoryRecovery::default();
         history.load(&client, real_id, &session_id, &updates);
+        if watch_routing_view {
+            route_pins.refresh();
+        }
         let usage_queries = session_usage_queries(&client, real_id);
         if usage_queries.is_none() {
             let _ = updates.send(Update::SessionUsage {
@@ -1335,6 +1280,19 @@ pub(in crate::harness) fn session_worker_with_connector(
                             session_id: session_id.clone(),
                             result,
                         });
+                        if watch_routing_view {
+                            route_pins.refresh();
+                        }
+                    }
+                    SessionCommand::RefreshRoutingView => {
+                        watch_routing_view = true;
+                        route_pins.refresh();
+                    }
+                    SessionCommand::UpdateRoutePin {
+                        attachment_id,
+                        action,
+                    } => {
+                        route_pins.mutate(attachment_id, action);
                     }
                     SessionCommand::BackgroundTool => {
                         if let Err(error) = client.background_tool(real_id) {

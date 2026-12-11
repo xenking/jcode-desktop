@@ -5,23 +5,20 @@
 //! decision, answers a gate with the keys and rows every client shares, and
 //! sends routing intents typed as `/acct`.
 use super::*;
+use crate::components::styles::Radius;
+use crate::components::{Button, ButtonStyle};
+use crate::harness::RoutePinView;
+use crate::input::ModelPinChoice;
 use crate::input::popup::Popup;
 use crate::routing::RoutingChip;
 use crate::routing::gate::{GateCard, GateSnapshot};
 use crate::routing::popover::{RoutingPopover, Tone};
-use jcode_sdk::RoutingIntentAction;
+use jcode_sdk::{ModelRouteInfo, RoutingIntentAction, RoutingRoutePin, RoutingRoutePinScope};
 use jcode_session_types::routing::{
-    RoutingGateChoice, RoutingGateLimit, RoutingGateOption, RoutingGateWait,
+    RoutingGateChoice, RoutingGateLimit, RoutingGateOption, RoutingGateWait, RoutingView,
 };
 use jcode_session_types::routing_acct::parse_acct;
 use jcode_session_types::routing_gate::GateKey;
-
-// A test's stand-in for the pool file the panel cannot read: the auto-switch
-// setting every path that opens the routing panel loads.
-#[cfg(test)]
-thread_local! {
-    static TEST_POOL_AUTO_SWITCH: std::cell::Cell<Option<bool>> = std::cell::Cell::new(None);
-}
 
 impl Panel {
     /// Record the daemon's decision for the chip. A move to another account is
@@ -391,6 +388,10 @@ impl Panel {
     /// `/acct`: steer routing for this session. Returns false for any other input.
     /// Every answer, errors included, shows in the account popover.
     pub(super) fn handle_acct_command(&mut self, trimmed: &str, cx: &mut Context<Self>) -> bool {
+        if trimmed == "/acct" {
+            self.open_routing_panel(cx);
+            return true;
+        }
         let action = match parse_acct(trimmed) {
             Ok(Some(action)) => action,
             Ok(None) => return false,
@@ -399,6 +400,16 @@ impl Panel {
                 return true;
             }
         };
+        if action.is_route_pin() {
+            self.open_routing_panel(cx);
+            if !matches!(
+                action,
+                RoutingIntentAction::RoutePinStatus | RoutingIntentAction::RoutePinStatusForServer
+            ) {
+                self.send_route_pin(action, cx);
+            }
+            return true;
+        }
         self.send_routing_intent(action, cx);
         true
     }
@@ -425,28 +436,32 @@ impl Panel {
         result: Result<String, String>,
         cx: &mut Context<Self>,
     ) {
-        self.swarm_list_open = false;
-        if self.routing_popover.is_none() && self.owns_local_routing() {
-            self.load_auto_switch();
+        if self.routing_popover.is_none() {
+            self.open_routing_panel(cx);
         }
-        self.routing_popover.get_or_insert_default().show(result);
+        if let Some(popover) = &mut self.routing_popover {
+            popover.show(result);
+        }
         cx.notify();
     }
 
-    /// Read this machine's pool auto-switch setting into the panel. Every path
-    /// that opens the panel calls this first, so it never shows the
-    /// constructor's default. Preview, screenshot and test runs have no pool to
-    /// read, so they show it on unless a test sets the seam.
-    pub(crate) fn load_auto_switch(&mut self) {
-        #[cfg(test)]
-        if let Some(setting) = TEST_POOL_AUTO_SWITCH.with(std::cell::Cell::get) {
-            self.auto_switch = setting;
-            return;
-        }
-        self.auto_switch = self.preview_state.is_some()
-            || cfg!(test)
-            || crate::harness::screenshot_mode()
-            || jcode_base::auth::account_pool::AccountPool::load().auto_switch();
+    pub(crate) fn set_session_routing_view(
+        &mut self,
+        result: Result<RoutingView, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.session_routing_view = Some(result);
+        cx.notify();
+    }
+
+    pub(super) fn open_routing_panel(&mut self, cx: &mut Context<Self>) {
+        self.picker_search = None;
+        self.model_picker_open = false;
+        self.swarm_list_open = false;
+        self.clear_route_pin_draft();
+        self.routing_popover = Some(RoutingPopover::default());
+        self.refresh_route_pin_view();
+        cx.notify();
     }
 
     /// The account icon or the alert chip: open the routing panel, or close it.
@@ -455,17 +470,9 @@ impl Panel {
             self.close_routing_panel(window, cx);
             return;
         }
-        if self.picker_search.take().is_some() {
-            self.model_picker_open = false;
-        }
-        self.swarm_list_open = false;
-        if self.owns_local_routing() {
-            self.load_auto_switch();
-        }
         self.composer_popover_trigger = Some(self.routing_trigger_focus.clone());
-        self.routing_popover = Some(RoutingPopover::default());
+        self.open_routing_panel(cx);
         window.focus(&self.routing_popover_focus, cx);
-        cx.notify();
     }
 
     pub(super) fn close_routing_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -480,12 +487,17 @@ impl Panel {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |now| now.as_secs() as i64);
         let serving = self.serving_account_id(cx);
+        let view = self
+            .session_routing_view
+            .as_ref()
+            .and_then(|result| result.as_ref().ok())
+            .or(self.routing_view.as_ref());
         crate::routing::panel::RoutingPanel::new(
-            self.routing_view.as_ref(),
+            view,
             self.routing_chip.as_ref(),
             self.routing_pending.as_deref(),
             serving.as_deref(),
-            self.auto_switch,
+            view.is_some_and(|view| view.mode == "auto"),
             now,
         )
     }
@@ -499,41 +511,6 @@ impl Panel {
         self.input.read(cx).current_account().map(str::to_owned)
     }
 
-    /// Pin this session (and its children) to another account.
-    fn pin_routing_account(&mut self, account: &str, cx: &mut Context<Self>) {
-        self.send_routing_intent(
-            RoutingIntentAction::Pin {
-                account: Some(account.to_owned()),
-            },
-            cx,
-        );
-    }
-
-    /// Let automatic routing choose this session's account again.
-    fn release_routing_pin(&mut self, cx: &mut Context<Self>) {
-        self.send_routing_intent(RoutingIntentAction::Pin { account: None }, cx);
-    }
-
-    /// Turn automatic moves between accounts on or off for every session.
-    fn toggle_routing_auto_switch(&mut self, cx: &mut Context<Self>) {
-        let offline =
-            self.preview_state.is_some() || cfg!(test) || crate::harness::screenshot_mode();
-        self.auto_switch = !self.auto_switch;
-        if !offline {
-            let on = self.auto_switch;
-            cx.background_executor()
-                .spawn(async move {
-                    let mut pool = jcode_base::auth::account_pool::AccountPool::load();
-                    pool.manual = !on;
-                    if let Err(error) = pool.save() {
-                        eprintln!("[routing] could not save the auto-switch setting: {error}");
-                    }
-                })
-                .detach();
-        }
-        cx.notify();
-    }
-
     /// The routing panel above the composer. It borrows the context popover's
     /// container, typography and row rhythm, and the usage panel's per-window
     /// bars, so routing never invents a second popover style.
@@ -542,87 +519,21 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let popover = self.routing_popover.as_ref()?;
-        let reply = popover.rows(None);
-        // A session served by another machine keeps the reply its own runtime
-        // sent, but this machine's routing facts and controls are not about it.
-        let local = self.owns_local_routing();
-        let panel = local.then(|| self.routing_panel(cx)).flatten();
+        let panel = self.routing_panel(cx);
         let theme = Theme::global();
         let owner = cx.weak_entity();
         let focus = self.routing_popover_focus.clone();
-        let mut sections: Vec<gpui::AnyElement> = Vec::new();
-        if !local {
-            if popover.has_reply() {
-                sections.extend(routing_reply_block(reply, theme));
-            } else if let Some(chip) = self
-                .routing_chip
-                .clone()
-                .map(|chip| self.with_account_icons(chip, cx))
-            {
-                sections.extend(routing_reply_block(popover.rows(Some(&chip)), theme));
+        let pinned = self.has_effective_route_pin();
+        let mut sections = vec![self.render_route_pins(cx)];
+        if popover.has_reply() {
+            sections.extend(routing_reply_block(popover.rows(None), theme));
+        }
+        if let Some(panel) = &panel {
+            sections.push(routing_now_block(panel, pinned, theme));
+            if !pinned {
+                sections.push(routing_next_block(panel, theme));
             }
-            let host = crate::harness::remote_host(&self.session_id);
-            let accounts = host
-                .as_deref()
-                .and_then(|host| crate::account_status::accounts_for_host(cx, Some(host)));
-            sections.push(
-                routing_heading("routing-panel-remote-accounts-heading", "Accounts", theme)
-                    .into_any_element(),
-            );
-            match accounts {
-                Some(accounts) if !accounts.is_empty() => {
-                    for (index, account) in accounts.iter().enumerate() {
-                        let names: Vec<_> = account
-                            .usage_reports
-                            .iter()
-                            .filter_map(|report| {
-                                report
-                                    .identity
-                                    .as_ref()
-                                    .map(|identity| identity.display_name.as_str())
-                                    .or(report.account_label.as_deref())
-                            })
-                            .collect();
-                        let text = if names.is_empty() {
-                            account.display_name.clone()
-                        } else {
-                            format!("{}: {}", account.display_name, names.join(", "))
-                        };
-                        sections.push(
-                            div()
-                                .debug_selector(move || {
-                                    format!("routing-panel-remote-account-{index}")
-                                })
-                                .text_size(px(12.))
-                                .text_color(theme.composer_secondary())
-                                .child(text)
-                                .into_any_element(),
-                        );
-                    }
-                }
-                Some(_) => sections.push(
-                    div()
-                        .debug_selector(|| "routing-panel-remote-empty".into())
-                        .text_size(px(12.))
-                        .text_color(theme.composer_secondary())
-                        .child("No accounts reported by this host.")
-                        .into_any_element(),
-                ),
-                None => sections.push(
-                    div()
-                        .debug_selector(|| "routing-panel-remote-waiting".into())
-                        .text_size(px(12.))
-                        .text_color(theme.composer_secondary())
-                        .child("Waiting for this host's accounts.")
-                        .into_any_element(),
-                ),
-            }
-        } else if popover.has_reply() {
-            sections.extend(routing_reply_block(reply, theme));
-        } else if let Some(panel) = &panel {
-            sections.push(routing_now_block(panel, theme));
-            sections.push(routing_next_block(panel, theme));
-            if panel.why.is_some() || !panel.warnings.is_empty() {
+            if panel.why().is_some() || !panel.warnings().is_empty() {
                 sections.push(
                     div()
                         .debug_selector(|| "routing-panel-why-section".into())
@@ -630,15 +541,15 @@ impl Panel {
                         .flex_col()
                         .gap_1()
                         .child(routing_heading("routing-panel-why-heading", "Why", theme))
-                        .children(panel.why.clone().map(|why| {
+                        .children(panel.why().map(|why| {
                             div()
                                 .debug_selector(|| "routing-panel-why".into())
                                 .whitespace_normal()
                                 .text_size(px(12.))
                                 .text_color(theme.composer_secondary())
-                                .child(why)
+                                .child(why.to_owned())
                         }))
-                        .children(panel.warnings.iter().enumerate().map(|(index, warning)| {
+                        .children(panel.warnings().iter().enumerate().map(|(index, warning)| {
                             div()
                                 .debug_selector(move || format!("routing-panel-warning-{index}"))
                                 .whitespace_normal()
@@ -649,25 +560,30 @@ impl Panel {
                         .into_any_element(),
                 );
             }
-        } else if let Some(chip) = self
-            .routing_chip
-            .clone()
-            .map(|chip| self.with_account_icons(chip, cx))
+        } else if !pinned
+            && !popover.has_reply()
+            && let Some(chip) = self
+                .routing_chip
+                .clone()
+                .map(|chip| self.with_account_icons(chip, cx))
         {
             // No routing view to build the panel from: show the decision's own
             // facts, as the chip's popover did before the panel existed.
             sections.extend(routing_reply_block(popover.rows(Some(&chip)), theme));
-        } else {
+        }
+        if let Some(Err(error)) = &self.session_routing_view {
             sections.push(
                 div()
-                    .debug_selector(|| "routing-panel-waiting".into())
+                    .debug_selector(|| "routing-panel-runtime-error".into())
                     .text_size(px(12.))
-                    .text_color(theme.composer_secondary())
-                    .child("Waiting for the runtime's routing settings.")
+                    .text_color(theme.WARN)
+                    .child(error.clone())
                     .into_any_element(),
             );
         }
-        let controls = local.then(|| self.routing_controls(panel.as_ref(), cx));
+        let manage = self
+            .owns_local_routing()
+            .then(|| self.routing_manage_button(cx));
         Some(
             gpui::deferred(
                 Popup::new(
@@ -676,14 +592,14 @@ impl Panel {
                         .debug_selector(|| "routing-panel".into())
                         .track_focus(&self.routing_popover_focus)
                         .key_context(crate::menu::CONTEXT)
-                        .w(px(420.))
+                        .w(px(336.))
                         .max_w_full()
                         .max_h_full()
                         .p_3()
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .rounded_xl()
+                        .rounded(Radius::LG)
                         .border_1()
                         .border_color(theme.INPUT_BORDER)
                         .bg(theme.popover_background())
@@ -711,10 +627,10 @@ impl Panel {
                                 .overflow_y_scroll()
                                 .children(sections),
                         )
-                        .children(controls),
+                        .children(manage),
                     px(5.),
                 )
-                .at_composer()
+                .at_composer_right()
                 .dismiss_outside(Some(std::rc::Rc::new(move |window, cx| {
                     let _ = owner.update(cx, |panel, cx| {
                         panel.dismiss_composer_popover(&focus, true, window, cx);
@@ -726,117 +642,30 @@ impl Panel {
         )
     }
 
-    /// The panel's controls, all pills: pin this session to an account, go back
-    /// to auto, switch automatic moves on or off, and open the accounts page.
-    fn routing_controls(
-        &self,
-        panel: Option<&crate::routing::panel::RoutingPanel>,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
+    fn routing_manage_button(&self, cx: &mut Context<Self>) -> Button {
         let session = self.session_id.clone();
-        let controls = div()
-            .debug_selector(|| "routing-panel-controls".into())
-            .flex_none()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_1();
-        let Some(panel) = panel else {
-            return controls
-                .child(self.routing_manage_pill(cx))
-                .into_any_element();
-        };
-        let choices = panel.accounts.iter().enumerate().map(|(index, choice)| {
-            let account = choice.account.clone();
-            routing_pill(
-                format!("routing-panel-choice-{index}"),
-                choice.text.clone(),
-                choice.serving,
-            )
+        Button::new("routing-panel-manage", "Manage accounts")
+            .button_style(ButtonStyle::Subtle)
+            .debug_selector("routing-panel-manage")
+            .self_start()
             .children(crate::fixture_control_targets::marker(
-                move || format!("routing-panel-choice-{index}"),
-                {
-                    let session = session.clone();
-                    move || Some(session.clone())
-                },
+                || "routing-panel-manage".into(),
+                move || Some(session.clone()),
             ))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();
-                this.pin_routing_account(&account, cx);
+                this.close_routing_panel(window, cx);
+                window.dispatch_action(
+                    Box::new(crate::ui_actions::OpenAccounts {
+                        source: cx.entity_id(),
+                        login_command: None,
+                    }),
+                    cx,
+                );
             }))
-        });
-        let release = panel.pinned.is_some().then(|| {
-            routing_pill("routing-panel-release".into(), "Back to auto".into(), false)
-                .children(crate::fixture_control_targets::marker(
-                    || "routing-panel-release".into(),
-                    {
-                        let session = session.clone();
-                        move || Some(session.clone())
-                    },
-                ))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.release_routing_pin(cx);
-                }))
-        });
-        let auto = routing_pill(
-            "routing-panel-auto".into(),
-            if panel.auto {
-                "Auto-switch On".into()
-            } else {
-                "Auto-switch Off".into()
-            },
-            panel.auto,
-        )
-        .children(crate::fixture_control_targets::marker(
-            || "routing-panel-auto".into(),
-            {
-                let session = session.clone();
-                move || Some(session.clone())
-            },
-        ))
-        .on_click(cx.listener(|this, _, _, cx| {
-            cx.stop_propagation();
-            this.toggle_routing_auto_switch(cx);
-        }));
-        controls
-            .children(choices)
-            .children(panel.offers_pin().then_some(release).flatten())
-            .child(auto)
-            .child(self.routing_manage_pill(cx))
-            .into_any_element()
     }
 
-    /// The accounts page, reachable from every routing panel.
-    fn routing_manage_pill(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
-        let session = self.session_id.clone();
-        routing_pill(
-            "routing-panel-manage".into(),
-            "Manage accounts".into(),
-            false,
-        )
-        .children(crate::fixture_control_targets::marker(
-            || "routing-panel-manage".into(),
-            move || Some(session.clone()),
-        ))
-        .on_click(cx.listener(|this, _, window, cx| {
-            cx.stop_propagation();
-            this.close_routing_panel(window, cx);
-            window.dispatch_action(
-                Box::new(crate::ui_actions::OpenAccounts {
-                    source: cx.entity_id(),
-                    login_command: None,
-                }),
-                cx,
-            );
-        }))
-    }
-
-    /// A paired session's serving account, read-only. Its account is not in
-    /// this machine's routing view and has no icon to carry, so its name
-    /// stays visible. The decision is the other machine's, and this machine
-    /// has no routing controls to open for it. A local session's routing,
-    /// alerts included, lives on the model trigger's route control.
+    /// Name the remote serving account when it has no icon on the route trigger.
     pub(super) fn render_routing_chip(
         &mut self,
         cx: &mut Context<Self>,
@@ -1046,29 +875,6 @@ impl Panel {
     }
 }
 
-/// One pill control: rounded, subtle fill, accent ink for the current state.
-/// The design rules make every button a pill, never a box.
-fn routing_pill(selector: String, text: String, active: bool) -> gpui::Stateful<gpui::Div> {
-    let theme = Theme::global();
-    div()
-        .id(gpui::SharedString::from(selector.clone()))
-        .debug_selector(move || selector.clone())
-        .h(px(22.))
-        .px_2()
-        .flex()
-        .items_center()
-        .gap_1()
-        .min_w_0()
-        .rounded_full()
-        .cursor_pointer()
-        .text_size(px(12.))
-        .whitespace_nowrap()
-        .bg(theme.chip_background())
-        .text_color(if active { theme.ACCENT } else { theme.TEXT })
-        .hover(|el| el.bg(theme.chip_active_background()))
-        .child(text)
-}
-
 fn routing_heading(
     selector: &'static str,
     text: &'static str,
@@ -1125,41 +931,39 @@ fn routing_window_row(
 /// Who serves the session now, why, and the quota the next move depends on.
 fn routing_now_block(
     panel: &crate::routing::panel::RoutingPanel,
+    pinned: bool,
     theme: &crate::theme::Palette,
 ) -> gpui::AnyElement {
+    let now = panel.now();
     div()
         .debug_selector(|| "routing-panel-now".into())
         .flex()
         .flex_col()
         .gap_1()
-        .child(routing_heading("routing-panel-now-heading", "Now", theme))
+        .child(routing_heading(
+            "routing-panel-now-heading",
+            if pinned { "Last route" } else { "Now" },
+            theme,
+        ))
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap_1()
                 .text_color(theme.TEXT)
-                .children(
-                    panel
-                        .now
-                        .icon
-                        .clone()
-                        .map(|icon| div().flex_none().child(icon)),
-                )
-                .child(div().min_w_0().truncate().child(panel.now.account.clone())),
+                .children(now.icon.clone().map(|icon| div().flex_none().child(icon)))
+                .child(div().min_w_0().truncate().child(now.account.clone())),
         )
-        .child(
+        .children((!pinned).then(|| {
             div()
                 .debug_selector(|| "routing-panel-now-reason".into())
                 .text_size(px(12.))
                 .text_color(theme.composer_secondary())
                 .whitespace_normal()
-                .child(panel.now.reason.clone()),
-        )
+                .child(now.reason.clone())
+        }))
         .children(
-            panel
-                .now
-                .windows
+            now.windows
                 .iter()
                 .enumerate()
                 .map(|(index, row)| routing_window_row(index, row, theme)),
@@ -1172,7 +976,7 @@ fn routing_next_block(
     panel: &crate::routing::panel::RoutingPanel,
     theme: &crate::theme::Palette,
 ) -> gpui::AnyElement {
-    let body = match &panel.next {
+    let body = match panel.next() {
         Some(next) => div()
             .flex()
             .flex_col()
@@ -1239,6 +1043,499 @@ fn routing_reply_block(
                 .into_any_element()
         })
         .collect()
+}
+
+#[derive(Default)]
+pub(super) struct RoutePinState {
+    attachment_id: Option<u64>,
+    view: Option<Result<RoutePinView, String>>,
+    target: Option<ModelRouteInfo>,
+    requested: Option<ModelPinChoice>,
+    server_scope: bool,
+    submitting: Option<u64>,
+    error: Option<String>,
+    expiry: Option<Task<()>>,
+}
+
+impl RoutePinState {
+    fn view(&self) -> Option<&RoutePinView> {
+        self.view.as_ref()?.as_ref().ok()
+    }
+}
+
+impl Panel {
+    pub(super) fn supports_route_pins(&self) -> bool {
+        self.route_pin.attachment_id.is_some()
+    }
+
+    pub(super) fn has_effective_route_pin(&self) -> bool {
+        self.route_pin
+            .view()
+            .is_some_and(|view| view.effective.is_some())
+    }
+
+    pub(crate) fn set_route_pin_attachment(
+        &mut self,
+        attachment_id: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
+        let changed = self.route_pin.attachment_id != attachment_id;
+        if self.route_pin.attachment_id.is_some() && changed {
+            self.reset_route_pins();
+            self.session_routing_view = None;
+        }
+        self.route_pin.attachment_id = attachment_id;
+        if changed {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn reset_route_pins(&mut self) {
+        self.route_pin = RoutePinState::default();
+        if matches!(self.picker_search, Some((PickerKind::RoutePin, _))) {
+            self.picker_search = None;
+            self.routing_popover.get_or_insert_default();
+            self.focus_pending = true;
+        }
+    }
+
+    pub(super) fn clear_route_pin_draft(&mut self) {
+        self.route_pin.target = None;
+        self.route_pin.requested = None;
+        self.route_pin.server_scope = false;
+        self.route_pin.error = None;
+    }
+
+    pub(crate) fn set_route_pins(
+        &mut self,
+        result: Result<RoutePinView, String>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Ok(next) = &result {
+            self.set_route_pin_attachment(Some(next.attachment_id), cx);
+        }
+        self.route_pin.expiry = result.as_ref().ok().and_then(|view| {
+            let deadline = [&view.effective, &view.server]
+                .into_iter()
+                .flatten()
+                .filter_map(|pin| pin.expires_at)
+                .min()?;
+            let now = u64::try_from(chrono::Utc::now().timestamp()).ok()?;
+            let delay = Duration::from_secs(deadline.saturating_sub(now).clamp(1, 86_400));
+            Some(cx.spawn(async move |panel, cx| {
+                cx.background_executor().timer(delay).await;
+                let _ = panel.update(cx, |panel, _| panel.refresh_route_pin_view());
+            }))
+        });
+        if let Some(request) = self.route_pin.requested.take()
+            && let Ok(view) = &result
+        {
+            match resolve_choice(view, &request) {
+                Ok(route) => self.route_pin.target = Some(route.clone()),
+                Err(error) => self.route_pin.error = Some(error),
+            }
+        }
+        self.route_pin.view = Some(result);
+        cx.notify();
+    }
+
+    pub(crate) fn route_pin_settled(
+        &mut self,
+        attachment_id: u64,
+        result: Result<(), String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.route_pin.submitting == Some(attachment_id) {
+            self.route_pin.submitting = None;
+            match result {
+                Ok(()) => self.clear_route_pin_draft(),
+                Err(error) => self.route_pin.error = Some(error),
+            }
+            cx.notify();
+        }
+    }
+
+    pub(super) fn refresh_route_pin_view(&self) {
+        if !self.is_pending_session() {
+            self.bridge.send(Command::RefreshSessionRoutingView {
+                session_id: self.session_id.clone(),
+            });
+        }
+    }
+
+    fn choose_route_pin(&mut self, cx: &mut Context<Self>) {
+        if let Some(view) = self.route_pin.view()
+            && let Ok(routes) = &view.routes
+            && !routes.is_empty()
+        {
+            self.open_route_pin_search(view.attachment_id, routes.clone(), cx);
+        }
+    }
+
+    pub(super) fn stage_model_route_pin(
+        &mut self,
+        choice: ModelPinChoice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_pending_session() {
+            return;
+        }
+        self.open_routing_panel(cx);
+        self.route_pin.view = None;
+        self.route_pin.requested = Some(choice);
+        self.composer_popover_trigger = Some(self.routing_trigger_focus.clone());
+        window.focus(&self.routing_popover_focus, cx);
+    }
+
+    pub(super) fn select_route_pin(
+        &mut self,
+        attachment_id: u64,
+        route: ModelRouteInfo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self
+            .route_pin
+            .view()
+            .is_some_and(|view| view.attachment_id == attachment_id)
+        {
+            return;
+        }
+        self.picker_search = None;
+        self.routing_popover = Some(Default::default());
+        self.route_pin.target = Some(route);
+        self.route_pin.error = None;
+        self.composer_popover_trigger = Some(self.routing_trigger_focus.clone());
+        window.focus(&self.routing_popover_focus, cx);
+        cx.notify();
+    }
+
+    pub(super) fn send_route_pin(&mut self, action: RoutingIntentAction, cx: &mut Context<Self>) {
+        let Some(attachment_id) = self.route_pin.attachment_id else {
+            self.routing_intent_reply(
+                Err("Connect to a runtime that supports exact route pins first.".into()),
+                cx,
+            );
+            return;
+        };
+        if self.route_pin.submitting.is_none() {
+            self.route_pin.submitting = Some(attachment_id);
+            self.route_pin.error = None;
+            self.bridge.send(Command::UpdateRoutePin {
+                session_id: self.session_id.clone(),
+                attachment_id,
+                action,
+            });
+            cx.notify();
+        }
+    }
+
+    fn pin_selected_route(&mut self, seconds: Option<u64>, cx: &mut Context<Self>) {
+        let Some(ModelRouteInfo {
+            model,
+            provider,
+            api_method,
+            account: Some(account),
+            ..
+        }) = &self.route_pin.target
+        else {
+            return;
+        };
+        let (model, provider, api_method, account) = (
+            model.clone(),
+            provider.clone(),
+            api_method.clone(),
+            account.clone(),
+        );
+        let action = if self.route_pin.server_scope {
+            let Some(duration_secs) = seconds else { return };
+            RoutingIntentAction::PinRouteForServer {
+                model,
+                provider,
+                api_method,
+                account,
+                duration_secs,
+            }
+        } else {
+            RoutingIntentAction::PinRoute {
+                model,
+                provider,
+                api_method,
+                account,
+                duration_secs: seconds,
+            }
+        };
+        self.send_route_pin(action, cx);
+    }
+
+    pub(super) fn render_route_pins(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let Some(view) = self.route_pin.view() else {
+            let message = match &self.route_pin.view {
+                Some(Err(reason)) => reason.as_str(),
+                _ if self.is_pending_session() => "Start a session to pin a model and account.",
+                _ => "Waiting for this session’s route pins…",
+            };
+            return detail(message.to_owned())
+                .debug_selector(|| "route-pin-unavailable".into())
+                .into_any_element();
+        };
+        let busy = self.route_pin.submitting.is_some();
+        let show_server = self.route_pin.server_scope;
+        let effective = view.effective.as_ref();
+        let server = view.server.as_ref();
+        let choices = view
+            .routes
+            .as_ref()
+            .ok()
+            .is_some_and(|routes| !routes.is_empty());
+        let mut controls = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .debug_selector(|| "route-pin-controls".into());
+        if let Some(pin) = effective {
+            let scope = match pin.scope {
+                RoutingRoutePinScope::Session => "Session pin",
+                RoutingRoutePinScope::Server => "Server-wide pin",
+            };
+            controls = controls.child(pin_status("route-pin-effective", scope, pin, view));
+            controls = controls.child(detail(
+                "Turns stop if this route is unavailable or at its limit.",
+            ));
+        } else {
+            controls = controls.child(
+                detail("No model and account pin").debug_selector(|| "route-pin-none".into()),
+            );
+        }
+        if let Some(pin) = server.filter(|pin| Some(*pin) != effective) {
+            controls = controls.child(pin_status(
+                "route-pin-server-default",
+                "Server-wide default",
+                pin,
+                view,
+            ));
+        }
+        if let Some(target) = &self.route_pin.target {
+            let scope = if show_server {
+                "This server"
+            } else {
+                "This session"
+            };
+            controls = controls
+                .child(detail(format!(
+                    "{scope} · {} · {} / {}",
+                    target.model,
+                    target.provider,
+                    route_account_display(target)
+                )))
+                .child(if show_server {
+                    detail(
+                        "Applies to sessions without their own pin. Requires host authorization.",
+                    )
+                } else {
+                    detail("Stops if this route is unavailable or at its limit.")
+                })
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .children((!show_server).then(|| {
+                            action_button("route-pin-session", "Pin until unpinned", busy).on_click(
+                                cx.listener(|panel, _, _, cx| panel.pin_selected_route(None, cx)),
+                            )
+                        }))
+                        .child(
+                            action_button(
+                                "route-pin-hour",
+                                if show_server {
+                                    "Pin server for 1h"
+                                } else {
+                                    "Pin for 1h"
+                                },
+                                busy,
+                            )
+                            .on_click(cx.listener(
+                                |panel, _, _, cx| panel.pin_selected_route(Some(3_600), cx),
+                            )),
+                        )
+                        .child(
+                            action_button(
+                                "route-pin-four-hours",
+                                if show_server {
+                                    "Pin server for 4h"
+                                } else {
+                                    "Pin for 4h"
+                                },
+                                busy,
+                            )
+                            .on_click(cx.listener(
+                                |panel, _, _, cx| panel.pin_selected_route(Some(14_400), cx),
+                            )),
+                        )
+                        .child(
+                            action_button(
+                                "route-pin-scope",
+                                if show_server {
+                                    "Use session scope"
+                                } else {
+                                    "Server-wide…"
+                                },
+                                busy,
+                            )
+                            .on_click(cx.listener(
+                                |panel, _, _, cx| {
+                                    panel.route_pin.server_scope = !panel.route_pin.server_scope;
+                                    cx.notify();
+                                },
+                            )),
+                        ),
+                );
+        } else if !choices {
+            let message = view.routes.as_ref().err().map_or(
+                "No exact model and account routes on this host.",
+                String::as_str,
+            );
+            controls = controls.child(detail(message.to_owned()));
+        }
+        controls = controls.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_1()
+                .children(choices.then(|| {
+                    action_button(
+                        "route-pin-choose",
+                        if self.route_pin.target.is_some() {
+                            "Change model & account"
+                        } else {
+                            "Choose model & account"
+                        },
+                        busy,
+                    )
+                    .on_click(cx.listener(|panel, _, _, cx| panel.choose_route_pin(cx)))
+                }))
+                .children(
+                    effective
+                        .filter(|pin| pin.scope == RoutingRoutePinScope::Session)
+                        .map(|_| {
+                            action_button("route-pin-unpin-session", "Unpin session", busy)
+                                .on_click(cx.listener(|panel, _, _, cx| {
+                                    panel.send_route_pin(RoutingIntentAction::UnpinRoute, cx)
+                                }))
+                        }),
+                )
+                .children(server.map(|_| {
+                    action_button("route-pin-unpin-server", "Unpin server-wide", busy).on_click(
+                        cx.listener(|panel, _, _, cx| {
+                            panel.send_route_pin(RoutingIntentAction::UnpinRouteForServer, cx)
+                        }),
+                    )
+                })),
+        );
+        if let Some(error) = &self.route_pin.error {
+            controls = controls.child(
+                detail(error.clone())
+                    .text_color(Theme::global().WARN)
+                    .debug_selector(|| "route-pin-error".into()),
+            );
+        }
+        controls.into_any_element()
+    }
+}
+
+fn action_button(id: &'static str, title: &'static str, disabled: bool) -> Button {
+    Button::new(id, title)
+        .button_style(ButtonStyle::Subtle)
+        .disabled(disabled)
+        .debug_selector(id)
+}
+
+fn detail(text: impl Into<SharedString>) -> gpui::Div {
+    div()
+        .text_size(px(12.))
+        .text_color(Theme::global().composer_secondary())
+        .whitespace_normal()
+        .child(text.into())
+}
+
+fn account_label(account: &str) -> &str {
+    account.split_once(':').map_or(account, |(_, label)| label)
+}
+
+fn route_account_display(route: &ModelRouteInfo) -> String {
+    crate::input::model_menu::route_account_name(&route.api_method, &route.detail)
+        .or_else(|| {
+            route
+                .account
+                .as_deref()
+                .map(|account| account_label(account).to_owned())
+        })
+        .unwrap_or_default()
+}
+
+fn pin_status(
+    id: &'static str,
+    scope: &str,
+    pin: &RoutingRoutePin,
+    view: &RoutePinView,
+) -> impl IntoElement {
+    let expiry = pin
+        .expires_at
+        .and_then(|seconds| i64::try_from(seconds).ok())
+        .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
+        .map(|at| {
+            format!(
+                "until {}",
+                at.with_timezone(&chrono::Local).format("%b %-d, %-I:%M %p")
+            )
+        })
+        .unwrap_or_else(|| "until unpinned".into());
+    let account = view
+        .routes
+        .as_ref()
+        .ok()
+        .and_then(|routes| {
+            routes.iter().find(|route| {
+                route.api_method == pin.api_method
+                    && route.account.as_deref() == Some(pin.account.as_str())
+            })
+        })
+        .map(route_account_display)
+        .unwrap_or_else(|| account_label(&pin.account).to_owned());
+    detail(format!(
+        "{scope} · {} · {} / {} · {expiry}",
+        pin.model, pin.provider, account
+    ))
+    .debug_selector(move || id.into())
+}
+
+fn resolve_choice<'a>(
+    view: &'a RoutePinView,
+    choice: &ModelPinChoice,
+) -> Result<&'a ModelRouteInfo, String> {
+    let mut routes = view
+        .routes
+        .as_ref()
+        .map_err(Clone::clone)?
+        .iter()
+        .filter(|route| {
+            route.model == choice.model
+                && route.provider == choice.provider
+                && route.api_method == choice.api_method
+                && choice
+                    .account
+                    .as_ref()
+                    .is_none_or(|account| route.account.as_ref() == Some(account))
+        });
+    let Some(route) = routes.next() else {
+        return Err("The server did not report an exact account for this model route. Choose a named account.".into());
+    };
+    if routes.any(|other| other.account != route.account) {
+        return Err("This model route has more than one account. Choose a named account.".into());
+    }
+    Ok(route)
 }
 
 #[cfg(test)]

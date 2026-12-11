@@ -17,6 +17,28 @@ impl Panel {
     }
 
     pub(super) fn open_search(&mut self, kind: PickerKind, cx: &mut Context<Self>) {
+        self.open_search_with_routes(kind, None, cx);
+    }
+
+    pub(in crate::panel) fn open_route_pin_search(
+        &mut self,
+        attachment_id: u64,
+        routes: Vec<jcode_sdk::ModelRouteInfo>,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_search_with_routes(
+            PickerKind::RoutePin,
+            Some((attachment_id, routes.into())),
+            cx,
+        );
+    }
+
+    fn open_search_with_routes(
+        &mut self,
+        kind: PickerKind,
+        pin_routes: Option<(u64, std::rc::Rc<[jcode_sdk::ModelRouteInfo]>)>,
+        cx: &mut Context<Self>,
+    ) {
         self.swarm_list_open = false;
         self.routing_popover = None;
         self.effort_menu = None;
@@ -32,18 +54,31 @@ impl Panel {
         let cancel = cx.weak_entity();
         let outside = cx.weak_entity();
         let speed = cx.weak_entity();
+        let pin = cx.weak_entity();
         let accepted = cx.weak_entity();
         let draft = self.input.downgrade();
         let search = cx.new(|cx| {
             let placeholder = match kind {
                 PickerKind::Model => "Select a model...",
+                PickerKind::RoutePin => "Choose a model and account…",
                 PickerKind::Effort => "Search effort…",
                 PickerKind::Mode => "Search modes and skills • Tab toggles • Enter closes",
                 PickerKind::Context => "Search skills and context…",
             };
-            let mut input = PromptInput::new(cx, placeholder, move |content, _, _, app| {
+            let choices = pin_routes.clone();
+            let mut input = PromptInput::new(cx, placeholder, move |content, _, window, app| {
                 if let Some(panel) = submit.upgrade() {
                     panel.update(app, |panel, cx| {
+                        if kind == PickerKind::RoutePin {
+                            if let Some((attachment_id, routes)) = &choices
+                                && let Some(spec) = content.strip_prefix("/model ")
+                                && let Ok(index) = spec.parse::<usize>()
+                                && let Some(route) = routes.get(index)
+                            {
+                                panel.select_route_pin(*attachment_id, route.clone(), window, cx);
+                            }
+                            return;
+                        }
                         if matches!(kind, PickerKind::Mode | PickerKind::Context) {
                             if content.starts_with("/mode toggle ") || content == "/mode off" {
                                 if panel.session_deferred() {
@@ -64,9 +99,6 @@ impl Panel {
                         cx.notify();
                     });
                 }
-            })
-            .with_on_model_speed(move |choice, app| {
-                let _ = speed.update(app, |panel, cx| panel.choose_model_speed(choice, cx));
             })
             .with_on_overlay_cancel(move |app| {
                 if let Some(panel) = cancel.upgrade() {
@@ -89,16 +121,30 @@ impl Panel {
             input.apply_picker_settings(settings, cx);
             input.scope_account_usage_to(&self.session_id);
             input.set_pending_session(deferred, cx);
-            input.set_speed_picker(self.speed_picker(), cx);
-            input.start_picker_search(
-                match kind {
-                    PickerKind::Model => "/model",
-                    PickerKind::Effort => "/effort",
-                    PickerKind::Mode | PickerKind::Context => "/mode",
-                },
-                models,
-                cx,
-            );
+            if let Some((_, routes)) = pin_routes {
+                input.start_pin_model_search(&routes, cx);
+            } else {
+                input = input.with_on_model_speed(move |choice, app| {
+                    let _ = speed.update(app, |panel, cx| panel.choose_model_speed(choice, cx));
+                });
+                if kind == PickerKind::Model {
+                    input = input.with_on_model_pin(move |choice, window, app| {
+                        let _ = pin.update(app, |panel, cx| {
+                            panel.stage_model_route_pin(choice, window, cx)
+                        });
+                    });
+                }
+                input.set_speed_picker(self.speed_picker(), cx);
+                input.start_picker_search(
+                    match kind {
+                        PickerKind::Model | PickerKind::RoutePin => "/model",
+                        PickerKind::Effort => "/effort",
+                        PickerKind::Mode | PickerKind::Context => "/mode",
+                    },
+                    models,
+                    cx,
+                );
+            }
             if kind == PickerKind::Context {
                 input.set_skills(self.skills.clone(), cx);
                 input.set_current_modes(self.mode_names().to_vec(), self.mode_catalog.clone(), cx);

@@ -72,6 +72,7 @@ pub(crate) struct Placement {
 enum Anchor {
     SearchInput,
     Composer,
+    ComposerRight,
 }
 
 pub(crate) type Dismiss = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
@@ -89,6 +90,11 @@ impl Popup {
 
     pub(crate) fn at_composer(mut self) -> Self {
         self.anchor = Anchor::Composer;
+        self
+    }
+
+    pub(crate) fn at_composer_right(mut self) -> Self {
+        self.anchor = Anchor::ComposerRight;
         self
     }
 
@@ -171,12 +177,12 @@ impl Element for Popup {
         } else {
             bounds.bottom() + measured.height + self.gap * 2.
         };
-        let origin = origin(
-            point(bounds.left(), y),
-            size(measured.width + reserve, measured.height),
-            viewport,
-            self.gap,
-        );
+        let extent = size(measured.width + reserve, measured.height);
+        let x = match self.anchor {
+            Anchor::ComposerRight => bounds.right() - extent.width,
+            _ => bounds.left(),
+        };
+        let origin = origin(point(x, y), extent, viewport, self.gap);
         // The detail card sits on the list's left, so it never runs off the
         // window's right edge beside the right-hand composer controls.
         let main_origin = point(origin.x + reserve, origin.y);
@@ -231,7 +237,9 @@ impl Element for Popup {
                 ),
                 // The main composer is the positioning reference, not part of
                 // this popover's interactive surface.
-                Anchor::Composer => crate::popover::dismiss_outside(window, [popup.main], dismiss),
+                Anchor::Composer | Anchor::ComposerRight => {
+                    crate::popover::dismiss_outside(window, [popup.main], dismiss)
+                }
             }
         }
     }

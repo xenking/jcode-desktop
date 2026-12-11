@@ -566,9 +566,10 @@ impl Panel {
         // The trigger reads `route / model`, as in the user's reference: a
         // routing mark, led by the serving account's icon when the provider
         // has several accounts, then a slash, then the model's mark and name.
-        // Remote sessions expose a read-only account view even before their
-        // runtime reports a routing decision. Icons never wrap.
+        // A remote or pin-capable runtime can expose Routing before it decides
+        // which account serves the first turn.
         let routing = !self.owns_local_routing()
+            || self.supports_route_pins()
             || self.routing_view.is_some()
             || self.routing_chip.is_some();
         let model = self.composer_model();

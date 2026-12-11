@@ -162,6 +162,8 @@ impl Panel {
     }
 
     pub(crate) fn connection_lost(&mut self, reason: &str, cx: &mut Context<Self>) {
+        self.session_routing_view = None;
+        self.reset_route_pins();
         self.lose_context_action();
         self.continuing_after_reload = false;
         // A reconnect is not evidence that the turn stopped. Keep streaming

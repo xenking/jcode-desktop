@@ -42,12 +42,26 @@ impl ModelDetails {
     }
 
     pub(super) fn gate_offer(account: &str, route: &jcode_sdk::RoutingGateModelChoice) -> Self {
+        Self::exact_offer(account, &route.model, &route.provider, &route.api_method)
+    }
+
+    pub(super) fn pin_offer(route: &ModelRouteInfo) -> Option<Self> {
+        let account = route.account.as_deref()?;
+        let mut offer =
+            Self::exact_offer(account, &route.model, &route.provider, &route.api_method);
+        offer.account_name =
+            route_account_name(&route.api_method, &route.detail).or(offer.account_name);
+        offer.icon = route.icon.clone();
+        Some(offer)
+    }
+
+    fn exact_offer(account: &str, model: &str, provider: &str, api_method: &str) -> Self {
         Self {
             recommended: true,
             account_name: account.split_once(':').map(|(_, label)| label.to_owned()),
             account: Some(account.into()),
             group_by_account: true,
-            ..Self::new(&route.model, &route.provider, &route.api_method)
+            ..Self::new(model, provider, api_method)
         }
     }
 

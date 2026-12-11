@@ -656,6 +656,35 @@ pub(super) fn run_with_transports(
                     });
                 }
             }
+            Command::RefreshSessionRoutingView { session_id } => {
+                send_to_session_worker(
+                    &mut workers,
+                    session_id,
+                    SessionCommand::RefreshRoutingView,
+                    |session_id| spawn_session_worker(session_id, &updates, &transports),
+                );
+            }
+            Command::UpdateRoutePin {
+                session_id,
+                attachment_id,
+                action,
+            } => {
+                let sent = workers.get(&session_id).is_some_and(|worker| {
+                    worker
+                        .send(SessionCommand::UpdateRoutePin {
+                            attachment_id,
+                            action,
+                        })
+                        .is_ok()
+                });
+                if !sent {
+                    let _ = updates.send(Update::RoutePinSettled {
+                        session_id,
+                        attachment_id,
+                        result: Err("The session is not connected.".into()),
+                    });
+                }
+            }
             Command::SetModel { session_id, model } => {
                 let command = SessionCommand::SetModel(model);
                 send_to_session_worker(&mut workers, session_id, command, |session_id| {

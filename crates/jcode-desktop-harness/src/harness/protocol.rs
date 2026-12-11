@@ -28,6 +28,16 @@ pub struct SideQuestionThread {
     pub turns: Vec<SideQuestionTurn>,
 }
 
+/// An attached runtime's exact pins and model/account choices. The attachment
+/// ID prevents a click from being replayed against a replacement connection.
+#[derive(Debug, Clone)]
+pub struct RoutePinView {
+    pub attachment_id: u64,
+    pub effective: Option<jcode_sdk::RoutingRoutePin>,
+    pub server: Option<jcode_sdk::RoutingRoutePin>,
+    pub routes: Result<Vec<jcode_sdk::ModelRouteInfo>, String>,
+}
+
 /// Where the link to one machine's Desktop state stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkStatus {
@@ -239,6 +249,23 @@ pub enum Update {
     RoutingIntentReply {
         session_id: String,
         result: Result<String, String>,
+    },
+    SessionRoutingView {
+        session_id: String,
+        result: Result<jcode_sdk::api::RoutingView, String>,
+    },
+    RoutePins {
+        session_id: String,
+        result: Result<RoutePinView, String>,
+    },
+    RoutePinAttachment {
+        session_id: String,
+        attachment_id: Option<u64>,
+    },
+    RoutePinSettled {
+        session_id: String,
+        attachment_id: u64,
+        result: Result<(), String>,
     },
     CommandFailed {
         session_id: String,
@@ -571,6 +598,14 @@ pub enum Command {
     /// Set or read a routing intent for the session.
     RoutingIntent {
         session_id: String,
+        action: jcode_sdk::RoutingIntentAction,
+    },
+    RefreshSessionRoutingView {
+        session_id: String,
+    },
+    UpdateRoutePin {
+        session_id: String,
+        attachment_id: u64,
         action: jcode_sdk::RoutingIntentAction,
     },
     Fork {

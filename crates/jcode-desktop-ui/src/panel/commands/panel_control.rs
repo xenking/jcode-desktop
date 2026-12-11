@@ -329,6 +329,7 @@ impl Panel {
         });
         let picker_name = |kind| match kind {
             PickerKind::Model => "model",
+            PickerKind::RoutePin => "route-pin",
             PickerKind::Effort => "effort",
             PickerKind::Mode => "mode",
             PickerKind::Context => "context",
