@@ -126,7 +126,8 @@ pub(super) fn from_routes(routes: &[ModelRouteInfo]) -> HashMap<String, ModelDet
             speed_options: route.speed_options.clone(),
             account_name: route_account_name(&route.api_method, &route.detail),
             account: route.account.clone(),
-            group_by_account: false,
+            group_by_account: AuthKind::of(&route.api_method) == AuthKind::ApiKey
+                && api_key_label(&route.api_method, route.account.as_deref()).is_some(),
             icon: route.icon.clone(),
         };
         match details.get(&spec) {
@@ -617,11 +618,16 @@ pub(crate) fn route_quota_for_account(
     api_method: &str,
     route_account: Option<&str>,
 ) -> RouteQuota {
-    let (mut id, mut login) = route_credential(provider, api_method);
-    if let Some(account) = route_account {
-        let (provider, label) = account
+    let route_account = route_account.map(|account| {
+        account
             .split_once(':')
-            .map_or((account, None), |(provider, label)| (provider, Some(label)));
+            .map_or((account, None), |(provider, label)| (provider, Some(label)))
+    });
+    if is_chatgpt_web(api_method) && route_account.is_none_or(|(_, label)| label.is_none()) {
+        return RouteQuota::default();
+    }
+    let (mut id, mut login) = route_credential(provider, api_method);
+    if let Some((provider, label)) = route_account {
         if provider.is_empty() || label == Some("") {
             return RouteQuota::default();
         }
@@ -743,16 +749,35 @@ pub(super) fn header_parts(model: &str, details: &HashMap<String, ModelDetails>)
     };
     let provider = if is_openrouter(&detail.api_method) {
         "OpenRouter".into()
+    } else if is_chatgpt_web(&detail.api_method) {
+        "ChatGPT Web".into()
     } else if detail.provider.is_empty() {
         crate::accounts::pretty_provider_name(&detail.api_method)
     } else {
         crate::accounts::pretty_provider_name(&detail.provider)
     };
     HeaderParts {
-        logo: provider_logo(&detail.provider, &detail.api_method),
+        logo: route_source_logo(detail),
         provider,
         auth: AuthKind::of(&detail.api_method),
     }
+}
+
+fn is_chatgpt_web(api_method: &str) -> bool {
+    api_method == "chatgpt-web"
+}
+
+fn route_source_logo(detail: &ModelDetails) -> &'static str {
+    if matches!(
+        jcode_provider_core::ModelRouteApiMethod::parse(&detail.api_method),
+        jcode_provider_core::ModelRouteApiMethod::OpenAiCompatible { .. }
+    ) {
+        return match provider_logo(&detail.provider, "") {
+            "openai" => "",
+            logo => logo,
+        };
+    }
+    provider_logo(&detail.provider, &detail.api_method)
 }
 
 fn is_openrouter(api_method: &str) -> bool {
@@ -820,9 +845,7 @@ pub(super) fn model_logo(model: &str, details: &HashMap<String, ModelDetails>) -
             return logo;
         }
     }
-    detail.map_or("", |detail| {
-        provider_logo(&detail.provider, &detail.api_method)
-    })
+    detail.map_or("", route_source_logo)
 }
 
 #[cfg(test)]
@@ -1457,11 +1480,7 @@ fn credential_label(
     }
     match parts.auth {
         AuthKind::ApiKey => {
-            let label = account.and_then(|account| {
-                let provider = jcode_provider_core::route_pool_key(&detail.api_method)?;
-                let (id, label) = account.split_once(':')?;
-                (id.eq_ignore_ascii_case(&provider) && !label.is_empty()).then_some(label)
-            });
+            let label = api_key_label(&detail.api_method, account);
             match label {
                 Some(label) => format!("{} · {label} · API key", parts.provider),
                 None => format!("{} · API key", parts.provider),
@@ -1473,6 +1492,12 @@ fn credential_label(
             None => parts.provider.clone(),
         },
     }
+}
+
+fn api_key_label<'a>(method: &str, account: Option<&'a str>) -> Option<&'a str> {
+    let (id, label) = account?.split_once(':')?;
+    let provider = jcode_provider_core::route_pool_key(method)?;
+    (id.eq_ignore_ascii_case(&provider) && !label.is_empty()).then_some(label)
 }
 
 /// Friendly picker title for a route spec (`claude-oauth:claude-opus-4-8`
@@ -1528,6 +1553,13 @@ pub(super) fn grouped_rows(
     let mut ranked = models.to_vec();
     rank(&mut ranked, details);
     let current = current_spec(current, &ranked, details).map(str::to_string);
+    let label = |model: &str| {
+        group_label(
+            model,
+            details,
+            serving_account.filter(|_| current.as_deref() == Some(model)),
+        )
+    };
     ranked.sort_by_key(|model| current.as_deref() != Some(model.as_str()));
     let mut groups: Vec<(String, Vec<String>)> = Vec::new();
     let mut group_indices = HashMap::new();
@@ -1553,13 +1585,7 @@ pub(super) fn grouped_rows(
         let ranked = super::model_search::rank_matches(
             groups.iter().flat_map(|(_, members)| members.iter()),
             |model| details.get(model).map(ModelDetails::search_text),
-            |model| {
-                format!(
-                    "{} {}",
-                    group_label(model, details, serving_account),
-                    group_key(model, details)
-                )
-            },
+            |model| format!("{} {}", label(model), group_key(model, details)),
             &query,
         );
         let scores: HashMap<&String, (usize, i32)> = ranked
@@ -1584,7 +1610,7 @@ pub(super) fn grouped_rows(
         for (_, members) in matched {
             for (index, model) in members.into_iter().enumerate() {
                 rows.push(GroupRow {
-                    header: (index == 0).then(|| group_label(&model, details, serving_account)),
+                    header: (index == 0).then(|| label(&model)),
                     value: format!("/model {model}"),
                     toggle: None,
                 });
@@ -1603,7 +1629,7 @@ pub(super) fn grouped_rows(
         };
         for (index, model) in visible.into_iter().enumerate() {
             rows.push(GroupRow {
-                header: (index == 0).then(|| group_label(&model, details, serving_account)),
+                header: (index == 0).then(|| label(&model)),
                 value: format!("/model {model}"),
                 toggle: None,
             });
@@ -1712,7 +1738,11 @@ pub(super) fn sources_for_models(
         });
         let label = match detail {
             Some(detail) if mixed => credential_label(&parts, detail, None, None),
-            _ => group_label(sample, details, serving_account),
+            _ => group_label(
+                sample,
+                details,
+                serving_account.filter(|_| current.as_ref() == Some(sample)),
+            ),
         };
         let account_icon = detail
             .filter(|_| !mixed)
@@ -1736,12 +1766,11 @@ pub(super) fn sources_for_models(
             }
         }
 
-        let compact_label = (parts.logo != "openrouter"
-            && crate::accounts::logo(parts.logo).is_some())
-        .then(|| label.strip_prefix(parts.provider.as_str()))
-        .flatten()
-        .and_then(|suffix| suffix.strip_prefix(" · "))
-        .map(str::to_owned);
+        let compact_label = crate::accounts::logo(parts.logo)
+            .filter(|_| parts.auth != AuthKind::ApiKey)
+            .and_then(|_| label.strip_prefix(parts.provider.as_str()))
+            .and_then(|suffix| suffix.strip_prefix(" · "))
+            .map(str::to_owned);
         items.push(SourceItem {
             filter: SourceFilter::Group(key),
             label: compact_label.unwrap_or(label),
