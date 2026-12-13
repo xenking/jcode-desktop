@@ -214,8 +214,53 @@ pub(super) fn start_local_runtime(
     let _ = commands.send(Command::RefreshSessionsInitial);
     let _ = updates.send(Update::Connected);
     let client = connect("draft-models").ok()?;
-    if let Ok((current, routes)) = client.list_draft_models() {
+    let initial = client.list_draft_models().ok();
+    if let Some((current, routes)) = initial.clone() {
         let _ = updates.send(Update::DraftModels { current, routes });
     }
+    spawn_draft_model_refresher(updates, initial);
     Some(client)
+}
+
+/// How often a new-session draft re-reads the daemon's unbound catalog.
+const DRAFT_MODELS_REFRESH: Duration = Duration::from_secs(60);
+
+/// The draft catalog was read once per runtime start, so a model the account
+/// gained later (a newly released one) never reached new-session pickers
+/// while every live session already listed it. Poll it, and publish only a
+/// changed catalog so idle drafts are not re-seeded every minute.
+fn spawn_draft_model_refresher(
+    updates: UpdateSender,
+    mut last: Option<(Option<String>, Vec<jcode_sdk::ModelRouteInfo>)>,
+) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    if controlled_runtime_socket().is_some() || RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("draft-models-refresh".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(DRAFT_MODELS_REFRESH);
+                let Ok(client) = connect("draft-models") else {
+                    continue;
+                };
+                let Ok(fresh) = client.list_draft_models() else {
+                    continue;
+                };
+                if fresh.1.is_empty() || last.as_ref() == Some(&fresh) {
+                    continue;
+                }
+                last = Some(fresh.clone());
+                let (current, routes) = fresh;
+                if updates.send(Update::DraftModels { current, routes }).is_err() {
+                    break;
+                }
+            }
+            RUNNING.store(false, Ordering::SeqCst);
+        });
+    if spawned.is_err() {
+        RUNNING.store(false, Ordering::SeqCst);
+    }
 }
