@@ -86,6 +86,7 @@ pub(super) enum SessionCommand {
     /// Send a side question with its steering hidden from the transcript.
     SendSideQuestion {
         question: String,
+        images: Vec<(String, String)>,
         legacy_archive: bool,
     },
     ContinueSideQuestion {
@@ -121,6 +122,7 @@ pub(super) enum SessionCommand {
     },
     SideQuestion {
         question: String,
+        images: Vec<(String, String)>,
         internal: Sender<Command>,
     },
     RestoreSession,

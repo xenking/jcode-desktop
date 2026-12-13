@@ -60,6 +60,7 @@ fn workspace_commands_route_fork_and_transfer_without_replacing_source(
         Command::SideQuestion {
             session_id,
             question,
+            ..
         } => {
             assert_eq!(session_id, "source");
             assert_eq!(question, "side question");

@@ -57,7 +57,7 @@ fn side_question_enter_paints_in_a_chat_started_from_the_welcome_composer(
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("composer-notice").is_none());
         assert!(
-            matches!(commands.try_recv(), Ok(Command::SideQuestion { session_id, question })
+            matches!(commands.try_recv(), Ok(Command::SideQuestion { session_id, question, .. })
             if session_id == "source" && question == "what is the retry policy?"),
             "{status}"
         );
@@ -336,7 +336,7 @@ fn clean_chat_btw_opens_and_continues_the_same_side_thread(cx: &mut gpui::TestAp
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
     assert!(
-        matches!(commands.try_recv(), Ok(Command::SideQuestion { session_id, question: sent })
+        matches!(commands.try_recv(), Ok(Command::SideQuestion { session_id, question: sent, .. })
         if session_id == "source" && sent == question)
     );
     let session = super::super::tests::session_info(child, None);

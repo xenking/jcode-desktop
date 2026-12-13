@@ -276,6 +276,7 @@ pub(super) fn run_with_transports(
                 session,
                 client,
                 question,
+                images,
             } => {
                 let child_id = session.session_id.clone();
                 let legacy_archive = session.archived;
@@ -288,6 +289,7 @@ pub(super) fn run_with_transports(
                     spawn_attached_session_worker(child_id.clone(), client, &updates, &transports);
                 let _ = worker.send(SessionCommand::SendSideQuestion {
                     question,
+                    images,
                     legacy_archive,
                 });
                 if let Some(old) = workers.insert(child_id, worker) {
@@ -981,12 +983,14 @@ pub(super) fn run_with_transports(
             Command::SideQuestion {
                 session_id,
                 question,
+                images,
             } => {
                 send_to_session_worker(
                     &mut workers,
                     session_id,
                     SessionCommand::SideQuestion {
                         question,
+                        images,
                         internal: internal.clone(),
                     },
                     |session_id| spawn_session_worker(session_id, &updates, &transports),

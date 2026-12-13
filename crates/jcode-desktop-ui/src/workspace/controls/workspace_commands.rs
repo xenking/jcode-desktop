@@ -216,6 +216,7 @@ impl Workspace {
                     self.bridge.send(Command::SideQuestion {
                         session_id: source.read(cx).session_id.clone(),
                         question,
+                        images: Vec::new(),
                     });
                 } else {
                     source.update(cx, |panel, cx| panel.workspace_command_notice("A side question requires a connected conversation with history. The original session is unchanged.", cx));

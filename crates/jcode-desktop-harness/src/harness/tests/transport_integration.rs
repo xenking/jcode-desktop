@@ -669,6 +669,7 @@ fn assert_side_question_reaches_hidden_fork(status: &str) {
         .send(Command::SideQuestion {
             session_id: parent_id.clone(),
             question: "why is the retry gone?".into(),
+            images: vec![("image/png".into(), "cG5n".into())],
         })
         .unwrap();
     let (child_host, child_index, child_socket) = fixture
@@ -713,11 +714,13 @@ fn assert_side_question_reaches_hidden_fork(status: &str) {
                 session_id,
                 content,
                 system_reminder,
+                images,
                 ..
             } => {
                 assert_eq!(index, child_index);
                 assert_eq!(session_id, child_native);
                 assert_eq!(content, "why is the retry gone?");
+                assert_eq!(images, vec![("image/png".into(), "cG5n".into())]);
                 assert_eq!(system_reminder.as_deref(), Some(SIDE_QUESTION_REMINDER));
                 submitted = true;
             }
