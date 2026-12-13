@@ -1236,6 +1236,34 @@ fn filter_footer_and_switches_change_visibility(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+fn filter_footer_opens_on_a_draft(cx: &mut gpui::TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    crate::config::set_favorite_models(&[]).unwrap();
+    cx.update(crate::input::bind_keys);
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_pending_session(true, cx);
+        input.set_model_routes(Vec::new(), &two_provider_routes(), None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+    let footer = vcx
+        .debug_bounds("model-picker-filter")
+        .expect("filter button");
+    vcx.simulate_click(footer.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(input.read_with(vcx, |input, _| input.model_stage
+        == model_stage::ModelStage::Manage));
+    assert!(vcx.debug_bounds("model-filter-switch-1-on").is_some());
+}
+
+#[gpui::test]
 fn inline_model_menu_keeps_the_single_list(cx: &mut gpui::TestAppContext) {
     let input = cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {}));
     input.update(cx, |input, cx| {

@@ -1453,6 +1453,64 @@ mod tests {
     }
 
     #[gpui::test]
+    fn draft_model_picker_opens_the_filter(cx: &mut gpui::TestAppContext) {
+        crate::config::set_hidden_models(&[]).unwrap();
+        cx.update(crate::input::bind_keys);
+        cx.update(super::super::shortcuts::bind_keys);
+        let (bridge, _) = crate::harness::spawn_recording();
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            Panel::new("startup://draft/filter".into(), None, None, bridge, cx)
+        });
+        vcx.update(|_, cx| Panel::connect_input(&panel, cx));
+        let handle = vcx.update(|window, _| window.window_handle());
+        vcx.simulate_window_resize(handle, gpui::size(gpui::px(1460.), gpui::px(850.)));
+        panel.update(vcx, |panel, cx| {
+            panel.retarget_draft("startup://draft/filter".into(), "/tmp".into(), cx);
+            let route = |model: &str| jcode_sdk::ModelRouteInfo {
+                account: None,
+                icon: None,
+                model: model.into(),
+                provider: "OpenAI".into(),
+                api_method: "openai-oauth".into(),
+                available: true,
+                detail: String::new(),
+                usage: None,
+                speed_options: Vec::new(),
+                reasoning_efforts: None,
+            };
+            Panel::publish_draft_models(
+                Some("gpt-5.6-sol".into()),
+                vec![route("gpt-5.6-sol"), route("gpt-6.3-astra")],
+                cx,
+            );
+            panel.seed_draft_models(cx);
+        });
+        vcx.run_until_parked();
+        assert!(panel.read_with(vcx, |panel, _| panel.session_deferred()));
+        let editor = vcx.debug_bounds("composer-text-slot").unwrap();
+        vcx.simulate_click(editor.center(), Default::default());
+        vcx.simulate_input("keep draft");
+        vcx.run_until_parked();
+        let trigger = vcx.debug_bounds("panel-model").unwrap();
+        vcx.simulate_click(trigger.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        vcx.simulate_input("ast");
+        vcx.run_until_parked();
+        assert!(panel.read_with(vcx, |panel, _| panel.picker_search.is_some()));
+        let filter = vcx.debug_bounds("model-picker-filter").expect("filter button");
+        vcx.simulate_click(filter.center(), gpui::Modifiers::default());
+        vcx.run_until_parked();
+        assert!(
+            panel.read_with(vcx, |panel, _| panel.picker_search.is_some()),
+            "picker stayed open"
+        );
+        assert!(
+            vcx.debug_bounds("model-filter-switch-1-on").is_some(),
+            "filter stage opened"
+        );
+    }
+
+    #[gpui::test]
     fn composer_location_shows_basename_and_keeps_full_path_for_hover(
         cx: &mut gpui::TestAppContext,
     ) {
