@@ -310,6 +310,9 @@ fn composer_btw_with_pasted_image_never_sends_a_main_chat_message(cx: &mut gpui:
             if selected {
                 vcx.simulate_input("/bt");
                 vcx.simulate_keystrokes("tab");
+                panel.read_with(vcx, |panel, cx| {
+                    assert_eq!(panel.input.read(cx).snapshot().content.trim(), "/btw");
+                });
                 vcx.simulate_input(" ");
             } else {
                 vcx.simulate_input("/btw ");
