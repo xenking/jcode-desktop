@@ -620,6 +620,7 @@ pub enum Command {
     SideQuestion {
         session_id: String,
         question: String,
+        images: Vec<(String, String)>,
     },
     ListSideQuestions {
         parent_session_id: String,
@@ -738,6 +739,7 @@ pub enum Command {
         session: SessionInfo,
         client: JcodeClient,
         question: String,
+        images: Vec<(String, String)>,
     },
     /// Internal handoff from the asynchronous creator back to the bridge loop.
     CreatedInternal {

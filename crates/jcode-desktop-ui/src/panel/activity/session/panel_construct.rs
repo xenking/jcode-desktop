@@ -820,6 +820,26 @@ impl Panel {
                             });
                             return;
                         }
+                        if !images.is_empty()
+                            && let Some(crate::workspace_command_parse::WorkspaceCommand::SideQuestion(question)) =
+                                crate::workspace_command_parse::parse(&content)
+                        {
+                            panel.update(app, |this, cx| {
+                                if this.can_fork() {
+                                    this.bridge.send(Command::SideQuestion {
+                                        session_id: this.session_id.clone(),
+                                        question,
+                                        images,
+                                    });
+                                } else {
+                                    this.workspace_command_notice(
+                                        "A side question requires a connected conversation with history. The original session is unchanged.",
+                                        cx,
+                                    );
+                                }
+                            });
+                            return;
+                        }
                         Panel::dispatch_composer_command(&panel, content, _window, app);
                     },
                 )

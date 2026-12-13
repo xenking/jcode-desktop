@@ -1120,6 +1120,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                     }
                     SessionCommand::SendSideQuestion {
                         question,
+                        images,
                         legacy_archive,
                     } => {
                         recovery.supersede();
@@ -1139,7 +1140,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                         let result = client.send_message_with_reminder(
                             real_id,
                             &question,
-                            Vec::new(),
+                            images,
                             Some(SIDE_QUESTION_REMINDER),
                             None,
                         );
@@ -1331,7 +1332,11 @@ pub(in crate::harness) fn session_worker_with_connector(
                             }
                         }
                     }
-                    SessionCommand::SideQuestion { question, internal } => {
+                    SessionCommand::SideQuestion {
+                        question,
+                        images,
+                        internal,
+                    } => {
                         let fork = (|| -> jcode_sdk::Result<(SessionInfo, JcodeClient)> {
                             let legacy_archive =
                                 !client.supports(jcode_sdk::SIDE_QUESTIONS_CAPABILITY);
@@ -1356,6 +1361,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                                     session,
                                     client: child,
                                     question,
+                                    images,
                                 });
                             }
                             Err(error) => {

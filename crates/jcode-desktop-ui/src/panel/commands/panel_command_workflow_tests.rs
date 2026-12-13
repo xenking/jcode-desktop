@@ -278,6 +278,66 @@ fn composer_routes_selected_workspace_command(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+fn composer_btw_with_pasted_image_never_sends_a_main_chat_message(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        crate::input::bind_keys(cx);
+        cx.set_global(crate::clipboard_image::TestPasteReader(|| {
+            let bytes = include_bytes!("../../../../../assets/previews/image-preview.png");
+            Ok(crate::clipboard_image::ClipboardContent::Image(
+                crate::clipboard_image::from_bytes("image/png".into(), bytes.to_vec()).unwrap(),
+            ))
+        }));
+    });
+    for status in ["idle", "running_tools"] {
+        for selected in [false, true] {
+            let (bridge, commands) = crate::harness::spawn_recording();
+            let (workspace, vcx) = cx.add_window_view(|_, cx| {
+                let mut workspace =
+                    crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+                workspace.set_test_bridge(bridge);
+                workspace.push_test_panel("btw-image", cx);
+                workspace
+            });
+            let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0).unwrap());
+            panel.update(vcx, |panel, cx| {
+                panel.load_history(vec![], vec![], cx);
+                panel.status = status.into();
+            });
+            vcx.update(|window, cx| {
+                let handle = panel.read(cx).input.read(cx).editor_focus();
+                window.focus(&handle, cx);
+            });
+            if selected {
+                vcx.simulate_input("/bt");
+                vcx.simulate_keystrokes("tab");
+                vcx.simulate_input(" ");
+            } else {
+                vcx.simulate_input("/btw ");
+            }
+            vcx.simulate_keystrokes("cmd-v");
+            vcx.simulate_input(" what is this?");
+            vcx.simulate_keystrokes("enter");
+            match commands.try_recv() {
+                Ok(Command::SideQuestion {
+                    session_id,
+                    question,
+                    images,
+                }) => {
+                    assert_eq!(session_id, "btw-image");
+                    assert!(question.contains("what is this?"), "{question}");
+                    assert!(question.contains("[#image 1]"), "{question}");
+                    assert_eq!(images.len(), 1);
+                    assert_eq!(images[0].0, "image/png");
+                    assert!(!images[0].1.is_empty());
+                }
+                _ => panic!("image /btw must not go to main chat: {status}, selected={selected}"),
+            }
+            assert!(commands.try_recv().is_err());
+        }
+    }
+}
+
+#[gpui::test]
 fn unknown_commands_stay_local_and_do_not_start_model_work(cx: &mut gpui::TestAppContext) {
     let (bridge, commands) = crate::harness::spawn_recording();
     let panel = cx.new(|cx| Panel::new("unknown-session".into(), None, None, bridge, cx));

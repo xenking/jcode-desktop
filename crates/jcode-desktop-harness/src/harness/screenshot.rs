@@ -301,6 +301,7 @@ pub(super) fn run(update_tx: UpdateSender, command_rx: Receiver<Command>) {
                 Command::SideQuestion {
                     session_id,
                     question,
+                    ..
                 } => {
                     let child = "session_verifier_side_question";
                     let session = serde_json::from_value(serde_json::json!({

@@ -639,6 +639,26 @@ impl PromptInput {
         }
         let raw_content = self.command_content();
         let content = raw_content.trim().to_string();
+        if self.standalone_btw
+            && !self.attachments.is_empty()
+            && content.split_whitespace().next() == Some("/btw")
+        {
+            if self.attachments.iter().any(|attachment| {
+                !matches!(
+                    attachment.payload,
+                    AttachmentPayload::Image { .. }
+                        | AttachmentPayload::File { image: Some(_), .. }
+                )
+            }) {
+                self.set_transient_notice(
+                    "Side questions currently support image attachments only".into(),
+                    cx,
+                );
+                return;
+            }
+            self.submit_command(content, queued, window, cx);
+            return;
+        }
         if self.attachments.is_empty() && content.split_whitespace().next() == Some("/speed") {
             if crate::speed_icon::command_tier(&content).is_some() {
                 self.submit_command(content, queued, window, cx);
