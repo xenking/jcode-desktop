@@ -1,7 +1,7 @@
 //! KV (prompt) cache miss notices reported by the daemon.
 //!
-//! A miss means a large part of the previously cached prompt had to be resent
-//! and billed again. Harness-caused misses (the harness mutated the cached
+//! A miss means the provider read less than the expected cached prefix.
+//! Harness-caused misses (the harness mutated the cached
 //! prefix) are rendered in the warning tone because they indicate a bug;
 //! switches, expiry and documented refreshes are informational.
 use super::*;
@@ -22,8 +22,10 @@ pub struct CacheMissNotice {
 impl CacheMissNotice {
     /// The runtime's snake_case reason, spelled for reading.
     pub(super) fn reason_label(&self) -> String {
-        let words: Vec<&str> = self.reason.split('_').collect();
-        words.join(" ")
+        match self.reason.trim() {
+            "after_websocket_reconnect" => "after WebSocket reconnect".into(),
+            other => other.replace('_', " "),
+        }
     }
 
     pub(super) fn from_event(event: &ApiEvent) -> Option<Self> {
@@ -92,7 +94,7 @@ impl CacheMissNotice {
     /// The ratio uses the expected reusable prefix, not the entire request.
     pub(super) fn details(&self) -> String {
         let mut parts = Vec::new();
-        let reason = self.reason.trim().replace('_', " ");
+        let reason = self.reason_label();
         let unexplained = matches!(self.reason.as_str(), "low_read" | "zero_read")
             && !self.harness_caused
             && self.documented_cause.is_none();
@@ -224,6 +226,27 @@ mod tests {
         assert!(!documented.alarming());
         let expired = CacheMissNotice::from_event(&miss(false, None)).unwrap();
         assert!(!expired.alarming());
+    }
+
+    #[test]
+    fn a_partial_read_after_reconnect_shows_context_not_blame() {
+        let notice = CacheMissNotice::from_event(&ApiEvent::KvCacheMiss {
+            session_id: "cache".into(),
+            reason: "after_websocket_reconnect".into(),
+            harness_caused: false,
+            missed_tokens: 49_116,
+            expected_tokens: 138_204,
+            read_tokens: 89_088,
+            documented_cause: None,
+            message: String::new(),
+        })
+        .unwrap();
+        assert_eq!(
+            notice.text(),
+            "49.1K KV cache miss · after WebSocket reconnect · 64% of expected prefix read"
+        );
+        assert!(!notice.alarming());
+        assert!(!notice.is_expected_rewrite());
     }
 
     #[test]
