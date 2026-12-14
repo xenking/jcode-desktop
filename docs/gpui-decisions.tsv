@@ -1,0 +1,8 @@
+ts	phase	decision	why	evidence	result
+2026-12-14T16:53:39Z	frame	Use separate Desktop and jcode worktrees for each investigation.	The default sibling points at the owner's checkout.	Desktop 2941de02, jcode 5b43790f4	Isolated sources
+2026-12-14T16:54:36Z	ancestry	Compare against the extraction instead of assuming a merge base.	The two GPUI histories have no shared ancestor.	2257af1a:UPSTREAM, 11a44c48	Baseline identified
+2026-12-14T16:56:36Z	web	Treat web as a separate host for shared views.	The web backend rejects secondary windows and native path prompts.	1ae15b07:crates/gpui_platform_web/src/platform.rs	Single-window target proposed
+2026-12-14T16:57:58Z	access	Keep the Harness handshake unchanged pending an owner decision.	A browser cannot set its required Authorization header.	5b43790f4:crates/jcode-base/src/gateway.rs:241, WebSockets §3.1	Open
+2026-12-14T16:58:41Z	patches	Compare behavior in addition to stable patch IDs.	No exact patch matched, but upstream handles external file drops after typing.	gpui-patches.tsv, 424044ad, fd49cbf2	Source comparison only
+2026-12-14T16:59:38Z	build	Separate native networking before compiling the shared UI.	The Wasm check failed in mio through Tokio.	2941de02:justrust check --locked --target wasm32-unknown-unknown -p jcode-desktop-ui	Failed, exit 101
+2026-12-14T16:59:57Z	scope	Use single-use browser tickets and no local helper.	Owner chose browser-only access, with recognition on the server and in-tab shortcuts.	gpui-web.md#remote-access	Approved direction, not implemented

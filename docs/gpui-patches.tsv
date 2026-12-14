@@ -1,0 +1,126 @@
+commit	disposition	subject
+11a44c4882f32789a8292b3f0682ffa4e6b6e79e	baseline	Extract gpui from zed @ 7960b2a7c9
+2472693038f395b5081d013af7cc6c1d6d2d5e22	retained	gpui: retain taffy layout nodes across frames
+4f00cd06f8035ee679d4336f9f43c710457b2f43	retained	gpui: let an ElementId identify a layout node wherever it is laid out
+99f91802111f3a3fcb83fd14e9c835ba12dc8250	measure	gpui: recolor shaped text without reshaping it
+bb43c7af1456f749800bc7b0b48bb98fe53d495e	measure	gpui: stop reshaping text that already fits the width it is offered
+349a0aeb6a3027f42f62a55c7e7d0725d30e71ee	measure	gpui: stop doing truncation and allocation work measurements do not use
+010f168ada617653003330c94def3865d5757b6c	tooling	gpui: report where a frame's time and allocations go
+edf8df946dda7f39530cda3a4d02aea67f605f68	tooling	gpui: add a grid benchmark that draws through a real window
+bb6045aed03c20c0b5883c3f9d7634c967d8ba3f	tooling	gpui: name the primitive a paint operation emitted rather than copying it
+267bbcbe23411d0321366ed110220fd6bec17e56	tooling	docs: report what a frame costs now against the tree as extracted
+8550bbc54d452c42f8e69ddf1b69f377b56c51ad	tooling	Describe this tree as the modified fork it is
+ae09d91ca03866e89de1fb4ac2651c464221f2e4	tooling	Put the license where GitHub looks for it, and write the report in English
+bee30b640956ba3b690e3e56de3edd2de2521fca	tooling	Trim the boilerplate notice from LICENSE so the license is detectable
+d15f51f43dda4a77c5de4a5e37481c29dff423ee	tooling	gpui: count the text shaping the line layout cache did not save
+3ce5b340a4d34f10d627dd94b84e7693dd765a97	tooling	gpui: add a benchmark that scrolls a list through a real window
+6606c0adddda5db558fc94c10ac85bf4060c2477	retained	gpui: keep text a retained node holds in the line layout cache
+17d7deb97db5b53991316bf969e0c49202e8ad04	retained	gpui: let anything carry a key among its siblings
+ee757c34569820dfe08e917d887882c1af453489	tooling	Describe the text cache fix, shaping counters and scroll benchmark
+7425f7c2470bf280fb57a487cef76505f407526d	tooling	gpui: let scroll_frames draw several lists side by side
+25a3f8f0c8c3f19c44dad6d04baf38b5b8c4f69e	retained	gpui: match list items without an id by their index
+72594dbec6b8e1943ceb4bb8f8295555a91db5ba	retained	gpui: keep the measurement a retained text node already has
+72d2d8bc3aaf4f4621c5fe86cdb214b5a0f24897	retained	gpui: leave a retained node's style alone while its request is unchanged
+0c06ae63106a1051c2b4fe6fc7b58c9ebc6e1114	retained	gpui: release what a removed node's measurement held
+04fcbfeedd057d79b55e1cb82c9aa7bc9e56cfa8	retained	gpui: keep lines in the cache while something holds them
+97847a88ec63bf0b1f69976c9df0b9724b4a9378	tooling	gpui: let grid_frames compare builds on main-thread CPU time
+887a2c12e97144fa27b851662c826b0138384be2	measure	gpui: keep the bounds tree balanced
+2834b7d4e09d048d72c0021f4b85e31407c1a4a2	tooling	docs: measure every step on one machine
+fbb1c2ddcb413b2fdf8d1d8b757e7a3efdecf65f	tooling	docs: correct what the report says each step cost
+a2b646fba78479ffbeb772afb4365d621b1532a5	measure	gpui: take a line wrapper only for text that truncates
+9e900cc62643a5f409445e961d69fa799c41e057	tooling	docs: re-measure every step as the median of five runs
+c21876713e16b72a4c2c7e4d64a2a1fcc8b80683	measure	gpui: hand out last frame's orderings while the bounds come in the same
+b16d476d442403295d3fb61f3577991b5ddb94a9	tooling	docs: re-measure every step with last frame's orderings handed out
+a9a95339581041dab3933e5718ce913338c3c01c	measure	gpui_macos: keep a native font per size instead of making one per line
+3eb15cce8aa82ad0ee6cae7a4c28d5f8fcb95170	tooling	docs: re-measure every step with a native font kept per size
+28a8bfca75fc83de2325d34afd899e47c9c0c75b	retained	gpui: keep a layout node's parent when a new node adopts it
+bae418d18771622ee77dae68b09ced1193a2c99a	tooling	gpui: check incremental frames against frames drawn from scratch
+afbd11eff5a1b9929d493a6344d85e53aaacbf40	measure	gpui: build inspector ids only while the inspector is open
+d61000b1c3c9593c03cadb3cb29b654b4b78ab4a	tooling	docs: measure gpui-kit's data table against gpui-pre
+40ddae0fcaf29f86ed85fdcaa2218129c05b25c0	measure	gpui: look inspector state up only for the element being inspected
+ffbebf2218585cc25f055a6981373694f05e65d7	measure	gpui: hash an element's id path once, when the id is made
+9e15d91fbaa76e511a08d3efd2e45eca1f925966	tooling	docs: measure gpui-kit's data table step by step with samply
+59ac6d4e377c0d8c40837aa27b25fb0f04c004e6	measure	gpui: keep an element's listener lists and accessibility out of line until it has some
+6b4072065dc655fa3f027b707c02d26056b9e782	measure	gpui: give an element the global id it had last frame
+8eed0101a55ffe7bc7a98d534ccd40a2a0efa5bb	measure	gpui: keep replaying last frame's orderings past the bounds that changed
+440bd60f077e5593a062252069498f5556d77f51	tooling	gpui: time layout and shaping only once the layout stats have been reset
+07f880a56b183851dd77a29f4acfc816d2bb2f0c	measure	gpui: work out a glyph run's rendering once, not once per glyph
+ea60e6639dcbac0f5f24f0003700efaad18c0e2b	retained	gpui: add memo, a subtree drawn again from what it drew while its key is unchanged
+9f0a10028d2ca59e0437bb94865c2a73a50da625	tooling	docs: re-measure every step with element identity, memo and the data table
+3caaaefe4ca8b665262482f97d311e1ce81b2959	tooling	Describe element identity, memo and the API changes in the README
+e0b6381132f5e3f052ac7e08b6004a0a1a9c16cf	retained	gpui: give cached views memo's layout-node keeping and hover checks
+0f544d47ecf885946c401b41bb2decce22af38c4	tooling	docs: add a guide to what gpui-fast changes and how an application uses it
+f1b868a99609d06af8c931dbf697e08576ae2516	tooling	gpui: let grid_frames draw a grid of distinct CJK characters
+ceb4795b2dc5187dcc4d1f6e57e5f6ff2935abd2	measure	gpui: batch sprites of one order by the texture they come from
+5d954dc96ad80fb5a18f937793c64af511d8fb3e	retained	gpui: draw what a memo deferred inside the memo again
+b6ac61e0967ccd37d4a0e0269480781f659f4704	tooling	gpui: check that a reused memo hands the platform its input handler
+c0042344796d226bbe8afd8a7895db404ffef930	tooling	docs: Keep one copy of the license text (#4)
+1304f176f6a0fa660ad5641e8dff4180b16eefea	retained	gpui: Add Retained Mode for views (#2)
+5303603b93b891acaa4127dfe25d0f1dbc53e811	tooling	gpui_perf: Show the process's memory in the showcase (#6)
+4b59e246c9120ccb02a0ed20de24785b5a6d8de6	retained	gpui: draw a view around a notified view it read unless that view was updated; realistic showcase (#7)
+ad250e5693676d71722d0fe311895e80755b6658	tooling	gpui_perf: hold the CPU's clock up while --auto measures on macOS (#8)
+03c20cd1673675ecf3e5701f51b6134b0f30464e	measure	gpui: bring back global id caching, inspector gating and compact interactivity
+9b2f43d7ab2c0063b872af4567aa8235fd6f8cc9	measure	gpui: bring back the macOS native font per size and glyph-run painting
+8111e627725c1868930141bfba3c1663acc8e978	measure	gpui: sort a finished scene without allocating, grouping sprites by texture
+2807edf62d819a8f81f8971eec2169acf4ac984a	retained	gpui: count what is written while the window draws as a change
+da120c9b1f36933ee5fae817a1359b1b10f1afce	retained	gpui: make the hovers, pointer and modifier keys a view reads its dependencies
+2e5c89c2db0881a583f6256b571edde074412ec3	tooling	gpui_perf: report the views built and reused per frame
+6b3d5cad18e1611aa1d4832a1d74e5c5957920cd	retained	gpui: record what retained subtrees read with fewer copies
+d66d89a569d3c62ff10b614e4e351bce5909bdf4	carry	jcode: share the element arena with hot-reloaded GPUI copies, keep list height hints on resize, forward native pinch pan
+c01fee1ade1826ec6b7beaff6d84dee46f69700b	upstream	jcode: build gpui::queue on FreeBSD
+9115eac5cfcfcfd31c9129710f7d9891b4952860	retained	gpui: carry over only the debug bounds a reused view painted
+fdcc2676043596c370b14c1000ade6bd397f670e	retained	gpui: record test debug bounds again with the paint that is drawn again
+076da859a0383b9aad56df12ad2dcb0e1b561cc8	retained	gpui: a view updating itself while drawn, and frame-end input queries, are not changes
+b3528453aaca940c9935d91aa8105d3a5ee00257	check	Contain text input handler panics so an input method cannot abort the app
+7e7f84e4f031de2127f8857d2045d6a83b7e33e1	measure	gpui_wgpu: bind the instance buffer once, keep texture bind groups, write instances once per frame
+d69f48d4207abe752929230960c4a35934572459	measure	gpui: move paths into drawing order instead of cloning their vertices
+0893ac4a59215380c30dd20561ca2edc947bb428	measure	gpui: move path vertices into the drawn scene instead of cloning them
+424044ad7f36e5599dbaa08519b84614ff57f0db	upstream	gpui: treat incoming file drags as pointer input
+1cfbc5d35c9865930db3287a5fe15dd95d16f15c	adapt	gpui: add an API-only `test-api` feature split out of `test-support`
+d7896e1a66fde79081f39a71be499000e744d80a	carry	gpui: include list padding in the scrollbar's max offset
+1e6e8f8cd41b68d33b6b5f577d7b31aad0940296	tooling	gpui_windows: log window messages that block the UI thread for over a frame
+40bb36dce7441e02920357977c626f9a1eb61a85	tooling	gpui_windows: break slow WM_PAINT into frame, DirectX present and IME phases
+6019a01fd32bcab790435c4c6d3694ea30925ca2	tooling	gpui_windows: GPUI_DX_PROFILE=1 attributes DirectX frame time to batch kinds and Present
+d2f8a3379114810d9aa6e92aa83027f6f5d133a4	measure	gpui_windows: clear and resolve path MSAA only where paths draw
+7af81dac69b154d20faed9d5119db16763d351cb	tooling	gpui_windows: GPUI_DX_PROFILE also reports scene overdraw
+be875c56343dcbd45127a9805781a9e128057dd7	tooling	gpui_windows: GPUI_DX_PROFILE lists the largest quads
+cea104ebdc51ff27edf20e03648b26a3d87edca8	mobile	gpui_ios: UIKit platform (Metal view, touches, keyboard, insets, GCD dispatcher)
+345b4b6375284a72c379e4b78e96d28ae7b86b33	mobile	iOS: vendor cgl with macOS-only OpenGL link; link UIKit/QuartzCore
+627380f49704c5161ea322071e55246b7728d5a1	mobile	gpui_apple: use system_default Metal device on iOS (isRemovable is macOS-only)
+3b96a930d28f9d727814ce5880779e4caa40729d	mobile	gpui_ios: fix CADisplayLink run-loop mode (black screen), file logging, keyboard/touch logs, dev idle-timer
+05cdecbb3e7fdf7f008d5435be1f0e9e5f9115d3	mobile	gpui_ios: insert unhandled keystrokes as text, fix RefCell double borrow in insertText
+9d340283b5043e2c54f732e02803342267e71d68	mobile	gpui_ios: UITextInput bridge (autocorrect, IME, selection, edit menu), keyboard traits from TextInputConfiguration, backspace/enter reach bindings, no delegate echo for UIKit edits
+0a724280cdbe980f6d9a41bff1cfa11c0f769804	mobile	Add TextInputPurpose; iOS maps it to keyboardType and textContentType (one-time-code autofill)
+c019d0f7248ab5bacf96458fd0f9ba562d1116b8	mobile	gpui_ios: APNs device token registration, remote notification delivery, badge count; re-exported via gpui_platform::ios
+6dffb9fda273715245a86f496119be83dfae9193	mobile	gpui_ios: Sign in with Apple via ASAuthorizationController; re-exported via gpui_platform::ios
+9fc46188f9c8f8893583baf6617115986b1e32b6	mobile	gpui_ios: VoiceOver bridge (AccessKit -> UIAccessibilityElement), open URL, quick action, and user activity delivery
+db41a01587f775196eebf8bc65106fab84eb3ae7	mobile	gpui_ios: lock accesskit dep
+b737d3d2d2f4438e5e743361a5a227b925f32db0	check	gpui: request_animation_frame no longer panics outside render (iOS touch-listener abort)
+ecebc3d4580eb58e20465776e2aada96cb7442ce	check	Add mouse-to-touch emulation and regression tests for request_animation_frame outside render
+68279fffa2efe4d731cb012d6767d1dde3c92d6c	mobile	Metal: always use Shared storage on iOS (Simulator aborts on Managed buffers)
+347fdfb9d26518ff05996fb4c559fce5db3adda2	mobile	gpui_apple: compile Metal shaders with iphonesimulator SDK for -sim targets
+fe7056187a436dbe5205c3dcf020fb892f57985d	check	Support native Wayland touchscreen input
+247d0108763995ceb16d0c07ab43fb1bf85eee44	check	use_asset: fall back to root view outside render instead of panicking; test
+805b2dd6a8d0d37a7aa2c234739b24a134ee7cea	check	gestures: recognize two-finger pinch from raw touches as PinchEvent
+a535f3fb54758f4c6c3d50ff7dcb06abb3254e63	check	Track native Wayland finger scroll lifetimes through axis stops
+77c1bac404fe46b00ed93fad716fc1e6ba94a61f	mobile	Add native Android AccessKit semantic and queued accessibility action bridge
+060402d5f00c036fbf66e2969ad7c5b24000caae	tooling	Move existing GPUI and native backend extensions under fast modules
+77209bf4e6069a941ca7abc8b8c4e839c54833cb	mobile	Avoid Android Vulkan debug naming driver crash
+0bfbf9e02f94134d250bc5da951e7c1e45f27a79	tooling	Move Apple platform extensions into fast policy modules
+2db433da110ce9bf0df51cbc100357a956d3b00a	mobile	Integrate shared GPUI NativeActivity Android backend
+d2a9e0f8ae74a8b28899b0a2fc68ac4c761fd364	mobile	ios: keep UITextInteraction recognizers from cancelling GPUI touches
+5198b79914318170b5cae0ce785c0b1d61f901d5	tooling	Merge prior iOS touch fix before Android integration publication
+2932937ef09f8b5f6fef4a8ad3c18751f3b3ebe2	mobile	Avoid competing Android Vulkan and GLES native surfaces
+7a4540d78326b8e0cbc916c70368eb0e0beca7a9	measure	Pad storage path vertices for downlevel GLES alignment
+c249c6cefd4f578867f6277c20fe037fb5523435	mobile	Map shared text input configuration to Android keyboard hints
+3331b057e83e559ce0e7954886ac477d19c83e84	mobile	Gate Android keyboard and early edits on painted input readiness
+a6e09c6031023614afc61ec343d00a113bd9a6f7	measure	Emit gpui::test wrappers without reparsing the test body
+cd667ed5cf5cc4bee774afd0e89a16cf8e484f94	measure	Add opt-in bounded parallel GPU pipeline construction
+a1013eca2689ebad8413fce3af03f363a96f9751	measure	Enable measured parallel pipeline startup on Linux Vulkan
+c2bb7f410ff3a90b859f0c7310b38c0a041ebd89	measure	Skip unobserved Div child content bounds queries
+dfe07878a11c40a76863f8ece165a764b1033c06	measure	Avoid redundant bounds-tree maximum child scans
+434be32a29c637ee09375a050dcc49683aabb9de	linux	Add opt-in early native presentation and staged Linux graphics startup
+36243fa3dd8d71323965456ff0656357a6fe0ec2	linux	Keep early Linux windows responsive during background pipeline compilation
+684cf992ce49ba335e5300e25f5161c1b3a16fec	linux	Map native Wayland startup shell before GPU initialization
+77d28176ffb19adcac982b75a50432fe8bc38a97	linux	Avoid Wayland bootstrap data replacement deadlock
+2257af1a5628de64ff3ce385139aeb23e330bf74	measure	Defer GPUI tab ordering until keyboard navigation
