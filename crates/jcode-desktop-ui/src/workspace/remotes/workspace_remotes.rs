@@ -5,6 +5,9 @@ use crate::login_input::LoginInput;
 use crate::managed_cloud::{self, Destination, RegisteredMachine};
 use jcode_desktop_harness::paired;
 
+#[path = "machine_sessions.rs"]
+mod machine_sessions;
+
 impl Workspace {
     fn text_input(
         cx: &mut Context<Self>,
@@ -1411,48 +1414,24 @@ impl Workspace {
             .as_ref()
             .filter(|list| list.destination == host)?;
         let theme = Theme::global();
-        let content = div()
-            .pl_3()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .text_color(theme.TEXT_DIM);
-        Some(
-            match &list.result {
-                None => content.child("Loading sessions…"),
-                Some(Err(error)) => {
-                    content.child(div().text_color(theme.ERROR).child(error.clone()))
-                }
-                Some(Ok(sessions)) if sessions.is_empty() => {
-                    content.child("No sessions on this machine")
-                }
-                Some(Ok(sessions)) => {
-                    content.children(sessions.iter().enumerate().map(|(index, session)| {
-                        let session = session.clone();
-                        let title = session
-                            .title
-                            .clone()
-                            .or_else(|| session.working_dir.clone())
-                            .unwrap_or_else(|| "Untitled session".into());
-                        div()
-                            .id(("cloud-open-session", index))
-                            .debug_selector(move || format!("cloud-open-session-{index}"))
-                            .px_3()
-                            .py_1()
-                            .rounded_full()
-                            .cursor_pointer()
-                            .truncate()
-                            .bg(theme.TOOL_BG)
-                            .hover(|el| el.bg(theme.ACCENT_DIM))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.activate_session(session.clone(), window, cx);
-                            }))
-                            .child(title)
-                    }))
-                }
-            }
-            .into_any_element(),
-        )
+        Some(machine_sessions::sessions(
+            list.result
+                .as_ref()
+                .map(|result| result.as_deref().map_err(String::as_str)),
+            machine_sessions::Colors {
+                text: theme.TEXT_DIM,
+                error: theme.ERROR,
+                background: theme.TOOL_BG,
+                hover: theme.ACCENT_DIM,
+            },
+            |session| (session.title.as_deref(), session.working_dir.as_deref()),
+            |session| {
+                let session = session.clone();
+                cx.listener(move |this, _, window, cx| {
+                    this.activate_session(session.clone(), window, cx);
+                })
+            },
+        ))
     }
 }
 
