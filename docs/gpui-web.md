@@ -1,8 +1,18 @@
 # Official GPUI and a browser client for remote machines
 
-A browser can render GPUI and talk to a paired machine. Changing the GPUI pin alone will not make Desktop a web app. The current UI pulls native network and process code into its Wasm build. The gateway requires a header a browser WebSocket cannot set.
+Native Desktop and the browser catalog now pin GPUI 0.3.0 on `xenking/gpui:desktop-official` at `ead6565cdae885e9b3e851db1e6ae262527a6bee`. The browser catalog renders the same machine session rows as Desktop. The full workspace still pulls native network and process code into its Wasm build. Browser upgrades use tickets instead of the native Bearer header.
 
 The target is a browser-only client, without a local helper. Share Desktop's views and the existing Harness protocol. Run transcription on the server. Use shortcuts while the document has focus. Treat a shell running on the selected machine as remote, not as a shell on the browser's computer. A browser tab cannot reproduce the native app's system-wide shortcuts, native background overlay, or direct access to local PTYs. The isolated Chrome transport check can pair, connect and open a daemon session. Chrome also renders Desktop's shared machine session list and attaches the selected row. There is no browser transcript or composer yet.
+
+## Native acceptance
+
+Desktop `8acfac75` with jcode `b92e62b38` passed the full macOS workspace tests, Clippy, a source build and the private tools, composer and search journeys. Search needs the `resume-preview` fixture. Host transaction tests cover activation, rollback and ABI rejection with test roots, not a running user's replacement library. Restart the native host to change the GPUI fingerprint. Do not hot-load this UI into an older host.
+
+The first port failed nine redraw checks. Rebuilding the workspace, sidebar and full transcript for every animation tick or text delta is a user-visible cost. GPUI commits `df3ee5d1` and `ead6565c` carry dependency tracking, rendering around changed child views and reuse of official Taffy nodes. Desktop opts in with `desktop-retention`. The browser does not. Upstream GPUI's text system, platform backends, curve renderer and layout engine remain in use. See `crates/gpui/src/fast` in the patch branch and `workspace/remotes/panel_cache_tests.rs` here.
+
+The orb fork at `e1db851` supplies geometry without pulling GPUI 0.2 into the graph. The spike now uses the official macros, not the old overlay. Desktop uses `test-support` for native control. The manual navigation profile reports instrumented view renders instead of the removed fork's internal layout counters. GPUI also exposes synchronous host window creation, an arena bridge and placement of cached curves.
+
+The macOS run does not cover Linux early presentation or graphics startup, X11 or Wayland input, FreeBSD, Windows or mobile. The previous fork's Linux startup environment variables have no implementation in the current backend. Do not treat those optimizations as ported or claim performance parity.
 
 ## Source baseline
 
@@ -43,7 +53,7 @@ The dispositions below describe a porting decision, not a runtime test result. T
 | `measure` | Compare native startup, tab traversal, text, GPU and frame behavior against the baseline. These changes are not a prerequisite for selecting the web backend. |
 | `tooling`, `mobile` | Do not import fork-specific reports, instrumentation, reorganizations or Android and iOS backends for Desktop. Check shared text input types when compiling. |
 
-One more dependency blocks a direct substitution. `gpui-thinking-orbs` at `8bb92031` requests `gpui = "0.2.2"`. The official `0.3.0` cannot satisfy that range via `[patch.crates-io]`. Port the orb dependency or isolate its drawing data. Check `cargo tree -d`, both manifests outside the workspace and their locks. Keep `GPUI_REVISION`, the host, and the UI library on one identical revision and feature set. A changed host ABI needs a safe restart, not a hot reload into the old host.
+One more dependency blocked a direct substitution. `gpui-thinking-orbs` at `8bb92031` requests `gpui = "0.2.2"`. The official `0.3.0` cannot satisfy that range via `[patch.crates-io]`. The orb fork isolates its drawing data via `default-features = false`. Check `cargo tree -d`, both manifests outside the workspace and their locks. Keep `GPUI_REVISION`, the host, and the UI library on one identical revision and feature set. A changed host ABI needs a safe restart, not a hot reload into the old host.
 
 ## Remote access
 
@@ -51,7 +61,7 @@ One more dependency blocks a direct substitution. `gpui-thinking-orbs` at `8bb92
 
 In jcode, `crates/jcode-sdk/src/paired_harness.rs` checks `/health` for `harness_v1`, posts a scoped pairing code and device identity to `/pair`, then opens `/harness/v1` with a Bearer header. It can negotiate multiplexing. Without multiplexing, each text message carries one Harness frame. `crates/jcode-base/src/gateway.rs` requires the header, rejects query strings and distinguishes the phone scope on `/ws`. The [browser WebSocket constructor](https://websockets.spec.whatwg.org/#the-websocket-interface) exposes URL and protocols, not arbitrary headers.
 
-Use the approved single-use ticket for browser upgrades. Keep the native path and message schema intact. Exchange a valid Harness device credential over HTTPS for a short-lived random ticket. Bind it to the allowed page origin and device. Consume it once, atomically, before accepting a browser socket. Recheck revocation. Keep credentials out of URLs, persistent browser storage, telemetry and logs. Require the browser origin to be explicitly trusted. The gateway must be opt-in and fail closed. Do not broaden wildcard CORS or turn a phone token into Harness access. Hosting beyond isolated loopback needs separate approval.
+The gateway now supports single-use tickets for browser upgrades. Keep the native path and message schema intact. Exchange a valid Harness device credential over HTTPS for a short-lived random ticket. Bind it to the allowed page origin and device. Consume it once, atomically, before accepting a browser socket. Recheck revocation. Keep credentials out of URLs, persistent browser storage, telemetry and logs. Require the browser origin to be explicitly trusted. The gateway must be opt-in and fail closed. Do not broaden wildcard CORS or turn a phone token into Harness access. Hosting beyond isolated loopback needs separate approval.
 
 ### Browser transport check
 
@@ -79,7 +89,7 @@ The browser column is the proposed implementation. A platform API alone does not
 | Feature | Native mechanism | Browser mechanism | Status |
 | --- | --- | --- | --- |
 | Daemon, harness bridge and machine picker | Local socket, SSH or paired SDK, separate machine state link | Paired gateway, ticket upgrade, same versioned commands and events. Connect to each selected gateway, never run SSH in the tab. | Chrome transport and selecting a session on one paired machine passed on loopback. No machine picker yet. SSH-only targets need pairing. |
-| Session, tools, composer, ask and queue | GPUI panels and harness updates | Same views, command IDs, drafts, streaming and reconnect handling. Validate against a second client. | Wasm build blocked. |
+| Session, tools, composer, ask and queue | GPUI panels and harness updates | Same views, command IDs, drafts, streaming and reconnect handling. Validate against a second client. | Full workspace Wasm graph still blocked. The shared session catalog is separate. |
 | PTY and terminal | `src/host/resources.rs` owns local `portable-pty` even for remote sessions. `terminal/mod.rs` feeds Handterm and discards OSC 52. | Handterm parses bytes in Wasm, optionally in a worker. A real shell needs a PTY on the selected machine with explicit authorization, bounded output, resize, cursor resume and teardown. | No client-local PTY. Remote execution is a separate capability. |
 | Files, folders and pickers | `workspace_files.rs` supports a session-rooted remote tree without local watch or remote search. `workspace_remotes.rs` keeps folder browsing local. | Keep remote paths on the machine. Upload selected bytes and download results. Never treat a browser filename as a host path. | GPUI web path prompts return errors. Reveal and open-with-system do nothing. |
 | Clipboard, images and drag | Sync GPUI reads, `arboard`, paths and image bytes | User-initiated async reads, paste and drop byte adapters, permission errors. Use browser writes for non-text content. | Web sync read returns `None`. GPUI web writes text only. |
