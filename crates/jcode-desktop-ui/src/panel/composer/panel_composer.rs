@@ -1168,6 +1168,9 @@ impl Panel {
             input.set_pending_session(true, cx);
             input.set_working_dir(directory);
         });
+        if self.session_id != previous {
+            self.change_draft_model_destination(&previous, cx);
+        }
         self.load_draft_skills(cx);
         cx.notify();
         previous

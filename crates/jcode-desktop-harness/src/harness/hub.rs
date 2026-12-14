@@ -11,7 +11,7 @@ use crate::harness::catalog::{EditWatch, SessionRefresh};
 use crate::harness::local_runtime::{connect, start_local_runtime};
 use crate::harness::machine_link::MachineLinks;
 use crate::harness::protocol::{
-    AskResponseError, Command, ContextBreakdownTarget, SessionOperation, Update,
+    AskResponseError, Command, ContextBreakdownTarget, DraftModelCatalog, SessionOperation, Update,
 };
 use crate::harness::remote;
 use crate::harness::remote::sessions::{create_remote_session, list_remote_sessions};
@@ -101,7 +101,7 @@ pub(super) fn run_with_transports(
                             if crate::remote_targets::paired_id(&host).is_some() {
                                 transports.connect(&host)
                             } else {
-                                transports.connect_for_accounts(&host)
+                                transports.connect_read_only(&host)
                             }
                         })
                     }
@@ -135,6 +135,22 @@ pub(super) fn run_with_transports(
                 hosts,
                 transports.clone(),
             ),
+            Command::LoadRemoteDraftModels { request_id } => {
+                let transports = transports.clone();
+                let updates = updates.clone();
+                std::thread::spawn(move || {
+                    let result = (|| {
+                        let host = crate::remote_targets::remote_draft_host(&request_id)
+                            .ok_or_else(|| "Invalid draft destination".to_owned())?;
+                        let (current, routes) = transports
+                            .connect_read_only(host)
+                            .and_then(|client| client.list_draft_models())
+                            .map_err(|error| error.to_string())?;
+                        Ok(DraftModelCatalog { current, routes })
+                    })();
+                    let _ = updates.send(Update::RemoteDraftModels { request_id, result });
+                });
+            }
             Command::CreateSession {
                 working_dir,
                 request_id,
@@ -328,7 +344,7 @@ pub(super) fn run_with_transports(
                     let (transports, target) = (transports.clone(), host.clone());
                     machine_links.attach_accounts(
                         host,
-                        std::sync::Arc::new(move || transports.connect_for_accounts(&target)),
+                        std::sync::Arc::new(move || transports.connect_read_only(&target)),
                     );
                 }
                 watched_sessions.insert(session_id.clone());

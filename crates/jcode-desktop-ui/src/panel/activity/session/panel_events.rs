@@ -829,7 +829,9 @@ impl Panel {
                 // keep the list this panel already has.
                 if !routes.is_empty() {
                     crate::effort::note_route_efforts(routes);
-                    cx.set_global(KnownModelRoutes(routes.clone()));
+                    if !self.is_remote_draft() && !harness::is_remote_session(&self.session_id) {
+                        cx.set_global(KnownLocalModelRoutes(routes.clone()));
+                    }
                     let models = available_model_names(routes);
                     self.available_models = models.clone();
                     self.models_loaded = true;

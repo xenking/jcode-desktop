@@ -12,7 +12,7 @@ fn cloud_account(key: &str, base: &str) -> crate::managed_cloud::Account {
 fn account_poll_connector_never_initializes_cold_or_stale_cloud() {
     let transports = RemoteTransports::default();
     let host = "cloud:poll-regression";
-    assert!(transports.connect_for_accounts(host).is_err());
+    assert!(transports.connect_read_only(host).is_err());
     assert!(transports.cloud.lock().unwrap().targets.is_empty());
 
     let destination = Destination::parse(host).unwrap();
@@ -26,7 +26,7 @@ fn account_poll_connector_never_initializes_cold_or_stale_cloud() {
         cloud.account = managed_cloud::account().ok();
         cloud.generation = 42;
     }
-    assert!(transports.connect_for_accounts(host).is_err());
+    assert!(transports.connect_read_only(host).is_err());
     let cloud = state.lock().unwrap();
     assert_eq!(cloud.fingerprint, stale);
     assert_eq!(cloud.generation, 42);

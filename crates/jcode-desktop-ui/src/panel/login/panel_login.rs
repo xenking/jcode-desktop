@@ -147,8 +147,7 @@ impl Panel {
     // The model list popover shares the login picker's overlay slot: each
     // offers the other as its way out, so they live together.
     pub(crate) fn toggle_model_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A draft borrows the list another session reported; opening it must
-        // not create this one.
+        // Opening a draft's picker must not create a runtime session.
         self.seed_draft_models(cx);
         if self.recovery_picker_open {
             self.recovery_picker_open = false;
@@ -292,11 +291,15 @@ impl Panel {
                     .when(connected, |el| {
                         el.child(
                             action("recovery-refresh-models", "Refresh choices").on_click(
-                                cx.listener(|this, _, _, _| {
-                                    this.models_error = None;
-                                    this.bridge.send(Command::RefreshRuntime {
-                                        session_id: this.session_id.clone(),
-                                    });
+                                cx.listener(|this, _, _, cx| {
+                                    if this.session_deferred() && this.is_remote_draft() {
+                                        this.refresh_remote_draft_models(cx);
+                                    } else {
+                                        this.models_error = None;
+                                        this.bridge.send(Command::RefreshRuntime {
+                                            session_id: this.session_id.clone(),
+                                        });
+                                    }
                                 }),
                             ),
                         )

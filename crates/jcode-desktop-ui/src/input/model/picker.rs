@@ -1426,20 +1426,12 @@ impl PromptInput {
             .get(model)
             .and_then(|detail| {
                 let host = crate::harness::remote_host(&self.account_session_id);
-                let draft = self
-                    .account_session_id
-                    .strip_prefix("startup://draft/remote/");
-                let draft_host =
-                    draft
-                        .and_then(|rest| rest.split_once('/'))
-                        .and_then(|(host, request)| {
-                            (!request.is_empty()
-                                && crate::remote_targets::validate_destination(host).is_ok())
-                            .then_some(host)
-                        });
+                let draft_host = crate::remote_targets::remote_draft_host(&self.account_session_id);
                 if host.is_none()
                     && draft_host.is_none()
-                    && (draft.is_some()
+                    && (self
+                        .account_session_id
+                        .starts_with("startup://draft/remote/")
                         || crate::harness::is_remote_session(&self.account_session_id))
                 {
                     return None;

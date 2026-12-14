@@ -123,6 +123,15 @@ impl PromptInput {
         items
     }
 
+    #[cfg(test)]
+    pub(crate) fn model_source_labels_for_test(&self) -> Vec<String> {
+        self.model_source_items()
+            .iter()
+            .filter(|item| !item.provider.is_empty())
+            .map(|item| item.label.clone())
+            .collect()
+    }
+
     fn build_model_source_items(&self) -> Vec<SourceItem> {
         let current = self.current_route();
         let hidden: Vec<String> = crate::config::hidden_models()

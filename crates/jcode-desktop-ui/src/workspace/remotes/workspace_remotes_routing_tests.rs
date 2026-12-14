@@ -4,6 +4,363 @@ use super::*;
 
 const WORK_ID: &str = "0123456789abcdef0123456789abcdef";
 const WORK_HOST: &str = "paired:0123456789abcdef0123456789abcdef";
+const OTHER_ID: &str = "abcdef0123456789abcdef0123456789";
+const OTHER_HOST: &str = "paired:abcdef0123456789abcdef0123456789";
+
+fn draft_route(model: &str, account: &str) -> jcode_sdk::ModelRouteInfo {
+    jcode_sdk::ModelRouteInfo {
+        model: model.into(),
+        provider: "openai".into(),
+        api_method: format!("openai-oauth@{account}"),
+        available: true,
+        detail: String::new(),
+        speed_options: Vec::new(),
+        reasoning_efforts: None,
+        usage: None,
+        account: Some(format!("openai:{account}")),
+        icon: None,
+    }
+}
+
+fn reply_catalog(
+    w: &mut Workspace,
+    cx: &mut Context<Workspace>,
+    id: &str,
+    model: &str,
+    account: &str,
+) {
+    w.apply(
+        Update::RemoteDraftModels {
+            request_id: id.into(),
+            result: Ok(harness::DraftModelCatalog {
+                current: Some(model.into()),
+                routes: vec![draft_route(model, account)],
+            }),
+        },
+        cx,
+    );
+}
+
+fn requested_catalog(commands: &std::sync::mpsc::Receiver<Command>, host: &str) -> String {
+    let mut ids = commands.try_iter().filter_map(|command| match command {
+        Command::LoadRemoteDraftModels { request_id } => Some(request_id),
+        Command::CreateSession { .. } | Command::CreateRemoteSession { .. } => {
+            panic!("draft catalog must not create a session")
+        }
+        _ => None,
+    });
+    let id = ids.next().expect("draft requested its model catalog");
+    assert!(
+        ids.next().is_none(),
+        "one catalog lookup per draft identity"
+    );
+    assert_eq!(pending::remote_draft_host(&id), Some(host));
+    id
+}
+
+fn assert_picker_account(
+    workspace: &Entity<Workspace>,
+    cx: &gpui::VisualTestContext,
+    account: &str,
+) {
+    let labels = workspace.read_with(cx, |w, cx| {
+        w.slots[w.active]
+            .panel
+            .read(cx)
+            .model_source_labels_for_test(cx)
+    });
+    assert_eq!(labels, [account]);
+}
+
+fn pick_draft_machine(
+    workspace: &Entity<Workspace>,
+    vcx: &mut gpui::VisualTestContext,
+    source: gpui::EntityId,
+    choice: &'static str,
+) {
+    workspace.update_in(vcx, |w, window, cx| {
+        w.show_folder_picker(Some(source), None, window, cx);
+    });
+    click(vcx, choice);
+    click(vcx, "folder-picker-open");
+    workspace.read_with(vcx, |w, _| {
+        assert_eq!(w.slots[w.active].panel.entity_id(), source)
+    });
+}
+
+#[gpui::test]
+fn default_work_tab_never_shows_local_model_or_accounts_before_send(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let (workspace, vcx, commands) = paired_workspace(cx);
+    workspace.update(vcx, |w, cx| {
+        w.remotes.default_host = Some(WORK_HOST.into());
+        w.sync_spaces();
+        w.select_row(w.space_first_row(WORK_HOST).unwrap(), 0);
+        w.apply(
+            Update::DraftModels {
+                current: Some("gpt-local-only".into()),
+                routes: vec![draft_route("gpt-local-only", "local-only")],
+            },
+            cx,
+        );
+    });
+    click(vcx, "tab-new-session");
+    click(vcx, "panel-model");
+    let chip = workspace.read_with(vcx, |w, cx| {
+        let panel = w.slots[w.active].panel.read(cx);
+        assert_eq!(
+            pending::remote_draft_host(&panel.session_id),
+            Some(WORK_HOST)
+        );
+        assert!(panel.session_deferred());
+        panel.composer_identity_for_test().0
+    });
+    assert_eq!(
+        (
+            chip.as_str(),
+            vcx.debug_bounds("model-picker-group-label-0").is_some()
+        ),
+        ("Choose model", false),
+        "pending Work catalog must not render the Local chip or account group",
+    );
+    let id = requested_catalog(&commands, WORK_HOST);
+    workspace.update(vcx, |w, cx| {
+        reply_catalog(w, cx, &id, "gpt-work-only", "work-only")
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("model-picker-group-label-0").is_some());
+    assert_picker_account(&workspace, vcx, "work-only");
+    workspace.read_with(vcx, |w, cx| {
+        let panel = w.slots[w.active].panel.read(cx);
+        assert_eq!(panel.composer_identity_for_test().0, "Gpt Work Only");
+        assert!(panel.session_deferred());
+    });
+}
+
+#[gpui::test]
+fn retarget_draft_switches_catalogs_and_rejects_stale_replies(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx, commands) = paired_workspace(cx);
+    let directory = tempfile::tempdir().unwrap();
+    let source = workspace.update(vcx, |w, cx| {
+        w.remotes.paired.push(paired::Destination {
+            id: OTHER_ID.into(),
+            endpoint: "https://other.example".into(),
+            label: "Z Other".into(),
+            working_dir: "/other/default".into(),
+        });
+        w.sync_spaces();
+        w.apply(
+            Update::DraftModels {
+                current: Some("gpt-local-only".into()),
+                routes: vec![draft_route("gpt-local-only", "local-only")],
+            },
+            cx,
+        );
+        w.open_local_draft(Some(directory.path().display().to_string()), cx);
+        w.slots[w.active].panel.entity_id()
+    });
+    pick_draft_machine(&workspace, vcx, source, "draft-machine-1");
+    let first_work = requested_catalog(&commands, WORK_HOST);
+    pick_draft_machine(&workspace, vcx, source, "draft-machine-2");
+    let other = requested_catalog(&commands, OTHER_HOST);
+    workspace.update(vcx, |w, cx| {
+        reply_catalog(w, cx, &other, "gpt-other-only", "other-only");
+        reply_catalog(w, cx, &first_work, "gpt-stale", "stale-work");
+    });
+    click(vcx, "panel-model");
+    assert_picker_account(&workspace, vcx, "other-only");
+    click(vcx, "panel-model");
+    pick_draft_machine(&workspace, vcx, source, "draft-machine-0");
+    click(vcx, "panel-model");
+    assert_picker_account(&workspace, vcx, "local-only");
+    click(vcx, "panel-model");
+    pick_draft_machine(&workspace, vcx, source, "draft-machine-1");
+    let second_work = requested_catalog(&commands, WORK_HOST);
+    assert_ne!(first_work, second_work);
+    workspace.update(vcx, |w, cx| {
+        reply_catalog(w, cx, &first_work, "gpt-stale", "stale-work")
+    });
+    click(vcx, "panel-model");
+    assert!(vcx.debug_bounds("recovery-model-message").is_some());
+    assert!(vcx.debug_bounds("model-picker-group-label-0").is_none());
+    workspace.update(vcx, |w, cx| {
+        reply_catalog(w, cx, &second_work, "gpt-work-only", "work-only")
+    });
+    vcx.run_until_parked();
+    assert_picker_account(&workspace, vcx, "work-only");
+}
+
+#[gpui::test]
+fn legacy_work_catalog_does_not_block_first_send(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let (workspace, vcx, commands) = paired_workspace(cx);
+    workspace.update(vcx, |w, cx| w.open_remote_draft(WORK_HOST.into(), cx));
+    click(vcx, "panel-model");
+    let id = requested_catalog(&commands, WORK_HOST);
+    workspace.update(vcx, |w, cx| {
+        w.apply(
+            Update::RemoteDraftModels {
+                request_id: id.clone(),
+                result: Ok(harness::DraftModelCatalog {
+                    current: None,
+                    routes: vec![],
+                }),
+            },
+            cx,
+        );
+    });
+    click(vcx, "recovery-model-close");
+    click(vcx, "prompt-editor");
+    vcx.simulate_input("first prompt");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert!(commands.try_iter().any(|command| matches!(command,
+        Command::CreateRemoteSession { host, request_id: Some(request), .. }
+            if host == WORK_HOST && request == id
+    )));
+    let real = harness::remote_session_id(WORK_HOST, "session_ready");
+    workspace.update(vcx, |w, cx| {
+        w.apply(
+            Update::SessionCreated {
+                session: session(&real),
+                request_id: Some(id),
+            },
+            cx,
+        );
+        w.slots[w.active]
+            .panel
+            .update(cx, |panel, cx| panel.load_history(vec![], vec![], cx));
+    });
+    let sent: Vec<_> = commands.try_iter().collect();
+    assert!(
+        !sent
+            .iter()
+            .any(|command| matches!(command, Command::SetModel { .. }))
+    );
+    assert_eq!(sent.iter().filter(|command| matches!(command,
+        Command::Send { session_id, content, .. } if session_id == &real && content == "first prompt"
+    )).count(), 1);
+}
+
+#[gpui::test]
+fn work_draft_sends_chosen_model_effort_and_speed_before_first_prompt(
+    cx: &mut gpui::TestAppContext,
+) {
+    use jcode_provider_core::{SpeedAvailability, SpeedMode, SpeedOption};
+
+    cx.update(crate::bind_workspace_keys);
+    let (workspace, vcx, commands) = paired_workspace(cx);
+    let directory = tempfile::tempdir().unwrap();
+    let source = workspace.update(vcx, |w, cx| {
+        w.apply(
+            Update::DraftModels {
+                current: Some("gpt-local-only".into()),
+                routes: vec![draft_route("gpt-local-only", "local-only")],
+            },
+            cx,
+        );
+        w.open_local_draft(Some(directory.path().display().to_string()), cx);
+        w.slots[w.active].panel.entity_id()
+    });
+    pick_draft_machine(&workspace, vcx, source, "draft-machine-1");
+    let id = requested_catalog(&commands, WORK_HOST);
+    let catalog = || {
+        let mut choice = draft_route("gpt-5.6-sol", "work-choice");
+        choice.speed_options = vec![SpeedOption {
+            mode: SpeedMode::Fast,
+            availability: SpeedAvailability::Available,
+            reason: None,
+        }];
+        harness::DraftModelCatalog {
+            current: Some("gpt-5.6-terra".into()),
+            routes: vec![draft_route("gpt-5.6-terra", "work-default"), choice],
+        }
+    };
+    let reply = |w: &mut Workspace, cx: &mut Context<Workspace>, request_id| {
+        w.apply(
+            Update::RemoteDraftModels {
+                request_id,
+                result: Ok(catalog()),
+            },
+            cx,
+        );
+    };
+    workspace.update(vcx, |w, cx| reply(w, cx, id));
+    click(vcx, "panel-model");
+    click(vcx, "model-row-speed-gpt-5.6-sol-Fast-off");
+    click(vcx, "prompt-editor");
+    vcx.simulate_keystrokes("cmd-a backspace");
+    vcx.simulate_input("/effort high");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("speed-mode-Fast").is_some());
+    assert!(
+        commands.try_recv().is_err(),
+        "explicit choices still do not create a session"
+    );
+    vcx.simulate_input("first prompt");
+    pick_draft_machine(&workspace, vcx, source, "draft-machine-0");
+    workspace.read_with(vcx, |w, cx| {
+        assert_eq!(
+            w.slots[w.active]
+                .panel
+                .read(cx)
+                .composer_identity_for_test(),
+            ("Gpt Local Only".into(), None)
+        );
+    });
+    pick_draft_machine(&workspace, vcx, source, "draft-machine-1");
+    let id = requested_catalog(&commands, WORK_HOST);
+    workspace.update(vcx, |w, cx| reply(w, cx, id.clone()));
+    click(vcx, "prompt-editor");
+    assert!(vcx.debug_bounds("speed-mode-Fast").is_some());
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert!(commands.try_iter().any(|command| matches!(command,
+        Command::CreateRemoteSession { host, request_id: Some(request), .. }
+            if host == WORK_HOST && request == id
+    )));
+    let real = harness::remote_session_id(WORK_HOST, "session_ready");
+    workspace.update(vcx, |w, cx| {
+        w.apply(
+            Update::SessionCreated {
+                session: session(&real),
+                request_id: Some(id),
+            },
+            cx,
+        );
+        w.slots[w.active]
+            .panel
+            .update(cx, |panel, cx| panel.load_history(vec![], vec![], cx));
+    });
+    let order: Vec<_> = commands
+        .try_iter()
+        .filter_map(|command| match command {
+            Command::SessionOperation {
+                session_id,
+                operation:
+                    harness::SessionOperation::SetModelWithSpeed {
+                        model,
+                        effort,
+                        mode,
+                        ..
+                    },
+            } if session_id == real => {
+                assert!(model.ends_with("gpt-5.6-sol"));
+                assert_eq!(effort.as_deref(), Some("high"));
+                assert_eq!(mode, SpeedMode::Fast);
+                Some("choices")
+            }
+            Command::Send {
+                session_id,
+                content,
+                ..
+            } if session_id == real && content == "first prompt" => Some("prompt"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(order, ["choices", "prompt"]);
+}
 
 #[gpui::test]
 fn plus_and_shortcut_create_on_work_after_leaving_a_local_panel(cx: &mut gpui::TestAppContext) {
@@ -23,6 +380,7 @@ fn plus_and_shortcut_create_on_work_after_leaving_a_local_panel(cx: &mut gpui::T
         .expect("new session button");
     vcx.simulate_click(plus.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
+    requested_catalog(&commands, WORK_HOST);
     workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, .. }) if host == WORK_HOST)
@@ -33,6 +391,7 @@ fn plus_and_shortcut_create_on_work_after_leaving_a_local_panel(cx: &mut gpui::T
     });
     vcx.simulate_keystrokes("super-enter");
     vcx.run_until_parked();
+    requested_catalog(&commands, WORK_HOST);
     workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, .. }) if host == WORK_HOST)
@@ -168,6 +527,7 @@ fn remote_picker_accepts_a_fresh_absolute_path(cx: &mut gpui::TestAppContext) {
     ) {}
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
+    requested_catalog(&commands, WORK_HOST);
     workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, working_dir: Some(dir), .. }) if host == WORK_HOST && dir == "/work/never-before-used")
@@ -225,7 +585,7 @@ fn explicit_remote_project_paths_reach_non_paired_targets(cx: &mut gpui::TestApp
         workspace.update(vcx, |w, cx| {
             w.open_remote_draft_in(host.into(), Some("/remote/project".into()), cx);
         });
-        assert!(commands.try_recv().is_err());
+        requested_catalog(&commands, host);
         workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
         assert!(
             matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host: actual, working_dir: Some(dir), .. }) if actual == host && dir == "/remote/project")
@@ -242,6 +602,12 @@ fn new_session_action_and_button_use_the_active_machine(cx: &mut gpui::TestAppCo
         w.new_panel(&NewPanel, window, cx);
         w.open_new_session(cx);
     });
+    for _ in 0..2 {
+        assert!(
+            matches!(commands.try_recv(), Ok(Command::LoadRemoteDraftModels { request_id })
+            if pending::remote_draft_host(&request_id) == Some(WORK_HOST))
+        );
+    }
     assert!(commands.try_recv().is_err());
     workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     for _ in 0..2 {
@@ -268,6 +634,7 @@ fn project_picker_creates_on_the_selected_remote_machine(cx: &mut gpui::TestAppC
         });
     });
     vcx.run_until_parked();
+    requested_catalog(&commands, WORK_HOST);
     workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession {
@@ -688,7 +1055,7 @@ fn machines_picker_routes_named_cloud_connect_default_and_session_open(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, working_dir: None, .. }) if host == "cloud:studio")
     );
     workspace.update(vcx, |w, cx| w.open_default_draft(None, cx));
-    assert!(commands.try_recv().is_err());
+    requested_catalog(&commands, "cloud:ai-core");
     workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, working_dir: None, .. }) if host == "cloud:ai-core")

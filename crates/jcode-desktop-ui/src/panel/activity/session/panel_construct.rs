@@ -699,6 +699,7 @@ impl Panel {
             provisional_task: None,
             awaiting_persisted: false,
             draft_session: DraftSession::Requested,
+            remote_draft_models: RemoteDraftModels::default(),
             draft_config: DraftConfig::default(),
             speed: speed::SessionSpeed::default(),
             expanded_regions,
