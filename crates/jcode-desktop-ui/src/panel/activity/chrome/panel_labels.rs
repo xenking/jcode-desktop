@@ -29,6 +29,7 @@ pub(super) fn role_of(item: &Item) -> Option<&'static str> {
         | Item::Tool { .. }
         | Item::BackgroundTask { .. }
         | Item::Todos(_)
+        | Item::AutoPokeNotice(_)
         | Item::Stopped(_)
         | Item::SwarmWorkerNotice(_)
         | Item::InterruptionNotice { .. }

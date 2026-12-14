@@ -307,6 +307,7 @@ pub enum Item {
         done: bool,
     },
     Todos(TodoCardPayload),
+    AutoPokeNotice(String),
     /// Every error row: a local UI or command failure, a turn the runtime
     /// failed, or paused recovery. Older snapshots stored runtime failures as
     /// `RuntimeError`, which still loads into this variant.

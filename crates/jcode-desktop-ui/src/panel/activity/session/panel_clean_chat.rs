@@ -43,9 +43,10 @@ pub(super) fn conversation_item(item: &Item) -> bool {
         | Item::Memory(_)
         | Item::Wake(_)
         | Item::CacheMiss(_) => false,
-        Item::SwarmWorkerNotice(_) | Item::ClientDecision(_) | Item::InterruptionNotice { .. } => {
-            true
-        }
+        Item::AutoPokeNotice(_)
+        | Item::SwarmWorkerNotice(_)
+        | Item::ClientDecision(_)
+        | Item::InterruptionNotice { .. } => true,
     }
 }
 
@@ -93,6 +94,7 @@ fn is_turn_boundary(item: &Item) -> bool {
         || matches!(
             item,
             Item::User(_)
+                | Item::AutoPokeNotice(_)
                 | Item::InterruptionNotice { .. }
                 | Item::SwarmWorkerNotice(_)
                 | Item::Error(_)

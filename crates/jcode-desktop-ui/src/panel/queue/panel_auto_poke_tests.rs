@@ -91,6 +91,69 @@ fn turn_end_fetches_sdk_todo_state_and_sends_the_policy_follow_up(cx: &mut gpui:
 }
 
 #[gpui::test]
+fn todo_auth_blocker_renders_a_notice_not_a_recovery_error(cx: &mut gpui::TestAppContext) {
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let (panel, vcx) =
+        cx.add_window_view(|_, cx| Panel::new("poke-test".into(), None, None, bridge, cx));
+    panel.update(vcx, |p, cx| {
+        p.load_history(vec![], vec![], cx);
+        p.prompt_queue.auto_poke.policy = Some(FollowUpPolicy::new(true));
+        p.submit_or_queue("do work".into(), vec![], false, cx);
+        turn_done(p, cx);
+    });
+    vcx.run_until_parked();
+    assert!(asked_for_state(&drain(&commands)));
+
+    let state = TodoSnapshot {
+        todos: vec![
+            TodoItem {
+                requires_user_auth: Some(jcode_base::todo::TodoUserAuth {
+                    reason: "Authorize the workspace".into(),
+                }),
+                ..item("Read the workspace", "pending")
+            },
+            TodoItem {
+                waiting_on: vec!["await-task".into()],
+                ..item("Wait for delegated work", "in_progress")
+            },
+        ],
+        running_background_tasks: vec!["await-task".into()],
+        ..Default::default()
+    };
+    panel.update(vcx, |p, cx| p.todo_state_received(Some(state), cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("recovery-error").is_none(),
+        "a todo authorization blocker must not render a red recovery card"
+    );
+    assert!(vcx.debug_bounds("auto-poke-notice").is_some());
+    assert!(sent(&drain(&commands)).is_empty());
+    panel.update(vcx, |p, cx| {
+        let notice = p.items.last().unwrap();
+        let segments = crate::panel::text_document::segments_with_display(
+            notice,
+            p.items.len() - 1,
+            Default::default(),
+            &crate::config::display(),
+        );
+        assert!(segments.iter().any(|(_, text)| {
+            text.contains("Read the workspace: needs your authorization: Authorize the workspace")
+                && !text.contains("await-task")
+        }));
+        p.apply(
+            &ApiEvent::Error {
+                code: jcode_sdk::api::ErrorCode::Internal,
+                message: "Request failed".into(),
+            },
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("auto-poke-notice").is_some());
+    assert!(vcx.debug_bounds("recovery-error").is_some());
+}
+
+#[gpui::test]
 fn completed_work_runs_quality_gates_then_final_response_once(cx: &mut gpui::TestAppContext) {
     let (panel, commands) = panel(cx);
     let weak = TodoItem {

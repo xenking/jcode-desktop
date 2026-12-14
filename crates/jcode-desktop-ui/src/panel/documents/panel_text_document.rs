@@ -273,7 +273,7 @@ fn fingerprint(
             decision::questions(Some(record), "", "", None, screenshot_mode).hash(&mut state);
         }
         Item::ProviderGuardrailRetry { text, .. } => text.hash(&mut state),
-        Item::SwarmWorkerNotice(text) => text.hash(&mut state),
+        Item::AutoPokeNotice(text) | Item::SwarmWorkerNotice(text) => text.hash(&mut state),
         Item::InterruptionNotice {
             notices,
             skipped_tools,
@@ -323,7 +323,10 @@ fn segments_with_regions(
 ) -> Segments {
     if display.screenshot_mode {
         match item {
-            Item::BackgroundTask { .. } | Item::Image(_) | Item::Error(_) => {
+            Item::AutoPokeNotice(_)
+            | Item::BackgroundTask { .. }
+            | Item::Image(_)
+            | Item::Error(_) => {
                 return Vec::new();
             }
             Item::Stopped(notice) => {
@@ -345,6 +348,7 @@ fn segments_with_regions(
         }
     };
     match item {
+        Item::AutoPokeNotice(text) => push(format!("{index}-auto-poke"), text.clone()),
         Item::User(text) if jcode_sdk::todo::is_auto_poke_message(text) => {
             push(
                 format!("{index}-auto-poke"),

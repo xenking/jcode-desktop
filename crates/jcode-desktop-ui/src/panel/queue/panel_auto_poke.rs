@@ -274,7 +274,7 @@ impl Panel {
             });
         }
         if let Some(notice) = decision.notice {
-            self.items.push(Item::error(notice));
+            self.items.push(Item::AutoPokeNotice(notice));
         }
         if let Some(follow_up) = decision.follow_up {
             // Keep the cycle state. This is not a new user request.
@@ -283,12 +283,10 @@ impl Panel {
         cx.notify();
     }
 
-    /// A synthetic continuation, shown as the short notice the TUI uses rather
-    /// than the model-facing instructions. Selectable like other notices.
     pub(in crate::panel) fn render_auto_poke_notice(
         &self,
         index: usize,
-        text: &str,
+        text: String,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -306,7 +304,7 @@ impl Panel {
             .child(text_selection::plain(
                 self.transcript_selection.clone(),
                 format!("{index}-auto-poke"),
-                PokeText::notice(text),
+                text,
                 window,
                 cx,
             ))
