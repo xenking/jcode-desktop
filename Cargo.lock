@@ -4154,6 +4154,7 @@ dependencies = [
  "flate2",
  "futures",
  "httpdate",
+ "jcode-agent-runtime",
  "jcode-env",
  "jcode-logging",
  "jcode-message-types",
