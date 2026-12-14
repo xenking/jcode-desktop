@@ -1,8 +1,8 @@
 # Official GPUI and a browser client for remote machines
 
-Native Desktop and the browser catalog now pin GPUI 0.3.0 on `xenking/gpui:desktop-official` at `ead6565cdae885e9b3e851db1e6ae262527a6bee`. The browser catalog renders the same machine session rows as Desktop. The full workspace still pulls native network and process code into its Wasm build. Browser upgrades use tickets instead of the native Bearer header.
+Native Desktop pins GPUI 0.3.0 on `xenking/gpui:desktop-official` at `ead6565cdae885e9b3e851db1e6ae262527a6bee`. The standalone browser client pins its descendant `d625150b63e6e3be92934c9c5bc490f8871bd215`. The two web-only commits synchronize the browser input context after application edits and focus changes. They do not change the native ABI. The full workspace still pulls native network and process code into its Wasm build. Browser upgrades use tickets instead of the native Bearer header.
 
-The target is a browser-only client, without a local helper. Share Desktop's views and the existing Harness protocol. Run transcription on the server. Use shortcuts while the document has focus. Treat a shell running on the selected machine as remote, not as a shell on the browser's computer. A browser tab cannot reproduce the native app's system-wide shortcuts, native background overlay, or direct access to local PTYs. The isolated Chrome transport check can pair, connect and open a daemon session. Chrome also renders Desktop's shared machine session list and attaches the selected row. There is no browser transcript or composer yet.
+The target is a browser-only client, without a local helper. Share Desktop's views and the existing Harness protocol. Run transcription on the server. Use shortcuts while the document has focus. Treat a shell running on the selected machine as remote, not as a shell on the browser's computer. A browser tab cannot reproduce the native app's system-wide shortcuts, native background overlay, or direct access to local PTYs. The isolated Chrome transport check can pair, connect and open a daemon session. Chrome can open a listed session, page through its history, send text, read a streaming reply, stop a turn and restore a draft after switching away. This is a partial remote client, not the full native workspace.
 
 ## Native acceptance
 
@@ -69,18 +69,23 @@ Run `python3 scripts/verify-browser-harness.py /path/to/jcode` with the dedicate
 
 On jcode `1a3d25646` the browser paired, the direct upgrade was denied and the ticket request returned 404. On `2de54425c` the ticket returned 200, the first upgrade worked, a replay failed and the client received `hello_ok`, `pong` and `attached` for a new session. This checks the wire protocol, not an external TLS proxy, the GPUI renderer or persistence. For the deployment boundary see `docs/PAIRED_BROWSER.md` in jcode.
 
-### Run the GPUI catalog check
+### Run the GPUI conversation check
 
-The standalone `web` package uses the same `workspace/remotes/machine_sessions.rs` as the native Machines panel. It depends on GPUI without native test features, not on the provider runtime. Install the `wasm32-unknown-unknown` target and put `wasm-bindgen` matching `web/Cargo.lock` on PATH. Start the dedicated Chrome-Agent profile on port 9333. From the repository root run:
+The standalone `web` package reuses the Machines panel's `workspace/remotes/machine_sessions.rs`, the native `prompt_background.rs` renderer and the model's `text/field.rs` selection and UTF-16 helpers. Its transcript and composer hosts are browser-specific GPUI views. They do not import the desktop provider runtime or the entire native panel. Install the `wasm32-unknown-unknown` target and put `wasm-bindgen` matching `web/Cargo.lock` on PATH. Start the dedicated Chrome-Agent profile on port 9333. From the repository root run:
 
 ```sh
+node --test web/harness.test.mjs
 python3 scripts/build-browser.py
-python3 scripts/verify-browser-harness.py /path/to/jcode --catalog target/web/catalog.png
+python3 scripts/verify-browser-harness.py /path/to/jcode --catalog target/web/catalog.png --scrollback
 ```
 
-The test saves a no-reply message in an isolated session and names it `Browser session proof`. A separate socket lists the sessions, then a mouse click on the rendered row must return `attached` with the chosen session ID. Inspect the PNG for the label. The private static server delivers the built files only to the test origin. It does not proxy, simulate or mock the daemon. The check does not verify external hosting.
+The private daemon stores a no-reply message in `Browser session proof`. With `--scrollback`, it first stores 128 older prompts. A separate socket opens the selected row. The test uses the built assets and a real daemon on loopback. Only the model is a local SSE fixture. No external provider or TLS proxy participates.
 
-For a trusted same-origin setup, serve only `index.html`, `boot.js` and `pkg/` from `target/web`. Do not expose the entire build directory. Follow the gateway proxy requirements in jcode's `docs/PAIRED_BROWSER.md`. The page needs an existing paired device token. It has full Harness authority. Use only a trusted page and device. The page requests a short-lived ticket and does not persist the token. Reload to reconnect.
+Inspect the PNGs next to the catalog capture. `history.png` shows the selected session. `earlier.png` must show `First message · 你好 · Привет · 🍋` after loading the older page. `reply.png` shows the sent prompt and `Private stream complete`. `reopen.png` shows that reply plus an unsent `Next message` after switching back. `stop.png` shows the second answer interrupted at `Private stream`. `disconnect.png` must still show `Unsent draft` after the private daemon exits. The test checks the input context on acknowledgement, reattach and disconnect. It does not infer rendered text from WebSocket events.
+
+The standalone page lists up to 100 sessions on one machine. Enter sends and Shift+Enter inserts a newline. Drafts stay in tab memory only. The client requests `bounded_history_v1` pages when available, finishing split UTF-8 rows before displaying them. A dropped connection does not replay an unacknowledged prompt. Reloading discards drafts. Tool history is plain text, not an interactive card. Concurrent changes between attach and the history snapshot can duplicate rows. A shared replay cursor or snapshot watermark remains to be verified before claiming multi-client parity.
+
+For a trusted same-origin setup, serve only `index.html`, `boot.js`, `harness.mjs` and `pkg/` from `target/web`. Do not expose the entire build directory. Follow the gateway proxy requirements in jcode's `docs/PAIRED_BROWSER.md`. The page needs an existing paired device token. It has full Harness authority. Use only a trusted page and device. The page requests a short-lived ticket and does not persist the token. Reload to reconnect.
 
 ## Feature parity
 
@@ -89,14 +94,14 @@ The browser column is the proposed implementation. A platform API alone does not
 | Feature | Native mechanism | Browser mechanism | Status |
 | --- | --- | --- | --- |
 | Daemon, harness bridge and machine picker | Local socket, SSH or paired SDK, separate machine state link | Paired gateway, ticket upgrade, same versioned commands and events. Connect to each selected gateway, never run SSH in the tab. | Chrome transport and selecting a session on one paired machine passed on loopback. No machine picker yet. SSH-only targets need pairing. |
-| Session, tools, composer, ask and queue | GPUI panels and harness updates | Same views, command IDs, drafts, streaming and reconnect handling. Validate against a second client. | Full workspace Wasm graph still blocked. The shared session catalog is separate. |
+| Session, tools, composer, ask and queue | GPUI panels and harness updates | Same views, command IDs, drafts, streaming and reconnect handling. Validate against a second client. | Chrome passed history, drafts, text send, streaming and Stop. No live tool cards, ask controls, queue, session creation or reconnect in the page. |
 | PTY and terminal | `src/host/resources.rs` owns local `portable-pty` even for remote sessions. `terminal/mod.rs` feeds Handterm and discards OSC 52. | Handterm parses bytes in Wasm, optionally in a worker. A real shell needs a PTY on the selected machine with explicit authorization, bounded output, resize, cursor resume and teardown. | No client-local PTY. Remote execution is a separate capability. |
 | Files, folders and pickers | `workspace_files.rs` supports a session-rooted remote tree without local watch or remote search. `workspace_remotes.rs` keeps folder browsing local. | Keep remote paths on the machine. Upload selected bytes and download results. Never treat a browser filename as a host path. | GPUI web path prompts return errors. Reveal and open-with-system do nothing. |
 | Clipboard, images and drag | Sync GPUI reads, `arboard`, paths and image bytes | User-initiated async reads, paste and drop byte adapters, permission errors. Use browser writes for non-text content. | Web sync read returns `None`. GPUI web writes text only. |
 | Voice and audio | `panel_voice.rs`, local capture, provider or command, global overlay | Request the microphone in the tab, encode audio off the UI thread and send it to the selected server for recognition. Cancel capture and pending responses together. Keep provider keys off the page. | Check `transcribe_v1`, then send `TranscribeAudio` with at most 10 MiB of WAV per `jcode-harness-api/src/requests.rs`. This does not stream previews. No local SuperWhisper command. |
 | Shortcuts, menus and windows | `application_menu.rs`, global shortcuts, detached panels and overlay | GPUI bindings in the focused document, alternative bindings for reserved keys, in-page menus, panes and dialogs. | One GPUI top-level window. No OS-wide hotkeys or background overlay. |
 | macOS accessibility | Native platform semantics and OS integration | Expose focus, names, roles, actions and text through accessible DOM tied to the same UI state. Check keyboard and screen reader behavior. | Canvas pixels alone do not prove accessibility. |
-| Fonts, shaping, IME and selection | Platform text systems and bundled fonts | Register licensed fonts before first layout. Compare Unicode input, emoji, CJK, bidi, wrapping, hit tests and scale factors. | Needs visual and input checks. |
+| Fonts, shaping, IME and selection | Platform text systems and bundled fonts | Register licensed fonts before first layout. Compare Unicode input, emoji, CJK, bidi, wrapping, hit tests and scale factors. | Chrome showed Latin, Chinese, Cyrillic and emoji after enabling Canvas fallback. The input mirror follows accepted sends and focus changes. Mobile IME, bidi and full font coverage are unverified. |
 | Images and GPU | Native renderer, `image_cache.rs`, inline images, terminal images and SVG | Decode bounded bytes, feed shared image views, exercise WebGPU and WebGL2 including device failure. | Upstream backends exist. Desktop not verified. |
 | Updates and credentials | Signed Sparkle updates and native storage | Versioned assets with a safe refresh after draft persistence. Pair explicitly. No keychain assumption. | GPUI web cannot store credentials. No Sparkle in a tab. |
 

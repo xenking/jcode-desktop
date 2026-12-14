@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the standalone GPUI session catalog and its static resources."""
+"""Build the standalone GPUI client for remote sessions and its static resources."""
 import json
 from pathlib import Path
 import shutil
@@ -30,7 +30,7 @@ def main():
                     TARGET / WASM / 'debug' / 'jcode_desktop_web.wasm'], check=True)
     for filename in ('IBMPlexSans-Regular.ttf', 'license.txt'):
         shutil.copyfile(font_dir / filename, package / filename)
-    for filename in ('index.html', 'boot.js'):
+    for filename in ('index.html', 'boot.js', 'harness.mjs'):
         shutil.copyfile(WEB / filename, TARGET / filename)
     print(f'Built {TARGET / "index.html"}')
 

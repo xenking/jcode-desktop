@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Check browser Harness access on a private daemon, without contacting a provider."""
+"""Check browser Harness access on a private daemon, using only a local SSE fixture for model output."""
 
 import argparse
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Event, Thread
 import os
 from pathlib import Path
 import re
@@ -60,6 +60,12 @@ PROBE = r"""
         const attached = await send(3, {req:'create_session', working_dir:privateRoot}, 'attached');
         if (assets) {
             const session_id = attached.session.session_id;
+            if (scrollback) {
+                for (let n = 0; n < 128; n++) {
+                    const content = n === 0 ? 'First message · 你好 · Привет · 🍋' : 'Older message ' + n;
+                    await send(10 + n, {req:'send_message', session_id, content, no_reply:true}, 'ok');
+                }
+            }
             await send(4, {req:'send_message', session_id, content:'Browser session proof', no_reply:true}, 'ok');
             await send(5, {req:'rename_session', session_id, title:'Browser session proof'}, 'ok');
             const list = await send(6, {req:'list_sessions'}, 'sessions');
@@ -80,11 +86,12 @@ PROBE = r"""
 
 
 def static_assets(origin):
-    repo = Path(__file__).resolve().parents[1]
-    package = repo / 'target/web/pkg'
+    bundle = Path(__file__).resolve().parents[1] / 'target/web'
+    package = bundle / 'pkg'
     paths = {
-        '/index.html': (repo / 'web/index.html', 'text/html'),
-        '/boot.js': (repo / 'web/boot.js', 'text/javascript'),
+        '/index.html': (bundle / 'index.html', 'text/html'),
+        '/boot.js': (bundle / 'boot.js', 'text/javascript'),
+        '/harness.mjs': (bundle / 'harness.mjs', 'text/javascript'),
         '/pkg/IBMPlexSans-Regular.ttf': (package / 'IBMPlexSans-Regular.ttf', 'font/ttf'),
         '/pkg/jcode_desktop_web.js': (package / 'jcode_desktop_web.js', 'text/javascript'),
         '/pkg/jcode_desktop_web_bg.wasm': (package / 'jcode_desktop_web_bg.wasm', 'application/wasm'),
@@ -116,20 +123,95 @@ def static_assets(origin):
     return server
 
 
-def drive_catalog(browser, screenshot):
+class TestProvider(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        body = json.dumps({"data": [{"id": "fake-model", "object": "model"}]}).encode()
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        messages = json.dumps(request.get('messages'))
+        if 'Browser composer check' not in messages:
+            self.send_error(400)
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.end_headers()
+        for delta in [{'role': 'assistant', 'content': 'Private stream'}, {'content': ' complete'}, {}]:
+            choice = {'index': 0, 'delta': delta}
+            if not delta:
+                choice['finish_reason'] = 'stop'
+            chunk = {'object': 'chat.completion.chunk', 'model': 'fake-model',
+                     'id': 'browser-fixture', 'choices': [choice]}
+            self.wfile.write(b'data: ' + json.dumps(chunk).encode() + b'\n\n')
+            self.wfile.flush()
+            if 'role' in delta:
+                if 'Next message' in messages:
+                    self.server.resume.wait(timeout=20)
+                    self.close_connection = True
+                    return
+                time.sleep(0.5)
+        self.wfile.write(b'data: [DONE]\n\n')
+
+
+def drive_catalog(browser, screenshot, scrollback, daemon):
     def run(*args):
         return subprocess.check_output([*browser, *args], text=True, timeout=15).strip()
+
+    def click(x, y):
+        run('mouse', 'move', str(x), str(y))
+        run('mouse', 'down')
+        run('mouse', 'up')
 
     run('wait', '--fn', "document.querySelector('canvas') && document.querySelector('#status').textContent === 'Connected'")
     run('wait', '700')
     run('screenshot', str(screenshot))
-    run('mouse', 'move', '95', '65')
-    run('mouse', 'down')
-    run('mouse', 'up')
+    click(95, 65)
     run('wait', '--fn', "document.querySelector('#status').textContent === 'Attached · Browser session proof'")
+    run('wait', '300')
+    run('screenshot', str(screenshot.with_name('history.png')))
+    if scrollback:
+        click(143, 26)
+        run('wait', '600')
+        run('screenshot', str(screenshot.with_name('earlier.png')))
+    run('keyboard', 'inserttext', 'Browser composer check')
+    run('wait', '200')
+    run('screenshot', str(screenshot.with_name('draft.png')))
+    run('wait', '--fn', "document.activeElement.value === 'Browser composer check'")
+    run('press', 'Enter')
+    run('wait', '--fn', "document.querySelector('#status').textContent === 'Ready' && document.activeElement.value === ''")
+    run('wait', '300')
+    run('screenshot', str(screenshot.with_name('reply.png')))
+    run('keyboard', 'inserttext', 'Next message')
+    run('wait', '--fn', "document.activeElement.value === 'Next message'")
+    click(47, 26)
+    run('wait', '--fn', "document.querySelector('#status').textContent === 'Connected'")
+    run('wait', '200')
+    click(95, 65)
+    run('wait', '--fn', "document.querySelector('#status').textContent.startsWith('Attached') && document.activeElement.value === 'Next message'")
+    run('screenshot', str(screenshot.with_name('reopen.png')))
+    run('press', 'Enter')
+    run('wait', '--fn', "document.querySelector('#status').textContent === 'Streaming…'")
+    width, height = json.loads(run('eval', '[innerWidth, innerHeight]'))
+    click(width - 45, height - 34)
+    run('wait', '--fn', "['Ready', 'Stopped'].includes(document.querySelector('#status').textContent) && document.activeElement.value === ''")
+    run('wait', '300')
+    run('screenshot', str(screenshot.with_name('stop.png')))
+    run('keyboard', 'inserttext', 'Unsent draft')
+    run('wait', '--fn', "document.activeElement.value === 'Unsent draft'")
+    daemon.terminate()
+    run('wait', '--fn', "document.querySelector('#status').textContent.startsWith('Disconnected') && document.activeElement.value === 'Unsent draft'")
+    run('wait', '300')
+    run('screenshot', str(screenshot.with_name('disconnect.png')))
 
 
-def probe(binary, root, screenshot):
+def probe(binary, root, screenshot, provider_port, scrollback):
     home, data = root / 'home', root / 'data'
     home.mkdir()
     data.mkdir()
@@ -145,7 +227,7 @@ def probe(binary, root, screenshot):
                    JCODE_RUNTIME_DIR=root, JCODE_TEST_SESSION='1', JCODE_NO_MENUBAR='1',
                    JCODE_TELEMETRY='off', JCODE_GATEWAY_ENABLED='1',
                    OPENAI_COMPAT_API_KEY='synthetic-gateway-key',
-                   JCODE_OPENAI_COMPAT_API_BASE='http://127.0.0.1:1/v1',
+                   JCODE_OPENAI_COMPAT_API_BASE=f'http://127.0.0.1:{provider_port}/v1',
                    JCODE_OPENAI_COMPAT_DEFAULT_MODEL='fake-model')
         command = [binary, '--no-update', '--no-selfdev', '--socket', root / 'app.sock']
         pair = subprocess.run([*command, 'pair', '--harness'], env=env, cwd=root,
@@ -177,15 +259,16 @@ def probe(binary, root, screenshot):
             assets = static_assets(origin) if screenshot else None
             site = f'http://127.0.0.1:{assets.server_port}' if assets else None
             script = (f'const assets={json.dumps(site)}, expectedOrigin={json.dumps(origin)}, privateRoot={json.dumps(str(root))}, '
-                      f'invite={json.dumps(invite.group(1))};\n' + PROBE)
+                      f'scrollback={json.dumps(scrollback)}, invite={json.dumps(invite.group(1))};\n' + PROBE)
             result = subprocess.run([*browser, 'eval', '--stdin'], input=script, text=True,
                                     capture_output=True, timeout=30)
             if result.returncode:
                 raise RuntimeError('browser probe failed without disclosing credentials')
             proof = json.loads(result.stdout)
             if screenshot and proof.get('attached'):
-                drive_catalog(browser, screenshot)
-                proof['selected_in_gpui'] = True
+                drive_catalog(browser, screenshot, scrollback, daemon)
+                proof.update(selected_in_gpui=True, turn_completed=True, draft_restored=True,
+                             stopped=True, draft_at_disconnect=True)
             return proof
         finally:
             if assets:
@@ -206,10 +289,20 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path, help='path to the jcode binary to verify')
     parser.add_argument('--catalog', type=Path, help='also exercise the built GPUI catalog and save its screenshot')
+    parser.add_argument('--scrollback', action='store_true', help='seed an extra page and capture earlier.png')
     args = parser.parse_args()
+    if args.scrollback and not args.catalog:
+        parser.error('--scrollback requires --catalog')
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix='jw-', dir=os.environ.get('JCODE_SCRATCH_DIR')) as directory:
-        proof = probe(args.binary.resolve(strict=True), Path(directory), args.catalog)
+        with ThreadingHTTPServer(('127.0.0.1', 0), TestProvider) as provider:
+            provider.resume = Event()
+            Thread(target=provider.serve_forever, daemon=True).start()
+            try:
+                proof = probe(args.binary.resolve(strict=True), Path(directory), args.catalog, provider.server_port, args.scrollback)
+            finally:
+                provider.resume.set()
+                provider.shutdown()
     print(json.dumps(proof, sort_keys=True))
     if not (proof.get('attached') and proof.get('version') == 1 and proof.get('replay') == 'denied'):
         raise SystemExit(1)

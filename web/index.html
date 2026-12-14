@@ -8,7 +8,7 @@
   form { max-width: 25rem; padding: 3rem 1rem; margin: auto; display: grid; gap: 12px; }
   input, button { font: inherit; color: inherit; padding: 9px; border: 1px solid #444; border-radius: 6px; background: #222; }
   button { cursor: pointer; }
-  output { position: absolute; right: 16px; top: 16px; color: #aaa; pointer-events: none; }
+  output { position: absolute; max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; right: 16px; top: 16px; color: #aaa; pointer-events: none; }
 </style>
 <body>
 <form id="connect" autocomplete="off">
