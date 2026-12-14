@@ -432,6 +432,7 @@ mod tests {
     fn terminal_eof_waits_for_descendants_and_buffered_tail() {
         let state = HostState::default();
         let api = state.api();
+        // SAFETY: The current-ABI table and its resource owner both outlive this handle.
         let host = unsafe { HostHandle::new(&api) }.unwrap().terminals();
         // Darwin revokes the controlling terminal when its session leader exits,
         // even if a descendant still has the slave open. Keep the leader alive
