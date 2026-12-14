@@ -243,6 +243,8 @@ mod tests {
         });
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("desktop-changelog").is_some());
+        assert!(vcx.debug_bounds("update-summary").is_some());
+        assert!(vcx.debug_bounds("update-theme-shot").is_none());
         vcx.simulate_keystrokes("escape");
         vcx.run_until_parked();
         workspace.read_with(vcx, |w, cx| {

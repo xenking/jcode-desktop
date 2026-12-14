@@ -3,7 +3,7 @@
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Window, div, img, prelude::FluentBuilder as _, px,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::markdown;
@@ -49,9 +49,7 @@ fn update_entries(entries: Vec<String>) -> gpui::Div {
         }))
 }
 
-/// A theme is a numbered short paragraph followed by its screenshot, when one
-/// exists. The number hangs in its own column so text and image align.
-fn theme_block(number: usize, text: String, shot: Option<update_notes::Shot>) -> gpui::Div {
+fn theme_block(number: usize, text: String) -> gpui::Div {
     let theme = Theme::global();
     div()
         .flex()
@@ -72,44 +70,10 @@ fn theme_block(number: usize, text: String, shot: Option<update_notes::Shot>) ->
             div()
                 .flex_1()
                 .min_w_0()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(
-                    div()
-                        .text_size(px(15.))
-                        .line_height(px(24.))
-                        .text_color(theme.TEXT)
-                        .child(text),
-                )
-                .when_some(shot, |el, shot| {
-                    let image =
-                        crate::image_cache::encoded(gpui::ImageFormat::Png, shot.bytes.to_vec());
-                    el.child(
-                        // A tinted mat with padding marks this as a picture of the
-                        // product, not live controls in the panel.
-                        div()
-                            .debug_selector(|| "update-theme-shot".into())
-                            .w_full()
-                            .p_3()
-                            .rounded_2xl()
-                            .bg(theme.HEADER_BG)
-                            .child(
-                                div()
-                                    .w_full()
-                                    // Reserve the final height before decode so text never jumps.
-                                    .aspect_ratio(shot.width as f32 / shot.height.max(1) as f32)
-                                    .rounded_lg()
-                                    .overflow_hidden()
-                                    .child(
-                                        img(crate::image_cache::source(image))
-                                            .size_full()
-                                            .rounded_lg()
-                                            .object_fit(gpui::ObjectFit::Contain),
-                                    ),
-                            ),
-                    )
-                }),
+                .text_size(px(15.))
+                .line_height(px(24.))
+                .text_color(theme.TEXT)
+                .child(text),
         )
 }
 
@@ -299,38 +263,31 @@ impl ChangelogPanel {
                 let overview = update_notes::release_overview();
                 let has_overview = overview.is_some();
                 if let Some(overview) = overview {
-                    let notes_version = overview.notes_version.clone();
-                    content = content.child(
-                        div()
-                            .debug_selector(|| "update-release-overview".into())
-                            .flex()
-                            .flex_col()
-                            .gap_8()
-                            // The version leads as the main title, followed by the editorial headline.
-                            .child(running_build(overview.headline))
-                            .children(overview.sections.into_iter().map(|section| {
-                                if section.label == "Themes" {
-                                    let version = notes_version.clone();
-                                    return div().flex().flex_col().gap(px(28.)).children(
-                                        section.entries.into_iter().enumerate().map(
-                                            move |(index, entry)| {
-                                                theme_block(
-                                                    index + 1,
-                                                    entry,
-                                                    update_notes::theme_shot(&version, index),
-                                                )
-                                            },
-                                        ),
-                                    );
-                                }
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(12.))
-                                    .child(section_label(section.label))
-                                    .child(update_entries(section.entries))
-                            })),
-                    );
+                    content =
+                        content.child(
+                            div()
+                                .debug_selector(|| "update-release-overview".into())
+                                .flex()
+                                .flex_col()
+                                .gap_8()
+                                // The version leads as the main title, followed by the editorial headline.
+                                .child(running_build(overview.headline))
+                                .children(overview.sections.into_iter().map(|section| {
+                                    if section.label == "Themes" {
+                                        return div().flex().flex_col().gap(px(28.)).children(
+                                            section.entries.into_iter().enumerate().map(
+                                                |(index, entry)| theme_block(index + 1, entry),
+                                            ),
+                                        );
+                                    }
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(12.))
+                                        .child(section_label(section.label))
+                                        .child(update_entries(section.entries))
+                                })),
+                        );
                 } else {
                     content = content.child(running_build(None));
                 }
