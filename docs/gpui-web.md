@@ -2,7 +2,7 @@
 
 A browser can render GPUI and talk to a paired machine. Changing the GPUI pin alone will not make Desktop a web app. The current UI pulls native network and process code into its Wasm build. The gateway requires a header a browser WebSocket cannot set.
 
-The target is a browser-only client, without a local helper. Share Desktop's views and the existing Harness protocol. Run transcription on the server. Use shortcuts while the document has focus. Treat a shell running on the selected machine as remote, not as a shell on the browser's computer. A browser tab cannot reproduce the native app's system-wide shortcuts, native background overlay, or direct access to local PTYs. No browser workflow has passed yet.
+The target is a browser-only client, without a local helper. Share Desktop's views and the existing Harness protocol. Run transcription on the server. Use shortcuts while the document has focus. Treat a shell running on the selected machine as remote, not as a shell on the browser's computer. A browser tab cannot reproduce the native app's system-wide shortcuts, native background overlay, or direct access to local PTYs. The isolated Chrome transport check can pair, connect and open a daemon session. Desktop views have not yet run in a browser.
 
 ## Source baseline
 
@@ -29,7 +29,7 @@ patch_ids() { git log --no-merges --no-renames -p "$1" | git patch-id --stable |
 join <(patch_ids 11a44c48.."$old") <(patch_ids "$up")
 ```
 
-The dispositions below describe a porting decision, not a runtime test result. Start a new line of history at the official revision in our repository. Do not merge the two unrelated histories or move old pins.
+The dispositions below describe a porting decision, not a runtime test result. The `desktop-official` branch in `xenking/gpui` follows the official tree. Commit `4e2e9d90` connects the previous fork as a second parent without importing its source. Check this with `git diff --exit-code 4e2e9d90^1 4e2e9d90`. Compare the candidate against `1ae15b07` by tree, not by counting commits reachable through both parents.
 
 | Inventory label | Action and evidence |
 | --- | --- |
@@ -53,13 +53,19 @@ In jcode, `crates/jcode-sdk/src/paired_harness.rs` checks `/health` for `harness
 
 Use the approved single-use ticket for browser upgrades. Keep the native path and message schema intact. Exchange a valid Harness device credential over HTTPS for a short-lived random ticket. Bind it to the allowed page origin and device. Consume it once, atomically, before accepting a browser socket. Recheck revocation. Keep credentials out of URLs, persistent browser storage, telemetry and logs. Require the browser origin to be explicitly trusted. The gateway must be opt-in and fail closed. Do not broaden wildcard CORS or turn a phone token into Harness access. Hosting beyond isolated loopback needs separate approval.
 
+### Browser transport check
+
+Run `python3 scripts/verify-browser-harness.py /path/to/jcode` with the dedicated Chrome-Agent profile available on port 9333. The script starts a private daemon with its own home, loopback gateway and socket. It opens a test tab on the gateway's own origin. It does not open a remote listener or make a model request.
+
+On jcode `1a3d25646` the browser paired, the direct upgrade was denied and the ticket request returned 404. On `2de54425c` the ticket returned 200, the first upgrade worked, a replay failed and the client received `hello_ok`, `pong` and `attached` for a new session. This checks the wire protocol, not an external TLS proxy, the GPUI renderer or persistence. For the deployment boundary see `docs/PAIRED_BROWSER.md` in jcode.
+
 ## Feature parity
 
 The browser column is the proposed implementation. A platform API alone does not count as a working Desktop feature.
 
 | Feature | Native mechanism | Browser mechanism | Status |
 | --- | --- | --- | --- |
-| Daemon, harness bridge and machine picker | Local socket, SSH or paired SDK, separate machine state link | Paired gateway, ticket upgrade, same versioned commands and events. Connect to each selected gateway, never run SSH in the tab. | Needs ticket and web transport. SSH-only targets need pairing. |
+| Daemon, harness bridge and machine picker | Local socket, SSH or paired SDK, separate machine state link | Paired gateway, ticket upgrade, same versioned commands and events. Connect to each selected gateway, never run SSH in the tab. | Chrome transport passed on loopback. No machine picker yet. SSH-only targets need pairing. |
 | Session, tools, composer, ask and queue | GPUI panels and harness updates | Same views, command IDs, drafts, streaming and reconnect handling. Validate against a second client. | Wasm build blocked. |
 | PTY and terminal | `src/host/resources.rs` owns local `portable-pty` even for remote sessions. `terminal/mod.rs` feeds Handterm and discards OSC 52. | Handterm parses bytes in Wasm, optionally in a worker. A real shell needs a PTY on the selected machine with explicit authorization, bounded output, resize, cursor resume and teardown. | No client-local PTY. Remote execution is a separate capability. |
 | Files, folders and pickers | `workspace_files.rs` supports a session-rooted remote tree without local watch or remote search. `workspace_remotes.rs` keeps folder browsing local. | Keep remote paths on the machine. Upload selected bytes and download results. Never treat a browser filename as a host path. | GPUI web path prompts return errors. Reveal and open-with-system do nothing. |
