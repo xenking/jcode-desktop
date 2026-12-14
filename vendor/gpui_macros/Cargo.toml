@@ -38,4 +38,4 @@ quote = "1.0.9"
 syn = { version = "2.0.101", features = ["full", "extra-traits", "visit-mut"] }
 
 [dev-dependencies]
-gpui = { git = "https://github.com/1jehuang/gpui", rev = "be875c56343dcbd45127a9805781a9e128057dd7", features = ["inspector"] }
+gpui = { git = "https://github.com/xenking/gpui", rev = "be875c56343dcbd45127a9805781a9e128057dd7", features = ["inspector"] }

@@ -2,7 +2,7 @@
 """Prepare a fresh Cargo home for the pinned GPUI FreeBSD compatibility fix.
 
 Only for rebuilding releases pinned to the 1jehuang/zed GPUI fork (0.4.0 and
-earlier, as the recovery workflows do). Current Desktop pins 1jehuang/gpui,
+earlier, as the recovery workflows do). Current Desktop pins xenking/gpui,
 which builds on FreeBSD without this overlay.
 
 Run on FreeBSD before the unchanged, tagged package-freebsd.sh. Export CARGO_HOME

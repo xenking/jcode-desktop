@@ -396,10 +396,7 @@ jobs:
             --pattern 'Jcode-*.tar.gz' --pattern 'Jcode-*.deb' \
             --pattern 'SHA256SUMS*' --pattern appcast.xml
           python3 jcode-desktop/scripts/prepare-public-release.py artifacts "$GITHUB_REF_NAME" --manifest artifacts/latest.json
-          # The legacy desktop-updates feed (read by 0.1.0-beta.10 to beta.23)
-          # is advanced by publish-public-release.yml only after the public
-          # channel is promoted. Writing it here pointed old Macs at beta
-          # archives absent from the update feed, so every update returned HTTP 404.
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber artifacts/latest.json
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --json tagName,isDraft,isPrerelease \
             --jq "(.tagName == \"$GITHUB_REF_NAME\" and .isDraft == true and .isPrerelease == $PRERELEASE)" | grep -qx true

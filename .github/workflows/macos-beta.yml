@@ -167,7 +167,7 @@ jobs:
           printf '%s\n' "$SPARKLE_PRIVATE_KEY" | \
             jcode-desktop/dist/macos/sparkle/bin/generate_appcast \
               --ed-key-file - \
-              --download-url-prefix "https://jcode.sh/desktop/releases/$GITHUB_REF_NAME/" \
+              --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/" \
               "$UPDATES"
           test -s "$UPDATES/appcast.xml"
           grep -q 'sparkle:edSignature=' "$UPDATES/appcast.xml"

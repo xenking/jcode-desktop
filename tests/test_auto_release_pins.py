@@ -26,7 +26,7 @@ class RuntimePinTests(unittest.TestCase):
     def test_freebsd_drift_is_rejected(self):
         def workflow(_, path):
             pin = "b" * 40 if path.endswith("freebsd-release.yml") else "a" * 40
-            return f"repository: 1jehuang/jcode\n          ref: {pin}"
+            return f"repository: xenking/jcode\n          ref: {pin}"
         with patch.object(AUTO, "git", side_effect=workflow):
             with self.assertRaisesRegex(ValueError, "same Jcode runtime"):
                 AUTO.validate_runtime_pins("HEAD")
@@ -36,7 +36,7 @@ class RuntimePinTests(unittest.TestCase):
             owner = "1jehuang" if path.endswith("freebsd-release.yml") else "xenking"
             return f"repository: {owner}/jcode\n          ref: {'a' * 40}"
         with patch.object(AUTO, "git", side_effect=workflow):
-            with self.assertRaisesRegex(ValueError, "same Jcode runtime"):
+            with self.assertRaisesRegex(ValueError, "Missing immutable xenking/jcode runtime pin"):
                 AUTO.validate_runtime_pins("HEAD")
 
     def test_native_preflight_checks_the_exact_checkout_before_building(self):

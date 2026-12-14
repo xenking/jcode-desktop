@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate a complete desktop release before publishing binaries, never source.
 
-The input directory contains assets downloaded from the private GitHub release.
+The input directory contains assets downloaded from the fork's GitHub release.
 No network access or credentials are needed for this validation step.
 """
 
@@ -15,7 +15,8 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
-PUBLIC_BASE = "https://jcode.sh/desktop/releases"
+PUBLIC_REPOSITORY = "xenking/jcode-desktop"
+PUBLIC_BASE = f"https://github.com/{PUBLIC_REPOSITORY}/releases/download"
 SPARKLE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 TAG = re.compile(r"desktop-v(\d+\.\d+\.\d+(?:-beta\.\d+)?)\Z")
 

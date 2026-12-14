@@ -53,7 +53,7 @@ def verify_website(tag):
     # Stable completion means the actual current download channel advanced.
     # Betas intentionally do not displace an existing stable channel.
     url = (f"{prepare.PUBLIC_BASE}/{tag}/latest.json" if prerelease
-           else "https://jcode.sh/desktop/latest.json")
+           else f"{prepare.PUBLIC_BASE}/desktop-latest/latest.json")
     request = urllib.request.Request(url, headers={"User-Agent": "JcodeReleaseOrchestrator/1.0",
                                                    "Cache-Control": "no-cache"})
     with urllib.request.urlopen(request, timeout=30) as response:
@@ -238,7 +238,7 @@ def monitor(github, tag, sha, timeout, poll, grace=90, dispatched=None, record=N
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version")
-    parser.add_argument("--repo", default="1jehuang/jcode-desktop")
+    parser.add_argument("--repo", default=prepare.PUBLIC_REPOSITORY)
     parser.add_argument("--ref", default="origin/main", help="Source commit for new tags. Existing tags resume their immutable source.")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--timeout-minutes", type=int, default=240)

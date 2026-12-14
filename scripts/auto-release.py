@@ -157,9 +157,9 @@ def validate_runtime_pins(ref):
     pins = []
     for workflow in (*BUILD_WORKFLOWS.values(), "freebsd-release.yml"):
         text = git("show", f"{ref}:.github/workflows/{workflow}")
-        match = re.search(r"repository: ((?:xenking|1jehuang)/jcode)\s+ref: ([0-9a-f]{40})\b", text)
+        match = re.search(r"repository: (xenking/jcode)\s+ref: ([0-9a-f]{40})\b", text)
         if not match:
-            raise ValueError(f"Missing immutable Jcode runtime pin in {workflow}")
+            raise ValueError(f"Missing immutable xenking/jcode runtime pin in {workflow}")
         pins.append(match.groups())
     if len(set(pins)) != 1:
         raise ValueError("Build workflows must pin the same Jcode runtime repository and commit")
@@ -176,7 +176,7 @@ def execute(github, decision, commit, now):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "1jehuang/jcode-desktop"))
+    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "xenking/jcode-desktop"))
     parser.add_argument("--ref", default="HEAD", help="Freshly fetched main commit to consider")
     parser.add_argument("--apply", action="store_true", help="Reserve tag and dispatch builds (default: dry run)")
     parser.add_argument("--interval-hours", type=float, default=6)
