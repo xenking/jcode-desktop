@@ -68,7 +68,8 @@ fn handle_window_request(
                 -12_000.
             };
             window.dispatch_event(
-                gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+                gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                    source: gpui::ScrollSource::Pointer,
                     position,
                     delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(y))),
                     touch_phase: gpui::TouchPhase::Moved,
@@ -170,7 +171,7 @@ fn handle_window_request(
             if !panel.read(cx).composer_focused(window, cx) {
                 return error("selector_not_focused", "typing requires composer focus");
             }
-            let Ok(key) = gpui::Keystroke::parse(key) else {
+            let Ok(key) = gpui::Keystroke::parse_with_os(key, cx.platform_info().os) else {
                 return error("unsupported_key", "invalid fixture character");
             };
             window.refresh();
@@ -198,7 +199,7 @@ fn handle_window_request(
                     "field typing requires focus outside the composer",
                 );
             }
-            let Ok(key) = gpui::Keystroke::parse(key) else {
+            let Ok(key) = gpui::Keystroke::parse_with_os(key, cx.platform_info().os) else {
                 return error("unsupported_key", "invalid fixture character");
             };
             window.refresh();
@@ -272,7 +273,7 @@ fn handle_window_request(
         {
             return error("unsupported_key", "unknown fixture key");
         }
-        let Ok(keystroke) = gpui::Keystroke::parse(key) else {
+        let Ok(keystroke) = gpui::Keystroke::parse_with_os(key, cx.platform_info().os) else {
             return error("unsupported_key", "invalid fixture key");
         };
         // Never read or change the system pasteboard from a hidden smoke run.

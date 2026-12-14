@@ -42,7 +42,8 @@ fn composer_wheel_does_not_move_transcript_at_editor_edge(cx: &mut gpui::TestApp
     let before = panel.read_with(vcx, |panel, _| panel.transcript_list.logical_scroll_top());
     let position = vcx.debug_bounds("prompt-editor").unwrap().center();
     let wheel = |vcx: &mut gpui::VisualTestContext, position, y, touch_phase| {
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position,
             delta: gpui::ScrollDelta::Pixels(point(px(0.), px(y))),
             modifiers: Default::default(),
@@ -115,7 +116,8 @@ fn streaming_chunks_preserve_touchpad_reading_position(cx: &mut gpui::TestAppCon
         .debug_bounds("transcript-with-response")
         .or_else(|| vcx.debug_bounds("transcript"))
         .unwrap();
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: transcript.center(),
         delta: gpui::ScrollDelta::Pixels(point(px(0.), px(240.))),
         modifiers: gpui::Modifiers::default(),
@@ -185,7 +187,8 @@ fn streaming_reasoning_settlement_preserves_history_position(cx: &mut gpui::Test
         .debug_bounds("transcript-with-response")
         .or_else(|| vcx.debug_bounds("transcript"))
         .unwrap();
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: transcript.center(),
         delta: gpui::ScrollDelta::Pixels(point(px(0.), px(300.))),
         modifiers: gpui::Modifiers::default(),
@@ -261,7 +264,8 @@ fn upward_touchpad_between_chunk_and_paint_moves_from_visible_position(
         // Dispatch within the same update so test helpers cannot flush the
         // queued render between the chunk and the native input event.
         window.dispatch_event(
-            gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+            gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: transcript.center(),
                 delta: gpui::ScrollDelta::Pixels(point(px(0.), px(40.))),
                 modifiers: gpui::Modifiers::default(),
@@ -328,7 +332,8 @@ fn small_upward_wheel_moves_from_the_tail_without_repinning(cx: &mut gpui::TestA
                 .debug_bounds("transcript-with-response")
                 .or_else(|| vcx.debug_bounds("transcript"))
                 .unwrap();
-            vcx.simulate_event(gpui::ScrollWheelEvent {
+            vcx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: transcript.center(),
                 delta,
                 modifiers: Default::default(),

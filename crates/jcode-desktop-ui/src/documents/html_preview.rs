@@ -509,7 +509,7 @@ impl Render for Preview {
                 this.send(json!({"type":"key", "key":event.keystroke.key, "shift":event.keystroke.modifiers.shift}));
                 cx.stop_propagation();
             }))
-            .on_scroll_wheel(cx.listener(|this, event: &gpui::ScrollWheelEvent, window, cx| {
+            .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, window, cx| {
                 // The transcript keeps its normal scroll until the user focuses
                 // the preview. Escape/outer click returns focus to the app.
                 if !this.focus.is_focused(window) { return; }

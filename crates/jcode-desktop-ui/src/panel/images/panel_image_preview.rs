@@ -379,7 +379,7 @@ impl Panel {
                 .occlude()
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(|_, _, cx| cx.stop_propagation())
-                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .on_pinch(|_, _, cx| cx.stop_propagation())
                 .child(
                     div()
@@ -470,7 +470,7 @@ impl Panel {
                             );
                             cx.stop_propagation();
                         }))
-                        .on_scroll_wheel(cx.listener(|this, event: &gpui::ScrollWheelEvent, window, cx| {
+                        .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, window, cx| {
                             if event.modifiers.control {
                                 let delta = event.delta.pixel_delta(px(20.0));
                                 let factor = (f32::from(delta.y) * 0.01).clamp(-1.0, 1.0).exp();
@@ -552,7 +552,7 @@ impl Panel {
                 this.close_image_preview(window, cx);
                 cx.stop_propagation();
             }))
-            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(dialog);
         // Defer beyond panel clipping and anchor in window coordinates so the
         // viewer covers the sidebar and neighboring panels as well.
@@ -671,7 +671,8 @@ mod tests {
         );
         for (control, x, y) in [(true, 0.0, 10.0), (false, -15.0, -20.0)] {
             let old = vcx.debug_bounds("inline-image-content").unwrap();
-            vcx.simulate_event(gpui::ScrollWheelEvent {
+            vcx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: anchor,
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(x), px(y))),
                 modifiers: gpui::Modifiers {
@@ -735,7 +736,8 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(vcx.debug_bounds("inline-image-content").unwrap(), before);
         // Ctrl-wheel must also bypass parent capture at fit, not just zoomed.
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: anchor,
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(10.0))),
             modifiers: gpui::Modifiers {
@@ -759,7 +761,8 @@ mod tests {
         let fit = vcx.debug_bounds("inline-image-fit").unwrap();
         vcx.simulate_click(fit.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: anchor,
             delta: gpui::ScrollDelta::Lines(gpui::point(0.0, 3.0)),
             modifiers: Default::default(),
@@ -902,7 +905,8 @@ mod tests {
                 && panel.image_preview.is_some())
         );
 
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: anchor,
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(10.0))),
             modifiers: gpui::Modifiers {
@@ -915,7 +919,8 @@ mod tests {
         let zoom = panel.read_with(vcx, |panel, _| panel.image_preview_zoom);
         assert!((zoom - 2.0 * 0.1_f32.exp()).abs() < 0.001);
         let offset = panel.read_with(vcx, |panel, _| panel.image_preview_scroll.offset());
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: anchor,
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(-15.0), px(-20.0))),
             modifiers: Default::default(),
@@ -1040,7 +1045,8 @@ mod tests {
         );
         for (control, x, y) in [(true, 0.0, 10.0), (false, -15.0, -20.0)] {
             let old = vcx.debug_bounds("inline-image-content").unwrap();
-            vcx.simulate_event(gpui::ScrollWheelEvent {
+            vcx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: anchor,
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(x), px(y))),
                 modifiers: gpui::Modifiers {

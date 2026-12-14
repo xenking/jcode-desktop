@@ -59,7 +59,7 @@ fn harness(cx: &mut TestAppContext, disabled: bool) -> (gpui::VisualTestContext,
 
 /// A full key press. GPUI fires a keyboard click on key-up, after a key-down
 /// on the same focused element.
-fn press(vcx: &mut gpui::VisualTestContext, key: &str) {
+fn press(vcx: &mut gpui::VisualTestContext, key: &'static str) {
     let keystroke = Keystroke::parse(key).unwrap();
     vcx.simulate_event(KeyDownEvent {
         keystroke: keystroke.clone(),

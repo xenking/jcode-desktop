@@ -899,7 +899,7 @@ fn filtered_model_search_accepts_the_full_selected_model_id() {
 fn input_window(cx: &mut TestAppContext) -> gpui::WindowHandle<PromptInput> {
     cx.update(bind_keys);
     let window = cx.update(|cx| {
-        cx.open_window(WindowOptions::default(), |_, cx| {
+        cx.open_window_sync(WindowOptions::default(), |_, cx| {
             cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {}))
         })
         .unwrap()

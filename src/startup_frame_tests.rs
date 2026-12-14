@@ -6,7 +6,7 @@ fn workspace_activation_follows_a_complete_loading_frame(cx: &mut TestAppContext
     let activated = Rc::new(Cell::new(0));
     let handle = cx.update(|cx| {
         let handle = cx
-            .open_window(
+            .open_window_sync(
                 WindowOptions {
                     inactive_frame_interval: None,
                     ..Default::default()

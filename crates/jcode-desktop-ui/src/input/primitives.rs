@@ -170,7 +170,7 @@ impl PromptInput {
 
     pub(crate) fn editor_wheel_ownership(
         &self,
-        event: &gpui::ScrollWheelEvent,
+        event: &gpui::ScrollEvent,
         in_composer: bool,
     ) -> (bool, bool) {
         let over_editor = in_composer && self.editor_scroll.bounds().contains(&event.position);

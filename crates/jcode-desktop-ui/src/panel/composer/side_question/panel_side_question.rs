@@ -755,7 +755,7 @@ fn side_card(id: &'static str) -> gpui::Stateful<gpui::Div> {
         .id(id)
         .debug_selector(move || id.into())
         .occlude()
-        .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+        .on_scroll(|_, _, cx| cx.stop_propagation())
         .flex_none()
         .flex()
         .flex_col()

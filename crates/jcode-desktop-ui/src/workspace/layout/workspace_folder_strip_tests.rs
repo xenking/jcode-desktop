@@ -23,7 +23,8 @@ fn folder_picker_wheel_scrolls_back_up_over_an_empty_panel(cx: &mut gpui::TestAp
     let parent_top =
         |cx: &mut gpui::VisualTestContext| cx.debug_bounds("folder-picker-parent").unwrap().top();
     let wheel = |cx: &mut gpui::VisualTestContext, lines| {
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: list.center(),
             delta: gpui::ScrollDelta::Lines(gpui::point(0.0, lines)),
             modifiers: gpui::Modifiers::default(),
@@ -586,7 +587,8 @@ fn precise_horizontal_scroll_moves_rendered_panels_smoothly(cx: &mut gpui::TestA
     let initial = cx
         .debug_bounds("panel-0")
         .expect("the first panel should paint");
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: initial.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(-120.), px(0.))),
         modifiers: gpui::Modifiers::default(),
@@ -792,7 +794,8 @@ fn a_committed_pan_cannot_move_down_a_workspace(cx: &mut gpui::TestAppContext) {
         .expect("the first panel should paint")
         .center();
     let swipe = |cx: &mut gpui::VisualTestContext, dx: f32, dy: f32, phase| {
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: target,
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(dx), px(dy))),
             modifiers: gpui::Modifiers::default(),
@@ -874,7 +877,8 @@ fn vertical_scroll_over_an_empty_panel_cannot_move_down_a_workspace(cx: &mut gpu
         .expect("the empty panel should paint")
         .center();
     for phase in [gpui::TouchPhase::Started, gpui::TouchPhase::Moved] {
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: target,
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-STRIP_BREAK * 0.6))),
             modifiers: gpui::Modifiers::default(),
@@ -902,7 +906,8 @@ fn empty_workspace_requires_a_shortcut_to_move_down(cx: &mut gpui::TestAppContex
         gpui::TouchPhase::Moved,
         gpui::TouchPhase::Ended,
     ] {
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: target,
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-STRIP_BREAK * 3.0))),
             modifiers: gpui::Modifiers::default(),
@@ -927,7 +932,8 @@ fn empty_workspace_requires_a_shortcut_to_move_down(cx: &mut gpui::TestAppContex
     });
     cx.run_until_parked();
     let target = cx.debug_bounds("empty-strip-hint").unwrap().center();
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: target,
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(STRIP_BREAK * 3.0))),
         modifiers: gpui::Modifiers::default(),
@@ -969,7 +975,8 @@ fn a_touchpad_swipe_paints_the_gesture_reticle_and_minimap_dot(cx: &mut gpui::Te
     let panel = cx
         .debug_bounds("panel-0")
         .expect("the first panel should paint");
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: panel.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(-120.), px(0.))),
         modifiers: gpui::Modifiers::default(),
@@ -988,7 +995,8 @@ fn a_touchpad_swipe_paints_the_gesture_reticle_and_minimap_dot(cx: &mut gpui::Te
 
     // Once the gesture is horizontally locked, vertical travel pulls
     // toward another strip and should make both indicators visible.
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: panel.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(20.))),
         modifiers: gpui::Modifiers::default(),
@@ -1011,7 +1019,8 @@ fn a_touchpad_swipe_paints_the_gesture_reticle_and_minimap_dot(cx: &mut gpui::Te
     // sits exactly on a panel boundary) and the ring must sit inside the
     // focused panel's rectangle.
     for _ in 0..4 {
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: panel.center(),
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(-120.), px(0.))),
             modifiers: gpui::Modifiers::default(),
@@ -1081,7 +1090,8 @@ fn transcript_scrolls_and_minimap_swipes_do_not_light_the_indicators(
     let panel = cx
         .debug_bounds("panel-0")
         .expect("the first panel should paint");
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: panel.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(60.))),
         modifiers: gpui::Modifiers::default(),
@@ -1098,7 +1108,8 @@ fn transcript_scrolls_and_minimap_swipes_do_not_light_the_indicators(
     let map = cx
         .debug_bounds("minimap")
         .expect("the minimap should paint");
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: map.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(-30.), px(0.))),
         modifiers: gpui::Modifiers::default(),

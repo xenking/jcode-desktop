@@ -913,13 +913,6 @@ const PLACEHOLDER_INDENT: Pixels = px(6.);
 /// Fresh-session composer height: one 16px line plus its 16px padding.
 pub(crate) const SPACIOUS_MIN_HEIGHT: f32 = 58.;
 
-impl IntoElement for TextElement {
-    type Element = Self;
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for TextElement {
     type RequestLayoutState = ();
     type PrepaintState = PrepaintState;
@@ -1422,9 +1415,11 @@ impl Render for PromptInput {
             context_menu || crate::config::get().appearance.reduce_motion || cx.reduce_motion(),
         )
         .duration;
-        let menu_progress =
-            self.command_entrance
-                .update(command_visible, Instant::now(), menu_duration);
+        let menu_progress = self.command_entrance.update(
+            command_visible,
+            cx.background_executor().now(),
+            menu_duration,
+        );
         if self.command_entrance.is_animating() {
             window.request_animation_frame();
         }
@@ -1448,6 +1443,9 @@ impl Render for PromptInput {
         // the menu panel, not in a box of its own under it.
         let two_pane = self.model_two_pane();
         let search_hosted = self.standalone_context() || two_pane;
+        // GPUI clamps scrolling before on_scroll runs. Subtracting the event's
+        // delta cannot recover whether a compact editor actually moved.
+        let last_offset = std::cell::Cell::new(self.editor_scroll.offset().y);
         let mut editor_row = Some(
             div()
                 .w_full()
@@ -1476,22 +1474,12 @@ impl Render for PromptInput {
                         .max_h(editor_height)
                         .overflow_y_scroll()
                         .track_scroll(&self.editor_scroll)
-                        .on_scroll_wheel(cx.listener(
-                            |this, event: &gpui::ScrollWheelEvent, window, cx| {
-                                if this.compact_padding {
-                                    let delta = event.delta.pixel_delta(window.line_height()).y;
-                                    let before = this.editor_scroll.offset().y - delta;
-                                    let max = this.editor_scroll.max_offset().y;
-                                    if (delta < px(0.) && before > -max)
-                                        || (delta > px(0.) && before < px(0.))
-                                    {
-                                        cx.stop_propagation();
-                                    }
-                                } else {
-                                    cx.stop_propagation();
-                                }
-                            },
-                        ))
+                        .on_scroll(cx.listener(move |this, _: &gpui::ScrollEvent, _, cx| {
+                            let offset = this.editor_scroll.offset().y;
+                            if !this.compact_padding || last_offset.replace(offset) != offset {
+                                cx.stop_propagation();
+                            }
+                        }))
                         .text_color(Theme::global().TEXT)
                         .child(
                             div()
@@ -1649,7 +1637,7 @@ impl Render for PromptInput {
                                     || self.picker_prefix == Some("/model")
                                     || self.content.trim_start().starts_with("/model"),
                             ))
-                            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+                            .on_scroll(cx.listener(|_, _, _, cx| {
                                 cx.stop_propagation();
                                 cx.notify();
                             }))

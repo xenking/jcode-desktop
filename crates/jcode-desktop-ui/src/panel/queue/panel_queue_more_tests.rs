@@ -307,7 +307,8 @@ fn multiple_queued_prompts_stack_without_squeezing_input(cx: &mut gpui::TestAppC
     });
     // The open editor may grow the card. Scrolling must not move the composer.
     let input = vcx.debug_bounds("prompt-input").unwrap();
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: items.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-1000.))),
         modifiers: gpui::Modifiers::default(),

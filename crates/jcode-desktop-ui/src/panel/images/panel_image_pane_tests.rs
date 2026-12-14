@@ -428,7 +428,8 @@ fn image_pane_captures_wheel_and_precise_swipes_at_both_ends(cx: &mut gpui::Test
     assert!(max > px(1_000.));
 
     let mut wheel = |delta, touch_phase| {
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: at,
             delta,
             touch_phase,

@@ -279,7 +279,9 @@ fn to_gpui_chord(chord: &str) -> Option<String> {
         gpui.push('-');
     }
     gpui.push_str(&key);
-    Keystroke::parse(&gpui).ok().map(|_| gpui)
+    Keystroke::parse_with_os(&gpui, gpui::OperatingSystem::Unknown)
+        .ok()
+        .map(|_| gpui)
 }
 
 fn display_chord(chord: &str) -> String {
@@ -315,7 +317,7 @@ fn display_chord(chord: &str) -> String {
 pub(crate) fn bind_keys(cx: &mut App) {
     let keys = EffortKeys::from_config();
     let taken = |chord: &str, cx: &App| {
-        let Ok(keystroke) = Keystroke::parse(chord) else {
+        let Ok(keystroke) = Keystroke::parse_with_os(chord, cx.platform_info().os) else {
             return true;
         };
         cx.key_bindings()
@@ -331,11 +333,17 @@ pub(crate) fn bind_keys(cx: &mut App) {
                 continue;
             }
             for context in ["ChatPanel", "PromptInput"] {
-                bindings.push(if increase {
-                    KeyBinding::new(chord, IncreaseEffort, Some(context))
+                let action: Box<dyn gpui::Action> = if increase {
+                    Box::new(IncreaseEffort)
                 } else {
-                    KeyBinding::new(chord, DecreaseEffort, Some(context))
-                });
+                    Box::new(DecreaseEffort)
+                };
+                let predicate = gpui::KeyBindingContextPredicate::parse(context).unwrap();
+                if let Ok(binding) =
+                    KeyBinding::load(chord, action, Some(predicate.into()), false, None, cx)
+                {
+                    bindings.push(binding);
+                }
             }
         }
     }
@@ -351,7 +359,7 @@ pub(crate) fn bound_keys_label(cx: &App) -> Option<String> {
             binding
                 .keystrokes()
                 .iter()
-                .map(|keystroke| keystroke.inner().unparse())
+                .map(|keystroke| keystroke.inner().unparse(cx.platform_info().os))
                 .collect::<Vec<_>>()
                 .join(" ")
         })

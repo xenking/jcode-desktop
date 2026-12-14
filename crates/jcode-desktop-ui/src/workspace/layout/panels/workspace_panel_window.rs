@@ -19,7 +19,7 @@ pub(crate) fn open_terminal_window(
             root.activate(window, cx);
         });
     }
-    cx.open_window(
+    cx.open_window_sync(
         WindowOptions {
             app_id: Some(crate::APP_ID.into()),
             focus: true,
@@ -131,7 +131,7 @@ pub(crate) fn open_item_window(
         });
     }
     let hosted = item.clone();
-    cx.open_window(
+    cx.open_window_sync(
         WindowOptions {
             app_id: Some(crate::APP_ID.into()),
             focus: activate,

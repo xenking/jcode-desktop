@@ -89,7 +89,7 @@ impl Workspace {
 
     fn scroll_sidebar_roller(
         &mut self,
-        event: &gpui::ScrollWheelEvent,
+        event: &gpui::ScrollEvent,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -211,7 +211,7 @@ impl Workspace {
                 // Only this button owns section hover and wheel navigation.
                 .occlude()
                 .on_mouse_move(cx.listener(Self::hover_sidebar_roller))
-                .on_scroll_wheel(cx.listener(Self::scroll_sidebar_roller))
+                .on_scroll(cx.listener(Self::scroll_sidebar_roller))
                 .hover(|el| el.bg(Theme::global().TOOL_BG))
                 .tooltip(
                     Tooltip::text(format!(
@@ -496,7 +496,7 @@ impl Workspace {
                     cx.notify();
                 }
             }))
-            .on_scroll_wheel(cx.listener(Self::scroll_sidebar_roller))
+            .on_scroll(cx.listener(Self::scroll_sidebar_roller))
             .child(
                 div()
                     .debug_selector(|| "sidebar-section-menu".into())
@@ -697,7 +697,8 @@ mod tests {
             .chain(std::iter::repeat_n(SidebarView::Settings, 7))
             .chain([SidebarView::Sessions])
         {
-            vcx.simulate_event(gpui::ScrollWheelEvent {
+            vcx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: option.center(),
                 delta: gpui::ScrollDelta::Lines(gpui::point(0.0, -1.0)),
                 modifiers: gpui::Modifiers::default(),
@@ -832,7 +833,8 @@ mod tests {
             (48.0, 1.0, SidebarView::Sessions),
             (0.0, 576.0, SidebarView::Sessions),
         ] {
-            vcx.simulate_event(gpui::ScrollWheelEvent {
+            vcx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: tabs.center(),
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(dx), px(dy))),
                 modifiers: gpui::Modifiers::default(),

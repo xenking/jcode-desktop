@@ -732,7 +732,8 @@ mod tests {
         vcx.run_until_parked();
         let viewport = vcx.debug_bounds("swarm-body-0").unwrap();
         for _ in 0..100 {
-            vcx.simulate_event(gpui::ScrollWheelEvent {
+            vcx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: viewport.center(),
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-100.))),
                 modifiers: Default::default(),

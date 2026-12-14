@@ -64,7 +64,7 @@ fn startup_tall_prompt_scrolls_in_transcript_and_preserves_position(cx: &mut gpu
                 (offset.item_ix, offset.offset_in_item)
             })
         };
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
             position: viewport.center(),
             delta: if discrete {
                 gpui::ScrollDelta::Lines(gpui::point(0., -2.))

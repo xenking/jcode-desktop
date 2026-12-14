@@ -38,7 +38,8 @@ fn assert_hover_scroll(cx: &mut gpui::TestAppContext, precise: bool, active_empt
         .map(|panel| panel.read_with(vcx, |panel, _| panel.test_scroll_offset_y()));
     let target = vcx.debug_bounds("panel-1").unwrap().center();
     let camera_before = workspace.read_with(vcx, |w, _| w.camera_x.clone());
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: target,
         delta: if precise {
             gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(80.)))
@@ -69,7 +70,8 @@ fn assert_hover_scroll(cx: &mut gpui::TestAppContext, precise: bool, active_empt
     // panel must not navigate down a workspace; a populated one scrolls itself.
     let target = vcx.debug_bounds("panel-0").unwrap().center();
     let direction = if active_empty { -1.0 } else { 1.0 };
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: target,
         delta: if precise {
             gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(direction * STRIP_BREAK * 1.2)))

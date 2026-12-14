@@ -20,8 +20,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, AvailableSpace, Bounds, ClickEvent, Modifiers, MouseMoveEvent, Pixels,
-    ScrollWheelEvent, canvas, div, point, px, size,
+    AnyElement, AvailableSpace, Bounds, ClickEvent, Modifiers, MouseMoveEvent, Pixels, ScrollEvent,
+    canvas, div, point, px, size,
 };
 
 use crate::components::styles::TextSize;
@@ -735,37 +735,35 @@ impl Panel {
                 }
                 cx.stop_propagation();
             }))
-            .on_scroll_wheel(
-                cx.listener(move |this, event: &ScrollWheelEvent, window, cx| {
-                    let delta_y = f32::from(event.delta.pixel_delta(window.line_height()).y);
-                    if delta_y == 0.0 {
-                        return;
-                    }
-                    if event.modifiers.alt {
-                        let step = this
-                            .user_message_rail
-                            .accumulate_step(delta_y, event.delta.precise());
-                        if let Some(target) =
-                            marker_step_target(wheel_turns.len(), active, at_active_start, step)
-                        {
-                            this.jump_to_rail_turn(target, cx);
-                        }
-                        cx.stop_propagation();
-                        return;
-                    }
-                    // The strip occludes the transcript's own wheel capture, so
-                    // ordinary scrolling over it is forwarded to the transcript.
-                    if this.transcript_list.is_scrollbar_dragging() || this.diff_review.is_some() {
-                        return;
-                    }
-                    if event.delta.precise() {
-                        this.glide_transcript_input(-delta_y, true, cx);
-                    } else {
-                        this.glide_transcript_wheel(-delta_y, cx);
+            .on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
+                let delta_y = f32::from(event.delta.pixel_delta(window.line_height()).y);
+                if delta_y == 0.0 {
+                    return;
+                }
+                if event.modifiers.alt {
+                    let step = this
+                        .user_message_rail
+                        .accumulate_step(delta_y, event.delta.precise());
+                    if let Some(target) =
+                        marker_step_target(wheel_turns.len(), active, at_active_start, step)
+                    {
+                        this.jump_to_rail_turn(target, cx);
                     }
                     cx.stop_propagation();
-                }),
-            );
+                    return;
+                }
+                // The strip occludes the transcript's own wheel capture, so
+                // ordinary scrolling over it is forwarded to the transcript.
+                if this.transcript_list.is_scrollbar_dragging() || this.diff_review.is_some() {
+                    return;
+                }
+                if event.delta.precise() {
+                    this.glide_transcript_input(-delta_y, true, cx);
+                } else {
+                    this.glide_transcript_wheel(-delta_y, cx);
+                }
+                cx.stop_propagation();
+            }));
         Some(rail.into_any_element())
     }
 
@@ -1150,14 +1148,6 @@ struct RailCard {
     viewport: CardViewport,
     strip_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     card_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-}
-
-impl IntoElement for RailCard {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl gpui::Element for RailCard {
@@ -1561,7 +1551,8 @@ mod tests {
         let before = vcx
             .debug_bounds("user-message-rail-card-prompt")
             .expect("prompt");
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: card.center(),
             delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-100.))),
             modifiers: Modifiers::none(),
@@ -1697,7 +1688,8 @@ mod tests {
         assert_eq!(moved.center().y, dashes[0].center().y);
         assert_eq!(moved.right(), dashes[0].right());
         assert!((f32::from(moved.size.width) - DASH_ACTIVE_WIDTH).abs() < 0.01);
-        vcx.simulate_click(point(x, dashes[2].center().y), Modifiers::secondary_key());
+        let modifiers = vcx.update(|_, cx| Modifiers::secondary_key(cx));
+        vcx.simulate_click(point(x, dashes[2].center().y), modifiers);
         vcx.run_until_parked();
         panel.read_with(vcx, |panel, _| {
             assert!(panel.rail_bookmarks.contains(turns[2].item()));

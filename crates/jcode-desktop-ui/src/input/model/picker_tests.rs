@@ -991,7 +991,7 @@ fn the_wheel_scrolls_the_model_list_down_to_its_last_account_group(cx: &mut gpui
     );
     let mut reached = false;
     for _ in 0..40 {
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
             position: viewport.center(),
             delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-120.))),
             ..Default::default()

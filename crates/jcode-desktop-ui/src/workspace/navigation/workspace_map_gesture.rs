@@ -110,7 +110,7 @@ impl Workspace {
 
     pub(super) fn pan_session_map(
         &mut self,
-        event: &gpui::ScrollWheelEvent,
+        event: &gpui::ScrollEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

@@ -65,16 +65,13 @@ pub fn wrap(child: AnyElement, layout: TextLayout, color: Rgba) -> AnyElement {
         .into_any_element()
 }
 
-/// Recently tessellated shapes, keyed by their exact line rectangles and radius.
-/// Prompt cards repaint every frame while their geometry rarely changes, and
-/// lyon tessellation dominated their paint cost. Paths are plain vertex lists,
-/// so a cached clone paints identically. A small LRU bounds memory.
+/// Cache rounded outlines by line geometry. Ignore movement of the whole card.
 const PATH_CACHE_CAPACITY: usize = 64;
 
 type PathKey = (Vec<[u32; 4]>, u32);
 
 thread_local! {
-    static PATH_CACHE: std::cell::RefCell<Vec<(PathKey, Option<gpui::Path<Pixels>>)>> =
+    static PATH_CACHE: std::cell::RefCell<Vec<(PathKey, Option<gpui::Path>)>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -94,45 +91,36 @@ fn path_key(lines: &[Bounds<Pixels>], radius: f32) -> PathKey {
     (lines, radius.to_bits())
 }
 
-fn translated(path: &gpui::Path<Pixels>, offset: gpui::Point<Pixels>) -> gpui::Path<Pixels> {
-    let mut path = path.clone();
-    for vertex in &mut path.vertices {
-        vertex.xy_position += offset;
-    }
-    path.bounds.origin += offset;
-    path
-}
-
 /// One rounded fill around vertically stacked, horizontally overlapping line
 /// rectangles, as used by prompt cards and the matching text selection.
 /// Shapes are cached relative to their first line, so a card that only moves
-/// (scrolling, sticky pinning) reuses its tessellation.
-pub fn rounded_union(lines: &[Bounds<Pixels>], radius: f32) -> Option<gpui::Path<Pixels>> {
+/// (scrolling, sticky pinning) reuses its outline.
+pub fn rounded_union(lines: &[Bounds<Pixels>], radius: f32) -> Option<gpui::Path> {
     let origin = lines.first()?.origin;
     let key = path_key(lines, radius);
     if let Some(hit) = PATH_CACHE.with_borrow_mut(|cache| {
         let index = cache.iter().position(|(k, _)| *k == key)?;
         let entry = cache.remove(index);
-        let path = entry.1.as_ref().map(|path| translated(path, origin));
+        let path = entry.1.as_ref().map(|path| path.placed(1., origin));
         cache.push(entry);
         Some(path)
     }) {
         return hit;
     }
-    let path = tessellate_rounded_union(lines, radius);
+    let path = build_rounded_union(lines, radius);
     PATH_CACHE.with_borrow_mut(|cache| {
         if cache.len() >= PATH_CACHE_CAPACITY {
             cache.remove(0);
         }
         let relative = path
             .as_ref()
-            .map(|path| translated(path, point(-origin.x, -origin.y)));
+            .map(|path| path.placed(1., point(-origin.x, -origin.y)));
         cache.push((key, relative));
     });
     path
 }
 
-fn tessellate_rounded_union(lines: &[Bounds<Pixels>], radius: f32) -> Option<gpui::Path<Pixels>> {
+fn build_rounded_union(lines: &[Bounds<Pixels>], radius: f32) -> Option<gpui::Path> {
     let vertices = contour(lines);
     if vertices.len() < 3 {
         return None;
@@ -299,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn cached_union_matches_fresh_tessellation_after_moving() {
+    fn cached_union_matches_fresh_outline_after_moving() {
         let at = |dx: f32, dy: f32| {
             [line(100., 0.), line(40., 22.), line(80., 44.)]
                 .map(|b| Bounds::new(point(b.origin.x + px(dx), b.origin.y + px(dy)), b.size))
@@ -307,17 +295,16 @@ mod tests {
         let first = rounded_union(&at(0., 0.), RADIUS).unwrap();
         for (dx, dy) in [(0., 0.), (13.5, -250.25), (-7., 1000.)] {
             let cached = rounded_union(&at(dx, dy), RADIUS).unwrap();
-            let fresh = tessellate_rounded_union(&at(dx, dy), RADIUS).unwrap();
-            assert_eq!(cached.vertices.len(), first.vertices.len());
-            assert_eq!(cached.vertices.len(), fresh.vertices.len());
-            for (a, b) in cached.vertices.iter().zip(&fresh.vertices) {
-                assert!((a.xy_position.x - b.xy_position.x).abs() < px(0.01));
-                assert!((a.xy_position.y - b.xy_position.y).abs() < px(0.01));
-                assert_eq!(a.st_position, b.st_position);
+            let fresh = build_rounded_union(&at(dx, dy), RADIUS).unwrap();
+            assert_eq!(cached.curves().len(), first.curves().len());
+            assert_eq!(cached.curves().len(), fresh.curves().len());
+            for (a, b) in cached.curves().iter().zip(fresh.curves()) {
+                for (lhs, rhs) in [(a.p0, b.p0), (a.p1, b.p1), (a.a, b.a), (a.b, b.b)] {
+                    assert!((lhs.x - rhs.x).abs() < 0.01);
+                    assert!((lhs.y - rhs.y).abs() < 0.01);
+                }
+                assert_eq!(a.sign, b.sign);
             }
-            assert!((cached.bounds.origin.x - fresh.bounds.origin.x).abs() < px(0.01));
-            assert!((cached.bounds.origin.y - fresh.bounds.origin.y).abs() < px(0.01));
-            assert_eq!(cached.bounds.size, fresh.bounds.size);
         }
     }
 

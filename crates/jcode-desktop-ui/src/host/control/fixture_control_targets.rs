@@ -423,7 +423,8 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
     }
     if selector == "gallery:wheel" {
         window.dispatch_event(
-            PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+            PlatformInput::Scroll(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position,
                 delta: gpui::ScrollDelta::Pixels(point(px(-3_900.), px(0.))),
                 touch_phase: gpui::TouchPhase::Moved,
@@ -437,7 +438,8 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
     {
         let wheel = |delta, touch_phase, window: &mut Window, cx: &mut App| {
             window.dispatch_event(
-                PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+                PlatformInput::Scroll(gpui::ScrollEvent {
+                    source: gpui::ScrollSource::Pointer,
                     position,
                     delta,
                     modifiers: Default::default(),
@@ -494,7 +496,8 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
     };
     if let Some((dy, touch_phase)) = wheel {
         window.dispatch_event(
-            PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+            PlatformInput::Scroll(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position,
                 delta: gpui::ScrollDelta::Pixels(point(px(0.), px(dy))),
                 modifiers: Default::default(),

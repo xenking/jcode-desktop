@@ -4,13 +4,13 @@ use crate::theme::Theme;
 use gpui::{
     App, ClickEvent, Context, CursorStyle, Image, IntoElement, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ObjectFit, PinchEvent, Pixels, Point, Render, RenderOnce,
-    ScrollHandle, ScrollWheelEvent, SharedString, Window, canvas, div, img, point, prelude::*, px,
+    ScrollEvent, ScrollHandle, SharedString, Window, canvas, div, img, point, prelude::*, px,
     relative,
 };
 use std::{rc::Rc, sync::Arc};
 
 pub(crate) type GestureHandler = Rc<dyn Fn(&mut Window, &mut App)>;
-pub(crate) type FitScroll = Rc<dyn Fn(&ScrollWheelEvent, &mut Window, &mut App)>;
+pub(crate) type FitScroll = Rc<dyn Fn(&ScrollEvent, &mut Window, &mut App)>;
 
 #[derive(Clone)]
 enum Media {
@@ -93,7 +93,7 @@ impl InlineImage {
     /// this mode the image occludes its parent only inside the viewport.
     pub(crate) fn on_fit_scroll(
         mut self,
-        callback: impl Fn(&ScrollWheelEvent, &mut Window, &mut App) + 'static,
+        callback: impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.fit_scroll = Some(Rc::new(callback));
         self
@@ -249,7 +249,7 @@ impl Render for ImageView {
                         window.prevent_default();
                         cx.stop_propagation();
                     }))
-                    .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, window, cx| {
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
                         if (this.pinch_active || event.modifiers.control || this.zoom > 1.0)
                             && let Some(begin) = &this.on_gesture
                         {
@@ -517,7 +517,8 @@ mod tests {
     }
 
     fn wheel(cx: &mut VisualTestContext, position: Point<Pixels>, x: f32, y: f32, control: bool) {
-        cx.simulate_event(ScrollWheelEvent {
+        cx.simulate_event(ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position,
             delta: ScrollDelta::Pixels(point(px(x), px(y))),
             modifiers: Modifiers {

@@ -307,13 +307,6 @@ fn selection_quads(
         .collect()
 }
 
-impl IntoElement for TextElement {
-    type Element = Self;
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for TextElement {
     type RequestLayoutState = ();
     type PrepaintState = PrepaintState;
@@ -495,7 +488,7 @@ mod tests {
     #[gpui::test]
     fn masked_ime_bounds_follow_preedit_without_paint(cx: &mut gpui::TestAppContext) {
         let window = cx.update(|cx| {
-            cx.open_window(gpui::WindowOptions::default(), |_, cx| {
+            cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| {
                 cx.new(|cx| LoginInput::new(cx, "API key"))
             })
             .unwrap()
@@ -539,7 +532,7 @@ mod tests {
     #[gpui::test]
     fn native_input_masks_layout_and_readback_and_clears(cx: &mut gpui::TestAppContext) {
         let window = cx.update(|cx| {
-            cx.open_window(gpui::WindowOptions::default(), |_, cx| {
+            cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| {
                 cx.new(|cx| LoginInput::new(cx, "API key"))
             })
             .unwrap()
@@ -579,7 +572,7 @@ mod tests {
     #[gpui::test]
     fn keyboard_editing_and_clipboard_do_not_export_secret(cx: &mut gpui::TestAppContext) {
         let window = cx.update(|cx| {
-            cx.open_window(gpui::WindowOptions::default(), |_, cx| {
+            cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| {
                 cx.new(|cx| LoginInput::new(cx, "API key"))
             })
             .unwrap()
@@ -622,7 +615,7 @@ mod tests {
 
     fn login_window(cx: &mut gpui::TestAppContext) -> gpui::WindowHandle<LoginInput> {
         let window = cx.update(|cx| {
-            cx.open_window(gpui::WindowOptions::default(), |_, cx| {
+            cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| {
                 cx.new(|cx| LoginInput::new(cx, "API key"))
             })
             .unwrap()

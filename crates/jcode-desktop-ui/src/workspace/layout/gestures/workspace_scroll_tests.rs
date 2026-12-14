@@ -35,7 +35,8 @@ fn swipe(
     dy: f32,
     phase: gpui::TouchPhase,
 ) {
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: target,
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(dy))),
         modifiers: gpui::Modifiers::default(),
@@ -190,7 +191,8 @@ fn downward_workspace_swipes_never_preview_or_navigate(cx: &mut gpui::TestAppCon
         vcx.run_until_parked();
         let target = vcx.debug_bounds("workspace-canvas").unwrap().center();
         if source == Some(true) {
-            vcx.simulate_event(gpui::ScrollWheelEvent {
+            vcx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: target,
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(-40.0), px(0.0))),
                 modifiers: gpui::Modifiers::default(),

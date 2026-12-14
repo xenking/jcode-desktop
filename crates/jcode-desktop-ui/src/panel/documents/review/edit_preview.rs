@@ -375,7 +375,7 @@ impl Render for TimedPreview {
                         .h(px(height))
                         .w_full(),
                     )
-                    .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+                    .on_scroll(cx.listener(|this, _, _, cx| {
                         this.timer.expand();
                         cx.notify();
                     })),

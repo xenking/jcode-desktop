@@ -57,7 +57,7 @@ fn loaded_workspace(
 
 struct Frame {
     ms: f64,
-    stats: gpui::LayoutStats,
+    stats: Vec<(&'static str, crate::render_stats::ViewStat)>,
 }
 
 fn sidebar_renders() -> u64 {
@@ -272,7 +272,7 @@ fn pan_frames(
     let mut frames = Vec::new();
     let mut first = true;
     loop {
-        vcx.update(|window, _| window.reset_layout_stats());
+        let before = crate::render_stats::snapshot();
         let started = Instant::now();
         if std::mem::take(&mut first) {
             vcx.simulate_keystrokes(key);
@@ -284,7 +284,7 @@ fn pan_frames(
         vcx.run_until_parked();
         frames.push(Frame {
             ms: started.elapsed().as_secs_f64() * 1_000.0,
-            stats: vcx.update(|window, _| window.layout_stats()),
+            stats: crate::render_stats::delta(&before, &crate::render_stats::snapshot()),
         });
         let settled = workspace.read_with(vcx, |workspace, _| {
             workspace.camera_started[workspace.active_row].is_none()
@@ -304,30 +304,19 @@ fn report(name: &str, frames: &[Frame]) {
     let mut ms: Vec<f64> = frames.iter().map(|frame| frame.ms).collect();
     ms.sort_by(f64::total_cmp);
     let at = |q: f64| ms[((ms.len() - 1) as f64 * q) as usize];
-    let total = |f: fn(&gpui::LayoutStats) -> u64| frames.iter().map(|x| f(&x.stats)).sum::<u64>();
-    let time = |f: fn(&gpui::LayoutStats) -> Duration| {
-        frames
-            .iter()
-            .map(|x| f(&x.stats).as_secs_f64() * 1e3)
-            .sum::<f64>()
-            / frames.len() as f64
-    };
+    let renders: u64 = frames
+        .iter()
+        .flat_map(|frame| &frame.stats)
+        .map(|(_, stat)| stat.renders)
+        .sum();
     println!(
-        "NAV {name:>12} frames={} p50={:.2}ms p95={:.2}ms max={:.2}ms over8.3={} | per frame: build={:.2} prepaint={:.2} paint={:.2} layout={:.2}ms views_built={:.1} reused={:.1} shaped={:.1} style_writes={:.1} measure={:.1}",
+        "NAV {name:>12} frames={} p50={:.2}ms p95={:.2}ms max={:.2}ms over8.3={} instrumented renders/frame={:.1}",
         frames.len(),
         at(0.5),
         at(0.95),
         at(1.0),
         ms.iter().filter(|ms| **ms > 8.33).count(),
-        time(|s| s.build_time),
-        time(|s| s.prepaint_time),
-        time(|s| s.paint_time),
-        time(|s| s.compute_layout_time),
-        total(|s| s.views_built) as f64 / frames.len() as f64,
-        total(|s| s.views_reused) as f64 / frames.len() as f64,
-        total(|s| s.lines_shaped) as f64 / frames.len() as f64,
-        total(|s| s.style_writes) as f64 / frames.len() as f64,
-        total(|s| s.measure_calls) as f64 / frames.len() as f64,
+        renders as f64 / frames.len() as f64,
     );
 }
 

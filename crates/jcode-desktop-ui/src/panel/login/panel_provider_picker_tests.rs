@@ -120,7 +120,8 @@ fn wheel_over_provider_picker_does_not_scroll_transcript(cx: &mut gpui::TestAppC
         .debug_bounds("composer-provider-picker")
         .expect("inline picker");
     // Leave the live tail first so tail following cannot mask a leak.
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: gpui::point(picker.center().x, picker.top() - px(80.)),
         delta: gpui::ScrollDelta::Lines(gpui::point(0., 6.)),
         modifiers: gpui::Modifiers::default(),
@@ -143,7 +144,8 @@ fn wheel_over_provider_picker_does_not_scroll_transcript(cx: &mut gpui::TestAppC
         .into_iter()
         .flat_map(|point| [(point, true), (point, false)])
     {
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: point,
             delta: if precise {
                 gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(120.)))

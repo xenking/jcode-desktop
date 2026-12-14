@@ -778,8 +778,9 @@ impl Panel {
 const WORK_ICON: f32 = 14.;
 /// Tabular figures, so a ticking count never shifts the icon beside it.
 /// Built once: the bar re-renders on every streamed token.
-static TABULAR_NUMBERS: std::sync::LazyLock<gpui::FontFeatures> =
-    std::sync::LazyLock::new(|| gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])));
+static TABULAR_NUMBERS: std::sync::LazyLock<gpui::FontFeatures> = std::sync::LazyLock::new(|| {
+    gpui::FontFeatures::new([(gpui::FontFeatureTag::expect_valid(*b"tnum"), 1)])
+});
 
 /// One kind of live work in the bar, Delta's Background Terminals button: a
 /// small icon and its count on a subtle fill, accent-tinted while the list is
@@ -882,7 +883,7 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
-    fn press(vcx: &mut gpui::VisualTestContext, key: &str) {
+    fn press(vcx: &mut gpui::VisualTestContext, key: &'static str) {
         let keystroke = gpui::Keystroke::parse(key).unwrap();
         vcx.simulate_event(gpui::KeyDownEvent {
             keystroke: keystroke.clone(),
@@ -1343,7 +1344,8 @@ mod tests {
         assert!(panel.read_with(vcx, offset) < px(0.));
         press(vcx, "down");
         assert_eq!(panel.read_with(vcx, offset), px(0.));
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: bounds.center(),
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-150.))),
             modifiers: Default::default(),

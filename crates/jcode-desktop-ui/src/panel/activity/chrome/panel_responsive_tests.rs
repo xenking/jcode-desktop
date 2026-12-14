@@ -255,7 +255,8 @@ fn narrow_short_panels_keep_composer_and_footer_controls_visible(cx: &mut gpui::
                     })
                 })
                 .unwrap();
-            vcx.simulate_event(gpui::ScrollWheelEvent {
+            vcx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: editor.center(),
                 delta: gpui::ScrollDelta::Pixels(point(px(0.), px(40.))),
                 modifiers: gpui::Modifiers::default(),

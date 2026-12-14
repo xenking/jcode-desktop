@@ -627,7 +627,7 @@ mod tests {
     #[gpui::test]
     fn successful_resume_consumes_snapshot_and_attaches_replacement(cx: &mut TestAppContext) {
         let replacement = cx.update(|cx| {
-            cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| FailedRoot))
+            cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| FailedRoot))
                 .unwrap()
         });
         let mut manager = ReloadManager::new(
@@ -658,11 +658,11 @@ mod tests {
     fn failed_resume_preserves_snapshot_and_previous_attachment_for_retry(cx: &mut TestAppContext) {
         for previously_attached in [false, true] {
             let previous = cx.update(|cx| {
-                cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| StableRoot))
+                cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| StableRoot))
                     .unwrap()
             });
             let replacement = cx.update(|cx| {
-                cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| FailedRoot))
+                cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| FailedRoot))
                     .unwrap()
             });
             let mut manager = ReloadManager::new(
@@ -753,7 +753,7 @@ mod tests {
     #[gpui::test]
     fn successful_reload_reuses_the_original_native_window(cx: &mut TestAppContext) {
         let window = cx.update(|cx| {
-            cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| StableRoot))
+            cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| StableRoot))
                 .unwrap()
         });
         let mut manager = ReloadManager::new(
@@ -791,7 +791,7 @@ mod tests {
     fn shared_host_reloads_all_windows_or_none(cx: &mut TestAppContext) {
         let open = |cx: &mut TestAppContext| {
             cx.update(|cx| {
-                cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| StableRoot))
+                cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| StableRoot))
                     .unwrap()
             })
         };
@@ -881,7 +881,7 @@ mod tests {
     fn closing_the_primary_window_promotes_another_for_future_reloads(cx: &mut TestAppContext) {
         let open = |cx: &mut TestAppContext| {
             cx.update(|cx| {
-                cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| StableRoot))
+                cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| StableRoot))
                     .unwrap()
             })
         };
@@ -917,7 +917,7 @@ mod tests {
     #[gpui::test]
     fn failed_activation_restores_the_previous_root_in_the_same_window(cx: &mut TestAppContext) {
         let window = cx.update(|cx| {
-            cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| StableRoot))
+            cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| StableRoot))
                 .unwrap()
         });
         let mut manager = ReloadManager::new(

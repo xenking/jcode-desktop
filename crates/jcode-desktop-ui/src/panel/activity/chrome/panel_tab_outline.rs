@@ -432,7 +432,7 @@ impl Render for TabOutline {
                         else {
                             return;
                         };
-                        window.paint_layer(bounds, |window| {
+                        window.paint_layer(|window| {
                             paint(window, bounds, ring, progress, clock(), reduce_motion);
                         });
                     },
@@ -475,10 +475,20 @@ mod tests {
                         quad.bounds, outline.bounds,
                         "working paint must use the pill bounds"
                     );
-                    assert_eq!(
-                        quad.corner_radii, outline.corner_radii,
-                        "working paint must use the outline radius"
-                    );
+                    if quad.corner_radii == Default::default() {
+                        // GPUI splits a rounded fill into a rectangular interior
+                        // and masked strips. The interior must not reach a corner.
+                        let interior = quad.content_mask.bounds;
+                        assert!(interior.left() > outline.bounds.left());
+                        assert!(interior.right() < outline.bounds.right());
+                        assert!(interior.top() > outline.bounds.top());
+                        assert!(interior.bottom() < outline.bounds.bottom());
+                    } else {
+                        assert_eq!(
+                            quad.corner_radii, outline.corner_radii,
+                            "working paint must use the outline radius"
+                        );
+                    }
                 }
             }
         }

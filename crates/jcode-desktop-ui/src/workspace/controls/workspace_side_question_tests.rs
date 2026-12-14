@@ -487,7 +487,8 @@ fn side_question_wheel_stays_in_the_card_even_at_both_edges(cx: &mut gpui::TestA
     let outer_before = outer(vcx);
     let at = turns.center();
     let wheel = |vcx: &mut gpui::VisualTestContext, position, delta, touch_phase| {
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position,
             delta,
             modifiers: Default::default(),

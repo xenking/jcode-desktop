@@ -78,8 +78,8 @@ impl Workspace {
             // The gutter is a sibling overlay, not part of the scrollable
             // content. Handle its wheel input just like the folder-tab strip,
             // and consume it so the list underneath cannot scroll twice.
-            .on_scroll_wheel(cx.listener(
-                move |this, event: &gpui::ScrollWheelEvent, window, cx| {
+            .on_scroll(
+                cx.listener(move |this, event: &gpui::ScrollEvent, window, cx| {
                     let dy = event.delta.pixel_delta(window.line_height()).y;
                     if sessions {
                         this.sidebar_sessions_list.scroll_by(-dy);
@@ -90,8 +90,8 @@ impl Workspace {
                     }
                     cx.stop_propagation();
                     cx.notify();
-                },
-            ))
+                }),
+            )
             .child(if sessions {
                 crate::scrollbar::vertical_list(&self.sidebar_sessions_list, "sidebar-scrollbar")
             } else {
@@ -1075,7 +1075,7 @@ impl Workspace {
                                         this.collection_menu.show(&context_id);
                                         cx.notify();
                                     }))
-                                    .on_scroll_wheel(cx.listener(|this, _, _, _| {
+                                    .on_scroll(cx.listener(|this, _, _, _| {
                                         this.sidebar_gesture = None;
                                     }))
                                     .child(

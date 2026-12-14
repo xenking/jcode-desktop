@@ -86,14 +86,6 @@ fn pinned(target: f32, rest: f32) -> f32 {
     target.min(rest)
 }
 
-impl IntoElement for SteadyRow {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for SteadyRow {
     type RequestLayoutState = ();
     type PrepaintState = ();

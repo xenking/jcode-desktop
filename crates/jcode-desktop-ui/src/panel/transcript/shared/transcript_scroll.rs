@@ -1,7 +1,7 @@
 use gpui::{
     AnyElement, App, Bounds, Canvas, DispatchPhase, Div, Element, ElementId, Global,
     GlobalElementId, Hitbox, HitboxBehavior, HitboxId, InspectorElementId, IntoElement, LayoutId,
-    Pixels, RenderOnce, ScrollHandle, ScrollWheelEvent, Stateful, Styled, Window, canvas,
+    Pixels, RenderOnce, ScrollEvent, ScrollHandle, Stateful, Styled, Window, canvas,
     prelude::StatefulInteractiveElement, px,
 };
 use std::{cell::Cell, rc::Rc};
@@ -22,7 +22,7 @@ pub(crate) fn capture_root() -> (Canvas<HitboxId>, Rc<Cell<Option<HitboxId>>>) {
             let hitbox = hitbox.clone();
             move |_, id, window, _| {
                 hitbox.set(Some(id));
-                window.on_mouse_event(|_: &ScrollWheelEvent, phase, _, cx| {
+                window.on_mouse_event(|_: &ScrollEvent, phase, _, cx| {
                     if phase == DispatchPhase::Capture {
                         cx.default_global::<WheelCapture>().0 = Some(false);
                     }
@@ -102,14 +102,6 @@ struct WheelRegion {
     horizontal: bool,
 }
 
-impl IntoElement for WheelRegion {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for WheelRegion {
     type RequestLayoutState = ();
     type PrepaintState = Hitbox;
@@ -162,7 +154,7 @@ impl Element for WheelRegion {
         // Register before painting the div. In bubble, GPUI applies its wheel
         // delta first, then we stop ancestors even at the edge. A nested region
         // deeper in the tree gets both its scroll and its stop before this one.
-        window.on_mouse_event(move |_: &ScrollWheelEvent, phase, window, cx| {
+        window.on_mouse_event(move |_: &ScrollEvent, phase, window, cx| {
             if !hitbox.should_handle_scroll(window) {
                 return;
             }

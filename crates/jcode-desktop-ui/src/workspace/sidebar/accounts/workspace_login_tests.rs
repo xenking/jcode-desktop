@@ -65,7 +65,8 @@ fn login_composer_opens_adjacent_panel_with_working_provider_back_and_close(
         if provider.bottom() < dialog.bottom() - px(20.) {
             break;
         }
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: dialog.center(),
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-100.))),
             modifiers: gpui::Modifiers::default(),

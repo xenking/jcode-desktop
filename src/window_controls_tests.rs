@@ -72,7 +72,7 @@ fn setup(cx: &mut TestAppContext) -> (Rc<RefCell<ReloadManager>>, CurrentWindow)
     cx.update(|cx| {
         cx.set_global(Failures::default());
         let window = cx
-            .open_window(WindowOptions::default(), |_, cx| cx.new(|_| HostFallback))
+            .open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| HostFallback))
             .unwrap();
         let current = Rc::new(RefCell::new(Some(window.into())));
         let manager = Rc::new(RefCell::new(

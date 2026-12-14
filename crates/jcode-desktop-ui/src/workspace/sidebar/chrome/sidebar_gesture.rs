@@ -274,7 +274,7 @@ mod tests {
         for (dx, dy, wheel) in [(30., 0., false), (80., 30., false), (80., 0., true)] {
             vcx.simulate_mouse_down(start, gpui::MouseButton::Left, Default::default());
             if wheel {
-                vcx.simulate_event(gpui::ScrollWheelEvent {
+                vcx.simulate_event(gpui::ScrollEvent {
                     position: start,
                     delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-10.))),
                     ..Default::default()

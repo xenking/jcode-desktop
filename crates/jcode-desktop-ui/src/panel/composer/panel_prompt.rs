@@ -755,7 +755,7 @@ mod tests {
     fn wheel_transcript(vcx: &mut gpui::VisualTestContext, delta: f32) {
         let viewport = vcx.debug_bounds("transcript").unwrap();
         let position = gpui::point(viewport.left() + px(2.), viewport.center().y);
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
             position,
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(delta))),
             touch_phase: gpui::TouchPhase::Moved,
@@ -1578,7 +1578,8 @@ mod tests {
         let mut switched = false;
         for _ in 0..150 {
             let viewport = vcx.debug_bounds("transcript").unwrap();
-            vcx.simulate_event(gpui::ScrollWheelEvent {
+            vcx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: viewport.center(),
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-6.))),
                 modifiers: Default::default(),
@@ -1635,7 +1636,8 @@ mod tests {
         let mut restored = false;
         for _ in 0..100 {
             let viewport = vcx.debug_bounds("transcript").unwrap();
-            vcx.simulate_event(gpui::ScrollWheelEvent {
+            vcx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: viewport.center(),
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(6.))),
                 modifiers: Default::default(),
@@ -1743,7 +1745,8 @@ mod tests {
             let mut crossed = false;
             for _ in 0..80 {
                 let before = vcx.debug_bounds("transcript-row-1").unwrap().top();
-                vcx.simulate_event(gpui::ScrollWheelEvent {
+                vcx.simulate_event(gpui::ScrollEvent {
+                    source: gpui::ScrollSource::Pointer,
                     position: viewport.center(),
                     delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(delta))),
                     modifiers: Default::default(),

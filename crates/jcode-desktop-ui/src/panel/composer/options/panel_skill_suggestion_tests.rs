@@ -65,7 +65,7 @@ fn sent(commands: &std::sync::mpsc::Receiver<Command>) -> Vec<Vec<String>> {
 }
 
 /// A button click from the keyboard needs the key's release too.
-fn press(vcx: &mut gpui::VisualTestContext, key: &str) {
+fn press(vcx: &mut gpui::VisualTestContext, key: &'static str) {
     let keystroke = gpui::Keystroke::parse(key).unwrap();
     vcx.simulate_event(gpui::KeyDownEvent {
         keystroke: keystroke.clone(),

@@ -23,8 +23,8 @@ impl Workspace {
                 .text_color(Theme::global().TEXT_DIM)
                 // Empty strips still allow an upward touchpad hop. Moving
                 // down requires the keyboard shortcut, even on an empty row.
-                .on_scroll_wheel(cx.listener(
-                    move |this, event: &gpui::ScrollWheelEvent, window, cx| {
+                .on_scroll(
+                    cx.listener(move |this, event: &gpui::ScrollEvent, window, cx| {
                         if this.active_row != row || !event.delta.precise() {
                             return;
                         }
@@ -57,8 +57,8 @@ impl Workspace {
                             }
                         }
                         cx.notify();
-                    },
-                ))
+                    }),
+                )
                 .child(
                     div()
                         .debug_selector(|| "empty-strip-hint".into())
@@ -539,7 +539,7 @@ impl Workspace {
                     },
                     move |_, hitbox, window, _| {
                         window.on_mouse_event(
-                            move |event: &gpui::ScrollWheelEvent, phase, window, cx| {
+                            move |event: &gpui::ScrollEvent, phase, window, cx| {
                                 if phase != gpui::DispatchPhase::Capture
                                     || !hitbox.should_handle_scroll(window)
                                 {
@@ -628,7 +628,7 @@ impl Workspace {
         &mut self,
         row: usize,
         hovered_panel: Option<usize>,
-        event: &gpui::ScrollWheelEvent,
+        event: &gpui::ScrollEvent,
         total_width: f32,
         viewport_w: f32,
         window: &mut Window,
@@ -943,7 +943,7 @@ impl Workspace {
             .size_full()
             .relative()
             .overflow_hidden()
-            .on_scroll_wheel(cx.listener(Self::pan_session_map))
+            .on_scroll(cx.listener(Self::pan_session_map))
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::start_map_drag))
             .on_mouse_move(cx.listener(Self::drag_session_map))
             .on_mouse_up(gpui::MouseButton::Left, cx.listener(Self::end_map_drag))
@@ -1020,37 +1020,35 @@ impl Workspace {
                     )
                 },
                 move |_, (bounds, hitbox), window, _| {
-                    window.on_mouse_event(
-                        move |event: &gpui::ScrollWheelEvent, phase, window, cx| {
-                            if phase != gpui::DispatchPhase::Capture
-                                || !hitbox.should_handle_scroll(window)
+                    window.on_mouse_event(move |event: &gpui::ScrollEvent, phase, window, cx| {
+                        if phase != gpui::DispatchPhase::Capture
+                            || !hitbox.should_handle_scroll(window)
+                        {
+                            return;
+                        }
+                        let y = f32::from(event.position.y - bounds.origin.y);
+                        // The source row's router owns its visible region.
+                        // Capture only the sliver uncovered by the preview,
+                        // before its transcript can receive this gesture.
+                        if y >= -pull * height && y < (1.0 - pull) * height {
+                            return;
+                        }
+                        entity.update(cx, |this, cx| {
+                            if this.active_row == source
+                                && this.route_strip_scroll(
+                                    source,
+                                    None,
+                                    event,
+                                    total_width,
+                                    width,
+                                    window,
+                                    cx,
+                                )
                             {
-                                return;
+                                cx.stop_propagation();
                             }
-                            let y = f32::from(event.position.y - bounds.origin.y);
-                            // The source row's router owns its visible region.
-                            // Capture only the sliver uncovered by the preview,
-                            // before its transcript can receive this gesture.
-                            if y >= -pull * height && y < (1.0 - pull) * height {
-                                return;
-                            }
-                            entity.update(cx, |this, cx| {
-                                if this.active_row == source
-                                    && this.route_strip_scroll(
-                                        source,
-                                        None,
-                                        event,
-                                        total_width,
-                                        width,
-                                        window,
-                                        cx,
-                                    )
-                                {
-                                    cx.stop_propagation();
-                                }
-                            });
-                        },
-                    );
+                        });
+                    });
                 },
             )
             .absolute()

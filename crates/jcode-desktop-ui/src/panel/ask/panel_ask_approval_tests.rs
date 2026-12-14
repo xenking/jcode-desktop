@@ -525,7 +525,8 @@ fn each_expanded_hook_command_scrolls_independently(cx: &mut gpui::TestAppContex
             group.command_scroll("hook-2"),
         )
     });
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: first_viewport.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-80.))),
         modifiers: Default::default(),

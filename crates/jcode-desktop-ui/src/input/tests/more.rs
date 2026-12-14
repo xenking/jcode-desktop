@@ -260,7 +260,7 @@ fn escape_hides_slash_menu_before_overlay_cancel(cx: &mut TestAppContext) {
     let cancels = std::rc::Rc::new(std::cell::Cell::new(0));
     let seen = cancels.clone();
     let window = cx.update(|cx| {
-        cx.open_window(WindowOptions::default(), |_, cx| {
+        cx.open_window_sync(WindowOptions::default(), |_, cx| {
             cx.new(|cx| {
                 PromptInput::new(cx, "test", |_, _, _, _| {}).with_on_overlay_cancel(move |_| {
                     seen.set(seen.get() + 1);
@@ -1164,7 +1164,7 @@ fn history_and_escape_dispatch_through_the_real_keymap(cx: &mut TestAppContext) 
     let seen = submitted.clone();
     cx.update(bind_keys);
     let window = cx.update(|cx| {
-        cx.open_window(WindowOptions::default(), |_, cx| {
+        cx.open_window_sync(WindowOptions::default(), |_, cx| {
             cx.new(|cx| {
                 PromptInput::new(cx, "test", move |text, _, _, _| {
                     seen.lock().unwrap().push(text)
@@ -1370,7 +1370,7 @@ fn image_only_prompt_submits_the_attachment_and_clears_the_composer(cx: &mut Tes
     let seen = submitted.clone();
     cx.update(bind_keys);
     let window = cx.update(|cx| {
-        cx.open_window(WindowOptions::default(), |_, cx| {
+        cx.open_window_sync(WindowOptions::default(), |_, cx| {
             cx.new(|cx| {
                 PromptInput::new(cx, "test", move |text, images, _, _| {
                     seen.lock().unwrap().push((text, images));

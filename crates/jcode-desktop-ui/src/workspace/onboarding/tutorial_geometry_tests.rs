@@ -45,7 +45,8 @@ fn assert_all_lessons(vcx: &mut gpui::VisualTestContext) {
 
 fn scroll_to_bottom(vcx: &mut gpui::VisualTestContext) {
     let content = vcx.debug_bounds("tutorial-content").unwrap();
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: content.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-2000.))),
         modifiers: gpui::Modifiers::default(),

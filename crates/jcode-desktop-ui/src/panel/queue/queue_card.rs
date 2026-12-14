@@ -215,7 +215,7 @@ impl Panel {
                         }))
                         .overflow_y_scroll()
                         .track_scroll(&self.queue_items_scroll)
-                        .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                        .on_scroll(|_, _, cx| cx.stop_propagation())
                         .children(steered)
                         .children(after_yield)
                         .children(fifo),

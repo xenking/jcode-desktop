@@ -10,9 +10,8 @@ use crate::theme::{Palette, Theme, to_hsla};
 use gpui::{
     App, Bounds, ClipboardItem, Context, Element, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton,
-    MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollWheelEvent, ShapedLine, SharedString,
-    Style, TextRun, UTF16Selection, Window, actions, div, fill, point, prelude::*, px, relative,
-    size,
+    MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent, ShapedLine, SharedString, Style,
+    TextRun, UTF16Selection, Window, actions, div, fill, point, prelude::*, px, relative, size,
 };
 use jcode_desktop_model::text_buffer::{
     self, BufferSnapshot, Command, FileStamp, LoadError, Motion, OpenTextFile, Selection,
@@ -79,16 +78,20 @@ const CLOSE_CONFIRM_WINDOW: std::time::Duration = std::time::Duration::from_secs
 
 pub(crate) fn bind_keys(cx: &mut App) {
     let c = Some(CONTEXT);
+    let secondary = |key: &'static str, action: Box<dyn gpui::Action>, context: &str| {
+        let predicate = gpui::KeyBindingContextPredicate::parse(context).unwrap();
+        KeyBinding::load(key, action, Some(predicate.into()), false, None, cx).unwrap()
+    };
     let mut bindings = vec![
-        KeyBinding::new("secondary-s", Save, c),
-        KeyBinding::new("secondary-s", Save, Some("FileDocument")),
-        KeyBinding::new("secondary-z", Undo, c),
-        KeyBinding::new("secondary-shift-z", Redo, c),
+        secondary("secondary-s", Box::new(Save), CONTEXT),
+        secondary("secondary-s", Box::new(Save), "FileDocument"),
+        secondary("secondary-z", Box::new(Undo), CONTEXT),
+        secondary("secondary-shift-z", Box::new(Redo), CONTEXT),
         KeyBinding::new("ctrl-y", Redo, c),
-        KeyBinding::new("secondary-a", SelectAll, c),
-        KeyBinding::new("secondary-c", Copy, c),
-        KeyBinding::new("secondary-x", Cut, c),
-        KeyBinding::new("secondary-v", Paste, c),
+        secondary("secondary-a", Box::new(SelectAll), CONTEXT),
+        secondary("secondary-c", Box::new(Copy), CONTEXT),
+        secondary("secondary-x", Box::new(Cut), CONTEXT),
+        secondary("secondary-v", Box::new(Paste), CONTEXT),
         KeyBinding::new("backspace", Backspace, c),
         KeyBinding::new("shift-backspace", Backspace, c),
         KeyBinding::new("delete", Delete, c),
@@ -541,7 +544,7 @@ impl CodeEditor {
         cx.notify();
     }
 
-    fn on_scroll(&mut self, event: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_scroll(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
         let delta = event.delta.pixel_delta(px(LINE_HEIGHT));
         self.scroll.y -= f32::from(delta.y);
         self.scroll.x -= f32::from(delta.x);
@@ -732,7 +735,7 @@ impl Render for CodeEditor {
                     MouseButton::Left,
                     cx.listener(|editor, _, _, _| editor.selecting = false),
                 )
-                .on_scroll_wheel(cx.listener(Self::on_scroll))
+                .on_scroll(cx.listener(Self::on_scroll))
                 .child(EditorElement {
                     editor: cx.entity(),
                 })
@@ -919,13 +922,6 @@ struct Prepaint {
     selections: Vec<Bounds<Pixels>>,
     current_line: Option<Bounds<Pixels>>,
     cursor: Option<Bounds<Pixels>>,
-}
-
-impl IntoElement for EditorElement {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl Element for EditorElement {

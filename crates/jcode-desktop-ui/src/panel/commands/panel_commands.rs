@@ -157,7 +157,7 @@ impl Panel {
                 let keymap = cx.key_bindings();
                 let keymap = keymap.borrow();
                 let rows = keymap.bindings().map(|binding| {
-                    let keys = binding.keystrokes().iter().map(|key| key.to_string()).collect::<Vec<_>>().join(" ");
+                    let keys = binding.keystrokes().iter().map(|key| key.display(cx.platform_info().os).to_string()).collect::<Vec<_>>().join(" ");
                     let context = binding.predicate().map(|predicate| predicate.to_string()).unwrap_or_else(|| "Global".into());
                     format!("- `{keys}` → `{}` ({context})", binding.action().name())
                 }).collect::<Vec<_>>();

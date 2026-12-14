@@ -372,7 +372,7 @@ fn open_host_window(
                 WindowBounds::Windowed(initial_window_bounds(default_size, cx)),
             )
         });
-    cx.open_window(
+    cx.open_window_sync(
         WindowOptions {
             app_id: Some(jcode_desktop_ui::APP_ID.into()),
             display_id,

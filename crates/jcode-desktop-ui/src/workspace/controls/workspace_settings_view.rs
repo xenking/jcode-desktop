@@ -39,24 +39,22 @@ impl Workspace {
             .h_full()
             .overflow_hidden()
             .track_scroll(&self.accounts_scroll)
-            .on_scroll_wheel(
-                cx.listener(|this, event: &gpui::ScrollWheelEvent, window, cx| {
-                    let max = f32::from(this.accounts_scroll.max_offset().y).max(0.0);
-                    let dy = f32::from(event.delta.pixel_delta(window.line_height()).y);
-                    this.accounts_scroll_remainder += dy;
-                    let rows = (this.accounts_scroll_remainder / ACCOUNT_ROW_HEIGHT).trunc();
-                    if rows != 0.0 {
-                        this.accounts_scroll_remainder -= rows * ACCOUNT_ROW_HEIGHT;
-                        let old = f32::from(this.accounts_scroll.offset().y);
-                        let next = (old + rows * ACCOUNT_ROW_HEIGHT).clamp(-max, 0.0);
-                        this.accounts_scroll
-                            .set_offset(gpui::point(px(0.0), px(next)));
-                        cx.notify();
-                    }
-                    // Keep the compact rows' scrolling cadence, including taller history cards.
-                    cx.stop_propagation();
-                }),
-            )
+            .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, window, cx| {
+                let max = f32::from(this.accounts_scroll.max_offset().y).max(0.0);
+                let dy = f32::from(event.delta.pixel_delta(window.line_height()).y);
+                this.accounts_scroll_remainder += dy;
+                let rows = (this.accounts_scroll_remainder / ACCOUNT_ROW_HEIGHT).trunc();
+                if rows != 0.0 {
+                    this.accounts_scroll_remainder -= rows * ACCOUNT_ROW_HEIGHT;
+                    let old = f32::from(this.accounts_scroll.offset().y);
+                    let next = (old + rows * ACCOUNT_ROW_HEIGHT).clamp(-max, 0.0);
+                    this.accounts_scroll
+                        .set_offset(gpui::point(px(0.0), px(next)));
+                    cx.notify();
+                }
+                // Keep the compact rows' scrolling cadence, including taller history cards.
+                cx.stop_propagation();
+            }))
             .flex()
             .flex_col();
         let mut previous_availability = None;

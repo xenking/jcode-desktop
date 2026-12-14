@@ -501,7 +501,8 @@ fn complete_and_submit_form(vcx: &mut gpui::VisualTestContext) {
     if option_y >= footer.top() {
         let position = footer.center();
         vcx.simulate_mouse_move(position, None, gpui::Modifiers::default());
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position,
             delta: gpui::ScrollDelta::Pixels(gpui::point(
                 px(0.),

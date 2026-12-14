@@ -393,7 +393,7 @@ fn tool_row_click_and_full_output_scroll(cx: &mut gpui::TestAppContext) {
     assert!(handle.max_offset().y > px(0.));
     vcx.simulate_mouse_move(viewport.center(), None, gpui::Modifiers::default());
     for _ in 0..200 {
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
             position: viewport.center(),
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-100.))),
             ..Default::default()
@@ -519,7 +519,7 @@ fn tool_wheel_and_momentum_at_edge_do_not_scroll_transcript(cx: &mut gpui::TestA
     let before = transcript_offset(vcx);
     let wheel = |cx: &mut gpui::VisualTestContext, position, delta, touch_phase| {
         cx.simulate_mouse_move(position, None, gpui::Modifiers::default());
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position,
             delta,
             touch_phase,
@@ -604,7 +604,7 @@ fn a_tool_without_scroll_range_passes_wheel_to_the_transcript(cx: &mut gpui::Tes
         }),
         px(0.)
     );
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
         position,
         delta: gpui::ScrollDelta::Lines(gpui::point(0., -3.)),
         ..Default::default()

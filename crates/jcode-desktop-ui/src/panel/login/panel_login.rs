@@ -254,7 +254,7 @@ impl Panel {
             .text_size(px(12.))
             .text_color(theme.TEXT_DIM)
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(
                 div()
                     .flex()
@@ -1286,7 +1286,7 @@ impl Panel {
                     }
                 }))
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .flex()
                 .flex_col()
                 .p_3()
@@ -1552,7 +1552,8 @@ mod tests {
             if provider.bottom() < dialog.bottom() - px(20.) {
                 break;
             }
-            vcx.simulate_event(gpui::ScrollWheelEvent {
+            vcx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: dialog.center(),
                 delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-100.))),
                 modifiers: gpui::Modifiers::default(),

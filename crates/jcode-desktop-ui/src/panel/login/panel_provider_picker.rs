@@ -90,7 +90,7 @@ impl Panel {
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 // The picker floats over the transcript inside a dock that lets
                 // wheel events through. Keep them here so the rows scroll alone.
-                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .child(
                     div()
                         .debug_selector(|| "provider-picker-search".into())

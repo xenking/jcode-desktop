@@ -265,75 +265,39 @@ fn dot_path(
     dot: &gpui_thinking_orbs::Dot,
     r_min: f32,
     origin: gpui::Point<gpui::Pixels>,
-) -> gpui::Path<gpui::Pixels> {
+) -> gpui::Path {
     let r = dot.r.max(r_min);
     if !(r > 0.0 && r <= MAX_CACHED_RADIUS) {
         return tessellated_circle(r, gpui::point(dot.x, dot.y), origin);
     }
-    // Every visible orb repaints ~39 dots per frame. Running lyon for each one
-    // was a steady ~5% of UI-thread time, so scale a cached tessellation.
-    // Each is built at the top of its quarter-octave radius bucket, so dots
-    // are only ever finer than the 0.005 px tolerance, never coarser, and
-    // carry at most ~19% more vertices than an exact tessellation.
+    // Build at the upper end of the bucket so placement never amplifies
+    // the error of the cubic-to-quadratic approximation.
     let bucket = (r.log2() * 4.0).ceil() as i32;
     let bucket_radius = 2f32.powf(bucket as f32 / 4.0);
-    CIRCLES.with(|circles| {
-        let mut circles = circles.borrow_mut();
-        let unit = circles
-            .entry(bucket)
-            .or_insert_with(|| circle_triangles(bucket_radius));
-        let scale = r / bucket_radius;
-        let at = |p: gpui::Point<f32>| {
-            origin + gpui::point(px(dot.x + p.x * scale), px(dot.y + p.y * scale))
-        };
-        let Some(first) = unit.first() else {
-            return tessellated_circle(r, gpui::point(dot.x, dot.y), origin);
-        };
-        let mut path = gpui::Path::new(at(first[0]));
-        let st = (
-            gpui::point(0., 1.),
-            gpui::point(0., 1.),
-            gpui::point(0., 1.),
-        );
-        for [a, b, c] in unit.iter() {
-            path.push_triangle((at(*a), at(*b), at(*c)), st);
-        }
-        path
+    CIRCLES.with_borrow_mut(|circles| {
+        let circle = circles.entry(bucket).or_insert_with(|| {
+            tessellated_circle(bucket_radius, gpui::point(0., 0.), gpui::Point::default())
+        });
+        circle.placed(
+            r / bucket_radius,
+            origin + gpui::point(px(dot.x), px(dot.y)),
+        )
     })
 }
 
-/// Largest dot radius served by cached tessellations.
 const MAX_CACHED_RADIUS: f32 = 16.0;
 
 thread_local! {
-    static CIRCLES: std::cell::RefCell<std::collections::HashMap<i32, Vec<[gpui::Point<f32>; 3]>>> =
+    static CIRCLES: std::cell::RefCell<std::collections::HashMap<i32, gpui::Path>> =
         Default::default();
-}
-
-fn circle_triangles(r: f32) -> Vec<[gpui::Point<f32>; 3]> {
-    tessellated_circle(r, gpui::point(0.0, 0.0), gpui::point(px(0.0), px(0.0)))
-        .vertices
-        .chunks_exact(3)
-        .map(|tri| {
-            let p = |i: usize| {
-                gpui::point(
-                    f32::from(tri[i].xy_position.x),
-                    f32::from(tri[i].xy_position.y),
-                )
-            };
-            [p(0), p(1), p(2)]
-        })
-        .collect()
 }
 
 fn tessellated_circle(
     r: f32,
     center: gpui::Point<f32>,
     origin: gpui::Point<gpui::Pixels>,
-) -> gpui::Path<gpui::Pixels> {
-    let mut builder = gpui::PathBuilder::fill().with_style(gpui::PathStyle::Fill(
-        gpui::FillOptions::default().with_tolerance(0.005),
-    ));
+) -> gpui::Path {
+    let mut builder = gpui::PathBuilder::fill();
     let k = r * 0.552_284_8;
     let p = |x: f32, y: f32| origin + gpui::point(px(center.x + x), px(center.y + y));
     builder.move_to(p(r, 0.0));
@@ -395,7 +359,7 @@ impl Render for Spinner {
                                 let r_min = spinner.resolved.opts.r_min.unwrap_or(0.3);
                                 // Every selected preset is dot-only, including tool activity.
                                 debug_assert!(spinner.frame.lines.is_empty());
-                                window.paint_layer(bounds, |window| {
+                                window.paint_layer(|window| {
                                     for dot in &spinner.frame.dots {
                                         if dot.a >= 0.02 {
                                             window.paint_path(
@@ -637,7 +601,7 @@ mod tests {
         let mut frame = Frame::new();
         let origin = gpui::point(px(100.25), px(200.125));
         let start = Instant::now();
-        let mut max_vertices = 0;
+        let mut max_curves = 0;
         for i in 0..3_000 {
             draw_mode_into(
                 preset.mode,
@@ -646,17 +610,16 @@ mod tests {
                 &preset.opts,
                 &mut frame,
             );
-            let mut vertices = 0;
+            let mut curves = 0;
             for dot in &frame.dots {
                 let path = dot_path(dot, preset.opts.r_min.unwrap_or(0.3), origin);
-                vertices += path.vertices.len();
-                // Include GPUI's final device-scale path allocation/map.
-                std::hint::black_box(path.scale(2.0));
+                curves += path.curves().len();
+                std::hint::black_box(path);
             }
-            max_vertices = max_vertices.max(vertices);
+            max_curves = max_curves.max(curves);
         }
         eprintln!(
-            "3k upstream Working/Inline geometry + 39 fractional paths: {:.3} us/frame, max {max_vertices} vertices/frame, {} retained geometry bytes",
+            "3k upstream Working/Inline geometry + 39 fractional paths: {:.3} us/frame, max {max_curves} curves/frame, {} retained geometry bytes",
             start.elapsed().as_secs_f64() * 1_000_000.0 / 3_000.0,
             frame.dots.capacity() * std::mem::size_of::<gpui_thinking_orbs::Dot>()
         );
@@ -669,23 +632,30 @@ mod tests {
             let dot = gpui_thinking_orbs::Dot::new(7.5, 8.25, 0.0, r, 0.4);
             let cached = dot_path(&dot, 0.3, origin);
             let exact = tessellated_circle(r, gpui::point(7.5, 8.25), origin);
-            assert!(!cached.vertices.is_empty());
+            assert!(!cached.curves().is_empty());
             assert!(
-                cached.vertices.len() <= exact.vertices.len() * 2 + 12,
+                cached.curves().len() <= exact.curves().len() * 2 + 4,
                 "r={r}"
             );
-            for (a, b) in [
-                (cached.bounds.origin.x, exact.bounds.origin.x),
-                (cached.bounds.origin.y, exact.bounds.origin.y),
-                (cached.bounds.size.width, exact.bounds.size.width),
-                (cached.bounds.size.height, exact.bounds.size.height),
-            ] {
-                assert!((f32::from(a) - f32::from(b)).abs() < 0.01, "r={r}");
+            let extent = |path: &gpui::Path| {
+                path.curves().iter().flat_map(|c| [c.p0, c.p1]).fold(
+                    [
+                        f32::INFINITY,
+                        f32::INFINITY,
+                        f32::NEG_INFINITY,
+                        f32::NEG_INFINITY,
+                    ],
+                    |[left, top, right, bottom], p| {
+                        [left.min(p.x), top.min(p.y), right.max(p.x), bottom.max(p.y)]
+                    },
+                )
+            };
+            for (a, b) in extent(&cached).into_iter().zip(extent(&exact)) {
+                assert!((a - b).abs() < 0.01, "r={r}");
             }
-            for vertex in &cached.vertices {
-                let dx = f32::from(vertex.xy_position.x - origin.x) - 7.5;
-                let dy = f32::from(vertex.xy_position.y - origin.y) - 8.25;
-                // Four-cubic circles overshoot the true radius by ~0.027%.
+            for p in cached.curves().iter().flat_map(|c| [c.p0, c.p1]) {
+                let dx = p.x - f32::from(origin.x) - 7.5;
+                let dy = p.y - f32::from(origin.y) - 8.25;
                 assert!((dx * dx + dy * dy).sqrt() <= r * 1.0003 + 0.001, "r={r}");
             }
         }
@@ -696,21 +666,20 @@ mod tests {
         let dot = gpui_thinking_orbs::Dot::new(10.0, 10.0, 0.0, 0.1, 0.4);
         let origin = gpui::point(px(123.25), px(456.125));
         let path = dot_path(&dot, 0.3, origin);
-        assert!(!path.vertices.is_empty());
-        for vertex in &path.vertices {
-            let x = f32::from(vertex.xy_position.x - origin.x);
-            let y = f32::from(vertex.xy_position.y - origin.y);
-            assert!(x.is_finite() && y.is_finite());
-            assert!((9.699..=10.301).contains(&x));
-            assert!((9.699..=10.301).contains(&y));
-        }
         let moved = dot_path(&dot, 0.3, origin + gpui::point(px(0.125), px(0.25)));
-        assert_eq!(path.vertices.len(), moved.vertices.len());
-        for (a, b) in path.vertices.iter().zip(&moved.vertices) {
-            assert!((f32::from(b.xy_position.x - a.xy_position.x) - 0.125).abs() < 0.0001);
-            assert!((f32::from(b.xy_position.y - a.xy_position.y) - 0.25).abs() < 0.0001);
+        assert!(!path.curves().is_empty());
+        assert_eq!(path.curves().len(), moved.curves().len());
+        let mut width = (f32::INFINITY, f32::NEG_INFINITY);
+        for (a, b) in path.curves().iter().zip(moved.curves()) {
+            for (p, q) in [(a.p0, b.p0), (a.p1, b.p1)] {
+                assert!((9.699..=10.301).contains(&(p.x - f32::from(origin.x))));
+                assert!((9.699..=10.301).contains(&(p.y - f32::from(origin.y))));
+                assert!((q.x - p.x - 0.125).abs() < 0.0001);
+                assert!((q.y - p.y - 0.25).abs() < 0.0001);
+                width = (width.0.min(p.x), width.1.max(p.x));
+            }
         }
-        assert!((f32::from(path.bounds.size.width) - 0.6).abs() < 0.001);
+        assert!((width.1 - width.0 - 0.6).abs() < 0.001);
     }
 
     #[test]

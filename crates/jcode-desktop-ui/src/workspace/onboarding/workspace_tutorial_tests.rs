@@ -349,7 +349,8 @@ fn contextual_tutorial_controls_drive_the_actions_they_depict(cx: &mut gpui::Tes
         .debug_bounds("workspace-canvas")
         .expect("workspace canvas");
     let camera_before = workspace.update(cx, |workspace, _| workspace.camera_target[0]);
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: canvas.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(-100.0), px(0.0))),
         modifiers: gpui::Modifiers::default(),
@@ -784,7 +785,8 @@ fn settings_default_send_mode_controls_active_panel(cx: &mut gpui::TestAppContex
     vcx.run_until_parked();
     click_sidebar_navigation(&workspace, vcx, "sidebar-settings-tab");
     let settings = vcx.debug_bounds("workspace-settings").unwrap();
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: settings.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-600.))),
         modifiers: gpui::Modifiers::default(),

@@ -11,7 +11,7 @@ crate-type = ["rlib", "cdylib"]
 [dependencies]
 jcode-desktop-sys.workspace = true
 gpui.workspace = true
-gpui-thinking-orbs = { git = "https://github.com/FrancoEscob/gpui-thinking-orbs", rev = "8bb92031040688bfd24e4d6bd96c76b61ed86ad1" }
+gpui-thinking-orbs = { git = "https://github.com/xenking/gpui-thinking-orbs", rev = "e1db851a337ca035092cc70b96b614dab17384e9", default-features = false }
 gpui_platform.workspace = true
 jcode-desktop-accounts-ui.workspace = true
 jcode-desktop-api.workspace = true
@@ -42,6 +42,7 @@ tar = "0.4"
 sha2 = "0.10"
 mime_guess = "2"
 memchr = "2"
+lyon_tessellation = "1.0.20"
 semver = "1"
 tempfile = "3"
 # The host's PTY dependencies enable extra_traits. Match that feature set even

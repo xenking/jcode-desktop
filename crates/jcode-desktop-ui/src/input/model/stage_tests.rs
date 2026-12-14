@@ -35,7 +35,7 @@ fn window(
     let submitted = std::rc::Rc::new(RefCell::new(Vec::new()));
     let sink = submitted.clone();
     let window = cx.update(|cx| {
-        cx.open_window(WindowOptions::default(), |_, cx| {
+        cx.open_window_sync(WindowOptions::default(), |_, cx| {
             cx.new(|cx| {
                 PromptInput::new(cx, "test", move |text, _, _, _| {
                     sink.borrow_mut().push(text)

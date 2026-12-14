@@ -39,7 +39,8 @@ fn editor_keeps_wheel_scroll_at_its_edge(cx: &mut gpui::TestAppContext) {
     let before_editor = input.read_with(vcx, |input, _| input.editor_scroll.offset().y);
     let position = vcx.debug_bounds("prompt-editor").unwrap().center();
     let wheel = |vcx: &mut gpui::VisualTestContext, y| {
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position,
             delta: gpui::ScrollDelta::Pixels(point(px(0.), px(y))),
             modifiers: Default::default(),
@@ -130,7 +131,8 @@ fn long_drafts_scroll_and_reveal_keyboard_caret_in_short_windows(cx: &mut gpui::
             });
         }
         let before = input.read_with(vcx, |input, _| input.editor_scroll.offset().y);
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: viewport.center(),
             delta: gpui::ScrollDelta::Pixels(point(px(0.), px(40.))),
             modifiers: gpui::Modifiers::default(),

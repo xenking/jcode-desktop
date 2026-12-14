@@ -268,7 +268,7 @@ fn native_mouse_selection_copy_and_wheel_scroll(cx: &mut gpui::TestAppContext) {
         })
     });
     vcx.run_until_parked();
-    vcx.simulate_event(ScrollWheelEvent {
+    vcx.simulate_event(ScrollEvent {
         position: start,
         delta: gpui::ScrollDelta::Lines(gpui::point(0., 3.)),
         ..Default::default()
@@ -326,7 +326,7 @@ fn image_history_scrolls_clips_and_reuses_the_same_texture(cx: &mut gpui::TestAp
     // Native wheel events reveal the bottom half of the historical image. Its
     // full six-row geometry must retain a negative origin so GPUI clips UVs,
     // rather than shrinking/repositioning the entire image into three rows.
-    vcx.simulate_event(ScrollWheelEvent {
+    vcx.simulate_event(ScrollEvent {
         position: wheel_position,
         delta: gpui::ScrollDelta::Lines(gpui::point(0., rows as f32 - 3.)),
         ..Default::default()
@@ -348,7 +348,7 @@ fn image_history_scrolls_clips_and_reuses_the_same_texture(cx: &mut gpui::TestAp
             assert_eq!(panel.image_generation, image_generation);
         })
     });
-    vcx.simulate_event(ScrollWheelEvent {
+    vcx.simulate_event(ScrollEvent {
         position: wheel_position,
         delta: gpui::ScrollDelta::Lines(gpui::point(0., 3.)),
         ..Default::default()
@@ -457,7 +457,7 @@ fn trackpad_pinch_reports_ctrl_wheel_and_suppresses_pinch_pan(cx: &mut gpui::Tes
         panel.terminal.mouse_mode = MouseMode::Off;
     });
     // Pinch translation arrives as precise scroll and must not scroll.
-    vcx.simulate_event(ScrollWheelEvent {
+    vcx.simulate_event(ScrollEvent {
         position,
         delta: gpui::ScrollDelta::Lines(gpui::point(0., 3.)),
         ..Default::default()
@@ -472,7 +472,7 @@ fn trackpad_pinch_reports_ctrl_wheel_and_suppresses_pinch_pan(cx: &mut gpui::Tes
         phase: gpui::TouchPhase::Ended,
     });
     panel.read_with(vcx, |panel, _| assert!(!panel.pinch_active));
-    vcx.simulate_event(ScrollWheelEvent {
+    vcx.simulate_event(ScrollEvent {
         position,
         delta: gpui::ScrollDelta::Lines(gpui::point(0., 3.)),
         ..Default::default()

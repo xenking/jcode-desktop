@@ -819,7 +819,7 @@ fn arrows_still_work_after_the_transcript_scrolls_or_streams_and_after_the_first
     let (panel, vcx) = open(cx, None, vec![question(false, &AB), question(false, &AB)]);
     vcx.simulate_keystrokes("down");
     let transcript = vcx.debug_bounds("transcript").unwrap().center();
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
         position: transcript,
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-120.))),
         ..Default::default()

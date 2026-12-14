@@ -24,7 +24,7 @@ fn real_keystrokes_teach_the_jump_shortcut_when_the_user_grinds(cx: &mut gpui::T
 
     let window = cx.update(|cx| {
         crate::bind_workspace_keys(cx);
-        cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
             cx.new(|cx| {
                 let mut workspace = Workspace::for_test(coach, cx);
                 for name in ["one", "two", "three", "four", "five"] {
@@ -217,7 +217,7 @@ fn advertised_keys_match_the_real_keymap(cx: &mut gpui::TestAppContext) {
             "{skill_id} shows {:?}, which does not include {chord:?}",
             skill.keys
         );
-        let bound: Vec<String> = vcx.update(|window, _| {
+        let bound: Vec<String> = vcx.update(|window, cx| {
             window
                 .bindings_for_action(action.as_ref())
                 .iter()
@@ -225,7 +225,7 @@ fn advertised_keys_match_the_real_keymap(cx: &mut gpui::TestAppContext) {
                     binding
                         .keystrokes()
                         .iter()
-                        .map(|keystroke| keystroke.unparse())
+                        .map(|keystroke| keystroke.unparse(cx.platform_info().os))
                         .collect::<Vec<_>>()
                         .join(" ")
                 })
@@ -661,7 +661,7 @@ fn the_coach_view_paints_only_when_opened(cx: &mut gpui::TestAppContext) {
 fn moving_to_a_populated_strip_is_credited(cx: &mut gpui::TestAppContext) {
     let window = cx.update(|cx| {
         crate::bind_workspace_keys(cx);
-        cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
             cx.new(|cx| {
                 let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
                 workspace.push_test_panel("top", cx);
@@ -1181,7 +1181,7 @@ fn moving_a_panel_between_strips_animates_and_stops_at_boundaries(cx: &mut gpui:
 fn a_keypress_that_does_nothing_changes_no_belief(cx: &mut gpui::TestAppContext) {
     let window = cx.update(|cx| {
         crate::bind_workspace_keys(cx);
-        cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
             cx.new(|cx| {
                 let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
                 workspace.push_test_panel("only", cx);
@@ -1216,7 +1216,7 @@ fn a_keypress_that_does_nothing_changes_no_belief(cx: &mut gpui::TestAppContext)
 fn real_keystrokes_build_recognized_mastery(cx: &mut gpui::TestAppContext) {
     let window = cx.update(|cx| {
         crate::bind_workspace_keys(cx);
-        cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+        cx.open_window_sync(gpui::WindowOptions::default(), |window, cx| {
             cx.new(|cx| {
                 let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
                 for name in ["one", "two", "three"] {

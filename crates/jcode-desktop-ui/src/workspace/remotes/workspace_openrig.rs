@@ -233,7 +233,7 @@ mod tests {
         });
         let target = vcx.update(|_, cx| {
             let handle = cx
-                .open_window(gpui::WindowOptions::default(), |_, cx| {
+                .open_window_sync(gpui::WindowOptions::default(), |_, cx| {
                     cx.new(|cx| {
                         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
                         workspace.push_test_panel("other-chat", cx);

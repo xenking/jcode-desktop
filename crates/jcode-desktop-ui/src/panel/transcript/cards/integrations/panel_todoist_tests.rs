@@ -47,7 +47,8 @@ fn todos_scroll_with_wheel_and_touchpad_while_chrome_stays_fixed(cx: &mut gpui::
             gpui::ScrollDelta::Pixels(point(px(0.), px(-120.))),
         ] {
             let before = scroll.offset().y;
-            cx.simulate_event(gpui::ScrollWheelEvent {
+            cx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: viewport.center(),
                 delta,
                 modifiers: gpui::Modifiers::default(),
@@ -70,7 +71,8 @@ fn todos_scroll_with_wheel_and_touchpad_while_chrome_stays_fixed(cx: &mut gpui::
             offset,
             "redraw preserves the reading position"
         );
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: viewport.center(),
             delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-100_000.))),
             modifiers: gpui::Modifiers::default(),

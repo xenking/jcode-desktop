@@ -80,7 +80,7 @@ fn main() {
     };
     let model = parse(&input).expect("invalid fixture");
     gpui_platform::application().run(move |cx: &mut App| {
-        cx.open_window(WindowOptions::default(), |_, cx| {
+        cx.open_window_sync(WindowOptions::default(), |_, cx| {
             cx.new(|_| Demo {
                 model,
                 events: Default::default(),

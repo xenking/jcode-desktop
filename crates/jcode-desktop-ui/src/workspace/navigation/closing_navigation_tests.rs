@@ -27,7 +27,9 @@ fn held_close_through_picker_ignores_fading_right_neighbor(cx: &mut gpui::TestAp
         });
     });
     vcx.run_until_parked();
-    let keystroke = gpui::Keystroke::parse(&platform_chord("super-q")).unwrap();
+    let keystroke = vcx.update(|_, cx| {
+        gpui::Keystroke::parse_with_os(&platform_chord("super-q"), cx.platform_info().os).unwrap()
+    });
     for repeat in 0..3 {
         vcx.simulate_event(gpui::KeyDownEvent {
             keystroke: keystroke.clone(),
@@ -382,7 +384,7 @@ fn all_super_shortcuts_have_handlers(cx: &mut gpui::TestAppContext) {
                         .any(|binding| binding
                             .keystrokes()
                             .iter()
-                            .map(|key| key.unparse())
+                            .map(|key| key.unparse(cx.platform_info().os))
                             .collect::<Vec<_>>()
                             .join(" ")
                             == *chord),

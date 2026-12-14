@@ -26,12 +26,10 @@ unsafe_op_in_unsafe_fn = "deny"
 undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
-# GPUI comes from Jcode's fork of gpui-fast, which adds retained-mode drawing to
-# upstream GPUI. Its `fast/` modules also carry what Desktop needs: the element
-# arena shared with the hot-reloaded UI library, list height hints kept on resize,
-# and native pinch pan. Runtime crates stay on this one revision.
-gpui = { git = "https://github.com/xenking/gpui", rev = "2257af1a5628de64ff3ce385139aeb23e330bf74", features = ["profiler", "test-api"] }
-gpui_platform = { git = "https://github.com/xenking/gpui", rev = "2257af1a5628de64ff3ce385139aeb23e330bf74" }
+# Official GPUI plus the Desktop patches on desktop-official. The host and
+# reloaded UI must match GPUI_REVISION in jcode-desktop-api.
+gpui = { git = "https://github.com/xenking/gpui", rev = "ead6565cdae885e9b3e851db1e6ae262527a6bee", features = ["profiler", "test-support", "desktop-retention"] }
+gpui_platform = { git = "https://github.com/xenking/gpui", rev = "ead6565cdae885e9b3e851db1e6ae262527a6bee" }
 jcode-desktop-accounts-ui = { path = "crates/jcode-desktop-accounts-ui" }
 jcode-desktop-api = { path = "crates/jcode-desktop-api" }
 jcode-desktop-harness = { path = "crates/jcode-desktop-harness" }
@@ -42,10 +40,6 @@ jcode-desktop-sys = { path = "crates/jcode-desktop-sys" }
 jcode-desktop-ui-core = { path = "crates/jcode-desktop-ui-core" }
 jcode-desktop-updater = { path = "crates/jcode-desktop-updater" }
 jcode-desktop-voice = { path = "crates/jcode-desktop-voice" }
-
-[patch.crates-io]
-# Keep the orb library on the exact GPUI instance used by host and UI.
-gpui = { git = "https://github.com/xenking/gpui", rev = "2257af1a5628de64ff3ce385139aeb23e330bf74" }
 
 [package]
 name = "jcode-desktop"
@@ -61,7 +55,7 @@ jcode-desktop-harness.workspace = true
 jcode-desktop-model.workspace = true
 log = "0.4"
 gpui.workspace = true
-# `font-kit` selects the real platform text system. Without it, gpui_macos
+# `font-kit` selects the real platform text system. Without it, gpui_platform_macos
 # builds `NoopTextSystem`, so the window paints every shape but no glyphs.
 # Linux enabled the feature already, which is why only macOS lost its text.
 gpui_platform = { workspace = true, features = ["font-kit"] }
@@ -76,7 +70,7 @@ tempfile = "3"
 gpui_platform = { workspace = true, features = ["wayland", "x11", "font-kit"] }
 
 [target.'cfg(target_os = "freebsd")'.dependencies]
-# GPUI supports FreeBSD through gpui_linux, whose backend defaults are disabled.
+# GPUI supports FreeBSD through gpui_platform_linux, whose backend defaults are disabled.
 # Start with X11, with native graphical smoke required by the release job.
 gpui_platform = { workspace = true, features = ["x11", "font-kit"] }
 
@@ -122,13 +116,13 @@ debug = 0
 opt-level = 2
 [profile.dev.package.gpui]
 opt-level = 2
-[profile.dev.package.gpui_linux]
+[profile.dev.package.gpui_platform_linux]
 opt-level = 2
-[profile.dev.package.gpui_macos]
+[profile.dev.package.gpui_platform_macos]
 opt-level = 2
-[profile.dev.package.gpui_apple]
+[profile.dev.package.gpui_platform_apple]
 opt-level = 2
-[profile.dev.package.gpui_wgpu]
+[profile.dev.package.gpui_renderer_wgpu]
 opt-level = 2
 [profile.dev.package.gpui_platform]
 opt-level = 2
@@ -138,9 +132,9 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.jcode-desktop-motion]
 opt-level = 2
-[profile.dev.package.sum_tree]
+[profile.dev.package.gpui_sum_tree]
 opt-level = 2
-[profile.dev.package.refineable]
+[profile.dev.package.gpui_refineable]
 opt-level = 2
 [profile.dev.package.slotmap]
 opt-level = 2
@@ -208,8 +202,6 @@ opt-level = 2
 [profile.dev.package.ash]
 opt-level = 2
 [profile.dev.package.gpu-allocator]
-opt-level = 2
-[profile.dev.package.gpu-descriptor]
 opt-level = 2
 [profile.dev.package.hashbrown]
 opt-level = 2

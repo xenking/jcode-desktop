@@ -587,7 +587,8 @@ fn wheel_over_option_scrolls_ask_body(cx: &mut gpui::TestAppContext) {
     });
     let transcript = panel.read_with(vcx, |panel, _| panel.test_scroll_offset_y());
     vcx.simulate_mouse_move(option.center(), None, gpui::Modifiers::default());
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: option.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-80.))),
         modifiers: gpui::Modifiers::default(),
@@ -617,7 +618,8 @@ fn wheel_over_option_scrolls_ask_body(cx: &mut gpui::TestAppContext) {
     vcx.run_until_parked();
     let option = vcx.debug_bounds("ask-option-0-0").unwrap();
     vcx.simulate_mouse_move(option.center(), None, gpui::Modifiers::default());
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: option.center(),
         delta: gpui::ScrollDelta::Lines(gpui::point(0., -2.)),
         modifiers: gpui::Modifiers::default(),
@@ -651,7 +653,8 @@ fn wheel_over_option_scrolls_ask_body(cx: &mut gpui::TestAppContext) {
         panel.ask_card.as_ref().unwrap().scroll.offset().y
     });
     vcx.simulate_mouse_move(own.center(), None, gpui::Modifiers::default());
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: own.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(80.))),
         modifiers: gpui::Modifiers::default(),
@@ -692,7 +695,8 @@ fn wheel_over_option_scrolls_ask_body(cx: &mut gpui::TestAppContext) {
     });
     let before_editor = editor.offset().y;
     vcx.simulate_mouse_move(own.center(), None, gpui::Modifiers::default());
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: own.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(40.))),
         modifiers: gpui::Modifiers::default(),
@@ -717,7 +721,8 @@ fn wheel_over_option_scrolls_ask_body(cx: &mut gpui::TestAppContext) {
     editor.set_offset(gpui::point(px(0.), px(0.)));
     vcx.update(|window, _| window.refresh());
     vcx.run_until_parked();
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: own.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(40.))),
         modifiers: gpui::Modifiers::default(),
@@ -929,7 +934,8 @@ fn large_card_scrolls_without_moving_footer(cx: &mut gpui::TestAppContext) {
     let transcript_before = panel.read_with(vcx, |panel, _| panel.test_scroll_offset_y());
     let first_before = vcx.debug_bounds("ask-option-0-0").unwrap();
     vcx.simulate_mouse_move(footer.center(), None, gpui::Modifiers::default());
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: footer.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-100.))),
         modifiers: gpui::Modifiers::default(),
@@ -945,7 +951,8 @@ fn large_card_scrolls_without_moving_footer(cx: &mut gpui::TestAppContext) {
         transcript_before
     );
     vcx.simulate_mouse_move(viewport.center(), None, gpui::Modifiers::default());
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: viewport.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-6000.))),
         modifiers: gpui::Modifiers::default(),
@@ -965,7 +972,8 @@ fn large_card_scrolls_without_moving_footer(cx: &mut gpui::TestAppContext) {
         "footer must remain fixed"
     );
     vcx.simulate_mouse_move(viewport.center(), None, gpui::Modifiers::default());
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: viewport.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-6000.))),
         modifiers: gpui::Modifiers::default(),

@@ -39,7 +39,7 @@ impl GatePicker {
             div()
                 .debug_selector(|| "routing-gate-model-picker".into())
                 .occlude()
-                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .child(self.search.as_ref()?.clone())
                 .into_any_element(),
         )

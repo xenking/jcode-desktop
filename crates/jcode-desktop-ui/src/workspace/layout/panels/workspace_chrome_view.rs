@@ -158,8 +158,8 @@ impl Workspace {
             .occlude()
             // Scrolling over the map pans the active strip's camera, scaled
             // back up to canvas distance so the map and canvas move 1:1.
-            .on_scroll_wheel(cx.listener(
-                move |this, event: &gpui::ScrollWheelEvent, window, cx| {
+            .on_scroll(
+                cx.listener(move |this, event: &gpui::ScrollEvent, window, cx| {
                     let row = this.active_row;
                     let delta = event.delta.pixel_delta(window.line_height());
                     let mut dx = f32::from(delta.x);
@@ -183,8 +183,8 @@ impl Workspace {
                         this.camera_dirty[row] = false;
                     }
                     cx.notify();
-                },
-            ));
+                }),
+            );
 
         for row in 0..self.row_count() {
             let active_row = row == self.active_row;

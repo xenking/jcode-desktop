@@ -717,7 +717,7 @@ mod tests {
         }
     }
 
-    fn down(chord: &str, is_held: bool) -> gpui::KeyDownEvent {
+    fn down(chord: &'static str, is_held: bool) -> gpui::KeyDownEvent {
         gpui::KeyDownEvent {
             keystroke: gpui::Keystroke::parse(chord).unwrap(),
             is_held,

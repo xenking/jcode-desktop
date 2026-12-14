@@ -202,7 +202,8 @@ mod tests {
         });
         vcx.run_until_parked();
         let position = vcx.debug_bounds("transcript").unwrap().center();
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position,
             delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(20.0))),
             modifiers: Default::default(),

@@ -532,7 +532,7 @@ mod tests {
         });
         vcx.run_until_parked();
         let position = vcx.debug_bounds("transcript").unwrap().center();
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
             position,
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(1000.))),
             touch_phase: gpui::TouchPhase::Moved,
@@ -1161,7 +1161,8 @@ mod tests {
             .debug_bounds("transcript-with-response")
             .or_else(|| vcx.debug_bounds("transcript"))
             .unwrap();
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: transcript.center(),
             delta: gpui::ScrollDelta::Pixels(point(px(0.), px(300.))),
             modifiers: Default::default(),
@@ -1427,7 +1428,8 @@ mod tests {
             .debug_bounds("transcript-with-response")
             .or_else(|| vcx.debug_bounds("transcript"))
             .unwrap();
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: transcript.center(),
             delta: gpui::ScrollDelta::Pixels(point(px(0.), px(300.))),
             modifiers: Default::default(),

@@ -26,7 +26,7 @@ fn transcript_scroll_handler_does_not_keep_closed_panel_alive(cx: &mut gpui::Tes
 fn replacing_window_root_releases_rendered_workspace(cx: &mut gpui::TestAppContext) {
     use crate::workspace::Workspace;
     let window = cx.update(|cx| {
-        cx.open_window(gpui::WindowOptions::default(), |_, cx| {
+        cx.open_window_sync(gpui::WindowOptions::default(), |_, cx| {
             cx.new(|cx| {
                 let mut workspace = Workspace::for_test(crate::learning::Coach::new(), cx);
                 workspace.push_test_panel("retired-panel", cx);
@@ -539,7 +539,8 @@ fn restored_alternating_history_still_overflows_and_scrolls(cx: &mut gpui::TestA
     );
     let before = panel.read_with(vcx, |panel, _| panel.test_scroll_offset_y());
     let transcript = vcx.debug_bounds("transcript").expect("transcript painted");
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: transcript.center(),
         // Physical mouse wheels arrive as non-precise line deltas, unlike
         // the precise pixel delta used by a touchpad.
@@ -1456,7 +1457,8 @@ fn scrolling_up_releases_follow_mode_and_the_chip_restores_it(cx: &mut gpui::Tes
     // moving the list by the full notch distance in this dispatch.
     let transcript = vcx.debug_bounds("transcript").expect("transcript painted");
     let offset_before = panel.read_with(vcx, |panel, _| panel.test_scroll_offset_y());
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: transcript.center(),
         delta: gpui::ScrollDelta::Lines(gpui::point(0.0, 3.0)),
         modifiers: gpui::Modifiers::default(),

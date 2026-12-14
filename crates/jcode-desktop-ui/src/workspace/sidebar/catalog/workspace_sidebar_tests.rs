@@ -318,7 +318,8 @@ fn sidebar_session_history_moves_when_the_user_scrolls(cx: &mut gpui::TestAppCon
     let list = vcx
         .debug_bounds("sidebar-session-list")
         .expect("session list should paint");
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: list.center(),
         delta: gpui::ScrollDelta::Lines(gpui::point(0.0, -4.0)),
         modifiers: gpui::Modifiers::default(),
@@ -419,7 +420,8 @@ fn sidebar_gutter_scrolls_sessions_and_files_without_moving_tabs(cx: &mut gpui::
             };
             for (delta, expected) in [(-37.0, -37.0), (12.0, -25.0), (10000.0, 0.0)] {
                 let position = vcx.debug_bounds("sidebar-scroll-gutter").unwrap().center();
-                vcx.simulate_event(gpui::ScrollWheelEvent {
+                vcx.simulate_event(gpui::ScrollEvent {
+                    source: gpui::ScrollSource::Pointer,
                     position,
                     delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(delta))),
                     modifiers: gpui::Modifiers::default(),
@@ -436,7 +438,8 @@ fn sidebar_gutter_scrolls_sessions_and_files_without_moving_tabs(cx: &mut gpui::
             }
             let position = vcx.debug_bounds("sidebar-scroll-gutter").unwrap().center();
             for lines in [-4.0, 10000.0] {
-                vcx.simulate_event(gpui::ScrollWheelEvent {
+                vcx.simulate_event(gpui::ScrollEvent {
+                    source: gpui::ScrollSource::Pointer,
                     position,
                     delta: gpui::ScrollDelta::Lines(gpui::point(0.0, lines)),
                     modifiers: gpui::Modifiers::default(),
@@ -1226,7 +1229,8 @@ fn accounts_fill_tab_with_mixed_quota_details(cx: &mut gpui::TestAppContext) {
         vcx.run_until_parked();
         for delta in [0.0, -17.0, -31.0, -10000.0, 10000.0] {
             let list = vcx.debug_bounds("accounts-list").unwrap();
-            vcx.simulate_event(gpui::ScrollWheelEvent {
+            vcx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: list.center(),
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(delta))),
                 modifiers: gpui::Modifiers::default(),
@@ -1321,7 +1325,8 @@ fn accounts_scroll_independently_and_prioritize_active(cx: &mut gpui::TestAppCon
         .expect("overflow needs a scrollbar");
     assert!(list.right() + px(4.0) <= scrollbar.left());
     let sidebar_before = workspace.read_with(vcx, |w, _| w.sidebar_scroll.offset());
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position: list.center(),
         delta: gpui::ScrollDelta::Lines(gpui::point(0.0, -4.0)),
         modifiers: gpui::Modifiers::default(),

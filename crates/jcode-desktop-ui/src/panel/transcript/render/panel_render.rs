@@ -903,7 +903,7 @@ impl Render for Panel {
                                 let input_bounds = wheel_input_bounds.clone();
                                 let hitbox = wheel_hitbox.clone();
                                 window.on_mouse_event(
-                                    move |event: &gpui::ScrollWheelEvent, phase, window, cx| {
+                                    move |event: &gpui::ScrollEvent, phase, window, cx| {
                                         if phase != gpui::DispatchPhase::Capture {
                                             return;
                                         }

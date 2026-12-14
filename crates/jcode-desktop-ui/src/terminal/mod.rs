@@ -7,7 +7,7 @@ use crate::{
 use gpui::{
     Bounds, ClipboardItem, Context, ElementInputHandler, EntityInputHandler, FocusHandle,
     Focusable, KeyBinding, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PinchEvent, Pixels, Point, Render, RenderImage, ScrollWheelEvent, TouchPhase,
+    MouseUpEvent, PinchEvent, Pixels, Point, Render, RenderImage, ScrollEvent, TouchPhase,
     UTF16Selection, Window, actions, canvas, div, prelude::*, px,
 };
 use handterm_common::{
@@ -467,7 +467,7 @@ impl TerminalPanel {
         bytes
     }
 
-    fn scroll(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         if self.pinch_active {
             // Linux forwards a pinch's translation as precise scroll. Do not
             // let it scroll the app underneath the zoom gesture.
@@ -607,7 +607,7 @@ impl Render for TerminalPanel {
             .on_mouse_up_out(MouseButton::Right, cx.listener(Self::mouse_up))
             .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::mouse_up))
             .on_mouse_move(cx.listener(Self::mouse_move))
-            .on_scroll_wheel(cx.listener(Self::scroll))
+            .on_scroll(cx.listener(Self::scroll))
             .capture_pinch(cx.listener(|this, event: &PinchEvent, _, _| {
                 // Release pinch ownership even if the pointer left the panel.
                 if matches!(event.phase, TouchPhase::Ended | TouchPhase::Cancelled) {

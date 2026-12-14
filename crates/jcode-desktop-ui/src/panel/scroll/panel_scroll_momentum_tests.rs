@@ -23,7 +23,8 @@ fn fixture(cx: &mut gpui::TestAppContext) -> (Entity<Panel>, &mut gpui::VisualTe
 
 fn wheel(vcx: &mut gpui::VisualTestContext, precise: bool, delta: f32) {
     let position = vcx.debug_bounds("transcript").unwrap().center();
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position,
         delta: if precise {
             gpui::ScrollDelta::Pixels(point(px(0.), px(delta)))

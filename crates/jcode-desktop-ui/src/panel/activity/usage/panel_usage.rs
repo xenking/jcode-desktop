@@ -555,7 +555,7 @@ fn ring_path(
     outer: f32,
     inner: f32,
     fraction: f32,
-) -> Option<gpui::Path<gpui::Pixels>> {
+) -> Option<gpui::Path> {
     let fraction = fraction.clamp(0., 1.);
     if fraction <= 0. {
         return None;

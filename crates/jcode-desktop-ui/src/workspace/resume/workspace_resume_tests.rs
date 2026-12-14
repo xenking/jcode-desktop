@@ -192,7 +192,8 @@ fn resume_preview_scrolls_with_tab_keys_and_wheel_without_changing_selection(
     let scrolled = visible_rows(&preview, vcx);
     assert_ne!(scrolled, initial, "Tab then PageUp scrolls the preview");
     let position = vcx.debug_bounds("transcript").unwrap().center();
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position,
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(250.))),
         modifiers: Default::default(),

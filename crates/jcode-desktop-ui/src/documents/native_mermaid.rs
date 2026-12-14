@@ -13,8 +13,12 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Background, Bounds, ContentMask, FillOptions, Path, PathBuilder, PathStyle, Pixels,
-    Rgba, canvas, div, linear_color_stop, linear_gradient, point, prelude::*, px, size,
+    AnyElement, Background, Bounds, ContentMask, Path, PathBuilder, Pixels, Point, Rgba, canvas,
+    div, linear_color_stop, linear_gradient, point, prelude::*, px, size,
+};
+use lyon_tessellation::{
+    BuffersBuilder, FillOptions, FillTessellator, VertexBuffers, geometry_builder::Positions, math,
+    path::Path as LyonPath,
 };
 use mermaid_rs_renderer::scene::{
     BlendMode, Color, FillRule, Paint, PathCommand, Scene, SceneCommand,
@@ -32,13 +36,33 @@ pub(crate) struct NativeMermaid {
 
 struct NativeClip {
     bounds: Bounds<Pixels>,
-    mesh: Option<Path<Pixels>>,
+    mesh: Option<Vec<Triangle>>,
 }
 
+// Positive winding in scene coordinates keeps the clip interior on the same side of each edge.
+type Triangle = [Point<Pixels>; 3];
+
 struct NativePath {
-    path: Path<Pixels>,
+    triangles: Vec<Triangle>,
     paint: Background,
     clip: Option<Bounds<Pixels>>,
+}
+
+impl NativePath {
+    fn path_at(&self, transform: &Fit) -> Option<Path> {
+        let mut builder =
+            PathBuilder::fill().with_style(gpui::PathStyle::Fill(gpui::FillOptions {
+                fill_rule: gpui::FillRule::NonZero,
+            }));
+        // One fill preserves primitive opacity and cancels shared triangle edges.
+        for &[a, b, c] in &self.triangles {
+            builder.move_to(transform.point(a));
+            builder.line_to(transform.point(b));
+            builder.line_to(transform.point(c));
+            builder.close();
+        }
+        builder.build().ok()
+    }
 }
 
 impl NativeMermaid {
@@ -65,7 +89,7 @@ impl NativeMermaid {
                         Ok(bounds) => (bounds, None),
                         Err(_) => {
                             let mesh = tessellate(path, *fill_rule)?;
-                            (mesh.bounds, Some(mesh))
+                            (mesh_bounds(&mesh).unwrap_or_default(), Some(mesh))
                         }
                     };
                     if let Some(parent) = clips.last() {
@@ -99,18 +123,22 @@ impl NativeMermaid {
                     continue;
                 }
             };
-            let mut path = tessellate(path, *fill_rule)?;
+            let mut triangles = tessellate(path, *fill_rule)?;
             for clip in &clips {
                 if let Some(mesh) = &clip.mesh {
-                    clip_geometry(&mut path, mesh);
+                    triangles = clip_geometry(&triangles, mesh);
                 }
             }
-            let paint = native_paint(paint, path.bounds)?.opacity(*layers.last().unwrap());
-            paths.push(NativePath {
-                path,
-                paint,
-                clip: clips.last().map(|clip| clip.bounds),
-            });
+            let bounds = mesh_bounds(&triangles);
+            let paint =
+                native_paint(paint, bounds.unwrap_or_default())?.opacity(*layers.last().unwrap());
+            if bounds.is_some() {
+                paths.push(NativePath {
+                    triangles,
+                    paint,
+                    clip: clips.last().map(|clip| clip.bounds),
+                });
+            }
         }
         if !clips.is_empty() || layers.len() != 1 {
             return Err("Unbalanced Mermaid scene stacks".into());
@@ -136,28 +164,18 @@ impl NativeMermaid {
             |_, _, _| (),
             move |bounds, _, window, _| {
                 let transform = fit_viewport(diagram.width, diagram.height, bounds);
-                if transform.scale <= 0. {
+                if !transform.scale.is_finite() || transform.scale <= 0. {
                     return;
                 }
                 for primitive in diagram.paths.iter() {
-                    let mut path = primitive.path.clone();
-                    path.bounds.origin = transform.point(path.bounds.origin);
-                    path.bounds.size.width *= transform.scale;
-                    path.bounds.size.height *= transform.scale;
-                    for vertex in &mut path.vertices {
-                        vertex.xy_position = transform.point(vertex.xy_position);
+                    if let Some(path) = primitive.path_at(&transform) {
+                        let mask = primitive.clip.map(|clip| ContentMask {
+                            bounds: transform.bounds(clip),
+                        });
+                        window.with_content_mask(mask, |window| {
+                            window.paint_path(path, primitive.paint)
+                        });
                     }
-                    let mask = primitive.clip.map(|clip| ContentMask {
-                        bounds: Bounds::new(
-                            transform.point(clip.origin),
-                            size(
-                                clip.size.width * transform.scale,
-                                clip.size.height * transform.scale,
-                            ),
-                        ),
-                    });
-                    window
-                        .with_content_mask(mask, |window| window.paint_path(path, primitive.paint));
                 }
             },
         )
@@ -171,20 +189,29 @@ impl NativeMermaid {
     }
 }
 
-fn tessellate(path: &[PathCommand], fill_rule: FillRule) -> Result<Path<Pixels>, String> {
+fn tessellate(path: &[PathCommand], fill_rule: FillRule) -> Result<Vec<Triangle>, String> {
     let fill_rule = match fill_rule {
-        FillRule::NonZero => gpui::FillRule::NonZero,
-        FillRule::EvenOdd => gpui::FillRule::EvenOdd,
+        FillRule::NonZero => lyon_tessellation::FillRule::NonZero,
+        FillRule::EvenOdd => lyon_tessellation::FillRule::EvenOdd,
     };
-    let mut builder = PathBuilder::fill().with_style(PathStyle::Fill(
-        FillOptions::default().with_fill_rule(fill_rule),
-    ));
+    let mut builder = LyonPath::builder().with_svg();
+    let vertex = |x: f32, y: f32| {
+        if x.is_finite() && y.is_finite() {
+            Ok(math::point(x, y))
+        } else {
+            Err("Mermaid path has a non-finite point".to_owned())
+        }
+    };
     for command in path {
         match *command {
-            PathCommand::MoveTo { x, y } => builder.move_to(point(px(x), px(y))),
-            PathCommand::LineTo { x, y } => builder.line_to(point(px(x), px(y))),
+            PathCommand::MoveTo { x, y } => {
+                builder.move_to(vertex(x, y)?);
+            }
+            PathCommand::LineTo { x, y } => {
+                builder.line_to(vertex(x, y)?);
+            }
             PathCommand::QuadTo { x1, y1, x, y } => {
-                builder.curve_to(point(px(x), px(y)), point(px(x1), px(y1)));
+                builder.quadratic_bezier_to(vertex(x1, y1)?, vertex(x, y)?);
             }
             PathCommand::CubicTo {
                 x1,
@@ -194,46 +221,58 @@ fn tessellate(path: &[PathCommand], fill_rule: FillRule) -> Result<Path<Pixels>,
                 x,
                 y,
             } => {
-                builder.cubic_bezier_to(
-                    point(px(x), px(y)),
-                    point(px(x1), px(y1)),
-                    point(px(x2), px(y2)),
-                );
+                builder.cubic_bezier_to(vertex(x1, y1)?, vertex(x2, y2)?, vertex(x, y)?);
             }
             PathCommand::Close => builder.close(),
         }
     }
-    builder.build().map_err(|e| format!("Mermaid path: {e}"))
+    let mut buffers = VertexBuffers::<_, u32>::new();
+    FillTessellator::new()
+        .tessellate_path(
+            &builder.build(),
+            &FillOptions::default().with_fill_rule(fill_rule),
+            &mut BuffersBuilder::new(&mut buffers, Positions),
+        )
+        .map_err(|e| format!("Mermaid path: {e}"))?;
+    let at = |i: u32| {
+        let p = buffers.vertices[i as usize];
+        point(px(p.x), px(p.y))
+    };
+    Ok(buffers
+        .indices
+        .chunks_exact(3)
+        .filter_map(|indices| {
+            let mut triangle = [at(indices[0]), at(indices[1]), at(indices[2])];
+            let winding = triangle_winding(triangle);
+            if !winding.is_finite() || winding == 0. {
+                return None;
+            }
+            if winding < 0. {
+                triangle.swap(1, 2);
+            }
+            Some(triangle)
+        })
+        .collect())
 }
 
 /// Intersect flat triangle meshes once at scene preparation, not every frame.
 /// usvg may introduce rotated marker viewport clips even when the source only
 /// declares rectangles. This also honors curved clips and holes using the same
 /// fill-rule tessellation as visible paths, without any offscreen pixel layer.
-fn clip_geometry(path: &mut Path<Pixels>, clip: &Path<Pixels>) {
+fn clip_geometry(path: &[Triangle], clip: &[Triangle]) -> Vec<Triangle> {
     let masks: Vec<_> = clip
-        .vertices
-        .chunks_exact(3)
-        .filter_map(|triangle| {
-            let points = [
-                triangle[0].xy_position,
-                triangle[1].xy_position,
-                triangle[2].xy_position,
-            ];
-            let area = cross(points[1] - points[0], points[2] - points[0]);
-            (area.abs() > 0.000001).then(|| (points, polygon_bounds(&points), area.signum()))
-        })
+        .iter()
+        .map(|triangle| (triangle, triangle_bounds(triangle)))
         .collect();
-    let mut vertices = Vec::new();
-    for triangle in path.vertices.chunks_exact(3) {
-        let subject: Vec<_> = triangle.iter().map(|v| v.xy_position).collect();
-        let subject_bounds = polygon_bounds(&subject);
-        for (mask, mask_bounds, orientation) in &masks {
+    let mut triangles = Vec::new();
+    for subject in path {
+        let subject_bounds = triangle_bounds(subject);
+        for (mask, mask_bounds) in &masks {
             let intersection = subject_bounds.intersect(mask_bounds);
             if intersection.size.width <= px(0.) || intersection.size.height <= px(0.) {
                 continue;
             }
-            let mut polygon = subject.clone();
+            let mut polygon = subject.to_vec();
             for i in 0..3 {
                 if polygon.is_empty() {
                     break;
@@ -242,12 +281,20 @@ fn clip_geometry(path: &mut Path<Pixels>, clip: &Path<Pixels>) {
                 let edge = mask[(i + 1) % 3] - a;
                 let mut output = Vec::new();
                 let mut previous = *polygon.last().unwrap();
-                let mut previous_distance = cross(edge, previous - a) * orientation;
+                let mut previous_distance = cross(edge, previous - a);
                 for current in polygon {
-                    let distance = cross(edge, current - a) * orientation;
+                    let distance = cross(edge, current - a);
                     if (distance >= 0.) != (previous_distance >= 0.) {
                         let fraction = previous_distance / (previous_distance - distance);
-                        output.push(previous + (current - previous) * fraction);
+                        let mut crossing = previous + (current - previous) * fraction;
+                        // Keep axis-aligned clip edges exact after interpolation.
+                        if edge.x == px(0.) {
+                            crossing.x = a.x;
+                        }
+                        if edge.y == px(0.) {
+                            crossing.y = a.y;
+                        }
+                        output.push(crossing);
                     }
                     if distance >= 0. {
                         output.push(current);
@@ -258,32 +305,32 @@ fn clip_geometry(path: &mut Path<Pixels>, clip: &Path<Pixels>) {
                 polygon = output;
             }
             for i in 1..polygon.len().saturating_sub(1) {
-                if cross(polygon[i] - polygon[0], polygon[i + 1] - polygon[0]).abs() < 0.000001 {
-                    continue;
-                }
-                for position in [polygon[0], polygon[i], polygon[i + 1]] {
-                    let mut vertex = triangle[0].clone();
-                    vertex.xy_position = position;
-                    vertices.push(vertex);
+                let triangle = [polygon[0], polygon[i], polygon[i + 1]];
+                if triangle_winding(triangle) > 0. {
+                    triangles.push(triangle);
                 }
             }
         }
     }
-    path.vertices = vertices;
-    // Keep the original bounds: gradient stops are relative to the original
-    // paint box, not the smaller geometry surviving the clip.
+    triangles
 }
 
-fn cross(a: gpui::Point<Pixels>, b: gpui::Point<Pixels>) -> f32 {
+fn triangle_winding([a, b, c]: Triangle) -> f32 {
+    cross(b - a, c - a)
+}
+
+fn cross(a: Point<Pixels>, b: Point<Pixels>) -> f32 {
     f32::from(a.x) * f32::from(b.y) - f32::from(a.y) * f32::from(b.x)
 }
 
-fn polygon_bounds(points: &[gpui::Point<Pixels>]) -> Bounds<Pixels> {
-    let left = points.iter().map(|p| p.x).min().unwrap();
-    let top = points.iter().map(|p| p.y).min().unwrap();
-    let right = points.iter().map(|p| p.x).max().unwrap();
-    let bottom = points.iter().map(|p| p.y).max().unwrap();
-    Bounds::new(point(left, top), size(right - left, bottom - top))
+fn triangle_bounds(&[a, b, c]: &Triangle) -> Bounds<Pixels> {
+    Bounds::from_corners(a.min(&b).min(&c), a.max(&b).max(&c))
+}
+
+fn mesh_bounds(mesh: &[Triangle]) -> Option<Bounds<Pixels>> {
+    mesh.iter()
+        .map(triangle_bounds)
+        .reduce(|bounds, triangle| bounds.union(&triangle))
 }
 
 fn color(color: Color) -> Rgba {
@@ -307,6 +354,7 @@ fn native_paint(paint: &Paint, bounds: Bounds<Pixels>) -> Result<Background, Str
                 return Ok(color(stops[0].color).into());
             }
             let offset = |offset: f32| {
+                // GPUI uses the clipped mesh bounds, but the stop positions are in scene space.
                 (start.0 + (end.0 - start.0) * offset - f32::from(bounds.left())) / width
             };
             let mut first = linear_color_stop(color(stops[0].color), offset(stops[0].offset));
@@ -319,15 +367,14 @@ fn native_paint(paint: &Paint, bounds: Bounds<Pixels>) -> Result<Background, Str
     }
 }
 
-/// GPUI content masks are rectangular. Reject arbitrary contours rather than
-/// silently replacing their clipping semantics with a bounding box.
+/// Only an axis-aligned rectangle can use a GPUI content mask instead of a mesh.
 fn rectangular_clip(path: &[PathCommand]) -> Result<Bounds<Pixels>, String> {
     let mut points = Vec::new();
-    for command in path {
+    for (index, command) in path.iter().enumerate() {
         match command {
-            PathCommand::MoveTo { x, y } if points.is_empty() => points.push((*x, *y)),
-            PathCommand::LineTo { x, y } => points.push((*x, *y)),
-            PathCommand::Close => {}
+            PathCommand::MoveTo { x, y } if index == 0 => points.push((*x, *y)),
+            PathCommand::LineTo { x, y } if index > 0 => points.push((*x, *y)),
+            PathCommand::Close if index + 1 == path.len() => {}
             _ => return Err("Native Mermaid requires rectangular clips".into()),
         }
     }
@@ -368,12 +415,16 @@ fn rectangular_clip(path: &[PathCommand]) -> Result<Bounds<Pixels>, String> {
 #[derive(Debug)]
 struct Fit {
     scale: f32,
-    origin: gpui::Point<Pixels>,
+    origin: Point<Pixels>,
 }
 
 impl Fit {
-    fn point(&self, value: gpui::Point<Pixels>) -> gpui::Point<Pixels> {
+    fn point(&self, value: Point<Pixels>) -> Point<Pixels> {
         self.origin + value * self.scale
+    }
+
+    fn bounds(&self, value: Bounds<Pixels>) -> Bounds<Pixels> {
+        Bounds::from_corners(self.point(value.origin), self.point(value.bottom_right()))
     }
 }
 
@@ -471,6 +522,13 @@ mod tests {
         }
     }
 
+    fn filled_area(path: &NativePath) -> f32 {
+        path.triangles
+            .iter()
+            .map(|&triangle| triangle_winding(triangle).abs() / 2.)
+            .sum()
+    }
+
     #[test]
     fn glyph_holes_preserve_even_odd_and_nonzero_fill_rules() {
         let mut path = rectangle(0., 0., 10., 10.);
@@ -482,20 +540,7 @@ mod tests {
                 commands: vec![solid_path(path.clone(), rule)],
             };
             let native = NativeMermaid::new(&scene).unwrap();
-            let area: f32 = native.paths[0]
-                .path
-                .vertices
-                .chunks_exact(3)
-                .map(|triangle| {
-                    let a = triangle[0].xy_position;
-                    let b = triangle[1].xy_position;
-                    let c = triangle[2].xy_position;
-                    ((f32::from(b.x - a.x) * f32::from(c.y - a.y)
-                        - f32::from(b.y - a.y) * f32::from(c.x - a.x))
-                        / 2.)
-                        .abs()
-                })
-                .sum();
+            let area = filled_area(&native.paths[0]);
             assert!(
                 (area - expected_area).abs() < 0.001,
                 "area={area}, expected={expected_area}"
@@ -558,7 +603,7 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_clips_and_invalid_scenes_fail_explicitly() {
+    fn rectangular_fast_path_rejects_triangles_and_invalid_scenes_fail_explicitly() {
         assert!(
             rectangular_clip(&[
                 PathCommand::MoveTo { x: 0., y: 0. },
@@ -695,10 +740,6 @@ mod tests {
                 !native.paths.is_empty(),
                 "{family} produced no native paths"
             );
-            assert!(
-                native.paths.iter().any(|p| !p.path.vertices.is_empty()),
-                "{family} has no painted geometry"
-            );
         }
     }
 
@@ -730,23 +771,89 @@ mod tests {
                 ],
             };
             let native = NativeMermaid::new(&scene).unwrap();
-            let area: f32 = native.paths[0]
-                .path
-                .vertices
-                .chunks_exact(3)
-                .map(|t| {
-                    cross(
-                        t[1].xy_position - t[0].xy_position,
-                        t[2].xy_position - t[0].xy_position,
-                    )
-                    .abs()
-                        / 2.
-                })
-                .sum();
+            let area = filled_area(&native.paths[0]);
             assert!(
                 (area - expected_area).abs() < 0.001,
                 "clipped area={area}, expected={expected_area}"
             );
         }
+    }
+
+    #[test]
+    fn zoomed_clipped_gradient_keeps_scene_space_stop_positions() {
+        use gpui::{PaintedPath, ScaledPixels};
+        use mermaid_rs_renderer::scene::GradientStop;
+
+        let red = Color {
+            r: 255,
+            g: 0,
+            b: 0,
+            a: 1.,
+        };
+        let blue = Color {
+            r: 0,
+            g: 0,
+            b: 255,
+            a: 1.,
+        };
+        let scene = Scene {
+            width: 10.,
+            height: 10.,
+            commands: vec![
+                SceneCommand::PushClip {
+                    path: vec![
+                        PathCommand::MoveTo { x: 2., y: 0. },
+                        PathCommand::LineTo { x: 6., y: 0. },
+                        PathCommand::LineTo { x: 2., y: 10. },
+                        PathCommand::Close,
+                    ],
+                    fill_rule: FillRule::NonZero,
+                },
+                SceneCommand::FillPath {
+                    path: rectangle(0., 0., 10., 10.),
+                    paint: Paint::LinearGradient {
+                        start: (0., 0.),
+                        end: (10., 0.),
+                        stops: vec![
+                            GradientStop {
+                                offset: 0.,
+                                color: red,
+                            },
+                            GradientStop {
+                                offset: 1.,
+                                color: blue,
+                            },
+                        ],
+                    },
+                    fill_rule: FillRule::NonZero,
+                },
+                SceneCommand::PopClip,
+            ],
+        };
+        let native = NativeMermaid::new(&scene).unwrap();
+        let primitive = &native.paths[0];
+        let viewport = Bounds::new(point(px(13.), px(21.)), size(px(20.), px(20.)));
+        let transform = fit_viewport(scene.width, scene.height, viewport);
+        let path = primitive.path_at(&transform).unwrap();
+        let painted = PaintedPath::new(path, 1., ContentMask { bounds: viewport }, primitive.paint);
+        let mut paints = Vec::new();
+        painted.append_to(&mut paints, &mut Vec::new(), &mut Vec::new());
+
+        assert!(painted.tile_count() > 0);
+        assert_eq!(
+            paints[0].bounds,
+            Bounds::new(
+                point(ScaledPixels(17.), ScaledPixels(21.)),
+                size(ScaledPixels(8.), ScaledPixels(20.))
+            )
+        );
+        assert_eq!(
+            paints[0].color,
+            linear_gradient(
+                90.,
+                linear_color_stop(color(red), -0.5),
+                linear_color_stop(color(blue), 2.),
+            )
+        );
     }
 }

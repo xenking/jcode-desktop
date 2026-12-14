@@ -271,14 +271,6 @@ struct ScrollbarThumb {
     height: gpui::Pixels,
 }
 
-impl IntoElement for ScrollbarThumb {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl gpui::Element for ScrollbarThumb {
     type RequestLayoutState = ();
     type PrepaintState = ();

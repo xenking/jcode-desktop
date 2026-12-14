@@ -668,7 +668,7 @@ impl Panel {
         Some(div().id("diff-review").debug_selector(|| "diff-review".into())
             .absolute().inset_0().size_full().flex().flex_col().bg(theme.PANEL_BG).occlude()
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(div().flex_none().flex().items_center().gap_3().p_3().border_b_1().border_color(theme.CODE_BORDER)
                 .child(div().flex_1().min_w_0().flex().flex_col().gap_1()
                     .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(theme.TEXT).child("Change review"))
@@ -1172,7 +1172,8 @@ mod tests {
         );
         let before = panel.read_with(vcx, |p, _| p.test_scroll_offset_y());
         let review = vcx.debug_bounds("diff-review").unwrap();
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: review.center() + gpui::point(review.size.width / 4., px(0.)),
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-300.))),
             modifiers: gpui::Modifiers::default(),

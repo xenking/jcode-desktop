@@ -363,12 +363,6 @@ impl PositionedChips {
         }
     }
 }
-impl IntoElement for PositionedChips {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
 impl Element for PositionedChips {
     type RequestLayoutState = ();
     type PrepaintState = ();

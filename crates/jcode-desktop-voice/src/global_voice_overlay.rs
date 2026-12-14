@@ -135,7 +135,7 @@ pub fn open(snapshot: Snapshot, cx: &mut App) -> anyhow::Result<WindowHandle<Voi
             popup_options(area, display.map(|display| display.id()))
         }
     };
-    let result = cx.open_window(options, move |_, cx| cx.new(|_| VoiceOverlay { snapshot }));
+    let result = cx.open_window_sync(options, move |_, cx| cx.new(|_| VoiceOverlay { snapshot }));
     #[cfg(target_os = "linux")]
     if backend == Backend::LayerShell {
         return result.map_err(|error| {
@@ -443,10 +443,11 @@ mod tests {
             } else {
                 assert!(pill.size.width >= px(PILL_WIDTH));
             }
-            assert_eq!(
-                pill.center(),
-                gpui::point(px(SURFACE_WIDTH / 2.), px(SURFACE_HEIGHT / 2.))
-            );
+            // GPUI snaps opposite edges to device pixels independently.
+            let center = pill.center();
+            let scale = vcx.update(|window, _| window.scale_factor());
+            assert!((center.x - px(SURFACE_WIDTH / 2.)).abs() <= px(0.5 / scale));
+            assert_eq!(center.y, px(SURFACE_HEIGHT / 2.));
             let status = vcx.debug_bounds("global-voice-status").unwrap();
             assert!(status.left() >= pill.left() && status.right() <= pill.right());
             assert!(status.top() >= pill.top() && status.bottom() <= pill.bottom());

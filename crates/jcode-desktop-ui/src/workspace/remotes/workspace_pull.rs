@@ -118,7 +118,8 @@ mod tests {
         let panel = cx.debug_bounds("panel-0").unwrap();
         let target = panel.center();
         let scroll = |cx: &mut gpui::VisualTestContext, dx, dy, touch_phase| {
-            cx.simulate_event(gpui::ScrollWheelEvent {
+            cx.simulate_event(gpui::ScrollEvent {
+                source: gpui::ScrollSource::Pointer,
                 position: target,
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(dx), px(dy))),
                 modifiers: gpui::Modifiers::default(),
@@ -191,7 +192,8 @@ mod tests {
         });
         cx.run_until_parked();
         let target = cx.debug_bounds("panel-0").unwrap().center();
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: target,
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(STRIP_BREAK * 0.5))),
             modifiers: gpui::Modifiers::default(),
@@ -200,7 +202,8 @@ mod tests {
         cx.run_until_parked();
         let neighbor = cx.debug_bounds("row-pull-neighbor").unwrap();
         let exposed = gpui::point(neighbor.center().x, neighbor.bottom() - px(2.0));
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
             position: exposed,
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(STRIP_BREAK * 0.5))),
             modifiers: gpui::Modifiers::default(),

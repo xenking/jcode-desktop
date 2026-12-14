@@ -178,7 +178,8 @@ fn overview_cards_keep_workspace_rows_and_native_scroll_pans_without_activation(
     assert_eq!(lower.top() - first.top(), px(206.0));
 
     let position = vcx.debug_bounds("workspace-canvas").unwrap().center();
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
         position,
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(-40.0), px(-30.0))),
         modifiers: Default::default(),

@@ -2213,20 +2213,18 @@ impl Panel {
         let mut body = super::ask_frame::frame("ask-card")
             .when_some(card.focus_scope.as_ref(), |el, scope| el.track_focus(scope))
             .debug_selector(|| "ask-card".into())
-            .on_scroll_wheel(
-                cx.listener(|this, event: &gpui::ScrollWheelEvent, window, cx| {
-                    if let Some(card) = &this.ask_card {
-                        let scroll = &card.scroll;
-                        if !scroll.bounds().contains(&event.position) {
-                            let dy = event.delta.pixel_delta(window.line_height()).y;
-                            let y = (scroll.offset().y + dy).clamp(-scroll.max_offset().y, px(0.));
-                            scroll.set_offset(gpui::point(scroll.offset().x, y));
-                            cx.stop_propagation();
-                            cx.notify();
-                        }
+            .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, window, cx| {
+                if let Some(card) = &this.ask_card {
+                    let scroll = &card.scroll;
+                    if !scroll.bounds().contains(&event.position) {
+                        let dy = event.delta.pixel_delta(window.line_height()).y;
+                        let y = (scroll.offset().y + dy).clamp(-scroll.max_offset().y, px(0.));
+                        scroll.set_offset(gpui::point(scroll.offset().x, y));
+                        cx.stop_propagation();
+                        cx.notify();
                     }
-                }),
-            )
+                }
+            }))
             .relative()
             .gap_1()
             .max_h(height)
