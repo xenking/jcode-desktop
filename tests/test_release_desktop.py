@@ -202,7 +202,7 @@ class OrchestratorTests(unittest.TestCase):
     def verify_manifest(self, manifest):
         with patch.object(release.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(manifest).encode())) as get:
             release.verify_website(TAG)
-        self.assertEqual(get.call_args.args[0].full_url, "https://jcode.sh/desktop/latest.json")
+        self.assertEqual(get.call_args.args[0].full_url, "https://github.com/xenking/jcode-desktop/releases/download/desktop-latest/latest.json")
 
     def test_current_stable_website_channel(self):
         self.verify_manifest(self.website_manifest())

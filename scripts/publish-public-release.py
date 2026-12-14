@@ -21,10 +21,9 @@ SPEC.loader.exec_module(PREPARE)
 NOTES_SPEC = importlib.util.spec_from_file_location("publish_release_notes", Path(__file__).with_name("release_notes.py"))
 NOTES = importlib.util.module_from_spec(NOTES_SPEC)
 NOTES_SPEC.loader.exec_module(NOTES)
-PUBLIC_REPOSITORY = "1jehuang/jcode-desktop-releases"
+PUBLIC_REPOSITORY = PREPARE.PUBLIC_REPOSITORY
 INTRO = ("See the attached macOS, Linux, Windows, and FreeBSD packages "
-         "for available architectures. macOS packages are signed and notarized. Older Mac betas using the private "
-         "update URL need a one-time DMG reinstall. Application source is not published here.")
+         "for available architectures. macOS packages are signed and notarized.")
 CHANNEL = "desktop-latest"
 
 

@@ -21,4 +21,4 @@ class NormalReleaseSmokeTests(smoke.RecoverySmokeTests):
         self.assertLess(build, source.index("git -C jcode-desktop diff HEAD --exit-code"))
         self.assertIn('export CARGO_HOME="$HOME/.cargo-freebsd-release"', source)
         manifest = (ROOT / "Cargo.toml").read_text()
-        self.assertIn('git = "https://github.com/1jehuang/gpui"', manifest)
+        self.assertIn('git = "https://github.com/xenking/gpui"', manifest)

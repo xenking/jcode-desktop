@@ -38,7 +38,7 @@ class PublisherTests(unittest.TestCase):
         self.assertTrue(all(PUBLISH.PUBLIC_REPOSITORY in c for c in calls))
         create = next(c for c in calls if c[:3] == ("release", "create", TAG))
         self.assertIn("main", create)
-        self.assertNotIn("1jehuang/jcode-desktop", create)
+        self.assertIn("xenking/jcode-desktop", create)
         self.assertEqual(verify.call_count, 16)
 
     @patch.object(PUBLISH, "verify_download", side_effect=ValueError("bad public bytes"))

@@ -28,7 +28,7 @@ import sys
 import tempfile
 import urllib.request
 
-LATEST = "https://github.com/1jehuang/jcode-desktop-releases/releases/download/desktop-latest/latest.json"
+LATEST = "https://github.com/xenking/jcode-desktop/releases/download/desktop-latest/latest.json"
 FILES = ("jcode-desktop", "jcode", "jcode-harness-api-bridge", "jcode.desktop", "jcode.png")
 TELEMETRY = True
 

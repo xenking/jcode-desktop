@@ -210,12 +210,16 @@ class StableWorkflowTests(unittest.TestCase):
                     self.assertEqual(result.returncode == 0, failure is None, result.stderr)
                     edits = [c for c in calls if c.startswith("release edit ")]
                     self.assertEqual(len(edits), int(failure is None))
+                    uploads = [c for c in calls if c.startswith(f"release upload {tag} ")]
+                    self.assertEqual(len(uploads), int(failure is None))
                     # Betas are never promoted to the stable feed, so the build workflow
                     # must never point the legacy Sparkle feed at their archives.
                     self.assertFalse(any(c.startswith("release upload desktop-updates ") for c in calls))
                     if edits:
                         self.assertIn(f"--draft=false --prerelease={str('-beta.' in tag).lower()}", edits[0])
                         self.assertTrue((artifacts / "latest.json").is_file())
+                        self.assertIn("artifacts/latest.json", uploads[0])
+                        self.assertLess(calls.index(uploads[0]), calls.index(edits[0]))
                         self.assertTrue(calls[-1].startswith("release edit "))
                     else:
                         self.assertFalse(any(c.startswith("release upload desktop-updates ") for c in calls))

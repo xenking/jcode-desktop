@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not $Expect) {
-  $latest = Invoke-RestMethod 'https://github.com/1jehuang/jcode-desktop-releases/releases/download/desktop-latest/latest.json'
+  $latest = Invoke-RestMethod 'https://github.com/xenking/jcode-desktop/releases/download/desktop-latest/latest.json'
   $Expect = $latest.tag_name -replace '^desktop-v', ''
 }
 

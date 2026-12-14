@@ -85,11 +85,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: xenking/jcode
-          ref: 1a3d2564669285b6f9ca612204bc213002b2d762
+          ref: ada4f7427660faba518d9b05b099fbcc312b4928
           path: jcode
           submodules: recursive
       - name: Verify runtime source compatibility
-        run: python jcode-desktop/scripts/verify-runtime-source.py --runtime jcode --expected-commit 1a3d2564669285b6f9ca612204bc213002b2d762
+        run: python jcode-desktop/scripts/verify-runtime-source.py --runtime jcode --expected-commit ada4f7427660faba518d9b05b099fbcc312b4928
       - name: Validate release target and publication contracts
         run: python -m unittest discover -s jcode-desktop/tests -p test_release_targets.py -v
       - name: Configure MSVC build environment
@@ -396,10 +396,7 @@ jobs:
             --pattern 'Jcode-*.tar.gz' --pattern 'Jcode-*.deb' \
             --pattern 'SHA256SUMS*' --pattern appcast.xml
           python3 jcode-desktop/scripts/prepare-public-release.py artifacts "$GITHUB_REF_NAME" --manifest artifacts/latest.json
-          # The legacy desktop-updates feed (read by 0.1.0-beta.10 to beta.23)
-          # is advanced by publish-public-release.yml only after the public
-          # channel is promoted. Writing it here pointed old Macs at beta
-          # archives absent from the update feed, so every update returned HTTP 404.
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber artifacts/latest.json
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --json tagName,isDraft,isPrerelease \
             --jq "(.tagName == \"$GITHUB_REF_NAME\" and .isDraft == true and .isPrerelease == $PRERELEASE)" | grep -qx true
