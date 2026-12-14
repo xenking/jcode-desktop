@@ -63,6 +63,43 @@ fn asked_for_state(commands: &[Command]) -> bool {
 }
 
 #[gpui::test]
+fn four_tasks_parked_on_two_live_awaits_are_silent(cx: &mut gpui::TestAppContext) {
+    let (panel, commands) = panel(cx);
+    let ids = ["await-session_example-a", "await-session_example-b"];
+    let todos = ["Источники", "Разбор кода", "Отчёт", "Ещё один проект"]
+        .iter()
+        .enumerate()
+        .map(|(i, name)| TodoItem {
+            waiting_on: vec![ids[usize::from(i == 3)].into()],
+            ..item(name, "in_progress")
+        })
+        .collect();
+    let mut state = snapshot(todos).unwrap();
+    state.running_background_tasks = ids.iter().map(|s| s.to_string()).collect();
+    panel.update(cx, |p, cx| {
+        p.submit_or_queue("start".into(), vec![], false, cx);
+        turn_done(p, cx);
+    });
+    cx.run_until_parked();
+    assert!(asked_for_state(&drain(&commands)));
+    panel.update(cx, |p, cx| {
+        let before = p.items.len();
+        p.todo_state_received(Some(state), cx);
+        for row in &p.items[before..] {
+            if let Item::Error(text) = row {
+                panic!("unexpected red error: {}", text.message);
+            }
+        }
+        assert_eq!(
+            before,
+            p.items.len(),
+            "waiting must not add transcript rows"
+        );
+    });
+    assert!(sent(&drain(&commands)).is_empty());
+}
+
+#[gpui::test]
 fn turn_end_fetches_sdk_todo_state_and_sends_the_policy_follow_up(cx: &mut gpui::TestAppContext) {
     let (panel, commands) = panel(cx);
     panel.update(cx, |p, cx| {
