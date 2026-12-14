@@ -730,7 +730,8 @@ fn main() {
         std::process::exit(1);
     }
     #[cfg(target_os = "macos")]
-    // The host owns these hooks for the entire process, including UI reloads.
+    // SAFETY: This is the only call, on the main thread before the UI starts.
+    // The macOS hook takes no arguments and owns its process-lifetime state.
     unsafe {
         jcode_ime_log_start()
     };
