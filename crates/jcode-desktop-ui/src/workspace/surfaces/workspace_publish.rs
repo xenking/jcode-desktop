@@ -134,7 +134,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn selfdev_publish_command_replaces_the_footer_button(cx: &mut gpui::TestAppContext) {
+    fn selfdev_publish_action_starts_one_tracker(cx: &mut gpui::TestAppContext) {
         let checkout = desktop_checkout();
         let nested = checkout.path().join("crates/jcode-desktop-ui/src");
         let root = checkout
@@ -171,12 +171,14 @@ mod tests {
 
         assert!(vcx.debug_bounds("composer-trailing").is_some());
         assert!(vcx.debug_bounds("publish-desktop").is_none());
-        vcx.simulate_input("/publish");
-        assert!(vcx.debug_bounds("slash-command-row-0").is_some());
-        assert!(commands.try_recv().is_err(), "typing must not publish");
-        assert_eq!(workspace.read_with(vcx, |w, _| w.slots.len()), 1);
-
-        vcx.simulate_keystrokes("enter");
+        vcx.update(|window, cx| {
+            window.dispatch_action(
+                Box::new(PublishDesktop {
+                    source: source.entity_id(),
+                }),
+                cx,
+            );
+        });
         vcx.run_until_parked();
         let request_id = match commands.try_recv() {
             Ok(Command::CreateSession {
@@ -278,12 +280,16 @@ mod tests {
         while commands.try_recv().is_ok() {}
         assert!(vcx.debug_bounds("composer-trailing").is_some());
         assert!(vcx.debug_bounds("publish-desktop").is_none());
-        for command in ["/publish", "/fast-release"] {
-            vcx.simulate_input(command);
-            vcx.simulate_keystrokes("enter");
-            vcx.run_until_parked();
-            assert!(commands.try_recv().is_err(), "{command}");
-            assert_eq!(workspace.read_with(vcx, |w, _| w.slots.len()), 1);
-        }
+        vcx.update(|window, cx| {
+            window.dispatch_action(
+                Box::new(PublishDesktop {
+                    source: source.entity_id(),
+                }),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        assert!(commands.try_recv().is_err());
+        assert_eq!(workspace.read_with(vcx, |w, _| w.slots.len()), 1);
     }
 }

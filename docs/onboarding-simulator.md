@@ -1,7 +1,7 @@
 # Real first-run onboarding rehearsal
 
-**Alt+Shift+5** runs `scripts/onboarding-desktop.py`. **Alt+9**, `/onboarding-sim`,
-and `/onboarding-preview` call the same launcher from Desktop. Each invocation
+**Alt+Shift+5** runs `scripts/onboarding-desktop.py`. **Alt+9** calls the same
+launcher from Desktop. Each invocation
 opens a **separate production Desktop window with a new disposable profile**.
 The normal Desktop workspace, drafts, accounts and settings are not replaced.
 

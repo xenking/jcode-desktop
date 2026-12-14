@@ -378,7 +378,7 @@ fn command_unavailable_message(input: &str) -> String {
             "`{name}` is a Jcode command, but its {} behavior is not available in Desktop yet.",
             command.help.to_ascii_lowercase()
         ),
-        None => format!("Unknown command: `{name}`. Type `/help` for available commands."),
+        None => crate::commands::unknown_command_message(name),
     }
 }
 

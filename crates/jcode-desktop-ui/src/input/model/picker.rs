@@ -240,6 +240,7 @@ impl PromptInput {
         }
         suggestions
             .into_iter()
+            .filter(|row| !crate::commands::is_fork_hidden(&row.value))
             .map(|mut suggestion| {
                 if self.picker_prefix != Some("/model")
                     && let Some(model) = suggestion.value.strip_prefix("/model ")

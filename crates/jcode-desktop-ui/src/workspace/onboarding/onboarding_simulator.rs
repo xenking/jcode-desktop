@@ -149,38 +149,6 @@ mod tests {
     }
 
     #[gpui::test]
-    fn onboarding_aliases_route_to_production_launcher(cx: &mut gpui::TestAppContext) {
-        cx.update(crate::bind_workspace_keys);
-        let (bridge, commands) = harness::spawn_recording();
-        let (workspace, vcx) = cx.add_window_view(|_, cx| {
-            let mut w = Workspace::for_test(learning::Coach::new(), cx);
-            w.set_test_bridge(bridge);
-            w.push_test_panel("existing", cx);
-            w
-        });
-        vcx.update(|window, cx| workspace.update(cx, |w, cx| w.focus_active(window, cx)));
-        let mut before = vcx.update(|window, cx| workspace.read(cx).snapshot(window, cx).unwrap());
-        for command in ["/onboarding-sim", "/onboarding-preview"] {
-            vcx.simulate_input(command);
-            vcx.simulate_keystrokes("enter");
-            vcx.simulate_keystrokes("enter");
-            vcx.run_until_parked();
-        }
-        workspace.read_with(vcx, |w, _| {
-            assert_eq!(
-                w.onboarding_launch.requests,
-                vec![launcher_path(), launcher_path()]
-            );
-        });
-        let after = vcx.update(|window, cx| workspace.read(cx).snapshot(window, cx).unwrap());
-        // Normal command submission adds local input history, but no session state changes.
-        before.slots[0].panel.draft.history =
-            vec!["/onboarding-sim".into(), "/onboarding-preview".into()];
-        assert_eq!(before, after);
-        assert!(commands.try_recv().is_err());
-    }
-
-    #[gpui::test]
     fn launcher_error_is_dismissible_without_changing_workspace(cx: &mut gpui::TestAppContext) {
         cx.update(crate::bind_workspace_keys);
         let (workspace, vcx) = cx.add_window_view(|_, cx| {
