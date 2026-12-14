@@ -8,12 +8,12 @@ HTTP 404. The desktop source repository remains private. The new public
 No private source commits or source archives were copied to it.
 
 The website deployment passed in run
-[`33997406649`](https://github.com/1jehuang/jcode-website/actions/runs/33997406649).
-A real browser loaded `https://jcode.sh/desktop`, resolved the beta23 release
+`33997406649`.
+A real browser loaded the upstream download page, resolved the beta23 release
 metadata, and displayed direct download buttons for macOS, Linux, and Windows.
 
 The following beta23 files were downloaded in full without credentials from both
-the public GitHub origin and their stable `jcode.sh/desktop/releases/` URLs. Every
+the public GitHub origin and their stable versioned website URLs. Every
 size and SHA-256 matched the published manifest:
 
 | Artifact | Bytes |
@@ -56,11 +56,11 @@ weakened.
 ## New release status
 
 `desktop-v0.1.0-beta.24` was tagged at `face07e`. The macOS workflow
-[`33997432277`](https://github.com/1jehuang/jcode-desktop/actions/runs/33997432277)
+`33997432277`
 passed universal compilation, Developer ID signing, notarization, bundle/DMG
 installation checks, and signed update generation. The downloaded Mac ZIP and
 DMG both passed their SHA-256 checks. Independent verification confirmed build
-43 embeds `https://jcode.sh/desktop/appcast.xml`, retains the existing Sparkle
+43 embeds the upstream public appcast, retains the existing Sparkle
 public key, and has a valid Ed25519 archive signature under that key.
 
 The original Linux job compiled and packaged successfully and passed the X11
@@ -69,7 +69,7 @@ The fixture failure was traced to the headless compositor exposing no `wl_seat`,
 which GPUI requires. The same packaged binary passed the corrected native
 Wayland fixture, nested Weston on a private Xvfb/Openbox display with `DISPLAY`
 removed from the app. Recovery run
-[`34000612721`](https://github.com/1jehuang/jcode-desktop/actions/runs/34000612721)
+`34000612721`
 passed the recovered build, package verification, X11 and native Wayland smoke
 tests, and upload to the private prerelease. Both downloaded Linux packages
 passed their SHA-256 checks and the tarball passed the package-content verifier.
@@ -81,7 +81,7 @@ and SHA-256 checksum. The parent workflow's Linux failure does not invalidate
 these observed Windows acceptance results.
 
 The complete beta24 release was published by run
-[`34005643062`](https://github.com/1jehuang/jcode-desktop/actions/runs/34005643062)
+`34005643062`
 at 02:07 UTC on September 6. All nine assets were downloaded in full without
 credentials from both the public GitHub origin and stable website URLs, with
 matching SHA-256 hashes and lengths:
@@ -104,7 +104,7 @@ current `/desktop/appcast.xml` matches the published feed hash and points to the
 exact beta24 public update ZIP. The website now advertises beta24.
 
 Public-artifact macOS installation acceptance passed at 02:08 UTC on September 6
-in run [`34005671711`](https://github.com/1jehuang/jcode-desktop/actions/runs/34005671711).
+in run `34005671711`.
 The job downloaded the exact public artifacts anonymously, verified checksums,
 validated DMG notarization and Gatekeeper acceptance, installed the app, and
 passed installed-bundle verification and launch checks.

@@ -45,7 +45,7 @@ The offline fixture is `python3 scripts/screenshot.py target/cloudpick.png --clo
 ```mermaid
 sequenceDiagram
   participant D as Desktop
-  participant A as api.jcode.sh
+  participant A as Configured account backend
   participant E as EC2 (Jcode account)
   participant H as Your cloud machine
   D->>D: fresh ed25519 key (per connection)

@@ -54,11 +54,11 @@ launch smoke tests, and verified anonymous public downloads.
 
 Tag publication started these GitHub Actions runs on September 18, 2026 UTC:
 
-- macOS: https://github.com/1jehuang/jcode-desktop/actions/runs/35313789480
+- macOS: `35313789480`
 - Linux, Windows, and FreeBSD:
-  https://github.com/1jehuang/jcode-desktop/actions/runs/35313789572
+  `35313789572`
 
 At preparation time these builds are pending. This document does **not** claim
 that beta.30 is publicly available. Successful platform gates, public promotion,
-`https://jcode.sh/desktop/latest.json`, verified asset hashes, and public macOS
+the upstream stable manifest, verified asset hashes, and public macOS
 installation acceptance establish final delivery.

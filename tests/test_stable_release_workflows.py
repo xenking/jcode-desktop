@@ -210,7 +210,7 @@ class StableWorkflowTests(unittest.TestCase):
                     self.assertEqual(result.returncode == 0, failure is None, result.stderr)
                     edits = [c for c in calls if c.startswith("release edit ")]
                     self.assertEqual(len(edits), int(failure is None))
-                    # Betas are never promoted to jcode.sh, so the build workflow
+                    # Betas are never promoted to the stable feed, so the build workflow
                     # must never point the legacy Sparkle feed at their archives.
                     self.assertFalse(any(c.startswith("release upload desktop-updates ") for c in calls))
                     if edits:

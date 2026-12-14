@@ -27,6 +27,7 @@ import urllib.request
 SOURCE_REPOSITORY = "1jehuang/jcode-desktop"
 PUBLIC_REPOSITORY = "1jehuang/jcode-desktop-releases"
 WEBSITE = "https://jcode.sh/desktop"
+FORK_RELEASES = "https://github.com/xenking/jcode-desktop/releases"
 DISCORD_LIMIT = 2000
 MARKER_PREFIX = "jcode-desktop-discord-announced"
 SPEC = importlib.util.spec_from_file_location("prepare_discord", Path(__file__).with_name("prepare-public-release.py"))
@@ -78,9 +79,9 @@ def format_message(*, tag, body, url, notes=None):
     """
     title = f"## Jcode Desktop {tag.removeprefix('desktop-v')}"
     if "-beta." in tag:
-        links = f"\n\nDownload beta: <{url}>\nStable release: <{WEBSITE}>"
+        links = f"\n\nDownload beta: <{url}>\nFork releases: <{FORK_RELEASES}>"
     else:
-        links = f"\n\nDownload: <{WEBSITE}>\nPublic binaries: <{url}>"
+        links = f"\n\nFork releases: <{FORK_RELEASES}>\nPublic binaries: <{url}>"
     budget = DISCORD_LIMIT - len(title) - len(links) - 1
     text = ""
     if notes and notes.get("sections"):

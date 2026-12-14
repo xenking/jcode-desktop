@@ -1,4 +1,7 @@
-# Public desktop release distribution
+# Legacy upstream desktop release distribution
+
+For the fork's installer downloads and update feeds, see [Fork updates](FORK_UPDATES.md).
+This document records the upstream workflow retained in the release scripts.
 
 The desktop source/build repository and the binaries-only distribution repository
 serve different purposes. The source repository is now public, but draft releases
@@ -8,10 +11,9 @@ supported download origin.
 
 ## Public URL contract
 
-- Download page: `https://jcode.sh/desktop`
-- Release metadata: `https://jcode.sh/desktop/latest.json`
-- Versioned assets: `https://jcode.sh/desktop/releases/<desktop-vVERSION>/<ASSET>`
-- Signed macOS update feed: `https://jcode.sh/desktop/appcast.xml`
+The upstream website provided a download page, a stable manifest, versioned
+installer URLs, and a signed macOS update feed. The legacy release scripts
+retain those endpoints for validation.
 
 These website-owned routes keep installer and update URLs stable independently
 of the underlying file server. Only packaged binaries, checksums, the appcast,
@@ -71,8 +73,7 @@ required independently of public hosting.
 
 Apps built before the hosting migration have the private GitHub feed URL embedded
 in their signed bundle. Hosting a new feed cannot rewrite that URL in an already
-installed app. Those users must download and install the new DMG once from
-`https://jcode.sh/desktop`. Subsequent releases use the public update feed.
+installed app. See [Fork updates](FORK_UPDATES.md) for migrating an installed pair.
 
 ## Discord release announcements
 

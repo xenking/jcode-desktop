@@ -70,7 +70,7 @@ the fork are text only and do not require screenshots.
 4. Wait for both complete build workflows, the public-download publisher, actual
    downloaded macOS installation/Gatekeeper acceptance, and the Discord announcement.
    A green build is not reported as a completed public release.
-5. Fetch the actual `https://jcode.sh/desktop/latest.json` for stable releases and
+5. Fetch the stable manifest configured in `scripts/release-desktop.py` and
    require the exact tag, non-draft/non-prerelease flags, complete unique asset
    set, valid sizes/hashes and exact versioned download URLs. A stale website
    channel is a failure even if all workflow runs are green. Betas instead verify

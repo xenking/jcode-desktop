@@ -57,7 +57,7 @@ class PublisherTests(unittest.TestCase):
     def test_download_verifier_has_an_identity_but_no_credentials(self):
         payload = b"public package"
         with patch.object(PUBLISH.urllib.request, "urlopen", return_value=io.BytesIO(payload)) as open_url:
-            PUBLISH.verify_download("https://jcode.sh/desktop/package.zip", hashlib.sha256(payload).hexdigest(), len(payload))
+            PUBLISH.verify_download("https://example.invalid/releases/package.zip", hashlib.sha256(payload).hexdigest(), len(payload))
         request = open_url.call_args.args[0]
         self.assertEqual(request.get_header("User-agent"), "JcodeReleaseVerifier/1.0")
         self.assertFalse(request.has_header("Authorization"))

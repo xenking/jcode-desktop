@@ -22,7 +22,7 @@ Tagged builds stage their verified assets directly in a draft release instead of
 
 ## Publication status
 
-Preparation is not publication. Final delivery requires successful platform workflows, public release promotion, `https://jcode.sh/desktop/latest.json` reporting `desktop-v0.2.0`, exact website-served asset hashes, and the public macOS installation acceptance workflow.
+Preparation is not publication. Final delivery requires successful platform workflows, public release promotion, the upstream stable manifest reporting `desktop-v0.2.0`, exact website-served asset hashes, and the public macOS installation acceptance workflow.
 
 ## Local preflight completed
 
@@ -42,8 +42,8 @@ Platform workflow links and public download evidence will be appended after they
 On September 20, 2026 at 09:44 UTC, `desktop-v0.2.0` was pushed at immutable commit
 `d420a1933a5a686fa9baf4c8c9c979060c608755` together with the reviewed source on main.
 
-- macOS universal: https://github.com/1jehuang/jcode-desktop/actions/runs/35503143057
-- Linux x86_64/ARM64, Windows x86_64/ARM64, FreeBSD x86_64: https://github.com/1jehuang/jcode-desktop/actions/runs/35503143193
+- macOS universal: `35503143057`
+- Linux x86_64/ARM64, Windows x86_64/ARM64, FreeBSD x86_64: `35503143193`
 
 The build release was observed as a draft with `isPrerelease: false`. It had no
 assets yet. This is evidence of release initiation, not public availability.
@@ -79,8 +79,8 @@ package-tooling skips.
 At 10:05 UTC, `desktop-v0.2.1` was pushed at immutable commit
 `4c5495f85a03671b20a00a108f10e6dbe041584d`.
 
-- macOS universal: https://github.com/1jehuang/jcode-desktop/actions/runs/35504110073
-- Linux/Windows/FreeBSD: https://github.com/1jehuang/jcode-desktop/actions/runs/35504110181
+- macOS universal: `35504110073`
+- Linux/Windows/FreeBSD: `35504110181`
 
 After both original Windows jobs failed with the same compile diagnostics, the
 remaining unpublishable 0.2.0 workflows were cancelled at 10:07 UTC to avoid
@@ -120,9 +120,9 @@ failure was reproduced with `GIT_TEST_ASSUME_DIFFERENT_OWNER=1`. The corrected
 recipe trusts only the two explicit checkout directories inside the disposable
 VM, then rechecks both source SHAs and tracked cleanliness.
 
-- FreeBSD native recovery: https://github.com/1jehuang/jcode-desktop/actions/runs/35505649315
+- FreeBSD native recovery: `35505649315`
   at recipe `b7292323a8c9b138e71998a32b17fa8f3e106173`.
-- Windows x86_64/ARM64 native recovery: https://github.com/1jehuang/jcode-desktop/actions/runs/35505943861
+- Windows x86_64/ARM64 native recovery: `35505943861`
   at recipe `7461bb2ce1faeba5e5891881d90b3cc5160e1b1a`.
 
 The first Windows recovery (`35505698540`, recipe `757152d`) failed its
@@ -204,7 +204,7 @@ missing windows, process exit, command failure, and cleanup ordering. They run
 before the full native rebuild. Application/runtime source tags remain unchanged.
 
 The new required whole-run-success evidence is
-https://github.com/1jehuang/jcode-desktop/actions/runs/35508120526.
+`35508120526`.
 The prior failed combined publication `35506023408` remained blocked and did
 not publish or announce the release. The new combined gate pins this corrected
 FreeBSD run, retaining the same successful macOS and required Windows recovery.

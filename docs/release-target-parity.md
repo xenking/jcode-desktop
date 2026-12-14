@@ -33,7 +33,7 @@ checksum. Existing published betas are not retroactively changed.
   updater changes.
 
 These checks do **not** establish native ARM64 or FreeBSD launch support.
-[Native build run 35300714274](https://github.com/1jehuang/jcode-desktop/actions/runs/35300714274)
+Upstream native build run `35300714274`
 was rejected before any job executed because GitHub reported failed account
 payments or an insufficient spending limit. No new native packages were built
 or published by this run. Billing settings were not changed.

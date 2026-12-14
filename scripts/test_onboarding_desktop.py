@@ -158,17 +158,17 @@ class EnvironmentTests(unittest.TestCase):
             (root / "browser").mkdir()
             with mock.patch.object(launcher.shutil, "which", return_value="/usr/bin/firefox"), \
                     mock.patch.object(launcher.subprocess, "Popen") as spawn:
-                launcher.open_private_url(root, "https://jcode.sh/account")
+                launcher.open_private_url(root, "https://example.invalid/account")
                 args = spawn.call_args.args[0]
                 self.assertIn("--no-remote", args)
                 self.assertIn("--profile", args)
                 self.assertTrue(Path(args[args.index("--profile") + 1]).is_relative_to(root / "browser"))
-                self.assertEqual(args[-1], "https://jcode.sh/account")
+                self.assertEqual(args[-1], "https://example.invalid/account")
 
     def test_browser_failure_is_handled_without_system_opener_fallback(self):
         with mock.patch.object(launcher, "open_private_url", side_effect=RuntimeError("unavailable")), \
                 contextlib.redirect_stderr(io.StringIO()) as errors:
-            self.assertEqual(launcher.main(["--open-url", "/private", "https://jcode.sh"]), 0)
+            self.assertEqual(launcher.main(["--open-url", "/private", "https://example.invalid"]), 0)
             self.assertIn("unavailable", errors.getvalue())
 
     def test_browser_rejects_non_web_links(self):

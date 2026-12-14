@@ -399,7 +399,7 @@ jobs:
           # The legacy desktop-updates feed (read by 0.1.0-beta.10 to beta.23)
           # is advanced by publish-public-release.yml only after the public
           # channel is promoted. Writing it here pointed old Macs at beta
-          # archives that are never published to jcode.sh, so every update 404d.
+          # archives absent from the update feed, so every update returned HTTP 404.
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --json tagName,isDraft,isPrerelease \
             --jq "(.tagName == \"$GITHUB_REF_NAME\" and .isDraft == true and .isPrerelease == $PRERELEASE)" | grep -qx true
