@@ -52,7 +52,7 @@ async-channel = "2"
 futures-lite = "2"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
-mermaid-rs-renderer = { git = "https://github.com/1jehuang/mermaid-rs-renderer.git", rev = "3726ccbffe0e8032361eb9668694b24f77858060", default-features = false, features = ["scene"] }
+mermaid-rs-renderer = { git = "https://github.com/xenking/mermaid-rs-renderer.git", rev = "3726ccbffe0e8032361eb9668694b24f77858060", default-features = false, features = ["scene"] }
 ratex-layout = "0.1.14"
 ratex-parser = "0.1.14"
 ratex-svg = { version = "0.1.14", features = ["standalone", "embed-fonts"] }
@@ -65,7 +65,7 @@ serde_json = "1.0.151"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 toml = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread"] }
-handterm-common = { git = "https://github.com/1jehuang/handterm", rev = "ead926b6f13a1f30d58836c4fd8fb325660bae96" }
+handterm-common = { git = "https://github.com/xenking/handterm", rev = "ead926b6f13a1f30d58836c4fd8fb325660bae96" }
 
 # Microphone capture, Nari transcription and dictation. Client-only, kept out
 # of the shared runtime (jcode-base) so the harness server never opens a mic.
