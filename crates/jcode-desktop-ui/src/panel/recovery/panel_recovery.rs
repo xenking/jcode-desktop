@@ -372,8 +372,7 @@ fn failure_kind(row: &ErrorRow) -> FailureKind {
     }
 }
 
-/// The `errors` screenshot transcript: one row of each error kind, as the
-/// owner met them. Only the last, paused recovery, is current and retryable.
+/// The `errors` screenshot transcript contrasts a neutral blocker with recovery cards.
 pub(super) fn screenshot_fixture() -> Vec<Item> {
     let refused = "The projected request to claude-opus-5-5 still needs ~154K tokens (target <150K); refusing to send it";
     let search_error = "Error: invalid type: null, expected a string";
@@ -387,6 +386,9 @@ pub(super) fn screenshot_fixture() -> Vec<Item> {
             None,
         )),
         Item::User("Continue with the migration.".into()),
+        Item::AutoPokeNotice(
+            "Auto-poke skipped: Review the migration: needs your authorization: Grant access to the staging workspace".into(),
+        ),
         Item::Error(ErrorRow::runtime(
             jcode_sdk::api::ErrorCode::Internal,
             "401 Unauthorized: token refresh failed",

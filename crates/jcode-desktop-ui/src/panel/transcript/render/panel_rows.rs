@@ -651,6 +651,7 @@ impl Panel {
         let notice_title = match item {
             Item::Stopped(notice) => Some(notice.title()),
             Item::CacheMiss(_) => Some("Cache miss"),
+            Item::AutoPokeNotice(_) => Some("Auto-poke skipped"),
             _ => None,
         };
         if display.screenshot_mode
@@ -751,8 +752,11 @@ impl Panel {
                         .and_then(|ms| self.transcript_clock_label(ms, index)),
                 )
                 .into_any_element(),
+            Item::AutoPokeNotice(text) => {
+                self.render_auto_poke_notice(index, text.clone(), window, cx)
+            }
             Item::User(text) if jcode_sdk::todo::is_auto_poke_message(text) => {
-                self.render_auto_poke_notice(index, text, window, cx)
+                self.render_auto_poke_notice(index, queue::PokeText::notice(text), window, cx)
             }
             Item::User(text) => self.render_user_prompt(index, text, None, window, cx),
             Item::Image(image) => {
