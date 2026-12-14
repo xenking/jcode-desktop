@@ -13,7 +13,7 @@ fn pending_commands_preserve_editor_and_explain_readiness(cx: &mut gpui::TestApp
     vcx.update(|window, cx| {
         window.focus(&input.read(cx).focus_handle.clone(), cx);
     });
-    for command in ["/clear", "/login", "/changelog", "/onboarding-sim"] {
+    for command in ["/clear", "/login", "/changelog", "/version"] {
         input.update(vcx, |input, cx| {
             input.content = command.into();
             input.sel.range = command.len()..command.len();
@@ -32,7 +32,29 @@ fn pending_commands_preserve_editor_and_explain_readiness(cx: &mut gpui::TestApp
     input.update(vcx, |input, cx| {
         input.set_pending_session(false, cx);
         assert!(input.attachment_notice.is_none());
+        assert_eq!(input.content.as_ref(), "/version");
+    });
+}
+
+#[gpui::test]
+fn pending_draft_rejects_hidden_command_without_submitting(cx: &mut gpui::TestAppContext) {
+    cx.update(bind_keys);
+    let (input, vcx) = cx.add_window_view(|_, cx| {
+        let mut input = PromptInput::new(cx, "test", |_, _, _, _| {
+            panic!("hidden command must not invoke submit callbacks");
+        });
+        input.set_pending_session(true, cx);
+        input
+    });
+    vcx.update(|window, cx| window.focus(&input.read(cx).focus_handle.clone(), cx));
+    vcx.simulate_input("/onboarding-sim");
+    vcx.simulate_keystrokes("enter");
+    input.read_with(vcx, |input, _| {
         assert_eq!(input.content.as_ref(), "/onboarding-sim");
+        assert_eq!(
+            input.transient_notice.as_deref(),
+            Some("Unknown command: `/onboarding-sim`. Type `/help` for available commands.")
+        );
     });
 }
 

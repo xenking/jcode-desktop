@@ -42,7 +42,8 @@ impl RemoteTransports {
             .map(|(client, _)| client)
     }
 
-    pub(in crate::harness) fn connect_for_accounts(
+    /// Reuse a live cloud connection, without provisioning a machine for a read.
+    pub(in crate::harness) fn connect_read_only(
         &self,
         host: &str,
     ) -> jcode_sdk::Result<JcodeClient> {
@@ -63,7 +64,7 @@ impl RemoteTransports {
         let unavailable = || {
             jcode_sdk::Error::new(
                 jcode_sdk::ErrorKind::ConnectFailed,
-                "No established Jcode Cloud connection for account polling",
+                "No established Jcode Cloud connection",
             )
         };
         let state = state.ok_or_else(unavailable)?;

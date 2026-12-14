@@ -63,6 +63,12 @@ pub enum MachineStateEvent {
     },
 }
 
+#[derive(Clone, Debug)]
+pub struct DraftModelCatalog {
+    pub current: Option<String>,
+    pub routes: Vec<jcode_sdk::ModelRouteInfo>,
+}
+
 /// Updates flowing from the harness threads into the UI.
 #[derive(Debug)]
 pub enum Update {
@@ -108,6 +114,10 @@ pub enum Update {
     DraftModels {
         current: Option<String>,
         routes: Vec<jcode_sdk::ModelRouteInfo>,
+    },
+    RemoteDraftModels {
+        request_id: String,
+        result: Result<DraftModelCatalog, String>,
     },
     /// Connection lifecycle status line, shown until connected.
     Status(String),
@@ -431,6 +441,9 @@ pub enum Command {
     },
     RefreshRuntime {
         session_id: String,
+    },
+    LoadRemoteDraftModels {
+        request_id: String,
     },
     /// Credentials for `provider` changed. Tell the daemon on this session's
     /// own connection: the post-login model switch is session-local, so a

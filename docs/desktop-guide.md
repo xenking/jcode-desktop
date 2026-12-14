@@ -479,12 +479,12 @@ beta's signing status and any required Gatekeeper steps. New tagged releases
 fail closed unless they are Developer ID signed and notarized; credentialed
 tagged releases also check daily for Ed25519-signed updates through Sparkle.
 
-[releases]: https://jcode.sh/desktop
+[releases]: https://github.com/xenking/jcode-desktop/releases
 
 ### Build the app locally
 
 Requirements: Xcode command-line tools, stable Rust, and a sibling checkout of
-[`1jehuang/jcode`](https://github.com/1jehuang/jcode). Then run:
+[`xenking/jcode`](https://github.com/xenking/jcode). Then run:
 
 ```sh
 ./scripts/package-macos.sh

@@ -378,7 +378,7 @@ class FormattingAndTransportTests(unittest.TestCase):
             message = D.format_message(tag=TAG, body=body, url=release(D.PUBLIC_REPOSITORY)["html_url"])
             self.assertLessEqual(len(message), 2000)
             self.assertIn("Jcode Desktop 0.2.0", message)
-            self.assertIn(D.WEBSITE, message)
+            self.assertIn(D.FORK_RELEASES, message)
             self.assertIn(release(D.PUBLIC_REPOSITORY)["html_url"], message)
             self.assertNotIn("secret", message)
             self.assertNotIn("@everyone", message)
@@ -394,7 +394,7 @@ class FormattingAndTransportTests(unittest.TestCase):
 - Integrated terminal support.
   Includes clipboard and image scrollback.
 
-Downloads are available at https://jcode.sh/desktop after all platform builds and public download checks pass.
+Downloads are available at https://example.invalid/releases after public download checks pass.
 
 ## Previous update
 

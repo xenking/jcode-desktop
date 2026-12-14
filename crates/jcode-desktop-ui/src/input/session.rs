@@ -700,6 +700,21 @@ impl PromptInput {
             return;
         }
         if self.command_completion && self.attachments.is_empty() {
+            if raw_content.starts_with('/')
+                && !raw_content.contains(['\n', '\r'])
+                && crate::commands::is_fork_hidden(&content)
+            {
+                // Don't send a disabled command as a prompt or activate a same-name skill.
+                if self.pending_session {
+                    self.set_transient_notice(
+                        crate::commands::unknown_command_message(&content),
+                        cx,
+                    );
+                } else {
+                    self.dispatch_submission(SubmissionKind::Command, content, queued, window, cx);
+                }
+                return;
+            }
             if self.current_command_menu_close() == Some(CommandMenuClose::Completed) {
                 self.submit_command(content, queued, window, cx);
                 return;

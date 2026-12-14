@@ -313,9 +313,73 @@ fn tab_accepts_highlighted_exact_command_without_sending(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn fork_commands_are_absent_from_the_slash_palette_and_menu(cx: &mut TestAppContext) {
+    let window = input_window(cx);
+    let hidden = [
+        "/fast-release",
+        "/fast-macos-release",
+        "/remote-release",
+        "/cut-release",
+        "/commit-push-release",
+        "/publish",
+        "/subscribe",
+        "/subscription",
+        "/hosted",
+        "/support",
+        "/wrapped",
+        "/productivity",
+        "/feedback",
+        "/telemetry",
+        "/onboarding-preview",
+        "/onboarding-sim",
+        "/provider-test-coverage",
+        "/model-status",
+        "/debug-visual",
+        "/screenshot-mode",
+        "/compact-notifications",
+        "/show-agentgrep-output",
+        "/tool-call-details",
+        "/thinking-display",
+        "/thinking",
+        "/reasoning",
+    ];
+    let help = crate::commands::help_markdown();
+    window
+        .update(cx, |input, _, cx| {
+            input.set_content("/".into(), cx);
+            let palette = input.command_suggestions();
+            assert!(palette.iter().any(|row| row.value == "/version"));
+            assert!(help.contains("`/version`"));
+            for name in hidden {
+                assert!(
+                    !palette.iter().any(|row| row.value == name),
+                    "palette: {name}"
+                );
+                assert!(!help.contains(&format!("`{name}`")), "help: {name}");
+                assert!(
+                    crate::commands::registered_command(name).is_none(),
+                    "lookup: {name}"
+                );
+                input.set_content(name.into(), cx);
+                assert!(
+                    !input
+                        .command_suggestions()
+                        .iter()
+                        .any(|row| row.value == name),
+                    "menu: {name}"
+                );
+            }
+        })
+        .unwrap();
+}
+
+#[gpui::test]
 fn registered_slash_commands_submit_or_keep_the_draft_with_feedback(cx: &mut TestAppContext) {
     let window = input_window(cx);
-    for command in crate::commands::REGISTERED_COMMANDS {
+    for command in crate::commands::REGISTERED_COMMANDS
+        .iter()
+        .filter(|command| !crate::commands::is_fork_hidden(command.name))
+    {
         let model_step_visible = |input: &PromptInput| {
             command.name == "/model"
                 && (input.model_stage != model_stage::ModelStage::Models

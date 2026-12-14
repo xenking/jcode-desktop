@@ -267,22 +267,61 @@ pub(crate) const REGISTERED_COMMANDS: &[RegisteredCommand] = &[
     RegisteredCommand::hidden("/zstatus", "Secret premium-mode status command"),
 ];
 
-/// Every non-hidden slash command with its one-line description, in
-/// registration order. The `/help` overlay uses this to list commands its
-/// hand-written sections have not covered, so a newly registered command can
-/// never be invisible to users.
+// Keep fork policy separate from the upstream registry and command handlers.
+pub(crate) fn is_fork_hidden(command: &str) -> bool {
+    let name = command.split_whitespace().next().unwrap_or_default();
+    matches!(
+        name,
+        "/fast-release"
+            | "/fast-macos-release"
+            | "/remote-release"
+            | "/cut-release"
+            | "/commit-push-release"
+            | "/publish"
+            | "/subscribe"
+            | "/subscription"
+            | "/hosted"
+            | "/support"
+            | "/wrapped"
+            | "/productivity"
+            | "/feedback"
+            | "/telemetry"
+            | "/onboarding-preview"
+            | "/onboarding-sim"
+            | "/provider-test-coverage"
+            | "/model-status"
+            | "/debug-visual"
+            | "/screenshot-mode"
+            | "/compact-notifications"
+            | "/show-agentgrep-output"
+            | "/tool-call-details"
+            | "/thinking-display"
+            | "/thinking"
+            | "/reasoning"
+    )
+}
+
+/// Available commands for the slash palette, menu and help, in registration order.
 pub(crate) fn registered_command_entries() -> impl Iterator<Item = (&'static str, &'static str)> {
     REGISTERED_COMMANDS
         .iter()
-        .filter(|command| !command.hidden)
+        .filter(|command| !command.hidden && !is_fork_hidden(command.name))
         .map(|command| (command.name, command.help))
 }
 
 pub(crate) fn registered_command(name: &str) -> Option<RegisteredCommand> {
+    if is_fork_hidden(name) {
+        return None;
+    }
     REGISTERED_COMMANDS
         .iter()
         .copied()
         .find(|command| command.name == name)
+}
+
+pub(crate) fn unknown_command_message(input: &str) -> String {
+    let name = input.split_whitespace().next().unwrap_or(input);
+    format!("Unknown command: `{name}`. Type `/help` for available commands.")
 }
 
 pub(crate) fn help_markdown() -> String {

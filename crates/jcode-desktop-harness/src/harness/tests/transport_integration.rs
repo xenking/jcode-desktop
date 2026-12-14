@@ -97,6 +97,21 @@ impl Fixture {
                             capabilities: capabilities.iter().map(|cap| (*cap).into()).collect(),
                         },
                         ApiRequest::Ping => ApiEvent::Pong,
+                        ApiRequest::ListDraftModels => ApiEvent::DraftModels {
+                            current: Some(format!("{host}-default")),
+                            routes: vec![jcode_sdk::ModelRouteInfo {
+                                model: format!("{host}-default"),
+                                provider: "openai".into(),
+                                api_method: format!("openai-oauth@{host}"),
+                                available: true,
+                                detail: String::new(),
+                                speed_options: vec![],
+                                reasoning_efforts: None,
+                                usage: None,
+                                account: Some(format!("openai:{host}")),
+                                icon: None,
+                            }],
+                        },
                         ApiRequest::GetAccountUsage => ApiEvent::AccountUsage {
                             anthropic: vec![jcode_sdk::api::AccountUsageSnapshot {
                                 label: "work".into(),
@@ -231,6 +246,53 @@ fn until(updates: &UpdateReceiver, predicate: impl Fn(&Update) -> bool) -> Updat
         } else {
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+}
+
+#[test]
+fn remote_draft_catalog_reads_the_destination_without_attaching_a_session() {
+    for capabilities in [vec!["draft_model_catalog"], vec![]] {
+        let supported = !capabilities.is_empty();
+        let fixture = Fixture::with_capabilities(capabilities);
+        let (commands, updates, bridge) = bridge_loop(fixture.pool);
+        let request_id = "startup://draft/remote/work/1";
+        commands
+            .send(Command::LoadRemoteDraftModels {
+                request_id: request_id.into(),
+            })
+            .unwrap();
+        let update = until(&updates, |update| {
+            matches!(update, Update::RemoteDraftModels { .. })
+        });
+        let Update::RemoteDraftModels {
+            request_id: id,
+            result,
+        } = update
+        else {
+            unreachable!()
+        };
+        assert_eq!(id, request_id);
+        let catalog = result.unwrap();
+        if supported {
+            let (host, index, _server) = fixture
+                .connections
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap();
+            assert_eq!(host, "work");
+            let (request_index, request) = fixture
+                .requests
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap();
+            assert_eq!(request_index, index);
+            assert!(matches!(request, ApiRequest::ListDraftModels));
+            assert_eq!(catalog.current.as_deref(), Some("work-default"));
+            assert_eq!(catalog.routes[0].account.as_deref(), Some("openai:work"));
+        } else {
+            assert!(catalog.current.is_none() && catalog.routes.is_empty());
+        }
+        assert!(fixture.requests.try_recv().is_err());
+        commands.send(Command::Shutdown).unwrap();
+        bridge.join().unwrap();
     }
 }
 

@@ -33,7 +33,7 @@ platform assets and anonymous SHA-256 verification. The website consumes the
 promoted manifest automatically, without a website source change.
 
 This preparation record is not evidence of publication. CI results and the
-live `https://jcode.sh/desktop/latest.json` channel establish delivery.
+live upstream stable manifest establish delivery.
 
 ## Local preflight
 

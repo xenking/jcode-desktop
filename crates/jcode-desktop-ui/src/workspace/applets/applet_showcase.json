@@ -59,7 +59,7 @@
                     "on_press": {
                       "action": "host.copy",
                       "args": {
-                        "text": "https://github.com/1jehuang/jcode"
+                        "text": "https://github.com/xenking/jcode"
                       }
                     }
                   },
@@ -275,7 +275,7 @@
               },
               {
                 "type": "markdown",
-                "text": "Markdown works too: **bold**, `code`, and [links](https://github.com/1jehuang/jcode)."
+                "text": "Markdown works too: **bold**, `code`, and [links](https://github.com/xenking/jcode)."
               }
             ]
           }

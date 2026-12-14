@@ -13,7 +13,7 @@ impl RemoteTransports {
             .map(|(client, _)| client)
     }
 
-    pub(in crate::harness) fn connect_for_accounts(
+    pub(in crate::harness) fn connect_read_only(
         &self,
         host: &str,
     ) -> jcode_sdk::Result<jcode_sdk::JcodeClient> {

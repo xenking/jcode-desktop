@@ -4,8 +4,8 @@ public release channel, in every installation shape users actually have.
 
 Each scenario builds a real install from a desktop binary stamped with an older
 version, runs the real `jcode-desktop --update` (the same updater the app runs
-in the background) against https://jcode.sh, then launches the user's own
-entry point and requires it to report the published version.
+in the background) against the legacy distribution feed, then launches the user's
+own entry point and requires it to report the published version.
 
 Scenarios (Linux):
   tarball   extracted .tar.gz in a user folder, updated in place

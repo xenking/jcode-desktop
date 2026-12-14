@@ -15,7 +15,7 @@ use jcode_sdk::ApiEvent;
 use serde::{Deserialize, Serialize};
 
 use crate::commands::{help_markdown, registered_command};
-use crate::harness::{Bridge, Command, SessionOperation};
+use crate::harness::{self, Bridge, Command, SessionOperation};
 use crate::input::{PromptInput, PromptInputSnapshot};
 use crate::markdown;
 use crate::preview_state::PreviewState;
@@ -378,7 +378,7 @@ fn command_unavailable_message(input: &str) -> String {
             "`{name}` is a Jcode command, but its {} behavior is not available in Desktop yet.",
             command.help.to_ascii_lowercase()
         ),
-        None => format!("Unknown command: `{name}`. Type `/help` for available commands."),
+        None => crate::commands::unknown_command_message(name),
     }
 }
 
@@ -606,6 +606,7 @@ pub struct Panel {
     bridge: Bridge,
     /// Whether this draft has asked the runtime for its session yet.
     draft_session: DraftSession,
+    remote_draft_models: RemoteDraftModels,
     /// Model and effort picked on a draft, applied once its session exists.
     draft_config: DraftConfig,
     speed: speed::SessionSpeed,
@@ -737,8 +738,17 @@ pub(crate) struct DraftConfig {
     effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     speed: Option<jcode_provider_core::SpeedMode>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    model_choices_by_host: std::collections::BTreeMap<String, DraftModelChoice>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     modes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+struct DraftModelChoice {
+    model: Option<String>,
+    effort: Option<String>,
+    speed: Option<jcode_provider_core::SpeedMode>,
 }
 
 impl DraftConfig {
@@ -746,24 +756,30 @@ impl DraftConfig {
         self.model.is_none()
             && self.effort.is_none()
             && self.speed.is_none()
+            && self.model_choices_by_host.is_empty()
             && self.modes.is_empty()
     }
 }
 
-/// Model routes the runtime last reported to any panel of this app. A draft
-/// has no session to ask, so its model picker reads this instead.
+/// Fallback routes from a local session when the local bridge is too old to
+/// provide a draft catalog.
 #[derive(Default)]
-struct KnownModelRoutes(Vec<jcode_sdk::ModelRouteInfo>);
+struct KnownLocalModelRoutes(Vec<jcode_sdk::ModelRouteInfo>);
 
-impl gpui::Global for KnownModelRoutes {}
+impl gpui::Global for KnownLocalModelRoutes {}
 
-#[derive(Clone)]
-struct LocalDraftModels {
-    current: Option<String>,
-    routes: Vec<jcode_sdk::ModelRouteInfo>,
-}
+struct LocalDraftModels(harness::DraftModelCatalog);
 
 impl gpui::Global for LocalDraftModels {}
+
+#[derive(Default)]
+enum RemoteDraftModels {
+    #[default]
+    Idle,
+    Loading,
+    Available(harness::DraftModelCatalog),
+    Unavailable,
+}
 
 struct RememberedDraftModel(crate::config::DraftModelDefaults);
 
@@ -1062,6 +1078,15 @@ impl Panel {
     #[cfg(test)]
     pub(crate) fn composer_identity_for_test(&self) -> (String, Option<String>) {
         self.composer_identity()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn model_source_labels_for_test(&self, cx: &App) -> Vec<String> {
+        self.picker_search
+            .as_ref()
+            .filter(|(kind, _)| *kind == PickerKind::Model)
+            .map(|(_, picker)| picker.read(cx).model_source_labels_for_test())
+            .unwrap_or_default()
     }
 
     fn latest_todo_payload(&self) -> Option<TodoCardPayload> {
@@ -1663,14 +1688,7 @@ impl Panel {
     }
 }
 
-/// The destination encoded in an unbound remote draft ID.
-pub(crate) fn remote_draft_host(id: &str) -> Option<&str> {
-    let (host, request) = id
-        .strip_prefix("startup://draft/remote/")?
-        .split_once('/')?;
-    (!request.is_empty() && crate::remote_targets::validate_destination(host).is_ok())
-        .then_some(host)
-}
+pub(crate) use crate::remote_targets::remote_draft_host;
 
 impl Panel {
     /// Hold the runtime session back until the user commits to this draft.
@@ -1697,7 +1715,7 @@ impl Panel {
     }
 
     pub(super) fn remember_draft_model(&mut self, cx: &mut Context<Self>) {
-        if !self.session_deferred() {
+        if !self.session_deferred() || self.is_remote_draft() {
             return;
         }
         let defaults = crate::config::DraftModelDefaults {
@@ -1736,7 +1754,10 @@ impl Panel {
         cx: &mut App,
     ) {
         if !routes.is_empty() {
-            cx.set_global(LocalDraftModels { current, routes });
+            cx.set_global(LocalDraftModels(harness::DraftModelCatalog {
+                current,
+                routes,
+            }));
         }
     }
 

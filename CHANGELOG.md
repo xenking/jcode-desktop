@@ -38,7 +38,7 @@ A more fluid workspace, native recovery controls, and faster cloud chats.
 - Sidebar past sessions are scoped to the current window. Menu controls remain clickable, including beside the Windows caption drag region.
 - Panel activation, keyboard input, and transcript following stay in sync, including when pinned todo cards resize.
 
-Downloads are available at https://jcode.sh/desktop after all platform builds and public download checks pass.
+Downloads are available from the [fork’s releases](https://github.com/xenking/jcode-desktop/releases).
 
 ## Previous releases
 
@@ -52,7 +52,7 @@ Past sessions are back in the sidebar.
 - Windows finds and starts the bundled harness bridge automatically, recovers dropped named-pipe connections, and restores the existing window when the app is reopened.
 - Windows cold starts launch exactly one harness bridge. A reconnect during startup no longer spawns a duplicate.
 
-Downloads are available at https://jcode.sh/desktop after all platform builds and public download checks pass.
+Downloads are available from the [fork’s releases](https://github.com/xenking/jcode-desktop/releases).
 
 ### Jcode Desktop 0.6.1
 
@@ -92,7 +92,7 @@ A project-first sidebar, connected transcript selections, and a calmer workspace
 - Hot reload refuses UI builds with incompatible shared state types rather than risking a crash.
 - macOS update checks wait for Sparkle to extract and validate the downloaded update.
 
-Downloads are available at https://jcode.sh/desktop after all platform builds and public download checks pass.
+Downloads are available from the [fork’s releases](https://github.com/xenking/jcode-desktop/releases).
 
 ### Jcode Desktop 0.5.1
 
@@ -131,7 +131,7 @@ An account menu, drag and drop, self-healing turns, and a faster workspace. This
 - The welcome screen uses the same docked composer size as a chat.
 - FreeBSD builds again. The opt-in codemode tool is unavailable there.
 
-Downloads are available at https://jcode.sh/desktop after all platform builds and public download checks pass.
+Downloads are available from the [fork’s releases](https://github.com/xenking/jcode-desktop/releases).
 
 ### Jcode Desktop 0.4.0
 
@@ -247,7 +247,7 @@ Clearer navigation and richer session feedback
 - Personal cloud alpha panels show startup checks, runtime allowance, and bounded readiness refreshes. The cloud integration remains experimental and its local helper requires Unix.
 - Clearer version labels and update history, new Graphite, Slate, Paper, and Silver themes, and improved transcript and footer layout.
 
-Downloads are available at https://jcode.sh/desktop after all platform builds and public download checks pass.
+Downloads are available from the [fork’s releases](https://github.com/xenking/jcode-desktop/releases).
 
 ## Previous update
 

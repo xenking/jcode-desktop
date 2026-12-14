@@ -31,6 +31,14 @@ pub fn validate_destination(value: &str) -> Result<String, String> {
     validate_host(value)
 }
 
+/// The destination encoded in an unbound remote draft ID.
+pub fn remote_draft_host(id: &str) -> Option<&str> {
+    let (host, request) = id
+        .strip_prefix("startup://draft/remote/")?
+        .split_once('/')?;
+    (!request.is_empty() && validate_destination(host).is_ok()).then_some(host)
+}
+
 /// A paired destination is a stable opaque identifier, never an endpoint or SSH alias.
 pub fn paired_id(value: &str) -> Option<&str> {
     let id = value.strip_prefix("paired:")?;

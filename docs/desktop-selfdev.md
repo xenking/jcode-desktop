@@ -60,26 +60,5 @@ the user's Desktop host.
 
 ## Publish Jcode Desktop
 
-In a local chat inside a Jcode Desktop checkout, run `/publish`. The command is
-listed in the composer's slash menu and `/help`. Submitting it starts a
-**Publish Jcode Desktop** session at the checkout root. Running it again while
-a release is active brings you back to that tracker.
-
-The command does not publish arbitrary projects. It recognizes Desktop by
-`[package].name = "jcode-desktop"` in the root `Cargo.toml` and a
-`crates/jcode-desktop-ui` directory. Nested paths and worktrees qualify. No
-Git remote, branch name, or selfdev setting controls eligibility.
-
-`/fast-release`, `/fast-macos-release`, `/remote-release`, `/cut-release`, and
-`/commit-push-release` use the same Desktop tracker, not the TUI release flows.
-
-The tracker session commits current work, pushes it and lands it on
-`origin/main`, prepares the version and changelog, and then runs
-`scripts/release-desktop.py <version> --apply` through builds, public downloads,
-macOS acceptance, and the announcement. The agent keeps a six-item todo list
-(Commit, Push, Release, Tag, Build, Publish). The panel shows it as a pinned
-stage tracker with a progress bar and done, running, or blocked labels. The
-release script and its workflows still own every gate. Nothing is bypassed or
-retried automatically.
-
-Offline preview: `python3 scripts/screenshot.py --transcript publish target/publish.png`.
+The fork does not expose release commands in chat. See [Fork updates](FORK_UPDATES.md)
+for the release channel and versioned artifacts available to this fork.

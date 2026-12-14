@@ -353,18 +353,49 @@ fn unknown_commands_stay_local_and_do_not_start_model_work(cx: &mut gpui::TestAp
 }
 
 #[gpui::test]
+fn typed_fork_commands_are_unknown_but_version_still_runs(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    cx.update(crate::input::bind_keys);
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace =
+            crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
+        workspace.set_test_bridge(bridge);
+        workspace.push_test_panel("fork-command-test", cx);
+        workspace
+    });
+    let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0).unwrap());
+    vcx.update(|window, cx| {
+        let input = panel.read(cx).input.read(cx);
+        window.focus(&input.editor_focus(), cx);
+    });
+    while commands.try_recv().is_ok() {}
+
+    for name in ["/fast-release", "/subscribe", "/thinking", "/feedback"] {
+        vcx.simulate_input(&format!("{name} argument"));
+        vcx.simulate_keystrokes("enter");
+        panel.read_with(vcx, |panel, _| {
+            assert!(
+                matches!(panel.items.last(), Some(Item::Error(error))
+                if error.message == command_unavailable_message(name)),
+                "{name}"
+            );
+        });
+    }
+    vcx.simulate_input("/version");
+    vcx.simulate_keystrokes("enter");
+    panel.read_with(vcx, |panel, _| {
+        assert!(matches!(panel.items.last(), Some(Item::Assistant(text)) if text.contains("Jcode Desktop")));
+    });
+    assert!(commands.try_recv().is_err());
+}
+
+#[gpui::test]
 fn workflows_dispatch_expanded_prompts_and_preserve_arguments(cx: &mut gpui::TestAppContext) {
     let (bridge, commands) = crate::harness::spawn_recording();
     let panel = cx.new(|cx| Panel::new("workflow-session".into(), None, None, bridge, cx));
     panel.update(cx, |panel, cx| panel.load_history(vec![], vec![], cx));
-    for name in [
-        "/plan",
-        "/test",
-        "/improve",
-        "/refactor",
-        "/triage",
-        "/feedback",
-    ] {
+    for name in ["/plan", "/test", "/improve", "/refactor", "/triage"] {
         panel.update(cx, |panel, cx| {
             panel.pending_users.clear();
             panel.handle_slash_command(&format!("{name} target 日本語"), cx);

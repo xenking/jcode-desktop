@@ -22,7 +22,7 @@ NOTES_SPEC = importlib.util.spec_from_file_location("publish_release_notes", Pat
 NOTES = importlib.util.module_from_spec(NOTES_SPEC)
 NOTES_SPEC.loader.exec_module(NOTES)
 PUBLIC_REPOSITORY = "1jehuang/jcode-desktop-releases"
-INTRO = ("Download at https://jcode.sh/desktop. See the attached macOS, Linux, Windows, and FreeBSD packages "
+INTRO = ("See the attached macOS, Linux, Windows, and FreeBSD packages "
          "for available architectures. macOS packages are signed and notarized. Older Mac betas using the private "
          "update URL need a one-time DMG reinstall. Application source is not published here.")
 CHANNEL = "desktop-latest"
@@ -123,7 +123,7 @@ def publish(directory, tag):
     else:
         gh("release", "create", CHANNEL, "--repo", PUBLIC_REPOSITORY, "--target", "main",
            "--prerelease", "--title", "Desktop download metadata",
-           "--notes", "Machine-readable download metadata and signed update feed. Install from https://jcode.sh/desktop.")
+           "--notes", "Machine-readable download metadata and signed update feed.")
     gh("release", "upload", CHANNEL, "--repo", PUBLIC_REPOSITORY, "--clobber",
        str(directory / "appcast.xml"), str(manifest_path))
     print(f"Published and promoted {tag}", flush=True)

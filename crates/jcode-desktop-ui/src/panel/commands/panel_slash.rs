@@ -10,6 +10,12 @@ impl Panel {
     ) {
         use crate::{commands, ui_actions};
 
+        if commands::is_fork_hidden(&command) {
+            panel.update(app, |this, cx| {
+                this.handle_slash_command(&command, cx);
+            });
+            return;
+        }
         if Self::dispatch_workspace_command(panel, &command, window, app) {
             return;
         }
@@ -79,10 +85,18 @@ impl Panel {
             return true;
         }
         self.transcript_measurements.invalidate();
+        let trimmed = content.trim();
+        if crate::commands::is_fork_hidden(trimmed) {
+            self.items
+                .push(Item::error(command_unavailable_message(trimmed)));
+            self.stick_to_bottom = true;
+            self.transcript_list.scroll_to_end();
+            cx.notify();
+            return true;
+        }
         if self.preview_state.is_some() {
             return self.handle_preview_command(content, cx);
         }
-        let trimmed = content.trim();
         if let Some(mode) = crate::speed_icon::command_tier(trimmed) {
             self.choose_speed(mode, cx);
             return true;

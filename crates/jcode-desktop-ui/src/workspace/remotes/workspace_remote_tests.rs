@@ -37,6 +37,18 @@ pub(super) fn click(cx: &mut gpui::VisualTestContext, selector: &'static str) {
     cx.run_until_parked();
 }
 
+fn expect_catalog_lookup(commands: &std::sync::mpsc::Receiver<Command>, host: &str) -> String {
+    let Ok(Command::LoadRemoteDraftModels { request_id }) = commands.try_recv() else {
+        panic!("expected a read-only draft catalog lookup");
+    };
+    assert_eq!(pending::remote_draft_host(&request_id), Some(host));
+    assert!(
+        commands.try_recv().is_err(),
+        "no session creation before Send"
+    );
+    request_id
+}
+
 #[gpui::test]
 fn destination_picker_cloud_changes_default_without_spawning(cx: &mut gpui::TestAppContext) {
     let (bridge, commands) = harness::spawn_recording();
@@ -75,7 +87,10 @@ fn destination_picker_cloud_changes_default_without_spawning(cx: &mut gpui::Test
         assert_eq!(w.slots.len(), 3);
         w.slots[w.active].panel.read(cx).session_id.clone()
     });
-    assert!(commands.try_recv().is_err());
+    assert_eq!(
+        expect_catalog_lookup(&commands, machines::MANAGED_CLOUD_HOST),
+        next_draft
+    );
     workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(matches!(
         commands.try_recv(),
@@ -172,7 +187,7 @@ fn machines_picker_connect_default_shortcuts_and_local_override(cx: &mut gpui::T
         } else {
             vcx.simulate_keystrokes(key);
         }
-        assert!(commands.try_recv().is_err());
+        expect_catalog_lookup(&commands, "desktop");
         workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
         assert!(
             matches!(commands.try_recv(), Ok(Command::CreateRemoteSession {host, working_dir: None, ..}) if host == "desktop")
@@ -237,7 +252,7 @@ fn remote_new_panel_exposes_progress_failure_retry_and_explicit_local_choice(
             vcx.simulate_keystrokes(key);
         }
         vcx.run_until_parked();
-        assert!(commands.try_recv().is_err());
+        expect_catalog_lookup(&commands, "desktop");
         workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
         let request = match commands.try_recv().unwrap() {
             Command::CreateRemoteSession {
@@ -384,7 +399,7 @@ fn cloud_new_panel_connects_to_managed_cloud_without_aws(cx: &mut gpui::TestAppC
     vcx.run_until_parked();
     vcx.simulate_keystrokes("ctrl-alt-enter");
     vcx.run_until_parked();
-    assert!(commands.try_recv().is_err());
+    expect_catalog_lookup(&commands, machines::MANAGED_CLOUD_HOST);
     workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("pending-session-status").is_some());
@@ -513,7 +528,7 @@ fn remote_startup_is_independent_of_local_runtime_and_promotes_draft(
         w
     });
     let request_id = workspace.read_with(vcx, |w, cx| w.slots[0].panel.session_id(cx).to_owned());
-    assert!(commands.try_recv().is_err());
+    assert_eq!(expect_catalog_lookup(&commands, "desktop"), request_id);
     workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
     assert!(
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession {working_dir: None, request_id: Some(id), ..}) if id == request_id)
@@ -940,7 +955,7 @@ fn startup_enter_queues_and_inline_local_recovery_preserves_it_without_remote_fa
         w.restore_focus(window, cx);
         w
     });
-    assert!(commands.try_recv().is_err());
+    expect_catalog_lookup(&commands, "offline-remote");
     vcx.run_until_parked();
     vcx.simulate_input("send after connection");
     vcx.simulate_keystrokes("enter");
@@ -1206,7 +1221,7 @@ fn concurrent_remote_drafts_queue_immediately_and_promote_out_of_order(
     for text in ["first waiting prompt", "second waiting prompt"] {
         vcx.simulate_keystrokes("super-n");
         vcx.run_until_parked();
-        assert!(commands.try_recv().is_err());
+        expect_catalog_lookup(&commands, "desktop");
         vcx.simulate_input(text);
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();
@@ -1503,6 +1518,7 @@ fn remote_pending_snapshot_restores_destination_with_fresh_request_and_queued_te
         w
     });
     vcx.run_until_parked();
+    expect_catalog_lookup(&commands, "user@original-host");
     vcx.simulate_input("queued across reload");
     vcx.simulate_keystrokes("enter");
     let original = match commands.try_recv().unwrap() {

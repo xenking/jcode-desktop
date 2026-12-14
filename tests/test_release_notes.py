@@ -31,7 +31,7 @@ Voice everywhere
 - Example only
 ```
 
-Downloads are available at https://jcode.sh/desktop.
+Downloads are available at https://example.invalid/releases.
 
 ## Previous releases
 
@@ -142,7 +142,7 @@ class ConsumerTests(unittest.TestCase):
         self.assertNotIn("@everyone", message)
         self.assertNotIn("@here", message)
         self.assertNotIn("<!--", message)
-        self.assertIn(D.WEBSITE, message)
+        self.assertIn(D.FORK_RELEASES, message)
 
     def test_public_release_body_includes_notes(self):
         P = self.load("publish-public-release")

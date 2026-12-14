@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the jcode.sh/desktop media set from the real app, headlessly.
+"""Regenerate the website media set from the real app, headlessly.
 
 Every screenshot and video is rendered by the real jcode-desktop binary with
 offline fixtures on private Xvfb displays (see screenshot.py), so nothing touches

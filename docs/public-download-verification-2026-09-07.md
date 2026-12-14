@@ -2,11 +2,11 @@
 
 ## Availability before beta 25
 
-At 00:55 UTC, `https://jcode.sh/desktop/latest.json` advertised
+At 00:55 UTC, the upstream stable manifest advertised
 `desktop-v0.1.0-beta.24`. The release was already publicly downloadable.
 
 - All nine manifest assets downloaded anonymously through their stable
-  `jcode.sh/desktop/releases/` URLs with HTTP 200.
+  versioned website URLs with HTTP 200.
 - The downloads totaled 514,172,560 bytes. Every byte count and SHA-256 matched
   the public manifest.
 - The three checksum files independently matched all five application packages:
