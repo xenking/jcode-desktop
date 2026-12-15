@@ -1605,7 +1605,9 @@ impl PromptInput {
                 .when(on && !compact, |pill| pill.child(effort_row_label(effort)))
                 .tooltip(move |_, cx| {
                     cx.new(|_| {
-                        crate::components::Tooltip::header_text(crate::effort_presentation::tooltip(effort))
+                        crate::components::Tooltip::header_text(
+                            crate::effort_presentation::tooltip(effort),
+                        )
                     })
                     .into()
                 })

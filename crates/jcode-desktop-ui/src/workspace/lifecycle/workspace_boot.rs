@@ -643,6 +643,7 @@ impl Workspace {
                 if let Some(slot) = workspace.slots.first() {
                     slot.panel.update_chat(cx, |panel, cx| {
                         panel.apply_bar_fixture(&effort, cx);
+                        panel.apply_speed_picker_fixture(window, cx);
                         if crate::fixture_control_targets::enabled() {
                             match std::env::var("JCODE_DESKTOP_SCREENSHOT_CACHE_CARD").as_deref() {
                                 Ok("1") => panel.apply_cache_card_fixture(false, cx),

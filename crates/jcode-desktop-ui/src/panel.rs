@@ -219,8 +219,6 @@ mod cache_miss;
 pub(crate) mod cache_timer;
 #[path = "panel/composer/panel_composer.rs"]
 mod composer;
-#[path = "panel/composer/support/persistent_turn.rs"]
-mod persistent_turn;
 #[path = "panel/activity/usage/panel_context_usage.rs"]
 mod context_usage;
 #[path = "panel/activity/usage/context_usage_breakdown.rs"]
@@ -234,6 +232,8 @@ mod decision_tests;
 mod fork_prompt;
 #[path = "panel/activity/routing/panel_gate_picker.rs"]
 mod gate_picker;
+#[path = "panel/composer/support/persistent_turn.rs"]
+mod persistent_turn;
 #[path = "panel/transcript/cards/integrations/panel_rig_hud.rs"]
 mod rig_hud;
 #[path = "panel/activity/session/panel_session_status.rs"]

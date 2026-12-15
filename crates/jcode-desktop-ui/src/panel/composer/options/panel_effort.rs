@@ -140,7 +140,10 @@ impl Panel {
         match effort::step(&ladder, self.reasoning_effort.as_deref(), direction) {
             Some(next) => {
                 if self.request_effort(next, cx) {
-                    self.effort_notice(format!("Effort: {}", crate::effort_presentation::spoken(next)), cx);
+                    self.effort_notice(
+                        format!("Effort: {}", crate::effort_presentation::spoken(next)),
+                        cx,
+                    );
                 }
             }
             None => {
@@ -582,7 +585,10 @@ mod tests {
             let menu = panel.effort_menu.as_ref().expect("menu open").menu.read(cx);
             menu.checked_labels()
         });
-        assert_eq!(checked, vec![crate::effort_presentation::label("high").to_string()]);
+        assert_eq!(
+            checked,
+            vec![crate::effort_presentation::label("high").to_string()]
+        );
     }
 
     #[gpui::test]

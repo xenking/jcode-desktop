@@ -390,7 +390,15 @@ mod tests {
     #[test]
     fn glyph_tint_is_a_heat_scale() {
         let theme = crate::theme::Theme::global();
-        let levels = ["none", "low", "medium", "high", "xhigh", "max", "persistent"];
+        let levels = [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "persistent",
+        ];
         let inks = levels.map(|level| ink(level, theme));
         for (index, pair) in inks.windows(2).enumerate() {
             assert_ne!(

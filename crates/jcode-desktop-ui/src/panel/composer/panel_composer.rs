@@ -15,7 +15,7 @@ use super::chrome::{
 };
 use super::*;
 use crate::components::styles::{IconSize, Radius, TextSize};
-use crate::components::{ButtonStyle, Divider, IconButton, Tooltip, anchored_popover};
+use crate::components::{ButtonStyle, Divider, IconButton, Tooltip};
 use gpui::svg;
 use jcode_desktop_model::git_head::location_label;
 
