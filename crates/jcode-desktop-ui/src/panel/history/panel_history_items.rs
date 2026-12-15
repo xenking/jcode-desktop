@@ -270,6 +270,68 @@ pub(super) fn build(
 }
 
 #[cfg(test)]
+mod context_feed_tests {
+    use super::*;
+
+    #[test]
+    fn context_feed_shows_successful_skill_usage_in_clean_chat() {
+        let messages = serde_json::from_value(serde_json::json!([
+            {"role": "tool", "content": "## Skill: tdd\n\nInstructions",
+             "tool": {"id": "a", "name": "skill_manage", "input": {"action": "load", "name": "tdd"}}},
+            {"role": "tool", "content": "Instructions",
+             "tool": {"id": "b", "name": "read", "input": {"file_path": "/home/user/.jcode/skills/tdd/SKILL.md"}}},
+            {"role": "tool", "content": "Not found",
+             "tool": {"id": "c", "name": "read", "is_error": true, "input": {"file_path": "/home/user/.jcode/skills/missing/SKILL.md"}}},
+            {"role": "tool", "content": "Source code",
+             "tool": {"id": "d", "name": "read", "input": {"file_path": "src/main.rs"}}}
+        ]))
+        .unwrap();
+        let (items, _) = build(messages, Vec::new());
+        let visible: Vec<_> = items
+            .iter()
+            .filter(|item| clean_chat::conversation_item(item))
+            .filter_map(|item| match item {
+                Item::Tool { call_id, .. } => Some(call_id.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(visible, ["a", "b"]);
+    }
+
+    #[test]
+    fn context_feed_keeps_file_metadata_in_restored_prompt() {
+        let message = serde_json::from_value(serde_json::json!({
+            "role": "user", "content": "review this",
+            "attachments": [{"type": "file", "name": "notes.txt", "mime": "text/plain", "size": 23}]
+        }))
+        .unwrap();
+        let (items, _) = build(vec![message], Vec::new());
+        let [Item::User(prompt)] = items.as_slice() else {
+            panic!("expected exactly one prompt, got {items:?}");
+        };
+        assert_eq!(prompt.as_str(), "review this");
+        assert!(serde_json::to_string(prompt).unwrap().contains("notes.txt"));
+    }
+
+    #[test]
+    fn context_feed_keeps_file_metadata_without_live_payload() {
+        let prompt = items::UserPrompt::from_wire(
+            "review this".into(),
+            vec![jcode_sdk::api::Attachment::File {
+                name: "notes.txt".into(),
+                mime: "text/plain".into(),
+                size: 23,
+                data: Some("PRIVATE_FILE_PAYLOAD".into()),
+                path: None,
+            }],
+        );
+        let stored = serde_json::to_string(&prompt).unwrap();
+        assert!(!stored.contains("PRIVATE_FILE_PAYLOAD"));
+        assert!(stored.contains("notes.txt"));
+    }
+}
+
+#[cfg(test)]
 mod client_decision_tests {
     use super::*;
 
