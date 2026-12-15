@@ -29,10 +29,6 @@ impl Remote {
             self.notice = Some("Wait for the turn to finish or stop it first.");
             return false;
         }
-        if self.voice.busy() {
-            self.command("discard", "");
-            self.voice = crate::Voice::Ready;
-        }
         if let Some(chat) = self.chat.take() {
             let draft = self.composer.replace_draft(Draft::default(), window);
             if !draft.text.is_empty() {
