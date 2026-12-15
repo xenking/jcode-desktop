@@ -94,6 +94,13 @@ fn connect(
                     sessions: vec![],
                     workers: Default::default(),
                 },
+                ApiRequest::PeekSession { .. } => ApiEvent::History {
+                    session_id: SESSION.into(),
+                    messages: vec![
+                        serde_json::from_value(json!({"role":"user", "content":"saved"})).unwrap(),
+                    ],
+                    images: vec![],
+                },
                 ApiRequest::GetHistory { .. } => ApiEvent::History {
                     session_id: SESSION.into(),
                     messages: vec![],
@@ -251,21 +258,39 @@ fn work_resume_keeps_waiting_after_persistent_conflict_until_panel_closes() {
         }
     }
     send(&commands, "do not replay or lose this while reconnecting");
-    assert!(matches!(
-        requests.recv_timeout(Duration::from_millis(300)),
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-    ), "a persistent conflict must not kill the worker or bypass backoff");
+    assert!(
+        matches!(
+            requests.recv_timeout(Duration::from_millis(300)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ),
+        "a persistent conflict must not kill the worker or bypass backoff"
+    );
     drop(commands);
     worker.join().unwrap();
     assert_eq!(peeks, 1);
     for (pair, delay) in attempts.windows(2).zip([1, 2, 4]) {
         assert!(pair[1] - pair[0] >= Duration::from_secs(delay));
     }
+    let mut previews = 0;
     for update in std::iter::from_fn(|| updates.try_recv().ok()) {
-        assert!(!matches!(update,
-            Update::SessionGone { .. } | Update::SessionConnected { .. } | Update::SessionLost { .. }
-        ));
+        match update {
+            Update::SessionAttachPreview {
+                session_id,
+                messages,
+            } => {
+                assert_eq!(session_id, work_id());
+                assert_eq!(messages[0].content, "saved");
+                previews += 1;
+            }
+            Update::SessionGone { .. }
+            | Update::SessionConnected { .. }
+            | Update::SessionLost { .. } => {
+                panic!("a conflict is neither a disconnect nor a successful resume")
+            }
+            _ => {}
+        }
     }
+    assert_eq!(previews, 1);
 }
 
 #[test]

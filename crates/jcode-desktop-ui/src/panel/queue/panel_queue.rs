@@ -1976,6 +1976,7 @@ impl Panel {
     /// sending is pointless until the session returns.
     fn queue_transport_lost(&self) -> bool {
         self.waiting_for_gateway_slot()
+            || self.waiting_for_live_session()
             || self.status.starts_with("lost:")
             || self.status.eq_ignore_ascii_case("disconnected")
     }

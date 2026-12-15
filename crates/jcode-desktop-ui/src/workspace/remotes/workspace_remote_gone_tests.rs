@@ -52,6 +52,75 @@ fn the_remote_chip_and_lost_notice_use_the_label(cx: &mut gpui::TestAppContext) 
 }
 
 #[gpui::test]
+fn paired_attach_preview_yields_to_live_history_without_duplicate_rows(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut w = Workspace::for_test(learning::Coach::new(), cx);
+        w.active = w.open_session(session(SESSION), cx);
+        w
+    });
+    let message = |text: &str| {
+        serde_json::from_value::<jcode_sdk::HistoryMessage>(
+            serde_json::json!({"role":"user","content":text}),
+        )
+        .unwrap()
+    };
+    workspace.update(vcx, |w, cx| {
+        w.apply(
+            Update::SessionAttaching {
+                session_id: SESSION.into(),
+            },
+            cx,
+        );
+        w.apply(
+            Update::SessionAttachPreview {
+                session_id: SESSION.into(),
+                messages: vec![message("saved")],
+            },
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    workspace.read_with(vcx, |w, cx| {
+        let panel = w.slots[w.active].panel.read_chat(cx).unwrap();
+        assert_eq!(panel.history_len(), 1);
+        assert_eq!(panel.status, "attaching…");
+    });
+    assert!(vcx.debug_bounds("panel-attach-preview").is_some());
+    assert!(vcx.debug_bounds("panel-remote-lost").is_none());
+    workspace.update(vcx, |w, cx| {
+        w.apply(
+            Update::SessionConnected {
+                session_id: SESSION.into(),
+            },
+            cx,
+        );
+        w.apply(
+            Update::History {
+                session_id: SESSION.into(),
+                messages: vec![message("saved"), message("live")],
+                images: vec![],
+            },
+            cx,
+        );
+        w.apply(
+            Update::SessionAttachPreview {
+                session_id: SESSION.into(),
+                messages: vec![message("stale")],
+            },
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    workspace.read_with(vcx, |w, cx| {
+        let panel = w.slots[w.active].panel.read_chat(cx).unwrap();
+        assert_eq!(panel.history_len(), 2);
+    });
+    assert!(vcx.debug_bounds("panel-attach-preview").is_none());
+}
+
+#[gpui::test]
 fn a_remote_session_shows_a_banner_only_while_its_connection_is_lost(
     cx: &mut gpui::TestAppContext,
 ) {

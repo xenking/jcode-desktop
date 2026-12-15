@@ -372,6 +372,11 @@ pub enum Update {
         session_id: String,
         reason: String,
     },
+    /// Stored messages while waiting for a live owner, not an attachment.
+    SessionAttachPreview {
+        session_id: String,
+        messages: Vec<jcode_sdk::HistoryMessage>,
+    },
     /// The daemon is still publishing the live session's runtime.
     SessionAttaching {
         session_id: String,

@@ -1281,11 +1281,21 @@ impl Workspace {
                     }
                 }
             }
+            Update::SessionAttachPreview {
+                session_id,
+                messages,
+            } => {
+                if let Some(slot) = self.history_recipient(&session_id, cx) {
+                    slot.panel.update_chat(cx, |panel, cx| {
+                        panel.prefetch_history_with(move || Ok((messages, Vec::new())), cx);
+                    });
+                }
+            }
             Update::SessionAttaching { session_id } => {
                 for slot in &self.slots {
                     if slot.panel.session_id(cx) == session_id {
                         slot.panel.update_chat(cx, |panel, cx| {
-                            panel.set_status("attaching…", cx);
+                            panel.wait_for_live_session(cx);
                         });
                         break;
                     }

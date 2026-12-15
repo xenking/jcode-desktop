@@ -400,6 +400,20 @@ pub(in crate::harness) fn session_worker_with_connector(
         };
         let events = client.events(None);
         let mut pending_ask_ids = None;
+        if resume_owner_conflicts == 2
+            && address
+                .host
+                .as_deref()
+                .and_then(crate::remote_targets::paired_id)
+                .is_some()
+            && let Ok(messages) = client.peek_session(real_id, Some(128))
+            && !messages.is_empty()
+        {
+            let _ = updates.send(Update::SessionAttachPreview {
+                session_id: session_id.clone(),
+                messages,
+            });
+        }
         if !already_attached
             && let Err(error) = client
                 .attach_session_with_pending_asks(real_id)
@@ -409,17 +423,17 @@ pub(in crate::harness) fn session_worker_with_connector(
                 return;
             }
             if disconnect::resume_owner_is_busy(&error, real_id) {
-                let Some(&delay) = disconnect::RESUME_OWNER_BACKOFF.get(resume_owner_conflicts)
-                else {
-                    lost(error.to_string());
-                    return;
-                };
+                let delay = disconnect::RESUME_OWNER_BACKOFF
+                    .get(resume_owner_conflicts)
+                    .copied()
+                    .unwrap_or(Duration::from_secs(30));
                 if resume_owner_conflicts == 0 {
                     let _ = updates.send(Update::SessionAttaching {
                         session_id: session_id.clone(),
                     });
                 }
-                resume_owner_conflicts += 1;
+                resume_owner_conflicts =
+                    (resume_owner_conflicts + 1).min(disconnect::RESUME_OWNER_BACKOFF.len());
                 drop(client);
                 if wait_for_resume_retry(&commands, &mut pending, delay) {
                     return;

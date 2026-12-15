@@ -144,6 +144,11 @@ impl Panel {
             motion: Motion::Arrive(Duration::from_millis(350)),
         };
         let status = self.lowercase_status();
+        if self.waiting_for_live_session() {
+            return FooterStatus::waiting(
+                "Waiting for the live session. Messages will send after reconnect.",
+            );
+        }
         if self.waiting_for_gateway_slot() {
             return FooterStatus::waiting(format!("{}. Retrying automatically.", self.status));
         }

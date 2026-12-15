@@ -173,6 +173,15 @@ impl Panel {
         cx.notify();
     }
 
+    pub(crate) fn wait_for_live_session(&mut self, cx: &mut Context<Self>) {
+        self.set_queue_mutations_supported(false, cx);
+        self.set_status("attaching…", cx);
+    }
+
+    pub(super) fn waiting_for_live_session(&self) -> bool {
+        self.status == "attaching…"
+    }
+
     pub(crate) fn wait_for_gateway_slot(&mut self, cx: &mut Context<Self>) {
         self.lose_context_action();
         self.continuing_after_reload = false;
