@@ -49,7 +49,6 @@ export class Harness {
     #terminal;
     #canOpenTerminal = false;
     #dictation;
-    #asks = new Map();
     #sending = null;
     #loading = null;
     #receive;
@@ -72,7 +71,6 @@ export class Harness {
         };
         socket.onclose = () => {
             if (this.#receive) this.#status('Disconnected');
-            this.#asks.clear();
             this.#session = null;
             this.#page = null;
             this.#files = null;
@@ -89,7 +87,6 @@ export class Harness {
 
     rotate() {
         this.#receive = null;
-        this.#asks.clear();
         this.#session = null;
         this.#page = null;
         this.#files = null;
@@ -128,28 +125,6 @@ export class Harness {
     }
 
     #deliver(frame) {
-        if (frame.ev === 'ask_request') {
-            const { request_id, revision = 0, kind = 'question', questions } = frame;
-            if (!request_id || !Number.isSafeInteger(revision) || revision < 0) return;
-            const current = this.#asks.get(request_id);
-            if (current && current.revision >= revision) return;
-            const supported = kind === 'question' && frame.body == null && Array.isArray(questions) &&
-                questions.length > 0 && questions.length <= 4 && questions.every(q =>
-                    q.approval == null && Array.isArray(q.options) && q.options.length >= 2 &&
-                    q.options.length <= 6 && q.options.every(o => typeof o.label === 'string' && o.label.trim()));
-            this.#asks.set(request_id, { revision, frame, supported, pending: false });
-            this.#receive({ ...frame, revision, supported, questions: supported ? questions : [] });
-            return;
-        }
-        if (frame.ev === 'ask_closed' || frame.ev === 'client_ask_resolved') {
-            this.#removeAsk(frame.request_id);
-            return;
-        }
-        if ((frame.ev === 'ask_settled' || frame.ev === 'tool_done') && (frame.tool_call_id || frame.call_id)) {
-            for (const [id, ask] of this.#asks) {
-                if (ask.frame.tool_call_id === (frame.tool_call_id || frame.call_id)) this.#removeAsk(id);
-            }
-        }
         if (frame.ev === 'message_accepted') {
             this.#clearSend();
             this.#status('Generating…');
@@ -165,40 +140,6 @@ export class Harness {
         } else {
             this.#receive(frame);
         }
-    }
-
-    #removeAsk(request_id) {
-        if (this.#asks.delete(request_id)) {
-            this.#receive({ ev: 'ask_closed', session_id: this.#session, request_id });
-        }
-    }
-
-    #answer({ request_id, revision, choices }) {
-        const ask = this.#asks.get(request_id);
-        if (!ask?.supported || ask.pending || ask.revision !== revision) return false;
-        const response = { revision };
-        if (choices !== null) {
-            if (!Array.isArray(choices) || choices.length !== ask.frame.questions.length) return false;
-            response.answers = [];
-            for (const [index, selected] of choices.entries()) {
-                const q = ask.frame.questions[index];
-                if (!Array.isArray(selected) || !selected.length || (!q.multi_select && selected.length !== 1) ||
-                    selected.some(i => !Number.isInteger(i) || !q.options[i])) return false;
-                response.answers.push({ selected: selected.map(i => q.options[i].label) });
-            }
-        }
-        ask.pending = true;
-        const session_id = this.#session;
-        this.request('ask_response', 'ok', { session_id, request_id, response }).then(
-            () => { if (this.#asks.get(request_id) === ask) this.#removeAsk(request_id); },
-            error => {
-                if (this.#asks.get(request_id) !== ask) return;
-                if (error.code === 'ask_not_pending') return this.#removeAsk(request_id);
-                ask.pending = false;
-                this.#receive({ ev: 'ask_failed', session_id, request_id });
-            },
-        );
-        return true;
     }
 
     #write(id, req, fields) {
@@ -256,8 +197,6 @@ export class Harness {
             if (session_id) this.#leave(session_id);
             if (name === 'new') this.#open(null, value);
             else this.#open(value);
-        } else if (name === 'answer' && session_id) {
-            return this.#answer(JSON.parse(value));
         } else if (name === 'record' && this.#dictation && session_id) {
             this.#dictation.start();
         } else if (name === 'transcribe' && this.#dictation) {
@@ -344,7 +283,6 @@ export class Harness {
     }
 
     #leave(session_id) {
-        this.#asks.clear();
         this.#session = null;
         this.#page = null;
         this.#files = null;
@@ -375,12 +313,6 @@ export class Harness {
             session_id = frame.session.session_id;
             this.#session = session_id;
             this.#receive({ ev: 'selected', session: frame.session });
-            if (Array.isArray(frame.pending_ask_ids)) {
-                // A transfer can deliver a stale question before its authoritative attach snapshot.
-                const pending = new Set(frame.pending_ask_ids);
-                this.#loading = this.#loading.filter(update =>
-                    update.ev !== 'ask_request' || pending.has(update.request_id));
-            }
             const history = this.#bounded
                 ? await historyPage(this.request.bind(this), session_id)
                 : await this.request('get_history', 'history', { session_id });
