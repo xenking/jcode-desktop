@@ -63,7 +63,7 @@ export class Harness {
             }
         };
         socket.onclose = () => {
-            this.#status('Disconnected');
+            if (this.#receive) this.#status('Disconnected');
             this.#session = null;
             this.#page = null;
             this.#loading = null;
@@ -72,6 +72,13 @@ export class Harness {
             for (const { reject } of this.#pending.values()) reject(new Error('Disconnected'));
             this.#pending.clear();
         };
+    }
+
+    rotate() {
+        this.#receive = null;
+        this.#session = null;
+        this.#page = null;
+        this.#socket.close(1000);
     }
 
     #dispatch(frame) {
@@ -159,8 +166,16 @@ export class Harness {
     command(name, value) {
         if (!this.#receive || this.#socket.readyState !== 1 || this.#loading) return false;
         const session_id = this.#session;
-        if (name === 'open' && !session_id) {
-            this.#open(value);
+        if (name === 'open' || name === 'new') {
+            if (this.#sending) return false;
+            if (session_id) this.#leave(session_id);
+            if (name === 'new') this.#open(null, value);
+            else this.#open(value);
+        } else if (name === 'refresh') {
+            this.request('list_sessions', 'sessions', { limit: 100 }).then(
+                frame => this.#receive?.({ ev: 'catalog', sessions: frame.sessions }),
+                () => { if (this.#socket.readyState === 1) this.#receive({ ev: 'catalog_failed' }); },
+            );
         } else if (name === 'back' && session_id && !this.#sending) {
             this.#leave(session_id);
         } else if (name === 'earlier' && session_id && this.#bounded && !this.#page) {
@@ -206,19 +221,24 @@ export class Harness {
             .catch(() => this.#socket.close(4001, 'Could not detach'));
     }
 
-    async #open(session_id) {
-        this.#status('Opening…');
+    async #open(session_id, working_dir) {
+        this.#status(session_id ? 'Opening…' : 'Creating…');
         this.#loading = [];
         let attached = false;
         try {
             await this.#detach;
             this.#session = session_id;
-            const frame = await this.request('attach_session', 'attached', { session_id });
-            if (frame.session?.session_id !== session_id) {
+            const frame = session_id
+                ? await this.request('attach_session', 'attached', { session_id })
+                : await this.request('create_session', 'attached', { working_dir: working_dir || null });
+            if (!frame.session?.session_id || (session_id && frame.session.session_id !== session_id)) {
                 this.#socket.close(4002, 'Wrong session');
                 return;
             }
             attached = true;
+            session_id = frame.session.session_id;
+            this.#session = session_id;
+            this.#receive({ ev: 'selected', session: frame.session });
             const history = this.#bounded
                 ? await historyPage(this.request.bind(this), session_id)
                 : await this.request('get_history', 'history', { session_id });
@@ -226,7 +246,7 @@ export class Harness {
             this.#receive(history);
             const buffered = this.#loading;
             this.#loading = null;
-            this.#status('Attached · ' + (frame.session.title || session_id));
+            this.#status('Attached · ' + (frame.session.title || 'New session'));
             for (const update of buffered) this.#deliver(update);
         } catch {
             if (attached && this.#socket.readyState === 1) this.#leave(session_id);

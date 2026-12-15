@@ -1,7 +1,7 @@
 //! GPUI host for a paired Harness machine. The browser adapter owns the socket.
 use std::{borrow::Cow, collections::HashMap, rc::Rc};
 
-use gpui::{AppContext, Context, Render, Window, WindowOptions, div, prelude::*, px, rgb};
+use gpui::{AppContext, Context, Window, WindowOptions, div, prelude::*, px, rgb};
 use gpui_platform_web::{CanvasFontFallback, WebBackendPreference, WebPlatform};
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
@@ -17,6 +17,7 @@ mod tool;
 #[path = "../../crates/jcode-desktop-ui/src/panel/transcript/tools/streaming_fields.rs"]
 mod tool_streaming;
 mod transcript;
+mod workspace;
 
 use composer::{Composer, Draft};
 use transcript::{HistoryMessage, Transcript};
@@ -26,6 +27,27 @@ struct Session {
     session_id: String,
     title: Option<String>,
     working_dir: Option<String>,
+}
+
+impl Session {
+    fn label(&self) -> String {
+        self.title.clone().unwrap_or_else(|| {
+            let name = self
+                .session_id
+                .strip_prefix("session_")
+                .and_then(|key| key.split('_').next())
+                .unwrap_or("New session");
+            let suffix = self
+                .session_id
+                .rsplit('_')
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(5)
+                .collect::<String>();
+            format!("{name} · {suffix}")
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -75,6 +97,13 @@ enum Event {
         session_id: String,
         status: String,
     },
+    Selected {
+        session: Session,
+    },
+    Catalog {
+        sessions: Vec<Session>,
+    },
+    CatalogFailed,
     Sessions {
         sessions: Vec<Session>,
     },
@@ -109,6 +138,9 @@ struct Remote {
     composer: Composer,
     opening: Option<String>,
     connected: bool,
+    creating: bool,
+    collapsed: std::collections::HashSet<String>,
+
     notice: Option<&'static str>,
 }
 
@@ -169,8 +201,19 @@ impl Remote {
                 });
                 self.composer.focus.focus(window, cx);
             }
+            Event::Selected { session } => {
+                self.creating = false;
+                self.opening = Some(session.session_id.clone());
+                self.sessions
+                    .retain(|row| row.session_id != session.session_id);
+                self.collapsed
+                    .remove(session.working_dir.as_deref().unwrap_or_default());
+                self.sessions.insert(0, session);
+            }
+            Event::Catalog { sessions } => self.update_catalog(sessions),
+            Event::CatalogFailed => self.notice = Some("Could not refresh sessions."),
             Event::Sessions { sessions } => {
-                self.sessions = sessions;
+                self.update_catalog(sessions);
                 self.connected = true;
                 self.notice = None;
                 let selected = self
@@ -188,6 +231,7 @@ impl Remote {
                 }
             }
             Event::OpenFailed => {
+                self.creating = false;
                 self.opening = None;
                 if let Some(chat) = self.chat.take() {
                     let draft = self.composer.replace_draft(Draft::default(), window);
@@ -197,6 +241,7 @@ impl Remote {
                 self.notice = Some("Could not open the session. Your draft stays in this tab.");
             }
             Event::Disconnected => {
+                self.creating = false;
                 self.connected = false;
                 self.notice = Some("Connection lost. Reconnecting…");
             }
@@ -319,67 +364,34 @@ impl Remote {
         cx.notify();
     }
 
-    fn catalog(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let colors = machine_sessions::Colors {
-            text: rgb(0xa3a3a3),
-            error: rgb(0xf28b8b),
-            background: rgb(0x1c1c1c),
-            hover: rgb(0x2f2f2f),
-        };
-        div()
-            .id("sessions")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .child(machine_sessions::sessions(
-                Some(Ok(self.sessions.as_slice())),
-                colors,
-                |s| (s.title.as_deref(), s.working_dir.as_deref()),
-                |session| {
-                    let id = session.session_id.clone();
-                    cx.listener(move |this, _, _, cx| {
-                        if this.opening.is_some() || this.chat.is_some() {
-                            return;
-                        }
-                        if this.command("open", &id) {
-                            this.opening = Some(id.clone());
-                            this.notice = None;
-                            cx.notify();
-                        }
-                    })
-                },
-            ))
-    }
-}
-
-impl Render for Remote {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         let mut root = div()
-            .size_full()
+            .flex_1()
+            .min_w_0()
+            .h_full()
             .flex()
             .flex_col()
-            .font_family("IBM Plex Sans")
-            .text_size(px(15.))
-            .line_height(px(21.))
-            .text_color(rgb(0xd6d6d6))
-            .bg(rgb(0x1a1a1a))
             .p_4()
             .gap_3();
         let Some(chat) = self.chat.as_ref() else {
             return root
-                .child("Sessions on this machine")
+                .items_center()
+                .justify_center()
+                .child(if self.opening.is_some() || self.creating {
+                    "Opening conversation…"
+                } else {
+                    "Choose a session or start a new one"
+                })
                 .when_some(self.notice, |root, notice| {
                     root.child(div().text_color(rgb(0xf28b8b)).child(notice))
-                })
-                .child(self.catalog(cx));
+                });
         };
         let title = self
             .sessions
             .iter()
             .find(|s| s.session_id == chat.id)
-            .and_then(|s| s.title.as_ref().or(s.working_dir.as_ref()))
-            .cloned()
-            .unwrap_or_else(|| "Untitled session".into());
+            .map(Session::label)
+            .unwrap_or_else(|| "New session".into());
         let label = match chat.turn {
             Turn::Waiting(_) => "Sending…",
             Turn::Active => "Stop",
@@ -398,23 +410,8 @@ impl Render for Remote {
             .hover(|el| el.text_color(rgb(0xffffff)))
             .child("‹ Sessions")
             .on_click(cx.listener(|this, _, window, cx| {
-                if !this.connected || this.opening.is_some() {
-                    return;
-                }
-                if this
-                    .chat
-                    .as_ref()
-                    .is_some_and(|c| !matches!(c.turn, Turn::Idle))
-                {
-                    this.notice = Some("Wait for the turn to finish or stop it first.");
-                } else if let Some(chat) = this.chat.take() {
-                    let draft = this.composer.replace_draft(Draft::default(), window);
-                    if !draft.text.is_empty() {
-                        this.drafts.insert(chat.id, draft);
-                    }
+                if this.leave(window, cx) {
                     this.command("back", "");
-                    this.notice = None;
-                    window.blur(cx);
                 }
                 cx.notify();
             }));
@@ -523,6 +520,9 @@ pub fn mount(
                 opening: None,
                 composer: Composer::new(cx),
                 connected: true,
+                creating: false,
+                collapsed: Default::default(),
+
                 notice: None,
             })
         });
