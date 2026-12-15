@@ -63,10 +63,8 @@ export class Harness {
             }
         };
         socket.onclose = () => {
-            this.#status('Disconnected');
-            this.#session = null;
+            this.#status('Disconnected. Reload to reconnect.');
             this.#page = null;
-            this.#loading = null;
             this.#receive?.({ ev: 'disconnected' });
             this.#clearSend();
             for (const { reject } of this.#pending.values()) reject(new Error('Disconnected'));
@@ -175,7 +173,7 @@ export class Harness {
         } else if (name === 'stop' && session_id) {
             this.#status('Stopping…');
             this.request('cancel', 'ok', { session_id }).catch(() => {
-                if (this.#session === session_id && this.#socket.readyState === 1) {
+                if (this.#session === session_id) {
                     this.#receive({ ev: 'request_failed' });
                     this.#status('Stop failed');
                 }
@@ -224,7 +222,7 @@ export class Harness {
             this.#status('Attached · ' + (frame.session.title || session_id));
             for (const update of buffered) this.#deliver(update);
         } catch {
-            if (attached && this.#socket.readyState === 1) this.#leave(session_id);
+            if (attached) this.#leave(session_id);
             this.#session = null;
             this.#loading = null;
             if (this.#socket.readyState === 1) {

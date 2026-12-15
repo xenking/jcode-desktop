@@ -67,11 +67,7 @@ enum Event {
         session_id: String,
         status: String,
     },
-    Sessions {
-        sessions: Vec<Session>,
-    },
     Disconnected,
-    AccessDenied,
     OpenFailed,
     RequestFailed,
     #[serde(other)]
@@ -115,7 +111,7 @@ impl Remote {
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(chat) = &self.chat else { return };
-        if !self.connected || !matches!(chat.turn, Turn::Idle) || self.opening.is_some() {
+        if !matches!(chat.turn, Turn::Idle) || self.opening.is_some() {
             return;
         }
         let content = &self.composer.draft.text;
@@ -141,17 +137,9 @@ impl Remote {
                 before,
             } if self.opening.as_ref() == Some(&session_id) => {
                 self.opening = None;
-                self.connected = true;
                 self.notice = None;
-                if let Some(previous) = &self.chat {
-                    if matches!(previous.turn, Turn::Waiting(_)) {
-                        self.notice =
-                            Some("Delivery was not confirmed. Check history before sending again.");
-                    }
-                } else {
-                    let draft = self.drafts.remove(&session_id).unwrap_or_default();
-                    self.composer.replace_draft(draft, window);
-                }
+                let draft = self.drafts.remove(&session_id).unwrap_or_default();
+                self.composer.replace_draft(draft, window);
                 self.chat = Some(Conversation {
                     id: session_id,
                     transcript: cx.new(|_| Transcript::new(messages)),
@@ -161,40 +149,14 @@ impl Remote {
                 });
                 self.composer.focus.focus(window, cx);
             }
-            Event::Sessions { sessions } => {
-                self.sessions = sessions;
-                self.connected = true;
-                self.notice = None;
-                let selected = self
-                    .chat
-                    .as_ref()
-                    .map(|chat| chat.id.clone())
-                    .or_else(|| self.opening.take());
-                if let Some(id) = selected {
-                    if self.command("open", &id) {
-                        self.opening = Some(id);
-                        self.notice = Some("Restoring conversation…");
-                    } else {
-                        self.connected = false;
-                    }
-                }
-            }
             Event::OpenFailed => {
                 self.opening = None;
-                if let Some(chat) = self.chat.take() {
-                    let draft = self.composer.replace_draft(Draft::default(), window);
-                    self.drafts.insert(chat.id, draft);
-                    window.blur(cx);
-                }
-                self.notice = Some("Could not open the session. Your draft stays in this tab.");
+                self.notice = Some("Could not load this conversation.");
             }
             Event::Disconnected => {
                 self.connected = false;
-                self.notice = Some("Connection lost. Reconnecting…");
-            }
-            Event::AccessDenied => {
-                self.connected = false;
-                self.notice = Some("Access denied. Copy your draft and reload to sign in again.");
+                self.opening = None;
+                self.notice = Some("Connection lost. Copy your draft before reloading.");
             }
             Event::Other => return,
             event => {
@@ -378,9 +340,6 @@ impl Render for Remote {
             .hover(|el| el.text_color(rgb(0xffffff)))
             .child("‹ Sessions")
             .on_click(cx.listener(|this, _, window, cx| {
-                if !this.connected || this.opening.is_some() {
-                    return;
-                }
                 if this
                     .chat
                     .as_ref()
