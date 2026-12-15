@@ -48,6 +48,7 @@ security-framework = "3"
 [dev-dependencies]
 tempfile = "3"
 futures = "0.3"
+jcode-harness-api-server = { path = "../../../jcode/crates/jcode-harness-api-server" }
 tokio-tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 
 [lints]

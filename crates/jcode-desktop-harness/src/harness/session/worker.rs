@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jcode_sdk::{ApiEvent, Error, ErrorKind, JcodeClient, SessionInfo};
 
@@ -129,6 +129,11 @@ pub(super) fn session_worker_with_transports(
 
 /// Longest wait between reconnect attempts for a session that keeps failing.
 pub(in crate::harness) const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(30);
+const RESUME_OWNER_BACKOFF: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+];
 
 /// Exponential backoff for a failing session reconnect.
 ///
@@ -162,14 +167,6 @@ pub(super) fn runtime_command_is_busy(error: &jcode_sdk::Error) -> bool {
         error.kind,
         jcode_sdk::ErrorKind::Harness(jcode_sdk::api::ErrorCode::Internal)
     ) && error.message.contains("Session is busy")
-}
-
-pub(super) fn runtime_owner_is_busy(error: &jcode_sdk::Error) -> bool {
-    matches!(
-        error.kind,
-        jcode_sdk::ErrorKind::Harness(jcode_sdk::api::ErrorCode::Internal)
-    ) && error.message.contains("Failed to restore session:")
-        && error.message.contains("still has a runtime owner")
 }
 
 fn is_unknown_session(error: &jcode_sdk::Error) -> bool {
@@ -341,7 +338,7 @@ pub(in crate::harness) fn session_worker_with_connector(
     };
     let mut reconnect_delay = base_reconnect_delay;
     let mut failed_attempts: u32 = 0;
-    let mut reported_attaching = false;
+    let mut resume_owner_conflicts = 0;
 
     let mut pending = VecDeque::new();
     let mut pending_model: Option<String> = None;
@@ -377,8 +374,11 @@ pub(in crate::harness) fn session_worker_with_connector(
         {
             Ok(client) => client,
             Err(error) => {
-                reported_attaching = false;
                 if disconnect::report_protocol_failure(&error, &session_id, &updates) {
+                    return;
+                }
+                if disconnect::is_permanent_connection_failure(&error) {
+                    lost(error.to_string());
                     return;
                 }
                 if error.kind == jcode_sdk::ErrorKind::Paired(jcode_sdk::PairedFailure::AtCapacity)
@@ -413,14 +413,35 @@ pub(in crate::harness) fn session_worker_with_connector(
             if disconnect::report_protocol_failure(&error, &session_id, &updates) {
                 return;
             }
-            if runtime_owner_is_busy(&error) {
-                if !reported_attaching {
+            if disconnect::resume_owner_is_busy(&error, real_id) {
+                let Some(&delay) = RESUME_OWNER_BACKOFF.get(resume_owner_conflicts) else {
+                    lost(error.to_string());
+                    return;
+                };
+                if resume_owner_conflicts == 0 {
                     let _ = updates.send(Update::SessionAttaching {
                         session_id: session_id.clone(),
                     });
-                    reported_attaching = true;
                 }
-            } else if address.host.is_none() && is_unknown_session(&error) {
+                resume_owner_conflicts += 1;
+                drop(client);
+                // Buffer commands without letting new input bypass the daemon's
+                // retry window. Stop still interrupts the wait.
+                let deadline = Instant::now() + delay;
+                while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+                    match wait_for_reconnect(&commands, &mut pending, remaining) {
+                        ReconnectWait::Stop => return,
+                        ReconnectWait::Woken => {}
+                        ReconnectWait::Elapsed => break,
+                    }
+                }
+                continue;
+            }
+            if disconnect::is_permanent_connection_failure(&error) {
+                lost(error.to_string());
+                return;
+            }
+            if address.host.is_none() && is_unknown_session(&error) {
                 let unaccepted_files = pending
                     .drain(..)
                     .filter_map(|command| match command {
@@ -449,11 +470,9 @@ pub(in crate::harness) fn session_worker_with_connector(
                     session_id: session_id.clone(),
                 });
                 return;
-            } else {
-                reported_attaching = false;
-                if should_log_reconnect(failed_attempts) {
-                    lost(format!("{error}; reconnecting"));
-                }
+            }
+            if should_log_reconnect(failed_attempts) {
+                lost(format!("{error}; reconnecting"));
             }
             if collect_disconnected_commands(&commands, &mut pending) {
                 return;
@@ -463,11 +482,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                 ReconnectWait::Stop => return,
                 ReconnectWait::Woken => reconnect_delay = base_reconnect_delay,
                 ReconnectWait::Elapsed => {
-                    reconnect_delay = if runtime_owner_is_busy(&error) {
-                        next_reconnect_delay(reconnect_delay, &error).min(Duration::from_secs(2))
-                    } else {
-                        next_reconnect_delay(reconnect_delay, &error)
-                    };
+                    reconnect_delay = next_reconnect_delay(reconnect_delay, &error);
                 }
             }
             continue;
@@ -482,6 +497,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                 .then_some(ask_attachment_id),
         });
         reconnect_delay = base_reconnect_delay;
+        resume_owner_conflicts = 0;
         failed_attempts = 0;
         let processing = Cell::new(false);
         let _detach = GracefulDetach::new(&client, real_id, &processing);

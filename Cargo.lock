@@ -3987,6 +3987,7 @@ dependencies = [
  "jcode-build-support",
  "jcode-desktop-model",
  "jcode-desktop-sys",
+ "jcode-harness-api-server",
  "jcode-sdk",
  "jcode-session-types",
  "libc",
@@ -4194,6 +4195,28 @@ dependencies = [
  "jcode-usage-types",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "jcode-harness-api-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "jcode-build-meta",
+ "jcode-build-support",
+ "jcode-env",
+ "jcode-harness-api",
+ "jcode-provider-metadata",
+ "jcode-session-types",
+ "jcode-sys",
+ "jcode-todo-policy",
+ "jcode-transport",
+ "libc",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

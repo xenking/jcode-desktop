@@ -15,6 +15,8 @@ mod paired_gateway;
 mod paired_status;
 #[cfg(all(test, unix))]
 mod remote_hosts;
+#[cfg(all(test, unix))]
+mod resume_recovery;
 #[cfg(test)]
 mod side_panel_routing;
 #[cfg(test)]

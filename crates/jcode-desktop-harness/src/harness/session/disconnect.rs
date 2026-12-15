@@ -1,13 +1,56 @@
-//! Match the TUI's fail-fast policy for corrupt remote protocol frames.
+//! Classify session connection failures before scheduling another attempt.
 use crate::harness::protocol::Update;
 use crate::harness::updates::UpdateSender;
+use jcode_sdk::{Error, ErrorKind, PairedFailure, api::ErrorCode};
+
+pub(super) fn is_permanent_connection_failure(error: &Error) -> bool {
+    matches!(
+        error.kind,
+        ErrorKind::CloudAuth
+            | ErrorKind::CloudNotEntitled
+            | ErrorKind::CloudNotConfigured
+            | ErrorKind::HostKeyMismatch
+            | ErrorKind::Paired(
+                PairedFailure::Revoked
+                    | PairedFailure::NoToken
+                    | PairedFailure::WrongOrigin
+                    | PairedFailure::TooOld
+                    | PairedFailure::Tls
+            )
+            | ErrorKind::Harness(
+                ErrorCode::UnsupportedVersion
+                    | ErrorCode::UnknownRequest
+                    | ErrorCode::InvalidRequest
+            )
+    )
+}
+
+pub(super) fn resume_owner_is_busy(error: &Error, session_id: &str) -> bool {
+    if !matches!(
+        error.kind,
+        ErrorKind::Harness(ErrorCode::UnknownSession | ErrorCode::Internal)
+    ) {
+        return false;
+    }
+    // Older bridges label all targeted attach errors UnknownSession and
+    // discard the precise rejection's retry_after_secs. Match the daemon's
+    // response for this session only, not any unknown session or turn error.
+    let message = error.message.as_str();
+    message.strip_prefix("Session '").and_then(|rest| {
+        rest.strip_suffix("' is already live but could not be shared safely with this connection.")
+    }) == Some(session_id)
+        || message
+            .strip_prefix("Failed to restore session: Session ")
+            .and_then(|rest| rest.strip_suffix(" still has a runtime owner"))
+            == Some(session_id)
+}
 
 pub(super) fn report_protocol_failure(
-    error: &jcode_sdk::Error,
+    error: &Error,
     session_id: &str,
     updates: &UpdateSender,
 ) -> bool {
-    if error.kind != jcode_sdk::ErrorKind::Protocol {
+    if error.kind != ErrorKind::Protocol {
         return false;
     }
     let reason = format!(
