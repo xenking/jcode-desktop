@@ -309,16 +309,15 @@ mod tests {
         vcx.simulate_input("Check the preview");
         vcx.simulate_keystrokes("enter");
         let sent = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| {
-            if let Command::SendSkill { skill, content, .. } = command {
-                Some((skill, content.trim().to_owned()))
+            if let Command::QueuePrompt { prompt, .. } = command {
+                assert_eq!(prompt.mode, jcode_sdk::api::QueuedPromptMode::Queue);
+                assert!(prompt.active_skill.is_none());
+                Some(prompt.content)
             } else {
                 None
             }
         });
-        assert_eq!(
-            sent,
-            Some(("verify-jcode".into(), "Check the preview".into()))
-        );
+        assert_eq!(sent.as_deref(), Some("/skill:verify-jcode Check the preview"));
         assert!(vcx.debug_bounds("composer-image-chip").is_none());
         assert!(!panel.read_with(vcx, |panel, _| {
             panel.mode_names().iter().any(|mode| mode == "verify-jcode")
