@@ -1383,6 +1383,26 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_skill_invocation_is_not_a_raw_chat_command(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            Panel::new("skill-card".into(), None, None, crate::harness::spawn_inert(), cx)
+        });
+        for (text, typed) in [
+            ("/skill:interrogate", true),
+            ("/skill:interrogate review the selection", true),
+            ("Explain /skill:interrogate", false),
+        ] {
+            panel.update(vcx, |panel, cx| {
+                *panel.items = vec![Item::User(text.into())];
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            assert!(vcx.debug_bounds("user-prompt-0").is_some());
+            assert_eq!(vcx.debug_bounds("skill-invocation-0").is_some(), typed);
+        }
+    }
+
+    #[gpui::test]
     fn prompt_cards_fit_content_without_captions(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| {
             Panel::new(
