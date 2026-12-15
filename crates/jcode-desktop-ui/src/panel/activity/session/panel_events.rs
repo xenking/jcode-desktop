@@ -769,6 +769,9 @@ impl Panel {
                 } else if account_label.is_some() {
                     self.account_label = account_label.clone();
                 }
+                if let Some(model) = model {
+                    self.reconcile_pending_model(model);
+                }
                 if previous_route
                     != (
                         self.provider.clone(),
@@ -823,6 +826,9 @@ impl Panel {
                     .as_deref()
                     .map(human_auth_method)
                     .or_else(|| auth_method_for_model(self.model.as_deref(), routes));
+                if let Some(model) = model {
+                    self.reconcile_pending_model(model);
+                }
                 self.sync_picker_serving_account(cx);
                 // A runtime that answers with no routes (a catalog too big for a
                 // live push arrives without them) says nothing about its models:

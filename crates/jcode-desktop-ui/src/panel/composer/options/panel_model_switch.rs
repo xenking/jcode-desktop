@@ -1,9 +1,7 @@
-//! A model switch the daemon holds until the running turn ends.
+//! A model switch the daemon holds until a provider request boundary.
 //!
-//! The model cannot change under a running turn, so the daemon answers a
-//! mid-turn switch at once as queued and applies it afterwards. The chip keeps
-//! showing the model the session runs now. The queued target is shown beside
-//! it, with a way to cancel, and the transcript says when the switch landed.
+//! The in-flight request keeps its model. The queued target is cancellable
+//! until the server applies it, and the transcript records that outcome.
 use super::*;
 use jcode_sdk::api::ModelSwitchState;
 
@@ -66,6 +64,23 @@ impl Panel {
             .retain(|item| !matches!(item, Item::ModelSwitch(row) if row.state.is_running()));
     }
 
+    pub(super) fn reconcile_pending_model(&mut self, model: &str) {
+        let Some(target) = self.pending_model.as_deref() else {
+            return;
+        };
+        let target_matches = if let Some((method, bare)) = target.rsplit_once(':')
+            && let Some(account) = jcode_provider_core::oauth_account_label(method)
+        {
+            bare == model && self.account_label.as_deref() == Some(account)
+        } else {
+            target == model
+        };
+        if target_matches {
+            self.pending_model = None;
+            self.show_model_switch(format!("switched to {model}"), false);
+        }
+    }
+
     pub(super) fn apply_model_switch(
         &mut self,
         state: ModelSwitchState,
@@ -80,9 +95,17 @@ impl Panel {
                     self.note_explicit_account(model);
                 }
                 let target = model.map_or("the new model", model_name);
-                self.show_model_switch(format!("switch to {target} · after this turn"), true);
+                self.show_model_switch(format!("switch to {target} · next request"), true);
             }
             ModelSwitchState::Applied => {
+                if self.pending_model.is_none()
+                    && model == self.model.as_deref()
+                    && !self.items.iter().any(
+                        |item| matches!(item, Item::ModelSwitch(row) if row.state.is_running()),
+                    )
+                {
+                    return;
+                }
                 self.pending_model = None;
                 if let Some(model) = model {
                     self.note_explicit_account(model);
@@ -118,7 +141,7 @@ impl Panel {
     }
 
     /// Review fixture for `JCODE_DESKTOP_SCREENSHOT_MODEL_SWITCH`: `queued`
-    /// holds a switch behind the turn, `switched` lands it after the cache
+    /// holds a switch behind the request, `switched` lands it after the cache
     /// figures were recorded on the previous model.
     pub(crate) fn apply_model_switch_fixture(&mut self, stage: &str, cx: &mut Context<Self>) {
         let session_id = self.session_id.clone();
@@ -174,8 +197,7 @@ impl Panel {
     ) -> Option<gpui::Stateful<gpui::Div>> {
         let target = self.pending_model.as_deref()?;
         let label = format!("→ {} · queued", chrome::pretty_model_label(Some(target)));
-        let hover =
-            format!("Switching to {target} when this turn ends. Click to keep the current model.");
+        let hover = format!("Switching to {target} before the next request. Click to cancel.");
         Some(
             chrome::composer_pill("panel-model-pending")
                 .relative()
@@ -330,7 +352,7 @@ mod tests {
             );
             assert_eq!(
                 switch_lines(panel),
-                ["switch to gpt-6.2-sol · after this turn"],
+                ["switch to gpt-6.2-sol · next request"],
                 "one short line, not a paragraph"
             );
             assert!(
