@@ -64,78 +64,84 @@ impl State {
     pub(in crate::panel) fn screenshot(graph: bool) -> Self {
         let mut state = Self::fixture();
         if graph {
-            let mut nodes = Vec::new();
-            for (i, (title, context)) in [
-                ("Coordinator", 42.),
-                ("Session adapter", 73.),
-                ("Graph layout", 31.),
-                ("Integration", 12.),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let mut session = state.sessions[i % 2].clone();
-                session.session_id = i.to_string();
-                session.title = title.into();
-                session.running = i != 3;
-                if i == 3 {
-                    for todo in &mut session.todos {
-                        todo.status = "pending".into();
-                    }
-                }
-                nodes.push(Node {
-                    session,
-                    parent: (i > 0).then(|| "0".into()),
-                    dependencies: if i == 3 {
-                        vec!["1".into(), "2".into()]
-                    } else {
-                        vec![]
-                    },
-                    context: Some(context),
-                });
-            }
-            state.graph = Some(Graph {
-                nodes,
-                fixture: true,
-                flights: vec![
-                    (
-                        Instant::now(),
-                        Flight {
-                            id: "report".into(),
-                            from: "1".into(),
-                            to: "0".into(),
-                            report: true,
-                            estimated_tokens: Some(2048),
-                        },
-                    ),
-                    (
-                        Instant::now(),
-                        Flight {
-                            id: "dm".into(),
-                            from: "0".into(),
-                            to: "2".into(),
-                            report: false,
-                            estimated_tokens: Some(16),
-                        },
-                    ),
-                ],
-                ..Default::default()
-            });
-            let g = state.graph.as_mut().unwrap();
-            let now = SystemTime::now();
-            for count in 1..=g.nodes.len() {
-                g.timeline.observe(
-                    now - Duration::from_secs((5 - count as u64) * 6),
-                    &g.nodes[..count],
-                );
-            }
-            for (i, (_, flight)) in g.flights.iter().enumerate() {
-                g.timeline
-                    .record(now - Duration::from_secs(10 * i as u64), flight.clone());
-            }
-            g.hints = diagnostics(&g.nodes, 14, 4500, 1, 60);
+            state.graph = Some(Graph::fixture(&state.sessions));
         }
         state
+    }
+}
+
+impl Graph {
+    fn fixture(sessions: &[LiveSession]) -> Self {
+        let mut nodes = Vec::new();
+        for (i, (title, context)) in [
+            ("Coordinator", 42.),
+            ("Session adapter", 73.),
+            ("Graph layout", 31.),
+            ("Integration", 12.),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut session = sessions[i % 2].clone();
+            session.session_id = i.to_string();
+            session.title = title.into();
+            session.running = i != 3;
+            if i == 3 {
+                for todo in &mut session.todos {
+                    todo.status = "pending".into();
+                }
+            }
+            nodes.push(Node {
+                session,
+                parent: (i > 0).then(|| "0".into()),
+                dependencies: if i == 3 {
+                    vec!["1".into(), "2".into()]
+                } else {
+                    vec![]
+                },
+                context: Some(context),
+            });
+        }
+        let mut graph = Self {
+            nodes,
+            fixture: true,
+            flights: vec![
+                (
+                    Instant::now(),
+                    Flight {
+                        id: "report".into(),
+                        from: "1".into(),
+                        to: "0".into(),
+                        report: true,
+                        estimated_tokens: Some(2048),
+                    },
+                ),
+                (
+                    Instant::now(),
+                    Flight {
+                        id: "dm".into(),
+                        from: "0".into(),
+                        to: "2".into(),
+                        report: false,
+                        estimated_tokens: Some(16),
+                    },
+                ),
+            ],
+            ..Default::default()
+        };
+        let now = SystemTime::now();
+        for count in 1..=graph.nodes.len() {
+            graph.timeline.observe(
+                now - Duration::from_secs((5 - count as u64) * 6),
+                &graph.nodes[..count],
+            );
+        }
+        for (i, (_, flight)) in graph.flights.iter().enumerate() {
+            graph.timeline
+                .record(now - Duration::from_secs(10 * i as u64), flight.clone());
+        }
+        graph.hints = diagnostics(&graph.nodes, 14, 4500, 1, 60);
+        graph
     }
 }
 
