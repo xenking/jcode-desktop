@@ -227,53 +227,44 @@ fn work_resume_recovers_from_legacy_conflict_without_replaying_prompt() {
 }
 
 #[test]
-fn work_resume_reports_persistent_conflict_after_bounded_backoff() {
+fn work_resume_keeps_waiting_after_persistent_conflict_until_panel_closes() {
     let (commands, rx) = channel();
     let (tx, updates) = update_channel();
     let (observed, requests) = channel();
-    let (done_tx, done) = channel();
     let ui_id = work_id();
-    let worker_id = ui_id.clone();
     let worker = std::thread::spawn(move || {
-        let mut attempts = 0;
-        session_worker_with_connector(worker_id, rx, tx, None, |_| {
-            attempts += 1;
-            assert!(
-                attempts <= 4,
-                "persistent conflict must exhaust the retry budget"
-            );
+        session_worker_with_connector(ui_id, rx, tx, None, |_| {
             Ok(connect(AttachReply::LegacyConflict, observed.clone()).0)
         });
-        done_tx.send(()).unwrap();
     });
-    done.recv_timeout(Duration::from_secs(12)).unwrap();
-    worker.join().unwrap();
-    drop(commands);
-    let mut lost = 0;
-    while let Ok(update) = updates.try_recv() {
-        match update {
-            Update::SessionLost { session_id, reason } => {
-                assert_eq!(session_id, ui_id);
-                assert!(reason.ends_with(CONFLICT));
-                lost += 1;
+    let mut attempts = Vec::new();
+    let mut peeks = 0;
+    while attempts.len() < 4 {
+        let (at, request) = requests.recv_timeout(Duration::from_secs(8)).unwrap();
+        match request {
+            ApiRequest::AttachSession { .. } => attempts.push(at),
+            ApiRequest::PeekSession { session_id, .. } => {
+                assert_eq!(session_id, SESSION);
+                peeks += 1;
             }
-            Update::SessionGone { .. } | Update::SessionConnected { .. } => {
-                panic!("unexpected session transition")
-            }
-            _ => {}
+            other => panic!("unexpected request during conflict: {other:?}"),
         }
     }
-    assert_eq!(lost, 1);
-    let attempts: Vec<_> = requests
-        .try_iter()
-        .map(|(at, request)| {
-            assert!(matches!(request, ApiRequest::AttachSession { .. }));
-            at
-        })
-        .collect();
-    assert_eq!(attempts.len(), 4);
+    send(&commands, "do not replay or lose this while reconnecting");
+    assert!(matches!(
+        requests.recv_timeout(Duration::from_millis(300)),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+    ), "a persistent conflict must not kill the worker or bypass backoff");
+    drop(commands);
+    worker.join().unwrap();
+    assert_eq!(peeks, 1);
     for (pair, delay) in attempts.windows(2).zip([1, 2, 4]) {
         assert!(pair[1] - pair[0] >= Duration::from_secs(delay));
+    }
+    for update in std::iter::from_fn(|| updates.try_recv().ok()) {
+        assert!(!matches!(update,
+            Update::SessionGone { .. } | Update::SessionConnected { .. } | Update::SessionLost { .. }
+        ));
     }
 }
 
