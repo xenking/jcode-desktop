@@ -14,6 +14,13 @@ use std::{
     time::{Instant, SystemTime},
 };
 
+pub(super) struct Viewport<'a> {
+    pub loaded: bool,
+    pub focus: &'a FocusHandle,
+    pub scroll: &'a ScrollHandle,
+    pub reduce_motion: bool,
+}
+
 const FLIGHT: f32 = 1.45;
 
 /// Square-root scaling makes the dot's area convey message size. Keep tiny
@@ -266,8 +273,7 @@ impl Graph {
 
     pub(super) fn render(
         &self,
-        loaded: bool,
-        focus: &FocusHandle,
+        viewport: Viewport<'_>,
         window: &mut Window,
         on_replay: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
     ) -> AnyElement {
@@ -285,7 +291,7 @@ impl Graph {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .track_focus(focus)
+            .track_focus(viewport.focus)
             .text_size(px(11.))
             .text_color(t.TEXT_DIM)
             .child(
@@ -383,7 +389,7 @@ impl Graph {
         }
         if nodes.is_empty() {
             return view
-                .child(div().p_4().child(if loaded {
+                .child(div().p_4().child(if viewport.loaded {
                     "Session unavailable"
                 } else {
                     "Loading swarm…"
@@ -470,7 +476,7 @@ impl Graph {
         }
         let now = Instant::now();
         let mut motion = self.motion.borrow_mut();
-        if cx.reduce_motion() || crate::config::get().appearance.reduce_motion {
+        if viewport.reduce_motion {
             *motion = Motion::default();
         }
         let initial = motion.plane.is_none();
@@ -670,7 +676,7 @@ impl Graph {
                 .flex_1()
                 .min_h_0()
                 .overflow_scroll()
-                .track_scroll(&state.scroll)
+                .track_scroll(viewport.scroll)
                 .child(
                     div()
                         .min_w_full()

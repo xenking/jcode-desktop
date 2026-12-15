@@ -223,8 +223,12 @@ impl Panel {
         let state = self.orchestration.as_ref().expect("orchestration state");
         if let Some(graph) = &state.graph {
             return graph.render(
-                state.loaded,
-                &self.focus_handle,
+                graph::Viewport {
+                    loaded: state.loaded,
+                    focus: &self.focus_handle,
+                    scroll: &state.scroll,
+                    reduce_motion: cx.reduce_motion() || crate::config::get().appearance.reduce_motion,
+                },
                 window,
                 cx.listener(|panel, _, _, cx| panel.request_graph_replay(cx)),
             );
