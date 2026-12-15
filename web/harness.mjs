@@ -1,3 +1,4 @@
+import { Dictation } from './voice.mjs';
 import { TerminalLink } from './terminal.mjs';
 
 // Fragments arrive newest first. Finish a split UTF-8 row before exposing the cursor.
@@ -47,6 +48,7 @@ export class Harness {
     #files;
     #terminal;
     #canOpenTerminal = false;
+    #dictation;
     #sending = null;
     #loading = null;
     #receive;
@@ -72,6 +74,7 @@ export class Harness {
             this.#session = null;
             this.#page = null;
             this.#files = null;
+            this.#dictation?.cancel();
             this.#terminal?.close();
             this.#terminal = null;
             this.#loading = null;
@@ -87,6 +90,7 @@ export class Harness {
         this.#session = null;
         this.#page = null;
         this.#files = null;
+        this.#dictation?.cancel();
         this.#terminal?.close();
         this.#terminal = null;
         this.#socket.close(1000);
@@ -99,7 +103,7 @@ export class Harness {
             if (reply) {
                 this.#pending.delete(id);
                 if (frame.ev === reply.expected) reply.resolve(frame);
-                else reply.reject(new Error('Unexpected Harness reply'));
+                else reply.reject(Object.assign(new Error('Unexpected Harness reply'), { code: frame.code }));
             } else if (this.#sending?.id === id && frame.ev === 'error') {
                 this.#clearSend();
                 this.#receive({ ev: 'request_failed' });
@@ -143,13 +147,13 @@ export class Harness {
         this.#socket.send(JSON.stringify({ ...fields, v: 1, id, req }));
     }
 
-    request(req, expected, fields = {}) {
+    request(req, expected, fields = {}, timeout = 15000) {
         return new Promise((resolve, reject) => {
             const id = ++this.#next;
             const timer = setTimeout(() => {
                 this.#pending.delete(id);
                 reject(new Error('Harness timed out'));
-            }, 15000);
+            }, timeout);
             this.#pending.set(id, {
                 expected,
                 resolve: value => { clearTimeout(timer); resolve(value); },
@@ -174,6 +178,15 @@ export class Harness {
         }
         this.#status('Connected');
         if (this.#canOpenTerminal) receive({ ev: 'terminal_available' });
+        if (capabilities.includes('transcribe_v1') && globalThis.navigator?.mediaDevices?.getUserMedia &&
+            globalThis.MediaRecorder && globalThis.OfflineAudioContext) {
+            this.#dictation = new Dictation(
+                // Let the daemon enforce its configured timeout (up to ten minutes).
+                wav => this.request('transcribe_audio', 'audio_transcript', { wav }, 615000),
+                (state, text) => this.#receive?.({ ev: 'voice', session_id: this.#session, state, text }),
+            );
+            receive({ ev: 'voice_available' });
+        }
     }
 
     command(name, value) {
@@ -184,6 +197,12 @@ export class Harness {
             if (session_id) this.#leave(session_id);
             if (name === 'new') this.#open(null, value);
             else this.#open(value);
+        } else if (name === 'record' && this.#dictation && session_id) {
+            this.#dictation.start();
+        } else if (name === 'transcribe' && this.#dictation) {
+            return this.#dictation.stop();
+        } else if (name === 'discard' && this.#dictation) {
+            this.#dictation.cancel();
         } else if (name === 'terminal-open' && session_id && this.#canOpenTerminal && !this.#terminal) {
             const link = new TerminalLink(
                 async operation => {
@@ -267,6 +286,7 @@ export class Harness {
         this.#session = null;
         this.#page = null;
         this.#files = null;
+        this.#dictation?.cancel();
         this.#terminal?.close();
         this.#terminal = null;
         this.#loading = null;

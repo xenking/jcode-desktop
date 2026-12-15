@@ -74,7 +74,7 @@ def main():
         shutil.copyfile(font_dir / filename, package / filename)
     for filename in ('Lilex-Regular.ttf', 'OFL.txt'):
         shutil.copyfile(font_dir.parent / 'lilex' / filename, package / filename)
-    for filename in ('index.html', 'boot.js', 'harness.mjs', 'terminal.mjs'):
+    for filename in ('index.html', 'boot.js', 'harness.mjs', 'terminal.mjs', 'voice.mjs'):
         shutil.copyfile(WEB / filename, destination / filename)
     print(f'Built {destination / "index.html"}')
 

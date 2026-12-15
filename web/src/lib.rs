@@ -65,6 +65,12 @@ enum Event {
         messages: Vec<HistoryMessage>,
         before: Option<String>,
     },
+    VoiceAvailable,
+    Voice {
+        session_id: String,
+        state: String,
+        text: Option<String>,
+    },
     TerminalAvailable,
     TerminalOpened {
         session_id: String,
@@ -135,6 +141,24 @@ enum Event {
     Other,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Voice {
+    Unavailable,
+    Ready,
+    Permission,
+    Recording,
+    Transcribing,
+}
+
+impl Voice {
+    fn busy(self) -> bool {
+        matches!(
+            self,
+            Self::Permission | Self::Recording | Self::Transcribing
+        )
+    }
+}
+
 enum Turn {
     Idle,
     Waiting(String),
@@ -161,6 +185,7 @@ struct Remote {
     opening: Option<String>,
     connected: bool,
     terminal_available: bool,
+    voice: Voice,
     creating: bool,
     collapsed: std::collections::HashSet<String>,
 
@@ -178,7 +203,11 @@ impl Remote {
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(chat) = &self.chat else { return };
-        if !self.connected || !matches!(chat.turn, Turn::Idle) || self.opening.is_some() {
+        if !self.connected
+            || self.voice.busy()
+            || !matches!(chat.turn, Turn::Idle)
+            || self.opening.is_some()
+        {
             return;
         }
         let content = &self.composer.draft.text;
@@ -265,8 +294,17 @@ impl Remote {
                 }
                 self.notice = Some("Could not open the session. Your draft stays in this tab.");
             }
+            Event::VoiceAvailable => self.voice = Voice::Ready,
+            Event::Voice {
+                session_id,
+                state,
+                text,
+            } if self.chat.as_ref().is_some_and(|chat| chat.id == session_id) => {
+                self.voice_update(&state, text, window, cx);
+            }
             Event::TerminalAvailable => self.terminal_available = true,
             Event::Disconnected => {
+                self.voice = Voice::Unavailable;
                 self.terminal_available = false;
                 if let Some(chat) = &mut self.chat {
                     chat.terminal = None;
@@ -454,6 +492,7 @@ impl Remote {
             && self.opening.is_none()
             && (matches!(chat.turn, Turn::Active)
                 || (matches!(chat.turn, Turn::Idle)
+                    && !self.voice.busy()
                     && !self.composer.draft.text.trim().is_empty()));
         let back = div()
             .id("back")
@@ -531,7 +570,7 @@ impl Remote {
                     )
                 },
             )
-            .when(self.terminal_available, |header| {
+            .when(self.terminal_available && !self.voice.busy(), |header| {
                 header.child(
                     div()
                         .id("terminal")
@@ -574,6 +613,9 @@ impl Remote {
         if let Some(notice) = self.notice {
             root = root.child(div().text_color(rgb(0xf28b8b)).child(notice));
         }
+        let offer_voice = self.connected
+            && self.voice != Voice::Unavailable
+            && !matches!(chat.turn, Turn::Waiting(_));
         root.child(
             div()
                 .flex()
@@ -581,6 +623,7 @@ impl Remote {
                 .gap_2()
                 .items_end()
                 .child(self.render_composer(window, cx))
+                .when(offer_voice, |row| row.child(self.voice_controls(cx)))
                 .child(action),
         )
     }
@@ -620,6 +663,7 @@ pub fn mount(
                 composer: Composer::new(cx),
                 connected: true,
                 terminal_available: false,
+                voice: Voice::Unavailable,
                 creating: false,
                 collapsed: Default::default(),
 

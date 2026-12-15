@@ -2,6 +2,7 @@
 """Check browser Harness access on a private daemon, using only a local SSE fixture for model output."""
 
 import argparse
+from contextlib import contextmanager
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
@@ -236,7 +237,99 @@ def check_shell_closed(pid_path):
     raise RuntimeError('terminal process outlived its owning connection')
 
 
-def drive_catalog(browser, screenshot, scrollback, daemon, restart, terminal_project):
+@contextmanager
+def voice_server(enabled):
+    if not enabled:
+        yield None
+        return
+
+    from websockets.sync.server import serve
+    from websockets.exceptions import ConnectionClosed
+    clips = []
+
+    def recognize(ws):
+        try:
+            config = json.loads(ws.recv(timeout=5))
+            if (config['sample_rate'], config['num_channels'], config['audio_format']) != (16000, 1, 'pcm_s16le'):
+                raise RuntimeError('unexpected audio format')
+            audio = bytearray()
+            for message in ws:
+                if isinstance(message, bytes):
+                    audio.extend(message)
+                elif message == '':
+                    if not any(audio) or len(audio) < 3200:
+                        raise RuntimeError('no synthetic audio received')
+                    clips.append(len(audio))
+                    ws.send(json.dumps({'tokens': [{'text': 'dictated locally', 'is_final': True}]}))
+                    ws.send(json.dumps({'tokens': [], 'finished': True}))
+                    return
+        except ConnectionClosed:
+            return
+
+    with serve(recognize, '127.0.0.1', 0) as endpoint:
+        Thread(target=endpoint.serve_forever, daemon=True).start()
+        try:
+            yield endpoint.socket.getsockname()[1]
+            if len(clips) != 1:
+                raise RuntimeError(f'expected exactly one submitted recording, got {len(clips)}')
+        finally:
+            endpoint.shutdown()
+
+
+def drive_voice(run, click, screenshot):
+    # Only the microphone is substituted. Chrome records and decodes a real MediaStream.
+    installed = run('eval', r"""(() => {
+        const context = new AudioContext();
+        const tone = context.createOscillator();
+        const destination = context.createMediaStreamDestination();
+        tone.connect(destination);
+        tone.start();
+        window.voiceTracks = [];
+        let denied = true;
+        navigator.mediaDevices.getUserMedia = async () => {
+            if (denied) {
+                denied = false;
+                throw new DOMException('Denied', 'NotAllowedError');
+            }
+            await context.resume();
+            const stream = destination.stream.clone();
+            window.voiceTracks.push(stream.getAudioTracks()[0]);
+            return stream;
+        };
+        return navigator.mediaDevices.getUserMedia.toString().includes('voiceTracks');
+    })()""")
+    if installed != 'true':
+        raise RuntimeError('refusing to access a physical microphone')
+    width, height = json.loads(run('eval', '[innerWidth, innerHeight]'))
+    click(width - 120, height - 34)
+    run('wait', '350')
+    run('screenshot', str(screenshot.with_name('voice-denied.png')))
+    click(width - 120, height - 34)
+    run('wait', '--fn', "window.voiceTracks.length === 1")
+    run('wait', '400')
+    run('screenshot', str(screenshot.with_name('voice-recording.png')))
+    click(width - 250, height - 34)
+    run('wait', '--fn', "window.voiceTracks[0].readyState === 'ended'")
+    run('wait', '--fn', "document.activeElement.value === 'Independent draft'")
+    click(width - 120, height - 34)
+    run('wait', '--fn', "window.voiceTracks.length === 2")
+    run('wait', '750')
+    click(width - 120, height - 34)
+    run('wait', '--fn', "window.voiceTracks[1].readyState === 'ended' && document.activeElement.value === 'Independent draft dictated locally'")
+    run('wait', '250')
+    run('screenshot', str(screenshot.with_name('voice-transcript.png')))
+    run('keyboard', 'inserttext', '!')
+    run('wait', '--fn', "document.activeElement.value === 'Independent draft dictated locally!'")
+    click(width - 120, height - 34)
+    run('wait', '--fn', "window.voiceTracks.length === 3")
+    click(248 + 47, 26)
+    run('wait', '--fn', "window.voiceTracks[2].readyState === 'ended'")
+    run('wait', '200')
+    click(92, 98)
+    run('wait', '--fn', "document.activeElement.value === 'Independent draft dictated locally!'")
+
+
+def drive_catalog(browser, screenshot, scrollback, daemon, restart, terminal_project, voice):
     def run(*args):
         return subprocess.check_output([*browser, *args], text=True, timeout=15).strip()
 
@@ -339,6 +432,8 @@ def drive_catalog(browser, screenshot, scrollback, daemon, restart, terminal_pro
     run('wait', '250')
     click(93, 132)
     run('wait', '--fn', "document.activeElement.value === 'Independent draft'")
+    if voice:
+        drive_voice(run, click, screenshot)
     if terminal_project:
         click(248 + 187, 26)
         run('wait', '550')
@@ -347,7 +442,7 @@ def drive_catalog(browser, screenshot, scrollback, daemon, restart, terminal_pro
         run('wait', '350')
 
 
-def probe(binary, root, screenshot, provider_port, scrollback, terminal):
+def probe(binary, root, screenshot, provider_port, scrollback, terminal, voice_port):
     home, data = root / 'home', root / 'data'
     home.mkdir()
     data.mkdir()
@@ -365,6 +460,7 @@ def probe(binary, root, screenshot, provider_port, scrollback, terminal):
             "[gateway]\nharness_enabled = true\nbind_addr = '127.0.0.1'\n"
             f"port = {port}\nharness_browser_origin = '{origin}'\n"
             + ('harness_browser_terminal = true\n' if terminal else '')
+            + (f"[dictation]\nbackend = 'soniox'\nbase_url = 'ws://127.0.0.1:{voice_port}/voice'\n" if voice_port else '')
         )
         env = dict(PATH='/usr/bin:/bin', HOME=home, JCODE_HOME=data, TMPDIR=root,
                    JCODE_RUNTIME_DIR=root, JCODE_TEST_SESSION='1', JCODE_NO_MENUBAR='1',
@@ -372,6 +468,8 @@ def probe(binary, root, screenshot, provider_port, scrollback, terminal):
                    OPENAI_COMPAT_API_KEY='synthetic-gateway-key',
                    JCODE_OPENAI_COMPAT_API_BASE=f'http://127.0.0.1:{provider_port}/v1',
                    JCODE_OPENAI_COMPAT_DEFAULT_MODEL='fake-model')
+        if voice_port:
+            env['SONIOX_API_KEY'] = 'synthetic-local-voice'
         command = [binary, '--no-update', '--no-selfdev', '--socket', root / 'app.sock']
 
     def issue_invite():
@@ -422,7 +520,7 @@ def probe(binary, root, screenshot, provider_port, scrollback, terminal):
                 check_shell_closed(project / 'disconnect.pid')
             if screenshot and proof.get('attached'):
                 launch_page(command, root, env, browser, origin)
-                drive_catalog(browser, screenshot, scrollback, daemon, restart, project if terminal else None)
+                drive_catalog(browser, screenshot, scrollback, daemon, restart, project if terminal else None, bool(voice_port))
                 # Re-pairing this test device invalidates the original device credential.
                 replacement = urllib.request.Request(origin + '/pair', data=json.dumps({
                     'code': issue_invite(), 'scope': 'harness',
@@ -437,7 +535,7 @@ def probe(binary, root, screenshot, provider_port, scrollback, terminal):
                                check=True, timeout=25, stdout=subprocess.DEVNULL)
                 if terminal:
                     check_shell_closed(project / 'revoke.pid')
-                proof.update(web_command=True, selected_in_gpui=True, turn_completed=True, draft_restored=True,
+                proof.update(voice=bool(voice_port), web_command=True, selected_in_gpui=True, turn_completed=True, draft_restored=True,
                              stopped=True, draft_at_disconnect=True, reconnected=True, revoked=True,
                              tool_result=True, workspace_switch=True, files=True)
             return proof
@@ -459,7 +557,10 @@ if __name__ == '__main__':
     parser.add_argument('--catalog', type=Path, help='also exercise the built GPUI catalog and save its screenshot')
     parser.add_argument('--scrollback', action='store_true', help='seed an extra page and capture earlier.png')
     parser.add_argument('--terminal', action='store_true', help='enable and exercise an isolated browser PTY')
+    parser.add_argument('--voice', action='store_true', help='exercise synthetic audio against a private mock recognizer')
     args = parser.parse_args()
+    if args.voice and not args.catalog:
+        parser.error('--voice requires --catalog')
     if args.scrollback and not args.catalog:
         parser.error('--scrollback requires --catalog')
     os.umask(0o077)
@@ -470,7 +571,9 @@ if __name__ == '__main__':
             provider.read_ok = False
             Thread(target=provider.serve_forever, daemon=True).start()
             try:
-                proof = probe(args.binary.resolve(strict=True), Path(directory), args.catalog, provider.server_port, args.scrollback, args.terminal)
+                with voice_server(args.voice) as port:
+                    proof = probe(args.binary.resolve(strict=True), Path(directory), args.catalog,
+                                  provider.server_port, args.scrollback, args.terminal, port)
                 if args.catalog and not provider.read_ok:
                     raise RuntimeError('the real read tool did not return the fixture')
                 if args.catalog and provider.resumed_prompts != [[1, 1, 1]]:
