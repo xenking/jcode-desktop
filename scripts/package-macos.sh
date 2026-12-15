@@ -146,10 +146,6 @@ done
 
 rm -rf "$APP" "$DMG_ROOT"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks" "$OUT/icon.iconset"
-if [[ "$JCODE_DESKTOP_PAIRED_ROLLOUT" == 1 ]]; then
-  rustup target add wasm32-unknown-unknown
-  python3 "$ROOT/scripts/build-browser.py" --install "$APP/Contents/Resources/web"
-fi
 PLIST_ARGS=(
   --template "$ROOT/packaging/macos/Info.plist.in"
   --output "$APP/Contents/Info.plist"
