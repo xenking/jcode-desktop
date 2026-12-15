@@ -295,7 +295,8 @@ impl Panel {
         let mut previous_role = None;
         let mut inline_images = HashSet::new();
         let mut user_attachments_end = 0;
-        let completed_asks: HashSet<&str> = detail_items
+        let completed_asks: HashSet<&str> = self
+            .items
             .iter()
             .filter_map(|item| match item {
                 Item::Tool {
@@ -303,7 +304,9 @@ impl Panel {
                     name,
                     done: true,
                     ..
-                } if name == "ask" => Some(call_id.as_str()),
+                } if name == "ask" && (!clean_chat || clean_chat::conversation_item(item)) => {
+                    Some(call_id.as_str())
+                }
                 _ => None,
             })
             .collect();
@@ -758,7 +761,10 @@ impl Panel {
             Item::User(text) if jcode_sdk::todo::is_auto_poke_message(text) => {
                 self.render_auto_poke_notice(index, queue::PokeText::notice(text), window, cx)
             }
-            Item::User(text) => self.render_user_prompt(index, text, None, window, cx),
+            Item::User(prompt) => {
+                let body = self.render_user_prompt(index, prompt, None, window, cx);
+                self.with_file_attachments(index, prompt, body, display.screenshot_mode, cx)
+            }
             Item::Image(image) if image.is_video() => div()
                 .debug_selector(|| "transcript-video".into())
                 .px_3()
@@ -772,6 +778,11 @@ impl Panel {
             Item::Image(image) => {
                 if matches!(image.source, jcode_sdk::RenderedImageSource::UserInput) {
                     return self.render_user_image_chip(index, image, cx);
+                }
+                if self.clean_chat_with_display(display)
+                    && matches!(image.source, jcode_sdk::RenderedImageSource::ToolResult { .. })
+                {
+                    return self.render_tool_attachment(index, image, display.screenshot_mode, cx);
                 }
                 if self.image_pane_open && !display.screenshot_mode {
                     return self.render_image_pane_link(index, image, cx);
@@ -865,15 +876,18 @@ impl Panel {
                 message,
                 timestamp_ms,
                 ..
-            } => self.render_agent_message(
-                index,
-                from_session,
-                from_name.as_deref(),
-                message,
-                *timestamp_ms,
-                window,
-                cx,
-            ),
+            } => {
+                let body = self.render_agent_message(
+                    index,
+                    from_session,
+                    from_name.as_deref(),
+                    message,
+                    *timestamp_ms,
+                    window,
+                    cx,
+                );
+                self.with_file_attachments(index, message, body, display.screenshot_mode, cx)
+            }
             Item::SideQuestion(question) => {
                 self.render_inline_side_question(index, question, window, cx)
             }
@@ -1260,7 +1274,7 @@ impl Panel {
                         "running".into()
                     }
                 } else {
-                    tool_row_summary(name, input)
+                    completed_tool_summary(name, input, *done && !failed)
                 };
                 let toggle_key = call_id.clone();
                 let bg_task_for_click = if name == "bg" && *done {

@@ -35,6 +35,39 @@ fn is_empty_arguments(input: &str) -> bool {
     }
 }
 
+pub(super) fn skill_tool_summary(name: &str, input: &str) -> Option<String> {
+    let name = name.strip_prefix("functions.").unwrap_or(name);
+    if !matches!(name, "skill_manage" | "skill" | "Skill" | "read") {
+        return None;
+    }
+    let args: serde_json::Value = serde_json::from_str(input).ok()?;
+    let text = |key: &str| args.get(key).and_then(serde_json::Value::as_str);
+    if name == "read" {
+        let path = std::path::Path::new(text("file_path")?);
+        if path.file_name()?.to_str()? != "SKILL.md" {
+            return None;
+        }
+        return Some(match path.parent().and_then(std::path::Path::file_name) {
+            Some(folder) => format!("Read skill file · {}/SKILL.md", folder.to_string_lossy()),
+            None => "Read skill file · SKILL.md".into(),
+        });
+    }
+    let verb = match text("action")? {
+        "load" => "Loaded skill",
+        "read" => "Read skill",
+        _ => return None,
+    };
+    let skill = text("name")?.trim().trim_start_matches('/');
+    (!skill.is_empty()).then(|| format!("{verb} /{skill}"))
+}
+
+pub(super) fn completed_tool_summary(name: &str, input: &str, succeeded: bool) -> String {
+    if succeeded && let Some(summary) = skill_tool_summary(name, input) {
+        return summary;
+    }
+    tool_row_summary(name, input)
+}
+
 pub(super) fn tool_row_summary(name: &str, input: &str) -> String {
     if name.trim_start_matches("functions.") == "memory" {
         return memory_tool_summary(input);

@@ -347,6 +347,9 @@ impl Panel {
                 self.flush_reasoning();
             }
             ApiEvent::ToolStart { call_id, name, .. } => {
+                if !call_id.is_empty() && self.find_tool_index(call_id).is_some() {
+                    return;
+                }
                 self.flush_reasoning();
                 self.settle_assistant_output(AssistantOutputPhase::Update);
                 self.arriving_tools.insert(call_id.clone(), Instant::now());
@@ -366,7 +369,13 @@ impl Panel {
             ApiEvent::ToolInputDelta { call_id, delta, .. } => {
                 if let Some(index) = self.find_tool_index(call_id) {
                     self.transcript_measurements.note_changed_tool(index);
-                    if let Item::Tool { input, name, .. } = &mut self.items[index] {
+                    if let Item::Tool {
+                        input,
+                        name,
+                        done: false,
+                        ..
+                    } = &mut self.items[index]
+                    {
                         input.push_str(delta);
                         if name == "ask" {
                             self.schedule_ask_recovery(cx);

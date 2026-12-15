@@ -466,7 +466,7 @@ fn segments_with_regions(
             push(format!("tool-name-{index}"), name.clone());
             push(
                 format!("tool-summary-{index}"),
-                tool_row_summary(name, input),
+                completed_tool_summary(name, input, *done && error.is_none()),
             );
             if open.card && classify::is_codemode(name) && *done {
                 for (key, text) in codemode_card::detail_segments(

@@ -139,6 +139,27 @@ impl PartialEq for UserPaste {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserFile {
+    name: String,
+    mime: String,
+    size: u64,
+}
+
+impl UserFile {
+    pub(super) fn label(&self) -> &str {
+        if self.name.trim().is_empty() {
+            "Attached file"
+        } else {
+            &self.name
+        }
+    }
+
+    pub(super) fn detail(&self) -> String {
+        format!("{} · {} bytes", self.mime, self.size)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum UserPrompt {
@@ -146,20 +167,32 @@ pub enum UserPrompt {
     Attached {
         text: String,
         pastes: Vec<UserPaste>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<UserFile>,
     },
 }
 
 impl UserPrompt {
     pub(super) fn from_wire(text: String, attachments: Vec<jcode_sdk::api::Attachment>) -> Self {
-        Self::with_pastes(
+        use jcode_sdk::api::Attachment;
+        use jcode_session_types::StoredAttachment;
+        Self::from_history(
             text,
             attachments
                 .into_iter()
-                .filter_map(|attachment| match attachment {
-                    jcode_sdk::api::Attachment::PastedText { text, anchor } => {
-                        Some(UserPaste::new(text, anchor))
+                .map(|attachment| match attachment {
+                    Attachment::PastedText { text, anchor } => {
+                        StoredAttachment::PastedText { text, anchor }
                     }
-                    _ => None,
+                    Attachment::File {
+                        name, mime, size, ..
+                    } => StoredAttachment::File {
+                        name,
+                        mime,
+                        size,
+                        path: None,
+                    },
+                    Attachment::Unknown => StoredAttachment::Unknown,
                 })
                 .collect(),
         )
@@ -169,25 +202,30 @@ impl UserPrompt {
         text: String,
         attachments: Vec<jcode_session_types::StoredAttachment>,
     ) -> Self {
-        Self::with_pastes(
-            text,
-            attachments
-                .into_iter()
-                .filter_map(|attachment| match attachment {
-                    jcode_session_types::StoredAttachment::PastedText { text, anchor } => {
-                        Some(UserPaste::new(text, anchor))
-                    }
-                    _ => None,
-                })
-                .collect(),
-        )
-    }
-
-    pub(super) fn with_pastes(text: String, pastes: Vec<UserPaste>) -> Self {
-        if pastes.is_empty() {
+        use jcode_session_types::StoredAttachment;
+        let mut pastes = Vec::new();
+        let mut files = Vec::new();
+        for attachment in attachments {
+            match attachment {
+                StoredAttachment::PastedText { text, anchor } => {
+                    pastes.push(UserPaste::new(text, anchor));
+                }
+                StoredAttachment::File {
+                    name, mime, size, ..
+                } => {
+                    files.push(UserFile { name, mime, size });
+                }
+                StoredAttachment::Unknown => {}
+            }
+        }
+        if pastes.is_empty() && files.is_empty() {
             Self::Plain(text)
         } else {
-            Self::Attached { text, pastes }
+            Self::Attached {
+                text,
+                pastes,
+                files,
+            }
         }
     }
 
@@ -202,6 +240,13 @@ impl UserPrompt {
         match self {
             Self::Plain(_) => &[],
             Self::Attached { pastes, .. } => pastes,
+        }
+    }
+
+    pub(super) fn files(&self) -> &[UserFile] {
+        match self {
+            Self::Plain(_) => &[],
+            Self::Attached { files, .. } => files,
         }
     }
 
@@ -628,6 +673,22 @@ impl TranscriptImage {
             jcode_sdk::RenderedImageSource::ToolResult { .. }
         )
         .then_some("Image provided to model")
+    }
+
+    pub(super) fn same_tool_attachment(&self, other: &Self) -> bool {
+        let jcode_sdk::RenderedImageSource::ToolResult { tool_name } = &self.source else {
+            return false;
+        };
+        if self.source != other.source || self.anchor != other.anchor {
+            return false;
+        }
+        if let (Some(left), Some(right)) = (&self.session_image, &other.session_image) {
+            return left.image_id == right.image_id;
+        }
+        self.anchor.is_some()
+            && self.media_type == other.media_type
+            && self.data == other.data
+            && (tool_name != "ask" || self.label == other.label)
     }
 }
 

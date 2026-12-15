@@ -230,7 +230,9 @@ pub(super) fn build(
             }
             // Setting changes share the compact notice row.
             "setting_change" if is_user_setting_row(&message.content) => {}
-            "swarm_worker_notice" | "setting_change" if !message.content.trim().is_empty() => {
+            "swarm_worker_notice" | "setting_change" | "mode_notice"
+                if !message.content.trim().is_empty() =>
+            {
                 items.push(Item::SwarmWorkerNotice(message.content));
             }
             // A stored automatic memory injection. Like the compaction
@@ -272,6 +274,33 @@ pub(super) fn build(
 #[cfg(test)]
 mod context_feed_tests {
     use super::*;
+
+    #[gpui::test]
+    fn context_feed_mode_notice_is_not_a_prompt_or_duplicate(cx: &mut gpui::TestAppContext) {
+        let (_, vcx) = cx.add_window_view(|_, cx| {
+            let mut panel = Panel::new("s".into(), None, None, crate::harness::spawn_inert(), cx);
+            panel.set_clean_chat(Some(true), cx);
+            let notice = "Modes loaded: /review, /selfdev";
+            let event = ApiEvent::SwarmWorkerNotice {
+                session_id: "s".into(),
+                message: notice.into(),
+            };
+            panel.apply(&event, cx);
+            let messages = serde_json::from_value(serde_json::json!([{
+                "role": "mode_notice", "content": notice
+            }]))
+            .unwrap();
+            panel.load_history(messages, Vec::new(), cx);
+            panel.apply(&event, cx);
+            assert!(
+                matches!(panel.items.as_slice(), [Item::SwarmWorkerNotice(text)] if text == notice)
+            );
+            assert_eq!(prompt::prompt_number(&panel.items, 0), None);
+            panel
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("swarm-worker-notice").is_some());
+    }
 
     #[test]
     fn context_feed_shows_successful_skill_usage_in_clean_chat() {
@@ -328,6 +357,128 @@ mod context_feed_tests {
         let stored = serde_json::to_string(&prompt).unwrap();
         assert!(!stored.contains("PRIVATE_FILE_PAYLOAD"));
         assert!(stored.contains("notes.txt"));
+    }
+
+    #[gpui::test]
+    fn context_feed_file_attachment_paints_once_and_reveals_metadata(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (_, vcx) = cx.add_window_view(|_, cx| {
+            let mut panel = Panel::new("s".into(), None, None, crate::harness::spawn_inert(), cx);
+            panel.set_clean_chat(Some(true), cx);
+            panel.items.push(Item::User(items::UserPrompt::from_wire(
+                String::new(),
+                vec![jcode_sdk::api::Attachment::File {
+                    name: "notes.txt".into(),
+                    mime: "text/plain".into(),
+                    size: 23,
+                    data: None,
+                    path: Some("/client/notes.txt".into()),
+                }],
+            )));
+            let messages = serde_json::from_value(serde_json::json!([{
+                "role": "user", "content": "",
+                "attachments": [{"type": "file", "name": "notes.txt", "mime": "text/plain", "size": 23, "path": "/other/notes.txt"}]
+            }]))
+            .unwrap();
+            panel.load_history(messages, Vec::new(), cx);
+            assert!(matches!(panel.items.as_slice(), [Item::User(_)]));
+            panel
+        });
+        vcx.run_until_parked();
+        let chip = vcx
+            .debug_bounds("transcript-file-attachment")
+            .expect("visible file chip");
+        assert!(vcx.debug_bounds("transcript-file-metadata").is_none());
+        vcx.simulate_click(chip.center(), Default::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("transcript-file-metadata").is_some());
+    }
+
+    #[gpui::test]
+    fn context_feed_skill_call_is_visible_once_live_or_restored(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
+            let mut panel = Panel::new("s".into(), None, None, crate::harness::spawn_inert(), cx);
+            panel.set_clean_chat(Some(true), cx);
+            panel
+        });
+        let input = serde_json::json!({"action": "load", "name": "tdd"});
+        let output = "## Skill: tdd\n\nAgent instructions";
+        let start = ApiEvent::ToolStart {
+            session_id: "s".into(),
+            call_id: "a".into(),
+            name: "skill_manage".into(),
+        };
+        let delta = ApiEvent::ToolInputDelta {
+            session_id: "s".into(),
+            call_id: "a".into(),
+            delta: input.to_string(),
+        };
+        let done = ApiEvent::ToolDone {
+            session_id: "s".into(),
+            call_id: "a".into(),
+            name: "skill_manage".into(),
+            output: output.into(),
+            error: None,
+            codemode: None,
+            ask: None,
+            memory: None,
+        };
+        panel.update(vcx, |panel, cx| {
+            for event in [&start, &delta, &done] {
+                panel.apply(event, cx);
+            }
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("tool-header").is_some());
+        panel.update(vcx, |panel, cx| {
+            let messages = serde_json::from_value(serde_json::json!([{
+                "role": "tool", "content": output,
+                "tool": {"id": "a", "name": "skill_manage", "input": input}
+            }]))
+            .unwrap();
+            panel.load_history(messages, Vec::new(), cx);
+            for event in [&start, &delta, &done] {
+                panel.apply(event, cx);
+            }
+            assert!(matches!(panel.items.as_slice(), [Item::Tool { done: true, input: actual, .. }]
+                if completed_tool_summary("skill_manage", actual, true) == "Loaded skill /tdd"));
+        });
+    }
+
+    #[gpui::test]
+    fn context_feed_tool_attachment_is_a_single_clickable_image(cx: &mut gpui::TestAppContext) {
+        let (_, vcx) = cx.add_window_view(|_, cx| {
+            let mut panel = Panel::new("s".into(), None, None, crate::harness::spawn_inert(), cx);
+            panel.set_clean_chat(Some(true), cx);
+            let image = jcode_sdk::RenderedImage {
+                session_image: None,
+                history_message_index: None,
+                media_type: "image/png".into(),
+                data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=".into(),
+                label: Some("diagram.png".into()),
+                source: jcode_sdk::RenderedImageSource::ToolResult { tool_name: "read".into() },
+                anchor: Some(jcode_sdk::RenderedImageAnchor::ToolCall { id: "image-call".into() }),
+            };
+            panel.apply(
+                &ApiEvent::SidePaneImages {
+                    session_id: "s".into(),
+                    images: vec![image.clone()],
+                },
+                cx,
+            );
+            panel.load_history(Vec::new(), vec![image], cx);
+            assert!(matches!(panel.items.as_slice(), [Item::Image(_)]));
+            panel
+        });
+        vcx.run_until_parked();
+        let chip = vcx
+            .debug_bounds("transcript-tool-attachment")
+            .expect("visible tool attachment");
+        assert!(vcx.debug_bounds("image-preview-full").is_none());
+        vcx.simulate_click(chip.center(), Default::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("image-preview-full").is_some());
     }
 }
 

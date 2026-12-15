@@ -3,12 +3,14 @@ use super::*;
 
 pub(super) fn conversation_item(item: &Item) -> bool {
     match item {
-        Item::User(_) => classify::is_pinnable_prompt(item),
+        Item::User(prompt) => {
+            classify::is_pinnable_prompt(item) || !prompt.files().is_empty()
+        }
         Item::Assistant(text) | Item::AssistantOutput { text, .. } => !text.trim().is_empty(),
         Item::Image(image) => match &image.source {
-            jcode_sdk::RenderedImageSource::UserInput => true,
+            jcode_sdk::RenderedImageSource::UserInput
+            | jcode_sdk::RenderedImageSource::ToolResult { .. } => true,
             jcode_sdk::RenderedImageSource::Other { role } => role == "assistant",
-            jcode_sdk::RenderedImageSource::ToolResult { .. } => false,
         },
         Item::Applet(_) => true,
         // Pending asks already live in the interactive card. A successful
@@ -23,9 +25,10 @@ pub(super) fn conversation_item(item: &Item) -> bool {
             error,
             ..
         } => {
-            name == "ask"
-                && *done
-                && (ask.is_some() || error.is_some() || !decision::management_receipt(input))
+            *done
+                && ((name == "ask"
+                    && (ask.is_some() || error.is_some() || !decision::management_receipt(input)))
+                    || (error.is_none() && tool_summary::skill_tool_summary(name, input).is_some()))
         }
         Item::AgentMessage {
             is_prompt, message, ..

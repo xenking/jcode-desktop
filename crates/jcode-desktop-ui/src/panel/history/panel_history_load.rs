@@ -220,9 +220,31 @@ impl Panel {
         }
         // History goes first; anything echoed locally before it arrived is
         // appended, minus the duplicate the server already knows about.
+        let stored_calls: HashSet<_> = items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Tool { call_id, .. } if !call_id.is_empty() => Some(call_id.as_str()),
+                _ => None,
+            })
+            .collect();
+        let stored_tool_images: Vec<_> = items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Image(image)
+                    if matches!(image.source, jcode_sdk::RenderedImageSource::ToolResult { .. }) =>
+                {
+                    Some(image)
+                }
+                _ => None,
+            })
+            .collect();
         let mut existing = std::mem::take(&mut self.items);
         existing.retain(|item| match item {
             Item::User(text) => !matches!(items.last(), Some(Item::User(last)) if last == text),
+            Item::Tool { call_id, .. } => !stored_calls.contains(call_id.as_str()),
+            Item::Image(image) => !stored_tool_images
+                .iter()
+                .any(|held| held.same_tool_attachment(image)),
             // A notice that arrived before the reply is already a row of it.
             Item::SwarmWorkerNotice(text) => !items
                 .iter()
