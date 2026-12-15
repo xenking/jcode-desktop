@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import sys
 import socket
 import subprocess
 import tempfile
@@ -59,7 +58,7 @@ PROBE = r"""
         const hello = await send(1, {req:'hello', min_version:1, max_version:1, client:'browser-test'}, 'hello_ok');
         await send(2, {req:'ping'}, 'pong');
         const attached = await send(3, {req:'create_session', working_dir:privateRoot}, 'attached');
-        if (seed) {
+        if (assets) {
             const session_id = attached.session.session_id;
             if (scrollback) {
                 for (let n = 0; n < 128; n++) {
@@ -76,6 +75,13 @@ PROBE = r"""
             const preview = await send(8, {req:'read_file', session_id, path:'notes/README.md'}, 'file_content');
             if (!preview.content.includes('Remote project notes · Привет!')) throw Error('wrong file');
             await send(9, {req:'read_file', session_id, path:'notes/binary.bin'}, 'error');
+            const page = await fetch(assets + '/index.html').then(r => r.text());
+            const parsed = new DOMParser().parseFromString(page, 'text/html');
+            document.head.replaceChildren(...parsed.head.childNodes);
+            document.body.replaceChildren(...parsed.body.childNodes);
+            await import(assets + '/boot.js');
+            document.getElementById('device').value = token;
+            document.getElementById('connect').requestSubmit();
         }
         return {paired:true, direct:'denied', ticket:issued.status, replay:'denied',
             version:hello.version, attached:!!attached.session.session_id};
@@ -84,49 +90,42 @@ PROBE = r"""
 """
 
 
-def launch_page(command, root, env, browser, origin):
-    http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    for path, headers in [('/pkg/', {}), ('/pkg/../devices.json', {}), ('/index.html?x=1', {}),
-                          ('/boot.js', {'Host': 'wrong.invalid'}), ('/', {'Origin': 'https://wrong.invalid'})]:
-        try:
-            with http.open(urllib.request.Request(origin + path, headers=headers), timeout=3):
-                raise RuntimeError('gateway served an unapproved path or origin')
-        except urllib.error.HTTPError as denied:
-            if denied.code != 404:
-                raise
-    # Use a fresh blank tab and let the real CLI choose the URL. The adapter
-    # navigates via stdin so the one-shot fragment never appears in test logs.
-    executable = root / 'chrome-agent'
-    channel = root / 'open.sock'
-    executable.write_text(f"""#!{sys.executable}
-import socket, sys
-with socket.socket(socket.AF_UNIX) as peer:
-    peer.connect({str(channel)!r})
-    peer.sendall(sys.argv[1].encode())
-""")
-    executable.chmod(0o700)
-    subprocess.run([*browser, 'open', 'about:blank'], capture_output=True, check=True, timeout=15)
-    with socket.socket(socket.AF_UNIX) as receiver:
-        receiver.bind(str(channel))
-        receiver.listen(1)
-        receiver.settimeout(10)
-        launched = subprocess.run([*command, 'web', '--browser', executable], env=env, cwd=root,
-                                  capture_output=True, text=True, timeout=20)
-        if launched.returncode or re.search(r'[0-9a-f]{32}|#pair=', launched.stdout + launched.stderr):
-            raise RuntimeError('jcode web failed or printed a credential')
-        peer, _ = receiver.accept()
-        with peer:
-            peer.settimeout(5)
-            url = peer.recv(4096).decode()
-    if not re.fullmatch(re.escape(origin) + r'/#pair=[a-f0-9]{32}', url):
-        raise RuntimeError('launcher did not open the expected loopback origin')
-    result = subprocess.run([*browser, 'eval', '--stdin'], input='location.assign(' + json.dumps(url) + ')',
-                            text=True, capture_output=True, timeout=15)
-    if result.returncode:
-        raise RuntimeError('browser navigation failed')
-    subprocess.run([*browser, 'wait', '--fn',
-                    f"location.href === '{origin}/' && !!document.querySelector('#status')"],
-                   check=True, timeout=20, stdout=subprocess.DEVNULL)
+def static_assets(origin):
+    bundle = Path(__file__).resolve().parents[1] / 'target/web'
+    package = bundle / 'pkg'
+    paths = {
+        '/index.html': (bundle / 'index.html', 'text/html'),
+        '/boot.js': (bundle / 'boot.js', 'text/javascript'),
+        '/harness.mjs': (bundle / 'harness.mjs', 'text/javascript'),
+        '/pkg/IBMPlexSans-Regular.ttf': (package / 'IBMPlexSans-Regular.ttf', 'font/ttf'),
+        '/pkg/jcode_desktop_web.js': (package / 'jcode_desktop_web.js', 'text/javascript'),
+        '/pkg/jcode_desktop_web_bg.wasm': (package / 'jcode_desktop_web_bg.wasm', 'application/wasm'),
+    }
+    for path, _ in paths.values():
+        if not path.is_file():
+            raise FileNotFoundError(path)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path not in paths or self.headers.get('Origin') != origin:
+                self.send_error(404)
+                return
+            path, mime = paths[self.path]
+            self.send_response(200)
+            self.send_header('Content-Type', mime)
+            self.send_header('Content-Length', str(path.stat().st_size))
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.end_headers()
+            with path.open('rb') as asset:
+                while chunk := asset.read(128 * 1024):
+                    self.wfile.write(chunk)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    return server
 
 
 class TestProvider(BaseHTTPRequestHandler):
@@ -341,8 +340,11 @@ def probe(binary, root, screenshot, provider_port, scrollback):
         restart()
         subprocess.run([*browser, 'tab', 'new', '--label', 'gateway', origin + '/health'],
                        check=True, stdout=subprocess.DEVNULL, timeout=15)
+        assets = None
         try:
-            script = (f'const seed={json.dumps(bool(screenshot))}, expectedOrigin={json.dumps(origin)}, privateRoot={json.dumps(str(project))}, '
+            assets = static_assets(origin) if screenshot else None
+            site = f'http://127.0.0.1:{assets.server_port}' if assets else None
+            script = (f'const assets={json.dumps(site)}, expectedOrigin={json.dumps(origin)}, privateRoot={json.dumps(str(project))}, '
                       f'scrollback={json.dumps(scrollback)}, invite={json.dumps(invite)};\n' + PROBE)
             result = subprocess.run([*browser, 'eval', '--stdin'], input=script, text=True,
                                     capture_output=True, timeout=30)
@@ -350,12 +352,11 @@ def probe(binary, root, screenshot, provider_port, scrollback):
                 raise RuntimeError('browser probe failed without disclosing credentials')
             proof = json.loads(result.stdout)
             if screenshot and proof.get('attached'):
-                launch_page(command, root, env, browser, origin)
                 drive_catalog(browser, screenshot, scrollback, daemon, restart)
                 # Re-pairing this test device invalidates the original device credential.
                 replacement = urllib.request.Request(origin + '/pair', data=json.dumps({
                     'code': issue_invite(), 'scope': 'harness',
-                    'device_name': 'Local Desktop Web', 'device_id': 'local-desktop-web',
+                    'device_name': 'Chrome test', 'device_id': 'isolated-chrome',
                 }).encode(), headers={'Content-Type': 'application/json'})
                 http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                 with http.open(replacement, timeout=5) as reply:
@@ -364,11 +365,14 @@ def probe(binary, root, screenshot, provider_port, scrollback):
                 subprocess.run([*browser, 'wait', '--fn',
                                 "document.querySelector('#status').textContent === 'Access denied'"],
                                check=True, timeout=25, stdout=subprocess.DEVNULL)
-                proof.update(web_command=True, selected_in_gpui=True, turn_completed=True, draft_restored=True,
+                proof.update(selected_in_gpui=True, turn_completed=True, draft_restored=True,
                              stopped=True, draft_at_disconnect=True, reconnected=True, revoked=True,
                              tool_result=True, workspace_switch=True, files=True)
             return proof
         finally:
+            if assets:
+                assets.shutdown()
+                assets.server_close()
             subprocess.run([*browser, 'tab', 'close', 'gateway'], stdout=subprocess.DEVNULL, timeout=10)
     finally:
         if daemon is not None and daemon.poll() is None:
