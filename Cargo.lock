@@ -3933,7 +3933,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop"
-version = "0.7.4"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3947,7 +3947,6 @@ dependencies = [
  "jcode-desktop-model",
  "jcode-desktop-sys",
  "jcode-desktop-ui",
- "libc",
  "libloading",
  "log",
  "portable-pty",
@@ -3957,7 +3956,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-accounts-ui"
-version = "0.7.4"
+version = "0.8.1"
 dependencies = [
  "gpui",
  "jcode-desktop-harness",
@@ -3970,14 +3969,14 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-api"
-version = "0.7.4"
+version = "0.8.1"
 dependencies = [
  "gpui",
 ]
 
 [[package]]
 name = "jcode-desktop-harness"
-version = "0.7.4"
+version = "0.8.1"
 dependencies = [
  "async-channel",
  "base64 0.22.1",
@@ -4005,7 +4004,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-model"
-version = "0.7.4"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4025,7 +4024,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-motion"
-version = "0.7.4"
+version = "0.8.1"
 
 [[package]]
 name = "jcode-desktop-openrig"
@@ -4050,7 +4049,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-ui"
-version = "0.7.4"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4058,7 +4057,6 @@ dependencies = [
  "async-io",
  "base64 0.22.1",
  "chrono",
- "flate2",
  "futures-lite",
  "gpui",
  "gpui-thinking-orbs",
@@ -4090,7 +4088,6 @@ dependencies = [
  "jcode-voice",
  "libc",
  "lyon_tessellation",
- "memchr",
  "mermaid-rs-renderer",
  "mime_guess",
  "ratex-layout",
@@ -4103,7 +4100,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "syntect",
- "tar",
  "tempfile",
  "tokio",
  "toml 0.8.23",
@@ -4114,7 +4110,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-ui-core"
-version = "0.7.4"
+version = "0.8.1"
 dependencies = [
  "gpui",
  "image",
@@ -4147,7 +4143,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-voice"
-version = "0.7.4"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "async-io",
@@ -4327,6 +4323,7 @@ dependencies = [
  "jcode-logging",
  "jcode-message-types",
  "jcode-schema-dialect",
+ "jcode-tool-types",
  "jcode-usage-types",
  "rand 0.9.5",
  "reqwest 0.12.28",
@@ -4360,6 +4357,7 @@ dependencies = [
  "jcode-env",
  "jcode-message-types",
  "jcode-schema-dialect",
+ "jcode-tool-types",
  "serde",
  "serde_json",
 ]
@@ -4402,6 +4400,7 @@ dependencies = [
  "jcode-message-types",
  "jcode-schema-dialect",
  "jcode-storage",
+ "jcode-tool-types",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -4457,6 +4456,7 @@ dependencies = [
  "jcode-session-types",
  "jcode-sys",
  "jcode-todo-policy",
+ "jcode-tool-types",
  "jcode-transport",
  "jsonschema",
  "libc",

@@ -51,6 +51,18 @@ makes the same topic available as a separate chat.
 History requires a runtime and bridge with side-question support. Older Desktop
 questions saved as ordinary archived forks do not appear in the new history.
 
+## Attach a video
+
+Choose a model that accepts video. Click **+** next to the microphone in the
+composer, or drag a file onto the chat. Check the video filename, add a question
+if you like, and press **Enter** to send or **Ctrl+Enter** to queue. Click the
+attachment to remove it before sending.
+
+Desktop attaches the original file, not a local path or still frames. Each
+video can be up to **16 MiB**. Desktop recognizes MP4, M4V, MOV, WebM, MKV,
+AVI, MPEG/MPG, 3GP, FLV, and WMV. Model support varies by format. Larger or
+unreadable videos show a notice and are not attached.
+
 ## Agent-created document panels
 
 Ask your agent to open a document with the `panel` tool. `action: "spawn"` (the
@@ -293,12 +305,13 @@ changing the saved preference.
 
 ## Inline HTML previews (Linux)
 
-Completed `html-preview` fenced blocks render interactive HTML/CSS/JavaScript
+The `inline_html` tool and completed `html-preview` fences render interactive HTML/CSS/JavaScript
 inside chat. Use them for font comparisons and self-contained UI demonstrations.
 Ordinary `html` blocks remain source code. Preview cards include source, copy,
 expand, and pause controls. Generated content has no network, file, or app access.
 
-This optional backend requires Python GI, Cairo, WebKitGTK 4.1, and Xvfb. See
+This optional backend requires Python GI, Xvfb, and WebKitGTK 6.0 with libXtst
+or WebKitGTK 4.1 with Python Cairo. See
 [HTML previews](html-previews.md) for syntax, isolation, limits, and the
 bundled interactive font sampler. Choosing a font in a preview does not change
 chat settings.

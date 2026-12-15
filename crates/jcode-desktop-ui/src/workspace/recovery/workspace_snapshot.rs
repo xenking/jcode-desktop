@@ -284,6 +284,11 @@ impl Workspace {
                 cx.new(|cx| Panel::new_todoist(self.bridge.clone(), cx))
             } else if panel_state.session_id == crate::panel::openrig::SESSION_ID {
                 cx.new(|cx| Panel::new_openrig(self.bridge.clone(), cx))
+            } else if let Some(id) = panel_state
+                .session_id
+                .strip_prefix(crate::panel::orchestration::GRAPH_PREFIX)
+            {
+                cx.new(|cx| Panel::new_graph(id.to_owned(), self.bridge.clone(), cx))
             } else if panel_state.session_id == crate::panel::orchestration::SESSION_ID {
                 let opener = self.orchestration_opener(cx);
                 cx.new(|cx| Panel::new_orchestration(opener, self.bridge.clone(), cx))

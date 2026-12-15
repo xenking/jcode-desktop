@@ -1,6 +1,23 @@
 # Inline HTML previews
 
-Jcode Desktop recognizes **completed** fenced `html-preview` blocks as opt-in
+On supported Linux clients, ask the model to show an interactive chart or demo.
+The model can call `inline_html` directly, for example:
+
+```json
+{"title":"Counter","html":"<button onclick='this.textContent++'>0</button>"}
+```
+
+Desktop advertises `supports_inline_html` to the harness when the local renderer
+dependencies are available, even for remotely hosted agents. Other clients default
+to off. A mobile client should opt in only after it can isolate untrusted scripts
+from the app, device files, network, and persistent browser data.
+
+Accumulate input JSON by call ID, then render the decoded `html` only on successful
+completion. Display `title` as plain text. On resume use the `inline_html` history
+tool input with the success receipt `Interactive preview ready.` The document
+survives session changes, but browser state does not.
+
+Desktop also recognizes **completed** fenced `html-preview` blocks as opt-in
 interactive artifacts. Ordinary `html` fences, unfenced HTML, incomplete streamed
 fences, and reasoning remain text/code. No HTML is interpreted by the host app.
 
@@ -21,6 +38,17 @@ change app settings or send a message. The user can tell the agent their choice.
 
 ## Surface
 
+- Right-click the preview to show or hide its controls. By default only the document appears.
+- **CSS** opens the styling controls for this preview. **Desktop theme** follows
+  the selected app palette. **Original** removes that preset. Type additional
+  rules and choose **Apply CSS** to restyle the current document without
+  resetting its controls. **Reset** clears overrides and restores the preset.
+  Overrides are local to the mounted card, not saved to history or copied with
+  the original source. Both modes allow up to 16 KiB of overrides.
+- The preset uses a low-priority CSS layer, so explicit document styles win.
+  Use `var(--jc-bg, white)`, `var(--jc-text, black)` and `var(--jc-accent, teal)`
+  to follow the app theme with standalone fallbacks. Also available: `--jc-muted`,
+  `--jc-surface`, `--jc-border`, `--jc-link`, `--jc-font`, `--jc-mono`.
 - Native message card with **Source**, **Copy**, **Expand/Collapse**, and
   **Pause/Retry** controls. Copy copies source, not browser-selected text.
 - Browser-rendered pixels at 2x density, clipped and laid out by GPUI. A private
@@ -56,22 +84,24 @@ vulnerabilities are impossible. Keep WebKitGTK updated. There is no hostile-code
 container with a hard per-preview memory quota yet.
 
 Limits: 256 KiB UTF-8 source, three active previews, bounded command/frame queues,
-1600×900 CSS viewport, 8 MiB PNG frames, initial-render and hung-snapshot timeouts.
+1600×900 CSS viewport, 3200×1800 maximum binary BGRA frames, initial-render and hung-snapshot timeouts.
+Only the newest pending frame is kept, so dragging doesn't build up a backlog.
 Old decoded images are evicted. Unmount/pause stops the helper and its private
 process group. Unsupported platforms or missing runtime dependencies show an
 error card with source/copy still available. No sandbox-disabling fallback exists.
 
 ## Runtime
 
-Currently Linux-only. Arch packages: `python-gobject`, `python-cairo`,
-`webkit2gtk-4.1`, `xorg-server-xvfb`. The runtime is embedded in the UI library,
+Currently Linux-only. Arch packages: `python-gobject`, `xorg-server-xvfb`, and
+either `webkitgtk-6.0` with `libxtst` or `webkit2gtk-4.1` with `python-cairo`.
+The runtime is embedded in the UI library,
 so installation does not require finding a source checkout. macOS/Windows need
 an equivalent isolated backend before interactive rendering is enabled there.
 
 ## Verification
 
 ```sh
-cargo test -p jcode-desktop-ui --lib html_preview
+justrust test -p jcode-desktop-ui --lib html
 python3 scripts/test_html_preview.py
 python3 scripts/screenshot.py target/html-preview.png --transcript html --html-interact
 ```

@@ -353,6 +353,7 @@ impl PromptInput {
         };
         attachments.sort_by_key(|a| content.find(a.label.as_ref()).unwrap_or(usize::MAX));
         let mut images = Vec::new();
+        let (mut image_number, mut video_number) = (0, 0);
         let mut files = Vec::new();
         let mut replacements = Vec::new();
         let mut history_content = content.clone();
@@ -360,17 +361,24 @@ impl PromptInput {
             let range = content
                 .find(attachment.label.as_ref())
                 .map(|start| start..start + attachment.label.len());
+            let video = attachment.is_video();
             match attachment.payload {
                 AttachmentPayload::Image {
                     media_type,
                     encoded,
                     ..
-                } => {
+                }
+                | AttachmentPayload::Video { media_type, encoded } => {
                     images.push((media_type, encoded.to_string()));
+                    // The daemon assigns persistent IDs to images, not videos.
+                    let output = if video {
+                        video_number += 1;
+                        format!("[video {video_number}]")
+                    } else {
+                        image_number += 1;
+                        format!("[#image {image_number}]")
+                    };
                     if let Some(range) = range {
-                        // Draft markers are editor keys. The wire marker indexes
-                        // the reordered payload, not the draft's insertion order.
-                        let output = format!("[#image {}]", images.len());
                         replacements.push((range, Some(output), String::new()));
                     }
                 }
@@ -507,6 +515,17 @@ impl PromptInput {
             cx.notify();
             return;
         };
+        self.attach_media(
+            AttachmentPayload::Image {
+                media_type: image.media_type,
+                encoded: base64::engine::general_purpose::STANDARD.encode(image.bytes).into(),
+                preview,
+            },
+            cx,
+        );
+    }
+
+    fn attach_media(&mut self, payload: AttachmentPayload, cx: &mut Context<Self>) {
         let mut number = 1;
         let marker = loop {
             let marker = format!("[#image {number}]");
@@ -530,13 +549,7 @@ impl PromptInput {
         self.sel.range = cursor..cursor;
         self.attachments.push(Attachment {
             label: marker.into(),
-            payload: AttachmentPayload::Image {
-                media_type: image.media_type,
-                encoded: base64::engine::general_purpose::STANDARD
-                    .encode(image.bytes)
-                    .into(),
-                preview,
-            },
+            payload,
         });
         self.attachment_preview = None;
         self.attachment_notice = None;
@@ -1489,13 +1502,15 @@ impl Render for PromptInput {
                                     |(index, bounds)| {
                                         let attachment = self.attachments.get(*index)?;
                                         let index = *index;
+                                        let video = attachment.is_video();
                                         let chip = crate::image_chip::chip_with_label(
                                             match &attachment.payload {
                                                 AttachmentPayload::Image { preview, .. } => {
                                                     Some(preview.clone())
                                                 }
                                                 AttachmentPayload::Text(_)
-                                                | AttachmentPayload::Context(_) => None,
+                                                | AttachmentPayload::Context(_)
+                                                | AttachmentPayload::Video { .. } => None,
                                                 AttachmentPayload::File { image, .. }
                                                 | AttachmentPayload::Queued {
                                                     preview: image,
@@ -1504,11 +1519,11 @@ impl Render for PromptInput {
                                                     .as_ref()
                                                     .map(|image| image.preview.clone()),
                                             },
-                                            image_chip_numbers[index].map_or_else(
-                                                || crate::image_chip::label(&attachment.label),
+                                            image_chip_numbers[index].filter(|_| !video).map_or_else(
+                                                || if video { "Video".into() } else { crate::image_chip::label(&attachment.label) },
                                                 crate::image_chip::numbered_label,
                                             ),
-                                            "composer-image-chip",
+                                            if video { "video-attachment" } else { "composer-image-chip" },
                                             "composer-image-thumbnail",
                                             "composer-image-label",
                                         )

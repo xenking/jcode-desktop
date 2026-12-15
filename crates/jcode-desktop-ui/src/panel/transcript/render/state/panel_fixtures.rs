@@ -888,10 +888,19 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("html") {
         return vec![
             Item::User("Show me different fonts directly in this chat.".into()),
-            Item::Assistant(format!(
-                "Here are live font pairings. Click inside to interact.\n\n```html-preview\n{}\n```",
-                include_str!("../../../../../../../assets/previews/font-pairings.html")
-            )),
+            Item::Tool {
+                call_id: "font-sampler".into(),
+                name: jcode_sdk::api::inline_html::NAME.into(),
+                input: serde_json::json!({
+                    "title": "Interactive font pairings",
+                    "html": include_str!("../../../../../../../assets/previews/font-pairings.html").trim_end(),
+                })
+                .to_string(),
+                output: jcode_sdk::api::inline_html::RECEIPT.into(),
+                done: true,
+                error: None,
+                ask: None,
+            },
         ];
     }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("streaming") {

@@ -280,3 +280,88 @@ fn settled_html_preview_keeps_its_instance_across_streaming_ancestor_changes(
         "unchanged settled HTML preview remounted across streaming boundaries"
     );
 }
+
+#[gpui::test]
+fn inline_html_requires_success_and_replays_the_same_document(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = cx.add_window_view(|_, cx| {
+        Panel::new("html".into(), None, None, crate::harness::spawn_inert(), cx)
+    });
+    let source = "<pre>```\nλ</pre><script>document.title = 'ok'</script>";
+    let input = serde_json::json!({"title":"Sample", "html":source});
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &ApiEvent::ToolStart {
+                session_id: "html".into(),
+                call_id: "one".into(),
+                name: "inline_html".into(),
+            },
+            cx,
+        );
+        let json = input.to_string();
+        for delta in [&json[..4], &json[4..]] {
+            panel.apply(
+                &ApiEvent::ToolInputDelta {
+                    session_id: "html".into(),
+                    call_id: "one".into(),
+                    delta: delta.into(),
+                },
+                cx,
+            );
+        }
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("html-preview-card").is_none());
+    let receipt = "Interactive preview ready.";
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &ApiEvent::ToolDone {
+                session_id: "html".into(),
+                call_id: "one".into(),
+                name: "inline_html".into(),
+                output: receipt.into(),
+                error: None,
+                ask: None,
+                codemode: None,
+                memory: None,
+            },
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("html-preview-card").is_some());
+    let history = |content: &str| jcode_sdk::HistoryMessage {
+        ask: None,
+        attachments: Vec::new(),
+        author: None,
+        memory: None,
+        response_stats: None,
+        timestamp_ms: None,
+        role: "tool".into(),
+        content: content.into(),
+        tool: Some(jcode_sdk::HistoryTool {
+            id: "one".into(),
+            name: "inline_html".into(),
+            input: input.clone(),
+            ask: None,
+            ask_receipt: false,
+            codemode: None,
+            duration_ms: None,
+            is_error: false,
+        }),
+    };
+    let live = vcx.read(|cx| crate::html_preview::test_instance_ids(source, cx));
+    assert_eq!(live.len(), 1);
+    panel.update(vcx, |panel, cx| {
+        let mut rejected = history("Rejected");
+        rejected.tool.as_mut().unwrap().id = "other-call".into();
+        *panel.items = super::history_items::build(vec![rejected, history(receipt)], vec![]).0;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("html-preview-card").is_some());
+    assert_eq!(
+        vcx.read(|cx| crate::html_preview::test_instance_ids(source, cx)),
+        live,
+        "history moves the successful call without rebuilding its preview or mounting the rejected call"
+    );
+}

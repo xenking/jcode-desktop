@@ -114,6 +114,7 @@ impl RemoteTransports {
                 &token,
                 jcode_sdk::ConnectOptions {
                     client_name: format!("jcode-desktop-paired/{}", crate::client_version()),
+                    supports_inline_html: crate::supports_inline_html(),
                     supports_applets: true,
                     supports_user_response: true,
                     ensure_runtime: false,
@@ -126,6 +127,7 @@ impl RemoteTransports {
             jcode_sdk::Error::new(jcode_sdk::ErrorKind::InvalidOption, message)
         })?;
         let options = SshConnectOptions {
+            supports_inline_html: crate::supports_inline_html(),
             supports_user_response: true,
             supports_applets: true,
             client_name: format!("jcode-desktop-remote/{}", crate::client_version()),

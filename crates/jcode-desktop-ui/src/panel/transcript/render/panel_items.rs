@@ -537,20 +537,22 @@ pub struct TranscriptImage {
 }
 
 impl TranscriptImage {
+    pub(super) fn is_video(&self) -> bool {
+        self.media_type.starts_with("video/")
+    }
+
+    pub(super) fn preview(media_type: &str, data: &str) -> Option<Arc<gpui::Image>> {
+        let format = gpui::ImageFormat::from_mime_type(media_type)?;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data).ok()?;
+        Some(crate::image_cache::encoded(format, bytes))
+    }
+
     pub(super) fn lazy_key(&self) -> Option<&str> {
         self.data.strip_prefix("jcode-lazy:")
     }
 
     pub(super) fn new(media_type: String, data: String, label: Option<String>) -> Self {
-        let preview = base64::engine::general_purpose::STANDARD
-            .decode(&data)
-            .ok()
-            .and_then(|bytes| {
-                Some(crate::image_cache::encoded(
-                    gpui::ImageFormat::from_mime_type(&media_type)?,
-                    bytes,
-                ))
-            });
+        let preview = Self::preview(&media_type, &data);
         Self {
             media_type,
             data,

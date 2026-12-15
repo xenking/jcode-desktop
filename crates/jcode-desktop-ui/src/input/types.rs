@@ -169,6 +169,10 @@ pub(super) enum AttachmentPayload {
         encoded: Arc<str>,
         preview: Arc<gpui::Image>,
     },
+    Video {
+        media_type: String,
+        encoded: Arc<str>,
+    },
     Text(Arc<str>),
     Context(DraftContext),
     Queued {
@@ -190,7 +194,14 @@ pub(super) enum QueuedAttachment {
 }
 
 impl QueuedAttachment {
+    pub(super) fn is_video(&self) -> bool {
+        matches!(self, Self::Image(mime, _) if mime.starts_with("video/"))
+    }
+
     pub(super) fn preview(&self) -> Option<FileImage> {
+        if self.is_video() {
+            return None;
+        }
         let (mime, data) = match self {
             Self::Image(mime, data) => (mime, data),
             Self::File(jcode_sdk::api::Attachment::File {
@@ -233,6 +244,14 @@ pub(super) const SNIPPET_MEDIA_TYPE: &str = "application/x-jcode-pasted-text";
 pub(super) const CONTEXT_MEDIA_TYPE: &str = "application/x-jcode-context";
 
 impl Attachment {
+    pub(super) fn is_video(&self) -> bool {
+        match &self.payload {
+            AttachmentPayload::Video { .. } => true,
+            AttachmentPayload::Queued { source, .. } => source.is_video(),
+            _ => false,
+        }
+    }
+
     pub(super) fn pasted_text(&self) -> Option<&str> {
         match &self.payload {
             AttachmentPayload::Text(text) => Some(text),
@@ -250,7 +269,10 @@ impl Attachment {
                 media_type,
                 encoded,
                 ..
-            } => (media_type.clone(), encoded.to_string()),
+            }
+            | AttachmentPayload::Video { media_type, encoded } => {
+                (media_type.clone(), encoded.to_string())
+            }
             AttachmentPayload::Queued {
                 source,
                 replacement,
@@ -321,6 +343,22 @@ pub(super) fn preview_image(media_type: &str, bytes: Vec<u8>) -> Option<Arc<gpui
     ))
 }
 
+/// The queue preserves both kinds of wire marker. Draft editing uses its own
+/// numbered chip keys, and the daemon only reanchors real images.
+pub(super) fn media_marker_ranges(text: &str) -> Vec<Range<usize>> {
+    let mut ranges = super::image_marker_ranges(text);
+    ranges.extend(text.match_indices("[video ").filter_map(|(start, prefix)| {
+        let digits = text[start + prefix.len()..]
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count();
+        let end = start + prefix.len() + digits;
+        (digits != 0 && text.as_bytes().get(end) == Some(&b']')).then_some(start..end + 1)
+    }));
+    ranges.sort_unstable_by_key(|range| range.start);
+    ranges
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct PromptInputSnapshot {
     pub content: String,
@@ -362,10 +400,38 @@ pub struct AttachmentSnapshot {
     pub label: String,
 }
 
+impl AttachmentPayload {
+    pub(super) fn restore_media(media_type: String, encoded: String) -> Option<Self> {
+        let video = media_type.starts_with("video/");
+        let limit = jcode_desktop_model::prompt_media::MAX_VIDEO_BYTES as usize;
+        if video && (encoded.is_empty() || encoded.len() > base64::encoded_len(limit, true)?) {
+            return None;
+        }
+        let bytes = base64::engine::general_purpose::STANDARD.decode(&encoded).ok()?;
+        if video {
+            return (bytes.len() <= limit).then(|| Self::Video {
+                media_type,
+                encoded: encoded.into(),
+            });
+        }
+        Some(Self::Image {
+            preview: preview_image(&media_type, bytes)?,
+            media_type,
+            encoded: encoded.into(),
+        })
+    }
+}
+
 pub(super) fn restore_attachments(attachments: Vec<AttachmentSnapshot>) -> Vec<Attachment> {
     attachments
         .into_iter()
         .filter_map(|attachment| {
+            if attachment.media_type.starts_with("image/") || attachment.media_type.starts_with("video/") {
+                return Some(Attachment {
+                    label: attachment.label.into(),
+                    payload: AttachmentPayload::restore_media(attachment.media_type, attachment.encoded)?,
+                });
+            }
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(&attachment.encoded)
                 .ok()?;

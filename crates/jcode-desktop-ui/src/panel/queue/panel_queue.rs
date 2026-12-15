@@ -1632,13 +1632,16 @@ impl Panel {
                 Files::wire(&files),
             )));
         self.stamp_user(index);
+        let mut image_number = image_base;
         self.items.extend(
             images
                 .into_iter()
-                .enumerate()
-                .map(|(offset, (media_type, data))| {
+                .map(|(media_type, data)| {
                     let mut image = TranscriptImage::new(media_type, data, None);
-                    image.provisional_image_ordinal = Some(image_base.saturating_add(offset + 1));
+                    if !image.is_video() {
+                        image_number = image_number.saturating_add(1);
+                        image.provisional_image_ordinal = Some(image_number);
+                    }
                     Item::Image(image)
                 }),
         );
@@ -2233,7 +2236,9 @@ impl Panel {
         images: &[(String, String)],
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let (content, _) = crate::image_chip::numbered_text(content, images.len());
+        let (content, _) = super::voice::tag::strip(content);
+        let images: Vec<_> = images.iter().filter(|(mime, _)| !mime.starts_with("video/")).collect();
+        let (content, _) = crate::image_chip::numbered_text(&content, images.len());
         let flat = content.split_whitespace().collect::<Vec<_>>().join(" ");
         let ranges = crate::image_chip::image_marker_ranges(&flat);
         if ranges.is_empty() {
@@ -2259,10 +2264,9 @@ impl Panel {
                 "queue-image-label",
             )
             .id(("queue-image-chip", index))
-            .flex_none()
-            .cursor_pointer();
+            .flex_none();
             if let Some(image) = image {
-                chip = chip.on_click(cx.listener(move |this, _, window, cx| {
+                chip = chip.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
                     this.open_image_preview(image.clone(), window, cx);
                     cx.stop_propagation();
                 }));
@@ -2279,7 +2283,9 @@ impl Panel {
         images: &[(String, String)],
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let (content, _) = crate::image_chip::numbered_text(content, images.len());
+        let (content, _) = super::voice::tag::strip(content);
+        let images: Vec<_> = images.iter().filter(|(mime, _)| !mime.starts_with("video/")).collect();
+        let (content, _) = crate::image_chip::numbered_text(&content, images.len());
         let ranges = crate::image_chip::image_marker_ranges(&content);
         let body = div()
             .debug_selector(|| "queue-expanded-content".into())

@@ -176,6 +176,7 @@ impl PrivateBridge {
             client_name: format!("jcode-desktop-private-seat/{}", crate::client_version()),
             request_timeout: Some(Duration::from_secs(10)),
             ensure_runtime: false,
+            supports_inline_html: crate::supports_inline_html(),
             supports_user_response: true,
             supports_applets: true,
         })?;

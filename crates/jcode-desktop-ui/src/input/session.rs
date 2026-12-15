@@ -185,7 +185,7 @@ impl PromptInput {
         input.queue_editor = true;
         input.command_completion = false;
         let mut text = content;
-        let markers: Vec<String> = image_marker_ranges(&text)
+        let markers: Vec<String> = media_marker_ranges(&text)
             .into_iter()
             .map(|range| text[range].to_string())
             .collect();
@@ -302,7 +302,8 @@ impl PromptInput {
                     media_type,
                     encoded,
                     ..
-                } => {
+                }
+                | AttachmentPayload::Video { media_type, encoded } => {
                     images.push((media_type.clone(), encoded.to_string()));
                     None
                 }
@@ -1140,7 +1141,7 @@ impl PromptInput {
         cx: &mut Context<Self>,
     ) {
         let draft = self.content.trim_end().to_string();
-        let ranges = image_marker_ranges(content);
+        let ranges = media_marker_ranges(content);
         let mut recalled = content.to_string();
         let mut replacements = Vec::new();
         let mut used: HashSet<String> = image_marker_ranges(&draft)
@@ -1148,13 +1149,7 @@ impl PromptInput {
             .map(|range| draft[range].to_string())
             .collect();
         for (index, (media_type, encoded)) in images.into_iter().enumerate() {
-            let Some(bytes) = base64::engine::general_purpose::STANDARD
-                .decode(&encoded)
-                .ok()
-            else {
-                continue;
-            };
-            let Some(preview) = preview_image(&media_type, bytes) else {
+            let Some(payload) = AttachmentPayload::restore_media(media_type, encoded) else {
                 continue;
             };
             let original = ranges
@@ -1162,7 +1157,7 @@ impl PromptInput {
                 .map(|range| content[range.clone()].to_string());
             let marker = original
                 .clone()
-                .filter(|marker| !used.contains(marker))
+                .filter(|marker| !marker.starts_with("[video ") && !used.contains(marker))
                 .unwrap_or_else(|| {
                     (1..)
                         .map(|n| format!("[#image {n}]"))
@@ -1179,11 +1174,7 @@ impl PromptInput {
             }
             self.attachments.push(Attachment {
                 label: marker.into(),
-                payload: AttachmentPayload::Image {
-                    media_type,
-                    encoded: encoded.into(),
-                    preview,
-                },
+                payload,
             });
         }
         for (range, marker) in replacements.into_iter().rev() {

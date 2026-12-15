@@ -2,6 +2,10 @@
 //! pane mode replaces large inline previews with compact navigation links.
 use super::*;
 
+fn is_browser_image(item: &Item) -> bool {
+    matches!(item, Item::Image(image) if !image.is_video())
+}
+
 impl Panel {
     pub(super) fn observe_session_image_ids(&mut self, event: &ApiEvent, cx: &mut Context<Self>) {
         let ApiEvent::UserImageIds {
@@ -26,9 +30,10 @@ impl Panel {
         if let Item::User(prompt) = &mut self.items[index] {
             prompt.replace_text(content.clone());
         }
-        for (position, (slot, image_id)) in
-            self.user_attachment_range(index).zip(image_ids).enumerate()
-        {
+        let slots: Vec<_> = self.user_attachment_range(index)
+            .filter(|&slot| is_browser_image(&self.items[slot]))
+            .collect();
+        for (position, (slot, image_id)) in slots.into_iter().zip(image_ids).enumerate() {
             if let Item::Image(image) = &mut self.items[slot] {
                 image.remember_image_id(image_id);
                 if let Some(&ordinal) = image_ordinals.get(position).filter(|&&ordinal| ordinal > 0)
@@ -118,9 +123,11 @@ impl Panel {
             };
             let range = self.user_attachment_range(owner);
             let offset = next_slot.entry(ordinal).or_default();
-            let index = range.start + *offset;
+            let index = range.clone()
+                .filter(|&slot| is_browser_image(&self.items[slot]))
+                .nth(*offset);
             *offset += 1;
-            if index < range.end {
+            if let Some(index) = index {
                 let Item::Image(existing) = &mut self.items[index] else {
                     unreachable!()
                 };
@@ -175,7 +182,7 @@ impl Panel {
     ) -> Option<usize> {
         let owned = self.user_attachment_range(user_index);
         let Some(id) = crate::image_chip::session_image_key(marker) else {
-            return owned.into_iter().nth(slot);
+            return owned.filter(|&index| is_browser_image(&self.items[index])).nth(slot);
         };
         let matches = |item: &Item| matches!(item, Item::Image(image) if image.has_image_id(id));
         owned
@@ -243,18 +250,14 @@ impl Panel {
         self.items
             .iter()
             .enumerate()
-            .filter_map(|(index, item)| matches!(item, Item::Image(_)).then_some(index))
+            .filter_map(|(index, item)| is_browser_image(item).then_some(index))
             .collect()
     }
 
     pub(super) fn selected_session_image_index(&self) -> Option<usize> {
         self.image_pane_selected
-            .filter(|index| matches!(self.items.get(*index), Some(Item::Image(_))))
-            .or_else(|| {
-                self.items
-                    .iter()
-                    .rposition(|item| matches!(item, Item::Image(_)))
-            })
+            .filter(|index| self.items.get(*index).is_some_and(is_browser_image))
+            .or_else(|| self.items.iter().rposition(is_browser_image))
     }
 
     pub(super) fn set_image_pane_open(&mut self, open: bool, cx: &mut Context<Self>) {
@@ -279,7 +282,7 @@ impl Panel {
         if let Some(index) = self.selected_session_image_index() {
             let ordinal = self.items[..index]
                 .iter()
-                .filter(|item| matches!(item, Item::Image(_)))
+                .filter(|item| is_browser_image(item))
                 .count();
             self.image_pane_scroll.scroll_to_item(ordinal);
         }

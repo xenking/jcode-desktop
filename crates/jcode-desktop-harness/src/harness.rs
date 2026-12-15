@@ -23,6 +23,9 @@ mod protocol;
 mod remote;
 mod screenshot;
 mod session;
+pub mod swarm_graph;
+pub mod swarm_history;
+pub mod swarm_traffic;
 mod updates;
 
 #[cfg(test)]

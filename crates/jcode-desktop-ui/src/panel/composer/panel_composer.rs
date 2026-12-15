@@ -45,15 +45,14 @@ const BAR_DIVIDER_SPAN: f32 = 1. + 2. * BAR_DIVIDER_MARGIN;
 const BAR_DIVIDER_MARGIN: f32 = 3.;
 /// One turn of the Stop button's working ring.
 const STOP_RING_SPIN: std::time::Duration = std::time::Duration::from_millis(900);
-/// Right padding the input reserves so text never runs under the voice
-/// button. Linux shows a single-glyph keycap; other platforms spell out the
-/// chord, so their button is wider.
+/// Space for the file picker, voice button and gap between them.
+const ATTACHMENT_SPACE: f32 = TAB_HEIGHT + 4.;
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-pub(super) const VOICE_TRAILING_SPACE: f32 = 44.;
+pub(super) const VOICE_TRAILING_SPACE: f32 = 44. + ATTACHMENT_SPACE;
 #[cfg(target_os = "macos")]
-pub(super) const VOICE_TRAILING_SPACE: f32 = 52.;
+pub(super) const VOICE_TRAILING_SPACE: f32 = 52. + ATTACHMENT_SPACE;
 #[cfg(target_os = "windows")]
-pub(super) const VOICE_TRAILING_SPACE: f32 = 128.;
+pub(super) const VOICE_TRAILING_SPACE: f32 = 128. + ATTACHMENT_SPACE;
 
 impl Panel {
     /// The composer's identity pills: the model label and the effort, from the
@@ -407,8 +406,7 @@ impl Panel {
                     && self.routing_gate.is_none(),
                 |el| {
                     el.children(suggestion).child(
-                        // The voice button floats inside the input's right edge. The
-                        // input reserves matching trailing space for it.
+                        // The picker and voice button share the reserved inset.
                         div()
                             .debug_selector(|| "composer-text-slot".into())
                             .relative()
@@ -424,6 +422,23 @@ impl Panel {
                                         .right(px(VOICE_INSET))
                                         .flex()
                                         .items_center()
+                                        .gap_1()
+                                        .when(!self.demo, |el| {
+                                            el.child(
+                                                super::chrome::bar_icon_button("attach-files", false)
+                                                    .debug_selector(|| "attach-files".into())
+                                                    .tooltip(|_, cx| {
+                                                        cx.new(|_| super::meter::MeterTooltip(
+                                                            "Attach images, videos (up to 16 MiB), or file paths".into(),
+                                                        )).into()
+                                                    })
+                                                    .child(svg().data(PLUS_ICON).size(px(BAR_ICON)).text_color(Theme::global().TEXT_DIM))
+                                                    .on_click(cx.listener(|panel, _, window, cx| {
+                                                        panel.input.update(cx, |input, cx| input.choose_files(window, cx));
+                                                        cx.stop_propagation();
+                                                    })),
+                                            )
+                                        })
                                         .child(self.render_voice_tab(cx)),
                                 )
                             }),

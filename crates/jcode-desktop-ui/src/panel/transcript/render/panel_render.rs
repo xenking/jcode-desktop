@@ -777,8 +777,7 @@ impl Render for Panel {
                 }
                 cx.stop_propagation();
             }))
-            // Files dragged in from the file manager: images attach like a
-            // paste, other files are referenced by path in the prompt.
+            // Attach images and videos inline, reference other files by path.
             .when(!self.transcript_only && !self.demo, |el| {
                 el.drag_over::<gpui::ExternalPaths>(|style, _, _, _| {
                     style.bg(Theme::global().SELECTION)

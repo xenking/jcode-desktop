@@ -89,6 +89,9 @@ impl Panel {
                         content.push_str(&format!("## Error\n\n{}\n\n", row.message))
                     }
                     Item::AutoPokeNotice(text) => content.push_str(&format!("{text}\n\n")),
+                    Item::Image(image) if image.is_video() => {
+                        content.push_str("*[Video in source conversation]*\n\n")
+                    }
                     Item::Image(_) => content.push_str("*[Image in source conversation]*\n\n"),
                     Item::Todos(payload) => content.push_str(&format!(
                         "## Todos\n\n{}\n\n",

@@ -732,8 +732,8 @@ impl Panel {
                 .then(|| TodoistPanelState::fixture(80)),
             openrig,
             orchestration: (crate::harness::screenshot_mode()
-                && fixture.as_deref() == Some("orchestration"))
-            .then(orchestration::State::fixture),
+                && matches!(fixture.as_deref(), Some("orchestration" | "graphvis")))
+            .then(|| orchestration::State::screenshot(fixture.as_deref() == Some("graphvis"))),
             recovery_picker_open: false,
             cache_resume: Default::default(),
             ask_card: None,

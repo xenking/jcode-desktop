@@ -27,11 +27,13 @@ pub fn controlled_runtime_socket() -> Option<std::path::PathBuf> {
 }
 
 pub(crate) fn connect(client_name: &str) -> jcode_sdk::Result<JcodeClient> {
+    let supports_inline_html = client_name == "panel" && crate::supports_inline_html();
     if let Some(socket) = controlled_runtime_socket() {
         return JcodeClient::connect(ConnectOptions {
             socket_path: Some(socket),
             client_name: format!("jcode-desktop-{client_name}/{}", crate::client_version()),
             ensure_runtime: false,
+            supports_inline_html,
             supports_user_response: true,
             supports_applets: true,
             ..Default::default()
@@ -42,6 +44,7 @@ pub(crate) fn connect(client_name: &str) -> jcode_sdk::Result<JcodeClient> {
             socket_path: Some(generation::local_bridge_socket()?),
             client_name: format!("jcode-desktop-{client_name}/{}", crate::client_version()),
             ensure_runtime: false,
+            supports_inline_html,
             supports_user_response: true,
             supports_applets: true,
             ..Default::default()

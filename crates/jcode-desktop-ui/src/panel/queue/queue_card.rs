@@ -425,6 +425,14 @@ impl Panel {
         let key_text = key.clone();
         let send_label = Kit::send_label(prompt.after_yield || prompt.fifo_queue);
         let theme = Theme::global();
+        let sent = self
+            .transcript_derived
+            .as_ref()
+            .and_then(|derived| derived.prompt_rows.last())
+            .and_then(|&(_, item)| self.absolute_prompt_number(item))
+            .unwrap_or(0);
+        let number = sent + index + 1;
+        let background = theme.prompt_background(0).blend(theme.TEXT_USER.opacity(0.09));
         let group: SharedString = format!("queue-row-local-{index}").into();
         div()
             .id(("queued-prompt", index))
@@ -449,10 +457,9 @@ impl Panel {
                             .debug_selector(move || format!("queue-row-icon-{index}"))
                             .flex_none()
                             .child(
-                                gpui::svg()
-                                    .data(INDENT)
-                                    .size(px(14.))
-                                    .text_color(theme.TEXT_DIM),
+                                super::prompt::number_badge(number, background).debug_selector(
+                                    move || format!("queued-prompt-number-{index}-{number}"),
+                                ),
                             ),
                     )
                     .child(

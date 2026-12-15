@@ -44,10 +44,12 @@ pub mod platform_dirs;
 pub mod probe_cache;
 #[path = "prompt/completion.rs"]
 pub mod prompt_completion;
+pub mod prompt_media;
 #[path = "transcript/rail_prompts.rs"]
 pub mod rail_prompts;
 #[path = "text/source_reflow.rs"]
 pub mod source_reflow;
+pub mod swarm_layout;
 #[path = "text/buffer.rs"]
 pub mod text_buffer;
 #[path = "text/field.rs"]

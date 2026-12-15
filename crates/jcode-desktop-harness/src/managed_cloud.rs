@@ -339,6 +339,7 @@ pub(crate) fn connect_with_sync_status(
     )?;
     progress("Connecting to your Jcode Cloud machine…");
     let options = SshConnectOptions {
+        supports_inline_html: crate::supports_inline_html(),
         supports_user_response: true,
         supports_applets: true,
         port: Some(port),

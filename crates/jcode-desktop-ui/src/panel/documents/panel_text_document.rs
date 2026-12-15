@@ -411,6 +411,13 @@ fn segments_with_regions(
                 .map(|(key, text)| (key.into(), text.into()))
                 .collect();
             }
+            if name == jcode_sdk::api::inline_html::NAME
+                && *done
+                && error.is_none()
+                && output.trim() == jcode_sdk::api::inline_html::RECEIPT
+            {
+                return result;
+            }
             if let Some(card) = memory_card::for_item(item, memory) {
                 return memory_card::selection_segments(
                     &card,

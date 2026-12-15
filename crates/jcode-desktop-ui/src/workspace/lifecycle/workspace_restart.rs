@@ -826,7 +826,7 @@ mod tests {
                 workspace.apply(
                     Update::Event {
                         session_id: (*id).into(),
-                        event: jcode_desktop_harness::synthetic_turn_done((*id)),
+                        event: jcode_desktop_harness::synthetic_turn_done(id),
                     },
                     cx,
                 );

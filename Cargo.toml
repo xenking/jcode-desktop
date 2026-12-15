@@ -43,7 +43,7 @@ jcode-desktop-voice = { path = "crates/jcode-desktop-voice" }
 
 [package]
 name = "jcode-desktop"
-version = "0.7.4"
+version = "0.8.1"
 edition.workspace = true
 description = "Jcode Desktop: a spatial, niri-inspired canvas of Jcode sessions"
 license.workspace = true
@@ -62,7 +62,6 @@ gpui_platform = { workspace = true, features = ["font-kit"] }
 jcode-desktop-api.workspace = true
 jcode-desktop-ui = { path = "crates/jcode-desktop-ui" }
 libloading = "0.8"
-libc = "0.2"
 portable-pty = "0.9"
 tempfile = "3"
 

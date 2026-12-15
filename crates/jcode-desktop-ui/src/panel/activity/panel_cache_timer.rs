@@ -8,7 +8,9 @@ use super::*;
 pub(super) mod card;
 
 use crate::components::styles::{TextSize, hover_bg};
-use jcode_desktop_model::prompt_cache::{CacheFacts, CacheLevel, CacheReading, CacheStatus, label};
+use jcode_desktop_model::prompt_cache::{CacheFacts, CacheLevel, CacheStatus};
+#[cfg(test)]
+use jcode_desktop_model::prompt_cache::{CacheReading, label};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The bar's ink for a level.

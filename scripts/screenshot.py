@@ -138,7 +138,7 @@ def main():
                         help="verify visible slash menu selection and overflow scrolling on the private display")
     parser.add_argument("--default-directory-interact", action="store_true",
                         help="verify native default-directory selection, TOML persistence, validation, cancellation, and new drafts")
-    parser.add_argument("--transcript", choices=("all", "empty", "background-tasks", "reasoning", "streaming", "orb-working", "orb-thinking", "orb-tools", "orb-todos", "tool-streaming", "tool-icons", "tool-cards", "tool-cards-details", "memory", "external-dm", "external-dm-clean", "egress-wait", "btw-normal", "btw-clean", "btw-clean-expanded", "file-mentions", "prompts", "html", "image", "image-prompt", "image-ordinals", "image-ordinals-resolved", "mermaid", "tokens", "diff", "diff-rich", "todos", "todos-completed", "todos-swarm", "gmail-draft", "gmail-read", "user-response", "user-response-short", "user-response-long", "mcp-list", "publish", "openrig", "openrig-inspector", "orchestration", "applet", "errors", "ask-single", "ask-live", "ask-client", "client-decision", "ask-form", "ask-mcp", "ask-mcp-long", "ask-mcp-group"), default="all",
+    parser.add_argument("--transcript", choices=("all", "empty", "background-tasks", "reasoning", "streaming", "orb-working", "orb-thinking", "orb-tools", "orb-todos", "tool-streaming", "tool-icons", "tool-cards", "tool-cards-details", "memory", "external-dm", "external-dm-clean", "egress-wait", "btw-normal", "btw-clean", "btw-clean-expanded", "file-mentions", "prompts", "html", "image", "image-prompt", "image-ordinals", "image-ordinals-resolved", "mermaid", "tokens", "diff", "diff-rich", "todos", "todos-completed", "todos-swarm", "gmail-draft", "gmail-read", "user-response", "user-response-short", "user-response-long", "mcp-list", "publish", "openrig", "openrig-inspector", "orchestration", "graphvis", "applet", "errors", "ask-single", "ask-live", "ask-client", "client-decision", "ask-form", "ask-mcp", "ask-mcp-long", "ask-mcp-group"), default="all",
                         help="choose the isolated transcript fixture")
     parser.add_argument("--todos-file", type=Path,
                         help="with --transcript todos-swarm: the todo store's JSON array to pin")
@@ -715,7 +715,7 @@ def main():
                     subprocess.run(["import", "-window", "root", str(proof)], env=env, check=True)
                     shutil.copyfile(proof, output)
                     text = subprocess.check_output(["tesseract", str(proof), "stdout"], env=env, stderr=subprocess.DEVNULL).decode()
-                    for expected in ("sends after this response", "Review the final changes", "Then run the tests"):
+                    for expected in ("Review the final changes", "Then run the tests"):
                         if expected not in text:
                             raise RuntimeError("Ctrl+Enter did not paint the expected queue: " + text)
                     print("Native Ctrl+Enter queue verified on the private display")

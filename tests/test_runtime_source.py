@@ -29,8 +29,8 @@ class RuntimeSourceTests(unittest.TestCase):
                 'pub codemode: Option<Box<jcode_session_types::CodemodeSummary>>\n'
                 'pub memory: Option<Box<jcode_session_types::MemoryDisplay>>'
             ),
-            'crates/jcode-sdk/src/client.rs': 'pub supports_user_response: bool\npub supports_applets: bool\npub fn runtime_command(',
-            'crates/jcode-sdk/src/ssh.rs': 'pub supports_user_response: bool\npub supports_applets: bool',
+            'crates/jcode-sdk/src/client.rs': 'pub supports_inline_html: bool\npub supports_user_response: bool\npub supports_applets: bool\npub fn runtime_command(',
+            'crates/jcode-sdk/src/ssh.rs': 'pub supports_inline_html: bool\npub supports_user_response: bool\npub supports_applets: bool',
             'crates/jcode-sdk/src/collections.rs': 'pub fn create_with_id(',
             'crates/jcode-harness-api/src/runtime_commands.rs': 'pub enum RuntimeCommand {',
             'crates/jcode-voice/src/lib.rs': 'pub mod dictation;\npub mod global;\npub use streaming_capture::',

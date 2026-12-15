@@ -247,6 +247,9 @@ impl PromptInput {
         let mut numbers = vec![None; self.attachments.len()];
         let mut number = self.session_image_base;
         for (index, _) in ranges {
+            if self.attachments[index].is_video() {
+                continue;
+            }
             if matches!(
                 self.attachments[index].payload,
                 AttachmentPayload::Image { .. }

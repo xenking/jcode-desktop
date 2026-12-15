@@ -196,6 +196,25 @@ fn prompt_rank(rows: &[(usize, usize)], index: usize) -> Option<(usize, usize)> 
     Some((rank + 1, rows.len() - rank - 1))
 }
 
+/// Grow multi-digit turn numbers into a pill without taking space from card padding.
+pub(super) fn number_badge(number: usize, background: gpui::Rgba) -> gpui::Div {
+    let label = number.to_string();
+    let width = (label.len() as f32 * 7. + 8.).max(20.);
+    div()
+        .flex_none()
+        .mt(px(4.))
+        .w(px(width))
+        .h(px(20.))
+        .rounded_full()
+        .bg(background)
+        .font_family(Theme::global().FONT_MONO)
+        .text_center()
+        .text_size(px(10.))
+        .line_height(px(20.))
+        .text_color(Theme::global().TEXT_DIM)
+        .child(label)
+}
+
 impl Panel {
     pub(super) fn clear_pinned_prompt(&mut self) {
         self.offscreen_prompt = None;
@@ -272,7 +291,8 @@ impl Panel {
                             Some(Item::Image(image)) => Some(image),
                             _ => None,
                         });
-                let key = crate::image_chip::session_image_key(marker);
+                let video = image.is_some_and(TranscriptImage::is_video);
+                let key = (!video).then(|| crate::image_chip::session_image_key(marker)).flatten();
                 let number = self
                     .gallery_image_ordinal(marker)
                     .or_else(|| image.and_then(TranscriptImage::image_ordinal));
@@ -281,15 +301,16 @@ impl Panel {
                 {
                     unresolved.push(key.to_owned());
                 }
-                if let Some(image) = image {
+                if let Some(image) = image.filter(|_| !video) {
                     self.request_history_thumbnail(image, false);
                 }
                 (
                     marker.to_owned(),
                     markdown::PromptImage {
                         slot,
-                        label: crate::image_chip::prompt_label(marker, number),
+                        label: if video { "Video".into() } else { crate::image_chip::prompt_label(marker, number) },
                         preview: image
+                            .filter(|_| !video)
                             .and_then(|image| self.gallery_image_asset(image))
                             .or_else(|| key.and_then(|key| self.history_image_asset(key))),
                     },
@@ -317,7 +338,9 @@ impl Panel {
                         panel.prompt_image_index(index, attachment.slot, marker)
                         && let Some(Item::Image(image)) = panel.items.get(image_index)
                     {
-                        panel.open_image_preview(image.clone(), window, cx);
+                        if !image.is_video() {
+                            panel.open_image_preview(image.clone(), window, cx);
+                        }
                     } else if let Some(key) = crate::image_chip::session_image_key(marker) {
                         panel.open_history_image_key(key, window, cx);
                     }

@@ -759,6 +759,16 @@ impl Panel {
                 self.render_auto_poke_notice(index, queue::PokeText::notice(text), window, cx)
             }
             Item::User(text) => self.render_user_prompt(index, text, None, window, cx),
+            Item::Image(image) if image.is_video() => div()
+                .debug_selector(|| "transcript-video".into())
+                .px_3()
+                .py_1()
+                .rounded_md()
+                .text_size(px(11.))
+                .text_color(Theme::global().TEXT_DIM)
+                .bg(Theme::global().USER_BG)
+                .child(format!("Video attachment · {}", image.media_type))
+                .into_any_element(),
             Item::Image(image) => {
                 if matches!(image.source, jcode_sdk::RenderedImageSource::UserInput) {
                     return self.render_user_image_chip(index, image, cx);
@@ -1117,6 +1127,14 @@ impl Panel {
                         window,
                         cx,
                     );
+                }
+                if name == jcode_sdk::api::inline_html::NAME
+                    && *done
+                    && error.is_none()
+                    && output.trim() == jcode_sdk::api::inline_html::RECEIPT
+                    && let Some(card) = crate::html_preview::tool_card(input, call_id)
+                {
+                    return card.into_any_element();
                 }
                 let (offset, opacity, animating) = self
                     .arriving_tools
