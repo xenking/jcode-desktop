@@ -4,6 +4,25 @@ Native Desktop pins GPUI 0.3.0 on `xenking/gpui:desktop-official` at `ead6565cda
 
 The target is a browser-only client, without a local helper. Share Desktop's views and the existing Harness protocol. Run transcription on the server. Use shortcuts while the document has focus. Treat a shell running on the selected machine as remote, not as a shell on the browser's computer. A browser tab cannot reproduce the native app's system-wide shortcuts, native background overlay, or direct access to local PTYs. The isolated Chrome transport check can pair, connect and open a daemon session. Chrome can open a listed session, page through its history, send text, read a streaming reply, stop a turn and restore a draft after switching away. This is a partial remote client, not the full native workspace.
 
+## Open locally
+
+After a paired macOS install, run `jcode web` on the daemon machine. It opens the system browser. You do not have to run a web server, build anything or copy a device token. If the browser gateway is off, the command prints the settings rather than changing them.
+
+Set these values in the existing `[gateway]` section of `~/.jcode/config.toml` once and restart the daemon after saving. If you use another port, match it in both places. Use a literal loopback IP, not a public interface.
+
+```toml
+[gateway]
+enabled = true
+harness_enabled = true
+bind_addr = "127.0.0.1"
+port = 7643
+harness_browser_origin = "http://127.0.0.1:7643"
+```
+
+The page has the authority of a paired Harness device. The CLI checks the active gateway first. It opens a URL with a single-use, five-minute Harness invitation in the fragment, not in the request path or query string. The page removes the fragment, exchanges the invitation locally and keeps the device credential in memory. Do not share the launch URL. Starting again pairs the same `local-desktop-web` device and disconnects its old tab. To revoke it, use `jcode pair --revoke local-desktop-web`. Closing or reloading the page loses unsent drafts.
+
+The paired macOS packager stages release Wasm and its runtime files under `Jcode.app/Contents/Resources/web` before signing. The gateway serves only approved assets for the configured origin. A standalone installation can instead place the same clean `web/` bundle next to its daemon binary. Never point it at a directory of untrusted code.
+
 ## Native acceptance
 
 Desktop `8acfac75` with jcode `b92e62b38` passed the full macOS workspace tests, Clippy, a source build and the private tools, composer and search journeys. Search needs the `resume-preview` fixture. Host transaction tests cover activation, rollback and ABI rejection with test roots, not a running user's replacement library. Restart the native host to change the GPUI fingerprint. Do not hot-load this UI into an older host.
@@ -71,15 +90,18 @@ On jcode `1a3d25646` the browser paired, the direct upgrade was denied and the t
 
 ### Run the GPUI conversation check
 
-The standalone `web` package reuses the Machines panel's `workspace/remotes/machine_sessions.rs`, the native `prompt_background.rs` renderer and the model's `text/field.rs` selection and UTF-16 helpers. Its transcript and composer hosts are browser-specific GPUI views. They do not import the desktop provider runtime or the entire native panel. Install the `wasm32-unknown-unknown` target and put `wasm-bindgen` matching `web/Cargo.lock` on PATH. Start the dedicated Chrome-Agent profile on port 9333. From the repository root run:
+The standalone `web` package reuses the Machines panel's `workspace/remotes/machine_sessions.rs`, the native `prompt_background.rs` renderer and the model's `text/field.rs` selection and UTF-16 helpers. Its transcript and composer hosts are browser-specific GPUI views. They do not import the desktop provider runtime or the entire native panel. For a source check, install the `wasm32-unknown-unknown` target. On Apple Silicon the builder fetches and verifies the pinned wasm-bindgen archive if needed. Other platforms require matching wasm-bindgen on PATH. Start the dedicated Chrome-Agent profile on port 9333. From the repository root run:
 
 ```sh
 node --test web/harness.test.mjs
-python3 scripts/build-browser.py
-python3 scripts/verify-browser-harness.py /path/to/jcode --catalog target/web/catalog.png --scrollback
+stage=$(mktemp -d)
+cp /path/to/new/jcode "$stage/jcode"
+python3 scripts/build-browser.py --install "$stage/web"
+mkdir "$stage/shots"
+python3 scripts/verify-browser-harness.py "$stage/jcode" --catalog "$stage/shots/catalog.png" --scrollback
 ```
 
-The private daemon stores a no-reply message in `Browser session proof`. With `--scrollback`, it first stores 128 older prompts. A separate socket opens the selected row. The test uses the built assets and a real daemon on loopback. Only the model is a local SSE fixture. No external provider or TLS proxy participates.
+The private daemon stores a no-reply message in `Browser session proof`. With `--scrollback`, it first stores 128 older prompts. The test invokes `jcode web --browser` with a test opener that passes the launch URL to a blank Chrome-Agent tab. The tab must load the bundled page directly from the real loopback gateway. There is no HTML substitution or second asset server. Only the model is a local SSE fixture. No external provider or TLS proxy participates.
 
 Inspect the PNGs next to the catalog capture. `history.png` shows the selected session. `earlier.png` must show `First message · 你好 · Привет · 🍋` after loading the older page. `reply.png` shows the sent prompt, a `read` tool card and `Private stream complete`. `tool.png` shows the expanded arguments and the remote file contents. The fixture only supplies the model request. The daemon must actually open `browser-proof.txt` and return its contents to the fixture. `reopen.png` shows that reply plus an unsent `Next message` after switching back. `stop.png` shows the second answer interrupted at `Private stream`. `disconnect.png` must still show `Unsent draft` after the private daemon exits. `restored.png` shows the same unsent text after the gateway restarts. `resumed.png` shows the response after an explicit Enter. The provider fixture verifies that each submitted prompt is present exactly once in the resumed turn. Re-pairing the isolated device must then stop retries with `Access denied`. It does not infer rendered text from WebSocket events.
 
@@ -87,7 +109,7 @@ The GPUI workspace groups up to 100 sessions by their remote working directory. 
 
 With a persisted session open, choose Files, select a directory and open a text file. Up goes to the parent. Chat returns to the transcript. The remote daemon resolves relative paths under the session directory. The browser cannot pass a local file handle to the daemon. The test project is separate from the private home and runtime data. Inspect `files.png`, `folder.png`, `preview.png` and `binary.png` for the tree, nested README and binary denial.
 
-For a trusted same-origin setup, serve only `index.html`, `boot.js`, `harness.mjs` and `pkg/` from `target/web`. Do not expose the entire build directory. Follow the gateway proxy requirements in jcode's `docs/PAIRED_BROWSER.md`. The page needs an existing paired device token. It has full Harness authority. Use only a trusted page and device. The page keeps the credential only in memory while connected or reconnecting. Each attempt uses a fresh ticket, socket, hello and catalog. After a disconnect the client backs off from one second to 30 seconds, reattaches by session ID and refreshes history without remounting GPUI. An authorization failure ends retries. Reload to supply a new token. No credentials or drafts are stored across page reloads.
+For a trusted HTTPS proxy, follow the gateway requirements in jcode's `docs/PAIRED_BROWSER.md`. The remote page needs an existing paired device token. It has full Harness authority. Use only a trusted page and device. The page keeps the credential only in memory while connected or reconnecting. Each attempt uses a fresh ticket, socket, hello and catalog. After a disconnect the client backs off from one second to 30 seconds, reattaches by session ID and refreshes history without remounting GPUI. An authorization failure ends retries. Reload to supply a new token. No credentials or drafts are stored across page reloads.
 
 ## Feature parity
 
@@ -95,7 +117,7 @@ The browser column is the proposed implementation. A platform API alone does not
 
 | Feature | Native mechanism | Browser mechanism | Status |
 | --- | --- | --- | --- |
-| Daemon, harness bridge and machine picker | Local socket, SSH or paired SDK, separate machine state link | Paired gateway, ticket upgrade, same versioned commands and events. Connect to each selected gateway, never run SSH in the tab. | Chrome transport and selecting a session on one paired machine passed on loopback. No machine picker yet. SSH-only targets need pairing. |
+| Daemon, harness bridge and machine picker | Local socket, SSH or paired SDK, separate machine state link | Paired gateway, ticket upgrade, same versioned commands and events. Connect to each selected gateway, never run SSH in the tab. | The installed bundle, `jcode web`, automatic local pairing and session selection passed on loopback in Chrome. No machine picker yet. SSH-only targets need pairing. |
 | Session, tools, composer, ask and queue | GPUI panels and harness updates | Same views, command IDs, drafts, streaming and reconnect handling. Validate against a second client. | Chrome passed history, drafts, text send, streaming, Stop, automatic reconnect after daemon restart and revoked-device denial. Live and persisted `read` cards passed in Chrome. Interactive ask, approval and queue controls and nested tool receipts remain open. |
 | Workspace | Sidebar, project headers, tabs and split panes | Reuse the GPUI session rows and group by the remote directory. Keep a distinct draft per session. | Chrome passed session creation in an existing project and two-way switching. One active pane, one gateway. No split or parallel active tabs. |
 | PTY and terminal | `src/host/resources.rs` owns local `portable-pty` even for remote sessions. `terminal/mod.rs` feeds Handterm and discards OSC 52. | Handterm parses bytes in Wasm, optionally in a worker. A real shell needs a PTY on the selected machine with explicit authorization, bounded output, resize, cursor resume and teardown. | No client-local PTY. Remote execution is a separate capability. |

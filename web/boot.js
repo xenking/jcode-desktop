@@ -7,6 +7,24 @@ const font = new URL('./pkg/IBMPlexSans-Regular.ttf', import.meta.url);
 
 class AccessDenied extends Error {}
 
+async function pairLocal(code) {
+    if (!/^([a-f0-9]{32})$/.test(code) ||
+        !['127.0.0.1', '[::1]'].includes(location.hostname) || location.protocol !== 'http:') {
+        throw new AccessDenied();
+    }
+    const response = await fetch('/pair', {
+        method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            code, scope: 'harness', device_id: 'local-desktop-web', device_name: 'Local Desktop Web',
+        }),
+    });
+    if (!response.ok) throw new AccessDenied();
+    const { token } = await response.json();
+    if (!/^[0-9a-f]{64}$/.test(token)) throw new AccessDenied();
+    return token;
+}
+
 async function ticketSocket(token) {
     const response = await fetch('/harness/v1/ticket', {
         method: 'POST',
@@ -137,19 +155,28 @@ if (!window.isSecureContext) {
 } else {
     const button = form.querySelector('button');
     const input = form.querySelector('input');
-    form.onsubmit = async event => {
-        event.preventDefault();
-        if (button.disabled) return;
+    async function start(credential) {
         button.disabled = true;
         status.textContent = 'Connecting…';
-        const running = run(input.value);
-        input.value = '';
         try {
-            await running;
+            await run(await credential);
         } catch {
             status.textContent = 'Check the paired device, gateway origin and browser graphics support.';
             button.disabled = false;
         }
+    }
+    form.onsubmit = event => {
+        event.preventDefault();
+        if (button.disabled) return;
+        const token = input.value;
+        input.value = '';
+        start(token);
     };
-    button.disabled = false;
+    if (location.hash.startsWith('#pair=')) {
+        const code = location.hash.slice(6);
+        history.replaceState(null, '', location.pathname);
+        start(pairLocal(code));
+    } else {
+        button.disabled = false;
+    }
 }
