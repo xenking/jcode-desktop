@@ -239,11 +239,17 @@ fn accepting_a_mode_while_busy_sends_one_accept_and_keeps_the_draft(cx: &mut gpu
     pin(&panel, vcx, &["flow-mode"]);
     panel.update(vcx, |panel, cx| {
         panel.status = "busy".into();
+        panel.apply_event(
+            &advice(serde_json::json!({"suggestion": {"id": "sug-3", "skill": "build-mode",
+                "reason": "The design is ready to build.", "is_mode": true}})),
+            cx,
+        );
         panel.input.update(cx, |input, cx| {
             input.attach_image(
                 crate::clipboard_image::ClipboardImage {
                     media_type: "image/png".into(),
-                    bytes: vec![1, 2, 3],
+                    bytes: include_bytes!("../../../../../../assets/previews/image-preview.png")
+                        .to_vec(),
                     width: 1,
                     height: 1,
                 },

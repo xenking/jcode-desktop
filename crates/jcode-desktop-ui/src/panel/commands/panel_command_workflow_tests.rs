@@ -157,7 +157,7 @@ fn composer_bare_skill_runs_once_without_pinning(cx: &mut gpui::TestAppContext) 
 }
 
 #[gpui::test]
-fn composer_sends_selected_skill_prompt(cx: &mut gpui::TestAppContext) {
+fn composer_sends_selected_skill_prompt_with_image(cx: &mut gpui::TestAppContext) {
     cx.update(crate::input::bind_keys);
     let (bridge, commands) = crate::harness::spawn_recording();
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
@@ -180,10 +180,26 @@ fn composer_sends_selected_skill_prompt(cx: &mut gpui::TestAppContext) {
         window.focus(&handle, cx);
     });
     vcx.simulate_input("/poteto-mode fix this please");
+    panel.update(vcx, |panel, cx| {
+        panel.input.update(cx, |input, cx| {
+            input.attach_image(
+                crate::clipboard_image::ClipboardImage {
+                    media_type: "image/png".into(),
+                    bytes: include_bytes!("../../../../../assets/previews/image-preview.png")
+                        .to_vec(),
+                    width: 24,
+                    height: 16,
+                },
+                cx,
+            );
+        });
+    });
     vcx.simulate_keystrokes("enter");
     assert!(
         matches!(commands.try_recv(), Ok(Command::QueuePrompt { prompt, .. })
-        if prompt.content == "/skill:poteto-mode fix this please" && prompt.active_skill.is_none())
+        if prompt.content.starts_with("/skill:poteto-mode fix this please")
+            && prompt.content.contains("[#image 1]") && prompt.images.len() == 1
+            && prompt.active_skill.is_none())
     );
 }
 
