@@ -12,6 +12,8 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
+handterm-common = { git = "https://github.com/xenking/handterm", rev = "ead926b6f13a1f30d58836c4fd8fb325660bae96" }
+base64 = "0.22"
 gpui = { git = "https://github.com/xenking/gpui", rev = "d625150b63e6e3be92934c9c5bc490f8871bd215", default-features = false }
 console_error_panic_hook = "0.1"
 gpui_platform_web = { git = "https://github.com/xenking/gpui", rev = "d625150b63e6e3be92934c9c5bc490f8871bd215", default-features = false }

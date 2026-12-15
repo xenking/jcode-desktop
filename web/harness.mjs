@@ -1,3 +1,5 @@
+import { TerminalLink } from './terminal.mjs';
+
 // Fragments arrive newest first. Finish a split UTF-8 row before exposing the cursor.
 export async function historyPage(request, session_id, before = null) {
     const messages = [];
@@ -43,6 +45,8 @@ export class Harness {
     #session = null;
     #page;
     #files;
+    #terminal;
+    #canOpenTerminal = false;
     #sending = null;
     #loading = null;
     #receive;
@@ -68,6 +72,8 @@ export class Harness {
             this.#session = null;
             this.#page = null;
             this.#files = null;
+            this.#terminal?.close();
+            this.#terminal = null;
             this.#loading = null;
             this.#receive?.({ ev: 'disconnected' });
             this.#clearSend();
@@ -81,6 +87,8 @@ export class Harness {
         this.#session = null;
         this.#page = null;
         this.#files = null;
+        this.#terminal?.close();
+        this.#terminal = null;
         this.#socket.close(1000);
     }
 
@@ -158,12 +166,14 @@ export class Harness {
 
     bind(receive, capabilities = []) {
         this.#bounded = capabilities.includes('bounded_history_v1');
+        this.#canOpenTerminal = capabilities.includes('browser_terminal_v1');
         this.#receive = receive;
         if (this.#socket.readyState !== 1) {
             receive({ ev: 'disconnected' });
             return;
         }
         this.#status('Connected');
+        if (this.#canOpenTerminal) receive({ ev: 'terminal_available' });
     }
 
     command(name, value) {
@@ -174,6 +184,28 @@ export class Harness {
             if (session_id) this.#leave(session_id);
             if (name === 'new') this.#open(null, value);
             else this.#open(value);
+        } else if (name === 'terminal-open' && session_id && this.#canOpenTerminal && !this.#terminal) {
+            const link = new TerminalLink(
+                async operation => {
+                    const reply = await this.request('terminal', 'terminal', { session_id, operation });
+                    if (reply.session_id !== session_id) throw Error('Wrong terminal');
+                    return reply.result;
+                },
+                (ev, data) => {
+                    if (this.#terminal !== link || this.#session !== session_id) return;
+                    if (ev === 'terminal_closed' || ev === 'terminal_failed') this.#terminal = null;
+                    this.#receive({ ev, session_id, data });
+                },
+            );
+            this.#terminal = link;
+            link.open(JSON.parse(value));
+        } else if (name === 'terminal-close') {
+            this.#terminal?.close();
+            this.#terminal = null;
+        } else if (name === 'terminal-input') {
+            return this.#terminal?.input(value) ?? false;
+        } else if (name === 'terminal-resize') {
+            return this.#terminal?.resize(JSON.parse(value)) ?? false;
         } else if (name === 'close-file') {
             this.#files = null;
         } else if (session_id && (name === 'directory' || name === 'file')) {
@@ -235,6 +267,8 @@ export class Harness {
         this.#session = null;
         this.#page = null;
         this.#files = null;
+        this.#terminal?.close();
+        this.#terminal = null;
         this.#loading = null;
         this.#status('Connected');
         this.#detach = this.request('detach_session', 'ok', { session_id })

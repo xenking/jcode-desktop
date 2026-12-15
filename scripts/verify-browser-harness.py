@@ -59,8 +59,40 @@ PROBE = r"""
         const hello = await send(1, {req:'hello', min_version:1, max_version:1, client:'browser-test'}, 'hello_ok');
         await send(2, {req:'ping'}, 'pong');
         const attached = await send(3, {req:'create_session', working_dir:privateRoot}, 'attached');
+        const session_id = attached.session.session_id;
+        const allowed = hello.capabilities.includes('browser_terminal_v1');
+        if (terminal !== allowed) throw Error('wrong terminal capability');
+        const open = {op:'open', cols:80, rows:24};
+        const tty = (id, operation, expected='terminal', target=session_id) =>
+            send(id, {req:'terminal', session_id:target, operation}, expected);
+        await tty(200, open, 'error', 'not-attached');
+        if (!allowed) {
+            await tty(201, open, 'error');
+        } else {
+            const {result} = await tty(201, open);
+            const id = result.id;
+            if (result.type !== 'opened' || !id) throw Error('no PTY');
+            await tty(202, open, 'error');
+            await tty(203, {op:'resize', id, cols:91, rows:21});
+            const command = "stty size > remote-size.txt; printf 'hello-%s\\n' terminal\n";
+            const written = await tty(204, {op:'input', id, data:btoa(command)});
+            if (written.result.bytes !== command.length) throw Error('PTY input');
+            let output = '';
+            for (let n=0; n<50 && !output.includes('hello-terminal'); ++n) {
+                await new Promise(r => setTimeout(r, 30));
+                output += atob((await tty(210+n, {op:'read', id})).result.data);
+            }
+            if (!output.includes('hello-terminal')) throw Error('PTY output');
+            await tty(261, {op:'close', id});
+            await tty(262, {op:'read', id}, 'error');
+            if (!seed) {
+                const second = await tty(263, open);
+                const secondId = second.result.id;
+                await tty(264, {op:'input', id: secondId, data:btoa('echo $$ > disconnect.pid\n')});
+                await new Promise(r => setTimeout(r, 350));
+            }
+        }
         if (seed) {
-            const session_id = attached.session.session_id;
             if (scrollback) {
                 for (let n = 0; n < 128; n++) {
                     const content = n === 0 ? 'First message · 你好 · Привет · 🍋' : 'Older message ' + n;
@@ -78,7 +110,7 @@ PROBE = r"""
             await send(9, {req:'read_file', session_id, path:'notes/binary.bin'}, 'error');
         }
         return {paired:true, direct:'denied', ticket:issued.status, replay:'denied',
-            version:hello.version, attached:!!attached.session.session_id};
+            version:hello.version, attached:!!attached.session.session_id, terminal:allowed};
     } finally { socket.close(); }
 })()
 """
@@ -190,7 +222,21 @@ class TestProvider(BaseHTTPRequestHandler):
         self.wfile.write(b'data: [DONE]\n\n')
 
 
-def drive_catalog(browser, screenshot, scrollback, daemon, restart):
+def check_shell_closed(pid_path):
+    pid = int(pid_path.read_text())
+    if pid <= 1:
+        raise RuntimeError('invalid fixture shell PID')
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.05)
+    raise RuntimeError('terminal process outlived its owning connection')
+
+
+def drive_catalog(browser, screenshot, scrollback, daemon, restart, terminal_project):
     def run(*args):
         return subprocess.check_output([*browser, *args], text=True, timeout=15).strip()
 
@@ -226,6 +272,20 @@ def drive_catalog(browser, screenshot, scrollback, daemon, restart):
     run('screenshot', str(screenshot.with_name('binary.png')))
     click(248 + 123, 26)
     run('wait', '200')
+    if terminal_project:
+        click(248 + 187, 26)
+        run('wait', '650')
+        run('screenshot', str(screenshot.with_name('terminal-open.png')))
+        run('keyboard', 'inserttext', 'echo Browser-PTY; echo $$ > explicit.pid; stty size > ui-size.txt')
+        run('press', 'Enter')
+        run('wait', '800')
+        run('screenshot', str(screenshot.with_name('terminal.png')))
+        rows, cols = map(int, (terminal_project / 'ui-size.txt').read_text().split())
+        if rows <= 2 or cols <= 2:
+            raise RuntimeError('unexpected browser terminal dimensions')
+        click(248 + 128, 26)
+        run('wait', '300')
+        check_shell_closed(terminal_project / 'explicit.pid')
     run('keyboard', 'inserttext', 'Browser composer check')
     run('wait', '200')
     run('screenshot', str(screenshot.with_name('draft.png')))
@@ -279,9 +339,15 @@ def drive_catalog(browser, screenshot, scrollback, daemon, restart):
     run('wait', '250')
     click(93, 132)
     run('wait', '--fn', "document.activeElement.value === 'Independent draft'")
+    if terminal_project:
+        click(248 + 187, 26)
+        run('wait', '550')
+        run('keyboard', 'inserttext', 'echo $$ > revoke.pid')
+        run('press', 'Enter')
+        run('wait', '350')
 
 
-def probe(binary, root, screenshot, provider_port, scrollback):
+def probe(binary, root, screenshot, provider_port, scrollback, terminal):
     home, data = root / 'home', root / 'data'
     home.mkdir()
     data.mkdir()
@@ -298,6 +364,7 @@ def probe(binary, root, screenshot, provider_port, scrollback):
         (data / 'config.toml').write_text(
             "[gateway]\nharness_enabled = true\nbind_addr = '127.0.0.1'\n"
             f"port = {port}\nharness_browser_origin = '{origin}'\n"
+            + ('harness_browser_terminal = true\n' if terminal else '')
         )
         env = dict(PATH='/usr/bin:/bin', HOME=home, JCODE_HOME=data, TMPDIR=root,
                    JCODE_RUNTIME_DIR=root, JCODE_TEST_SESSION='1', JCODE_NO_MENUBAR='1',
@@ -343,15 +410,19 @@ def probe(binary, root, screenshot, provider_port, scrollback):
                        check=True, stdout=subprocess.DEVNULL, timeout=15)
         try:
             script = (f'const seed={json.dumps(bool(screenshot))}, expectedOrigin={json.dumps(origin)}, privateRoot={json.dumps(str(project))}, '
-                      f'scrollback={json.dumps(scrollback)}, invite={json.dumps(invite)};\n' + PROBE)
+                      f'terminal={json.dumps(terminal)}, scrollback={json.dumps(scrollback)}, invite={json.dumps(invite)};\n' + PROBE)
             result = subprocess.run([*browser, 'eval', '--stdin'], input=script, text=True,
                                     capture_output=True, timeout=30)
             if result.returncode:
                 raise RuntimeError('browser probe failed without disclosing credentials')
             proof = json.loads(result.stdout)
+            if terminal and (project / 'remote-size.txt').read_text().strip() != '21 91':
+                raise RuntimeError('terminal ran outside the project or did not resize')
+            if terminal and not screenshot:
+                check_shell_closed(project / 'disconnect.pid')
             if screenshot and proof.get('attached'):
                 launch_page(command, root, env, browser, origin)
-                drive_catalog(browser, screenshot, scrollback, daemon, restart)
+                drive_catalog(browser, screenshot, scrollback, daemon, restart, project if terminal else None)
                 # Re-pairing this test device invalidates the original device credential.
                 replacement = urllib.request.Request(origin + '/pair', data=json.dumps({
                     'code': issue_invite(), 'scope': 'harness',
@@ -364,6 +435,8 @@ def probe(binary, root, screenshot, provider_port, scrollback):
                 subprocess.run([*browser, 'wait', '--fn',
                                 "document.querySelector('#status').textContent === 'Access denied'"],
                                check=True, timeout=25, stdout=subprocess.DEVNULL)
+                if terminal:
+                    check_shell_closed(project / 'revoke.pid')
                 proof.update(web_command=True, selected_in_gpui=True, turn_completed=True, draft_restored=True,
                              stopped=True, draft_at_disconnect=True, reconnected=True, revoked=True,
                              tool_result=True, workspace_switch=True, files=True)
@@ -385,6 +458,7 @@ if __name__ == '__main__':
     parser.add_argument('binary', type=Path, help='path to the jcode binary to verify')
     parser.add_argument('--catalog', type=Path, help='also exercise the built GPUI catalog and save its screenshot')
     parser.add_argument('--scrollback', action='store_true', help='seed an extra page and capture earlier.png')
+    parser.add_argument('--terminal', action='store_true', help='enable and exercise an isolated browser PTY')
     args = parser.parse_args()
     if args.scrollback and not args.catalog:
         parser.error('--scrollback requires --catalog')
@@ -396,7 +470,7 @@ if __name__ == '__main__':
             provider.read_ok = False
             Thread(target=provider.serve_forever, daemon=True).start()
             try:
-                proof = probe(args.binary.resolve(strict=True), Path(directory), args.catalog, provider.server_port, args.scrollback)
+                proof = probe(args.binary.resolve(strict=True), Path(directory), args.catalog, provider.server_port, args.scrollback, args.terminal)
                 if args.catalog and not provider.read_ok:
                     raise RuntimeError('the real read tool did not return the fixture')
                 if args.catalog and provider.resumed_prompts != [[1, 1, 1]]:
