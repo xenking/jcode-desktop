@@ -12,7 +12,6 @@ mod files;
 mod machine_sessions;
 #[path = "../../crates/jcode-desktop-ui-core/src/prompt_background.rs"]
 pub mod prompt_background;
-mod terminal;
 #[path = "../../crates/jcode-desktop-model/src/text/field.rs"]
 pub mod text_field;
 mod tool;
@@ -64,20 +63,6 @@ enum Event {
         session_id: String,
         messages: Vec<HistoryMessage>,
         before: Option<String>,
-    },
-    TerminalAvailable,
-    TerminalOpened {
-        session_id: String,
-    },
-    TerminalOutput {
-        session_id: String,
-        data: String,
-    },
-    TerminalClosed {
-        session_id: String,
-    },
-    TerminalFailed {
-        session_id: String,
     },
     PageFailed,
     Files {
@@ -149,7 +134,6 @@ struct Conversation {
     paging: bool,
     turn: Turn,
     files: Option<files::View>,
-    terminal: Option<gpui::Entity<terminal::Pane>>,
 }
 
 struct Remote {
@@ -160,7 +144,6 @@ struct Remote {
     composer: Composer,
     opening: Option<String>,
     connected: bool,
-    terminal_available: bool,
     creating: bool,
     collapsed: std::collections::HashSet<String>,
 
@@ -222,7 +205,6 @@ impl Remote {
                     paging: false,
                     turn: Turn::Idle,
                     files: None,
-                    terminal: None,
                 });
                 self.composer.focus.focus(window, cx);
             }
@@ -265,12 +247,7 @@ impl Remote {
                 }
                 self.notice = Some("Could not open the session. Your draft stays in this tab.");
             }
-            Event::TerminalAvailable => self.terminal_available = true,
             Event::Disconnected => {
-                self.terminal_available = false;
-                if let Some(chat) = &mut self.chat {
-                    chat.terminal = None;
-                }
                 self.creating = false;
                 self.connected = false;
                 self.notice = Some("Connection lost. Reconnecting…");
@@ -283,25 +260,6 @@ impl Remote {
             event => {
                 let Some(chat) = &mut self.chat else { return };
                 match event {
-                    Event::TerminalOpened { session_id } if session_id == chat.id => {
-                        chat.terminal = Some(
-                            cx.new(|cx| terminal::Pane::new(self.command.clone(), window, cx)),
-                        );
-                        self.notice = None;
-                    }
-                    Event::TerminalOutput { session_id, data } if session_id == chat.id => {
-                        if let Some(terminal) = &chat.terminal {
-                            terminal.update(cx, |pane, cx| pane.output(&data, cx));
-                        }
-                        return;
-                    }
-                    Event::TerminalClosed { session_id } | Event::TerminalFailed { session_id }
-                        if session_id == chat.id =>
-                    {
-                        chat.terminal = None;
-                        self.notice = Some("Terminal ended or was unavailable.");
-                        self.composer.focus.focus(window, cx);
-                    }
                     Event::Earlier {
                         session_id,
                         messages,
@@ -499,13 +457,9 @@ impl Remote {
             .gap_4()
             .pr(px(180.))
             .child(back)
-            .when(chat.terminal.is_none(), |row| {
-                row.child(self.files_button(chat.files.is_some(), cx))
-            })
+            .child(self.files_button(chat.files.is_some(), cx))
             .when_some(
-                chat.before
-                    .clone()
-                    .filter(|_| chat.files.is_none() && chat.terminal.is_none()),
+                chat.before.clone().filter(|_| chat.files.is_none()),
                 |header, before| {
                     header.child(
                         div()
@@ -531,43 +485,12 @@ impl Remote {
                     )
                 },
             )
-            .when(self.terminal_available, |header| {
-                header.child(
-                    div()
-                        .id("terminal")
-                        .cursor_pointer()
-                        .flex_none()
-                        .text_color(rgb(0xbcbcbc))
-                        .hover(|el| el.text_color(rgb(0xffffff)))
-                        .child(if chat.terminal.is_some() {
-                            "Close terminal"
-                        } else {
-                            "Terminal"
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let Some(chat) = &mut this.chat else { return };
-                            if chat.terminal.take().is_some() {
-                                this.command("terminal-close", "");
-                                this.composer.focus.focus(window, cx);
-                            } else {
-                                chat.files = None;
-                                this.command("close-file", "");
-                                if this.command("terminal-open", r#"{"cols":80,"rows":24}"#) {
-                                    this.notice = Some("Opening terminal…");
-                                }
-                            }
-                            cx.notify();
-                        })),
-                )
-            })
             .child(div().truncate().child(title));
         root = root.child(header);
         if let Some(files) = &chat.files {
             root = root.child(files.render(|command, path| {
                 cx.listener(move |this, _, _, cx| this.browse(command, &path, cx))
             }));
-        } else if let Some(terminal) = &chat.terminal {
-            return root.child(terminal.clone());
         } else {
             root = root.child(chat.transcript.clone());
         }
@@ -590,7 +513,6 @@ impl Remote {
 pub fn mount(
     frame: &str,
     font: Vec<u8>,
-    mono: Vec<u8>,
     command: js_sys::Function,
     ready: js_sys::Function,
 ) -> Result<(), JsError> {
@@ -608,7 +530,7 @@ pub fn mount(
     );
     gpui::Application::with_platform(Rc::new(platform)).run(move |cx| {
         cx.text_system()
-            .add_fonts(vec![Cow::Owned(font), Cow::Owned(mono)])
+            .add_fonts(vec![Cow::Owned(font)])
             .expect("load the Desktop UI font");
         let handle = cx.open_window(WindowOptions::default(), move |_, cx| {
             cx.new(|cx| Remote {
@@ -619,7 +541,6 @@ pub fn mount(
                 opening: None,
                 composer: Composer::new(cx),
                 connected: true,
-                terminal_available: false,
                 creating: false,
                 collapsed: Default::default(),
 
