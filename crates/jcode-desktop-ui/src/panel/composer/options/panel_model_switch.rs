@@ -283,6 +283,37 @@ mod tests {
     }
 
     #[gpui::test]
+    fn serving_the_queued_model_on_the_selected_account_clears_pending_after_reconnect(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (bridge, _commands) = crate::harness::spawn_recording();
+        let panel = cx.new(|cx| Panel::new("s".into(), None, None, bridge, cx));
+        let model = "claude-opus-5-5";
+        let route = "claude-oauth@claude-otter:claude-opus-5-5";
+        let account_identity = |label: &str| ApiEvent::ModelInfo {
+            session_id: "s".into(),
+            provider: Some("anthropic".into()),
+            model: Some(model.into()),
+            reasoning_effort: None,
+            auth_method: Some("oauth".into()),
+            account_label: Some(label.into()),
+        };
+        panel.update(cx, |panel, cx| {
+            panel.apply(&identity("s", "claude-sonnet-5-5"), cx);
+            panel.apply(&switch(ModelSwitchState::Queued, Some(route)), cx);
+            panel.apply(&account_identity("claude-other"), cx);
+            assert_eq!(panel.pending_model.as_deref(), Some(route));
+
+            panel.apply(&account_identity("claude-otter"), cx);
+            assert_eq!(panel.model.as_deref(), Some(model));
+            assert_eq!(panel.pending_model, None);
+            assert!(panel.render_pending_model_chip(cx).is_none());
+            panel.apply(&switch(ModelSwitchState::Applied, Some(model)), cx);
+            assert_eq!(switch_lines(panel), ["switched to claude-opus-5-5"]);
+        });
+    }
+
+    #[gpui::test]
     fn a_queued_switch_leaves_the_running_model_alone_until_it_lands(
         cx: &mut gpui::TestAppContext,
     ) {
