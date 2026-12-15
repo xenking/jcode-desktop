@@ -1101,6 +1101,7 @@ impl Panel {
         files: Vec<crate::input::SubmittedAttachment>,
         cx: &mut Context<Self>,
     ) {
+        let arguments = arguments.trim_start();
         let content = if arguments.is_empty() {
             format!("/skill:{name}")
         } else {
