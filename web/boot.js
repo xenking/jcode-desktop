@@ -95,19 +95,15 @@ async function run(token) {
             const closed = new Promise(resolve => socket.addEventListener('close', resolve, { once: true }));
             const restoring = Boolean(receive);
             if (!restoring) {
-                const [fontBytes, mono] = await Promise.all([
+                const [fontBytes] = await Promise.all([
                     fetch(font).then(r => {
                         if (!r.ok) throw new Error('Font unavailable');
-                        return r.arrayBuffer();
-                    }),
-                    fetch(new URL('./pkg/Lilex-Regular.ttf', import.meta.url)).then(r => {
-                        if (!r.ok) throw new Error('Monospace font unavailable');
                         return r.arrayBuffer();
                     }),
                     init(),
                 ]);
                 receive = await new Promise((resolve, reject) => {
-                    mount(JSON.stringify(catalog), new Uint8Array(fontBytes), new Uint8Array(mono),
+                    mount(JSON.stringify(catalog), new Uint8Array(fontBytes),
                         command,
                         callback => callback ? resolve(callback) : reject(new Error('Graphics unavailable')));
                 });
