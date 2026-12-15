@@ -140,14 +140,17 @@ impl Panel {
         match effort::step(&ladder, self.reasoning_effort.as_deref(), direction) {
             Some(next) => {
                 if self.request_effort(next, cx) {
-                    self.effort_notice(format!("Effort: {}", effort::spoken(next)), cx);
+                    self.effort_notice(
+                        format!("Effort: {}", crate::effort_presentation::spoken(next)),
+                        cx,
+                    );
                 }
             }
             None => {
                 let current = self
                     .reasoning_effort
                     .as_deref()
-                    .map(effort::spoken)
+                    .map(crate::effort_presentation::spoken)
                     .unwrap_or_else(|| "default".to_string());
                 let end = if direction > 0 {
                     "strongest"
@@ -582,7 +585,34 @@ mod tests {
             let menu = panel.effort_menu.as_ref().expect("menu open").menu.read(cx);
             menu.checked_labels()
         });
-        assert_eq!(checked, vec![crate::effort::label("high").to_string()]);
+        assert_eq!(
+            checked,
+            vec![crate::effort_presentation::label("high").to_string()]
+        );
+    }
+
+    #[gpui::test]
+    fn persistent_is_selectable_after_max_and_steps_both_ways(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx, commands) = setup(cx, "openai", "gpt-6.3-astra", Some("max"));
+        vcx.update(|window, cx| {
+            panel.update(cx, |panel, cx| panel.toggle_effort_picker(window, cx))
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("effort-menu-persistent").is_some());
+        vcx.simulate_keystrokes("down enter");
+        vcx.run_until_parked();
+        assert_eq!(sent_efforts(&commands), ["persistent"]);
+        assert!(vcx.debug_bounds("panel-persistent-effort-label").is_some());
+        assert!(vcx.debug_bounds("effort-icon-persistent").is_some());
+
+        let keys = crate::effort::EffortKeys::from_config();
+        if let (Some(up), Some(down)) = (keys.increase.first(), keys.decrease.first()) {
+            vcx.simulate_keystrokes(down);
+            vcx.simulate_keystrokes(up);
+            vcx.run_until_parked();
+            assert_eq!(sent_efforts(&commands), ["max", "persistent"]);
+            assert_eq!(effort_of(&panel, vcx).as_deref(), Some("persistent"));
+        }
     }
 
     /// The pill menu opens on the current level, so Enter keeps it.

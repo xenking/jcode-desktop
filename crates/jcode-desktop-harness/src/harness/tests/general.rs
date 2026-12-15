@@ -318,6 +318,22 @@ fn skill_advice_is_scoped_to_its_session_and_namespaced() {
     ));
 }
 
+#[test]
+fn persistent_fallback_is_namespaced_for_the_serving_session() {
+    let event = ApiEvent::PersistentTurn {
+        session_id: "shared-id".into(),
+        state: jcode_sdk::api::PersistentTurnState::FellBackToMax,
+    };
+    assert_eq!(event_session_id(&event), Some("shared-id"));
+    let remote_id = remote::namespace("user@desktop", "shared-id");
+    let address = remote::SessionAddress::parse(&remote_id).unwrap();
+    assert!(matches!(
+        namespace_event(event, &address),
+        ApiEvent::PersistentTurn { session_id, state: jcode_sdk::api::PersistentTurnState::FellBackToMax }
+            if session_id == remote_id
+    ));
+}
+
 /// The daemon replays occupancy right after an attach. Without a session
 /// identity the event would reach whichever panel shares the connection and
 /// paint another session's context ring.

@@ -7,7 +7,6 @@
 //! `[keybindings] effort_increase / effort_decrease`, so one setting drives
 //! both clients.
 
-use crate::theme::Palette;
 use gpui::{App, KeyBinding, Keystroke};
 
 gpui::actions!(effort, [IncreaseEffort, DecreaseEffort]);
@@ -80,10 +79,11 @@ pub(crate) fn step(
     let index = match current.and_then(|current| ladder.iter().position(|level| *level == current))
     {
         Some(index) => index,
-        // Unset or unknown: treat medium as current. A ladder without medium
-        // starts from its weakest rung on the first press either way.
-        None => match ladder.iter().position(|level| *level == "medium") {
-            Some(medium) => medium,
+        None => match ["persistent", "medium"]
+            .into_iter()
+            .find_map(|default| ladder.iter().position(|level| *level == default))
+        {
+            Some(index) => index,
             None => return ladder.first().copied(),
         },
     };
@@ -98,79 +98,9 @@ pub(crate) fn step(
 /// The provider's usual default level within `ladder`, used to show a muted
 /// `(default)` hint in the Thinking Effort menu.
 pub(crate) fn default_level(ladder: &[&'static str]) -> Option<&'static str> {
-    ["medium", "high"]
+    ["persistent", "medium", "high"]
         .into_iter()
         .find_map(|wanted| ladder.iter().copied().find(|level| *level == wanted))
-}
-
-/// Friendly name for status copy, e.g. `xhigh` reads `xHigh`.
-pub(crate) fn label(effort: &str) -> &str {
-    match effort {
-        "none" => "None",
-        "minimal" => "Minimal",
-        "low" => "Low",
-        "medium" => "Medium",
-        "high" => "High",
-        "xhigh" => "xHigh",
-        "max" => "Max",
-        "swarm" => "Swarm",
-        "swarm-deep" => "Swarm Deep",
-        other => other,
-    }
-}
-
-/// Hover copy for the drawn level mark: the level name the shape replaces.
-/// Swarm is not a rung, so its hover says what it actually does.
-pub(crate) fn tooltip(effort: &str) -> String {
-    if effort.trim().eq_ignore_ascii_case("swarm") {
-        return format!("Reasoning effort: Swarm\n{SWARM_HELP}");
-    }
-    format!("Reasoning effort: {}", spoken(effort))
-}
-
-/// What the swarm rung means, unlike `/swarm`, which only toggles the tools.
-pub(crate) const SWARM_HELP: &str =
-    "Root thinks at low effort and every prompt asks it to fan work out to parallel workers";
-
-/// The level name, for the places that must stay legible without a hover:
-/// picker rows (beside the drawn mark), transcript notices. No text glyph:
-/// the level's shape is drawn by `effort_icon`, never typed.
-pub(crate) fn spoken(effort: &str) -> String {
-    label(effort.trim()).to_string()
-}
-
-/// Ink for a level glyph.
-///
-/// The ladder is a heat scale, not a fade to the brand accent: off and minimal
-/// stay in the chrome's grey, low is cool blue, medium teal, high warms to
-/// amber, and the top rungs are hot. A glance then says how hard the model is
-/// priced to think without reading the glyph's name. The TUI's status line
-/// uses the same warm end (`jcode_tui_style::effort_ramp`).
-///
-/// The warm end is fixed rather than theme-keyed: every palette needs the same
-/// warm/hot signal, and a monochrome palette would otherwise erase the top.
-pub(crate) fn tint(effort: &str, theme: &Palette) -> gpui::Rgba {
-    use gpui::Rgba;
-    let rgb = |hex: u32| Rgba {
-        r: ((hex >> 16) & 0xff) as f32 / 255.,
-        g: ((hex >> 8) & 0xff) as f32 / 255.,
-        b: (hex & 0xff) as f32 / 255.,
-        a: 1.,
-    };
-    match effort.trim().to_ascii_lowercase().as_str() {
-        "none" => theme.TEXT_FAINT,
-        "minimal" => theme.TEXT_DIM,
-        // Cool: paid the least thinking, reads as the quiet end of the scale.
-        "low" => rgb(0x6f9ed6),
-        // Teal: the working middle, between cool and warm.
-        "medium" => rgb(0x4fb3a0),
-        // Warm, then hot.
-        "high" => rgb(0xe0a458),
-        "xhigh" => rgb(0xe8734a),
-        "max" => rgb(0xe0453f),
-        // Swarm modes are orchestration sentinels, not rungs.
-        _ => theme.TEXT_FAINT,
-    }
 }
 
 /// The configured effort chords in GPUI syntax, `(increase, decrease)`.
@@ -376,6 +306,17 @@ pub(crate) fn bound_keys_label(cx: &App) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::effort_presentation::{ink, label, spoken, tooltip};
+
+    #[test]
+    fn astra_defaults_to_persistent_immediately_after_max() {
+        let levels = ladder(Some("openai"), Some("gpt-6.3-astra"));
+        assert_eq!(default_level(&levels), Some("persistent"));
+        assert_eq!(step(&levels, None, -1), Some("max"));
+        assert_eq!(step(&levels, Some("max"), 1), Some("persistent"));
+        assert_eq!(label("persistent"), "Persistent");
+        assert!(tooltip("persistent").contains("turn deadline"));
+    }
 
     fn listed_route(model: &str, efforts: Option<&[&str]>) -> jcode_sdk::ModelRouteInfo {
         jcode_sdk::ModelRouteInfo {
@@ -432,7 +373,7 @@ mod tests {
         assert_eq!(tooltip("xhigh"), "Reasoning effort: xHigh");
         assert_eq!(
             tooltip("swarm"),
-            format!("Reasoning effort: Swarm\n{SWARM_HELP}")
+            "Reasoning effort: Swarm\nRoot thinks at low effort and every prompt asks it to fan work out to parallel workers"
         );
         for level in ["none", "minimal", "low", "medium", "high", "xhigh", "max"] {
             let text = spoken(level);
@@ -449,8 +390,16 @@ mod tests {
     #[test]
     fn glyph_tint_is_a_heat_scale() {
         let theme = crate::theme::Theme::global();
-        let levels = ["none", "low", "medium", "high", "xhigh", "max"];
-        let inks = levels.map(|level| tint(level, theme));
+        let levels = [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "persistent",
+        ];
+        let inks = levels.map(|level| ink(level, theme));
         for (index, pair) in inks.windows(2).enumerate() {
             assert_ne!(
                 pair[0],
@@ -461,7 +410,7 @@ mod tests {
             );
         }
         assert_eq!(
-            tint("none", theme),
+            ink("none", theme),
             theme.TEXT_FAINT,
             "the weakest rung is chrome ink"
         );
@@ -480,9 +429,9 @@ mod tests {
         let max = inks[5];
         assert!(max.r > max.g && max.r > max.b, "max is hot: {max:?}");
         assert_eq!(
-            tint("swarm", theme),
-            theme.TEXT_FAINT,
-            "modes are not rungs"
+            ink("swarm", theme),
+            theme.ACCENT,
+            "orchestration modes are separate from the heat scale"
         );
     }
 

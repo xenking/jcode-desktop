@@ -28,7 +28,7 @@ impl SessionSpeed {
 }
 
 impl Panel {
-    pub(super) fn apply_speed_picker_fixture(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn apply_speed_picker_fixture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !crate::harness::screenshot_mode() {
             return;
         }
@@ -46,6 +46,45 @@ impl Panel {
                 return;
             }
             Ok("effort") => PickerKind::Effort,
+            Ok(
+                fixture @ ("persistent-bar"
+                | "persistent-menu"
+                | "persistent-live"
+                | "persistent-fallback"),
+            ) => {
+                use jcode_sdk::api::PersistentTurnState;
+                let session_id = self.session_id.clone();
+                let runtime = crate::harness::composer_picker_fixture_runtime(
+                    &session_id,
+                    Some((
+                        "gpt-6.3-astra",
+                        Some("persistent".into()),
+                        SpeedMode::Standard,
+                    )),
+                );
+                self.apply(&runtime, cx);
+                if fixture == "persistent-menu" {
+                    self.toggle_effort_picker(window, cx);
+                } else if fixture != "persistent-bar" {
+                    let started_at = chrono::Utc::now() - chrono::Duration::minutes(3);
+                    let state = if fixture == "persistent-live" {
+                        PersistentTurnState::Persistent {
+                            started_at,
+                            deadline: started_at + chrono::Duration::hours(24),
+                        }
+                    } else {
+                        PersistentTurnState::FellBackToMax
+                    };
+                    self.apply(
+                        &ApiEvent::MessageAccepted {
+                            session_id: session_id.clone(),
+                        },
+                        cx,
+                    );
+                    self.apply(&ApiEvent::PersistentTurn { session_id, state }, cx);
+                }
+                return;
+            }
             Ok("context") => {
                 if self.working_dir.is_none() {
                     self.working_dir = std::env::current_dir()

@@ -232,6 +232,8 @@ mod decision_tests;
 mod fork_prompt;
 #[path = "panel/activity/routing/panel_gate_picker.rs"]
 mod gate_picker;
+#[path = "panel/composer/support/persistent_turn.rs"]
+mod persistent_turn;
 #[path = "panel/transcript/cards/integrations/panel_rig_hud.rs"]
 mod rig_hud;
 #[path = "panel/activity/session/panel_session_status.rs"]
@@ -713,6 +715,7 @@ pub struct Panel {
     model_picker_open: bool,
     picker_search: Option<(PickerKind, Entity<PromptInput>)>,
     effort_menu: Option<pickers::EffortMenuState>,
+    persistent_turn: persistent_turn::Badge,
     branch_popover: branch_popover::BranchPopoverState,
     picker_triggers: [FocusHandle; 4],
     composer_popover_watch: Option<(FocusHandle, gpui::Subscription, gpui::Subscription)>,
@@ -1549,6 +1552,7 @@ impl Panel {
 
     /// Settle partial output and stop activity without waiting for a later idle event.
     pub(super) fn finish_response(&mut self) {
+        self.persistent_turn.finish();
         self.continuing_after_reload = false;
         self.pending_approval = None;
         self.transcript_measurements.invalidate();

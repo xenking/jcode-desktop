@@ -57,11 +57,9 @@ pub(super) fn command_suggestions_with_efforts(
             .filter(|effort| query.is_empty() || effort.contains(&query))
             .map(|effort| CommandSuggestion {
                 value: format!("/effort {effort}"),
-                help: if effort == "swarm" {
-                    "Low-effort root that fans work out to workers".into()
-                } else {
-                    "Set reasoning effort".into()
-                },
+                help: crate::effort_presentation::help(effort)
+                    .unwrap_or("Set reasoning effort")
+                    .into(),
                 active_choice: efforts.current == Some(effort),
                 detail: None,
                 header: None,
