@@ -123,6 +123,7 @@ fn runtime_info_backlog_collapses_to_newest_per_session_in_order() {
             reasoning_effort: None,
             auth_method: None,
             account_label: None,
+            account_masked_email: None,
             routes: Vec::new(),
         },
     };

@@ -17,6 +17,7 @@ fn recovery_fence(worker: &Worker, expected_notices: usize) {
         reasoning_effort: None,
         auth_method: None,
         account_label: None,
+        account_masked_email: None,
     });
     let notices = std::cell::Cell::new(0);
     worker.wait_for(|update| {

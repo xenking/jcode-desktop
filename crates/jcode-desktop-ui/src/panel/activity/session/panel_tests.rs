@@ -1117,6 +1117,7 @@ fn runtime_catalog_only_populates_picker_with_available_routes(cx: &mut gpui::Te
                     reasoning_effort: None,
                     auth_method: None,
                     account_label: None,
+                    account_masked_email: None,
                     routes: vec![unavailable, route("gpt-5.6-sol", "openai-api-key")],
                 },
                 cx,
@@ -1174,6 +1175,7 @@ fn runtime_info_auth_method_overrides_route_guessing(cx: &mut gpui::TestAppConte
                     reasoning_effort: None,
                     auth_method: Some("api_key".into()),
                     account_label: Some("initial".into()),
+                    account_masked_email: None,
                     routes: vec![
                         route("claude-opus-5-5", "claude-api"),
                         route("claude-opus-5-5", "claude-oauth"),
@@ -1192,6 +1194,7 @@ fn runtime_info_auth_method_overrides_route_guessing(cx: &mut gpui::TestAppConte
                     reasoning_effort: None,
                     auth_method: Some("oauth".into()),
                     account_label: Some("work".into()),
+                    account_masked_email: None,
                 },
                 cx,
             );
@@ -1206,6 +1209,7 @@ fn runtime_info_auth_method_overrides_route_guessing(cx: &mut gpui::TestAppConte
                     reasoning_effort: None,
                     auth_method: Some("oauth".into()),
                     account_label: Some("personal".into()),
+                    account_masked_email: None,
                 },
                 cx,
             );
@@ -1218,6 +1222,7 @@ fn runtime_info_auth_method_overrides_route_guessing(cx: &mut gpui::TestAppConte
                     reasoning_effort: None,
                     auth_method: Some("api_key".into()),
                     account_label: None,
+                    account_masked_email: None,
                 },
                 cx,
             );
@@ -1292,6 +1297,7 @@ fn labelled_api_key_follows_routing_in_the_open_picker_and_composer(cx: &mut gpu
                 reasoning_effort: None,
                 auth_method: Some("api_key".into()),
                 account_label: Some("xenking".into()),
+                account_masked_email: None,
             },
             cx,
         );

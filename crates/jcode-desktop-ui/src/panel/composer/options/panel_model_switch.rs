@@ -164,6 +164,7 @@ impl Panel {
                 reasoning_effort: self.reasoning_effort.clone(),
                 auth_method: None,
                 account_label: None,
+                account_masked_email: None,
             },
             cx,
         );
@@ -233,6 +234,7 @@ mod tests {
             reasoning_effort: None,
             auth_method: None,
             account_label: None,
+            account_masked_email: None,
         }
     }
 
@@ -321,6 +323,7 @@ mod tests {
             reasoning_effort: None,
             auth_method: Some("oauth".into()),
             account_label: Some(label.into()),
+            account_masked_email: None,
         };
         panel.update(cx, |panel, cx| {
             panel.apply(&identity("s", "claude-sonnet-5-5"), cx);

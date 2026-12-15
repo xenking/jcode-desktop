@@ -484,6 +484,7 @@ fn recovery_actual_clicks_switch_models_copy_errors_and_open_login(cx: &mut gpui
                 reasoning_effort: None,
                 auth_method: None,
                 account_label: None,
+                account_masked_email: None,
                 routes: vec![
                     jcode_sdk::ModelRouteInfo {
                         account: None,

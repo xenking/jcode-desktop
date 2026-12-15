@@ -43,6 +43,7 @@ pub(super) fn publish_runtime_info(
                 reasoning_effort: info.reasoning_effort,
                 auth_method: info.auth_method,
                 account_label: info.account_label,
+                account_masked_email: info.account_masked_email,
             },
         },
         Err(error) => Update::ModelCatalogFailed {
@@ -71,6 +72,7 @@ pub(in crate::harness) fn saved_session_identity(
             reasoning_effort: meta.effort,
             auth_method: None,
             account_label: None,
+            account_masked_email: None,
         },
     })
 }
