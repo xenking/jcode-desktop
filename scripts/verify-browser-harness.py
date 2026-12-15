@@ -135,11 +135,25 @@ class TestProvider(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
+        try:
+            self.stream_reply()
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+
+    def stream_reply(self):
         request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         messages = json.dumps(request.get('messages'))
         if 'Browser composer check' not in messages:
             self.send_error(400)
             return
+        resumed = 'Unsent draft' in messages
+        # The daemon can also issue a tool-free title request after a turn.
+        if resumed and request.get('tools'):
+            prompts = [json.dumps(m['content']) for m in request['messages'] if m['role'] == 'user']
+            self.server.resumed_prompts.append([
+                sum(key in prompt for prompt in prompts)
+                for key in ('Browser composer check', 'Next message', 'Unsent draft')
+            ])
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
@@ -152,7 +166,7 @@ class TestProvider(BaseHTTPRequestHandler):
             self.wfile.write(b'data: ' + json.dumps(chunk).encode() + b'\n\n')
             self.wfile.flush()
             if 'role' in delta:
-                if 'Next message' in messages:
+                if 'Next message' in messages and not resumed:
                     self.server.resume.wait(timeout=20)
                     self.close_connection = True
                     return
@@ -160,7 +174,7 @@ class TestProvider(BaseHTTPRequestHandler):
         self.wfile.write(b'data: [DONE]\n\n')
 
 
-def drive_catalog(browser, screenshot, scrollback, daemon):
+def drive_catalog(browser, screenshot, scrollback, daemon, restart):
     def run(*args):
         return subprocess.check_output([*browser, *args], text=True, timeout=15).strip()
 
@@ -209,6 +223,15 @@ def drive_catalog(browser, screenshot, scrollback, daemon):
     run('wait', '--fn', "document.querySelector('#status').textContent.startsWith('Disconnected') && document.activeElement.value === 'Unsent draft'")
     run('wait', '300')
     run('screenshot', str(screenshot.with_name('disconnect.png')))
+    daemon.wait(timeout=10)
+    restart()
+    run('wait', '--fn', "document.querySelector('#status').textContent.startsWith('Attached') && document.activeElement.value === 'Unsent draft'")
+    run('wait', '250')
+    run('screenshot', str(screenshot.with_name('restored.png')))
+    run('press', 'Enter')
+    run('wait', '--fn', "document.querySelector('#status').textContent === 'Ready' && document.activeElement.value === ''")
+    run('wait', '250')
+    run('screenshot', str(screenshot.with_name('resumed.png')))
 
 
 def probe(binary, root, screenshot, provider_port, scrollback):
@@ -230,15 +253,23 @@ def probe(binary, root, screenshot, provider_port, scrollback):
                    JCODE_OPENAI_COMPAT_API_BASE=f'http://127.0.0.1:{provider_port}/v1',
                    JCODE_OPENAI_COMPAT_DEFAULT_MODEL='fake-model')
         command = [binary, '--no-update', '--no-selfdev', '--socket', root / 'app.sock']
+
+    def issue_invite():
         pair = subprocess.run([*command, 'pair', '--harness'], env=env, cwd=root,
                               capture_output=True, text=True, timeout=20, check=True)
         invite = re.search(r'Desktop pairing code: (\S+)', pair.stderr)
         if not invite:
             raise RuntimeError('no Harness invite from isolated CLI')
+        return invite.group(1)
+
+    invite = issue_invite()
     browser = ['agent-browser', '--cdp', '9333', '--session', 'gateway-' + secrets.token_hex(6), '--pin-tab']
-    daemon = subprocess.Popen([*command, '--provider', 'openai-compatible', '--model', 'fake-model', 'serve'],
-                              env=env, cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
+    daemon = None
+
+    def restart():
+        nonlocal daemon
+        daemon = subprocess.Popen([*command, '--provider', 'openai-compatible', '--model', 'fake-model', 'serve'],
+                                  env=env, cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         deadline = time.monotonic() + 20
         while True:
@@ -252,6 +283,9 @@ def probe(binary, root, screenshot, provider_port, scrollback):
             except OSError:
                 pass
             time.sleep(0.1)
+
+    try:
+        restart()
         subprocess.run([*browser, 'tab', 'new', '--label', 'gateway', origin + '/health'],
                        check=True, stdout=subprocess.DEVNULL, timeout=15)
         assets = None
@@ -259,16 +293,28 @@ def probe(binary, root, screenshot, provider_port, scrollback):
             assets = static_assets(origin) if screenshot else None
             site = f'http://127.0.0.1:{assets.server_port}' if assets else None
             script = (f'const assets={json.dumps(site)}, expectedOrigin={json.dumps(origin)}, privateRoot={json.dumps(str(root))}, '
-                      f'scrollback={json.dumps(scrollback)}, invite={json.dumps(invite.group(1))};\n' + PROBE)
+                      f'scrollback={json.dumps(scrollback)}, invite={json.dumps(invite)};\n' + PROBE)
             result = subprocess.run([*browser, 'eval', '--stdin'], input=script, text=True,
                                     capture_output=True, timeout=30)
             if result.returncode:
                 raise RuntimeError('browser probe failed without disclosing credentials')
             proof = json.loads(result.stdout)
             if screenshot and proof.get('attached'):
-                drive_catalog(browser, screenshot, scrollback, daemon)
+                drive_catalog(browser, screenshot, scrollback, daemon, restart)
+                # Re-pairing this test device invalidates the original device credential.
+                replacement = urllib.request.Request(origin + '/pair', data=json.dumps({
+                    'code': issue_invite(), 'scope': 'harness',
+                    'device_name': 'Chrome test', 'device_id': 'isolated-chrome',
+                }).encode(), headers={'Content-Type': 'application/json'})
+                http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                with http.open(replacement, timeout=5) as reply:
+                    if reply.status != 200:
+                        raise RuntimeError('fixture re-pair failed')
+                subprocess.run([*browser, 'wait', '--fn',
+                                "document.querySelector('#status').textContent === 'Access denied'"],
+                               check=True, timeout=25, stdout=subprocess.DEVNULL)
                 proof.update(selected_in_gpui=True, turn_completed=True, draft_restored=True,
-                             stopped=True, draft_at_disconnect=True)
+                             stopped=True, draft_at_disconnect=True, reconnected=True, revoked=True)
             return proof
         finally:
             if assets:
@@ -276,7 +322,7 @@ def probe(binary, root, screenshot, provider_port, scrollback):
                 assets.server_close()
             subprocess.run([*browser, 'tab', 'close', 'gateway'], stdout=subprocess.DEVNULL, timeout=10)
     finally:
-        if daemon.poll() is None:
+        if daemon is not None and daemon.poll() is None:
             daemon.terminate()
             try:
                 daemon.wait(timeout=5)
@@ -297,9 +343,12 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='jw-', dir=os.environ.get('JCODE_SCRATCH_DIR')) as directory:
         with ThreadingHTTPServer(('127.0.0.1', 0), TestProvider) as provider:
             provider.resume = Event()
+            provider.resumed_prompts = []
             Thread(target=provider.serve_forever, daemon=True).start()
             try:
                 proof = probe(args.binary.resolve(strict=True), Path(directory), args.catalog, provider.server_port, args.scrollback)
+                if args.catalog and provider.resumed_prompts != [[1, 1, 1]]:
+                    raise RuntimeError(f'expected one of each user prompt, got {provider.resumed_prompts}')
             finally:
                 provider.resume.set()
                 provider.shutdown()

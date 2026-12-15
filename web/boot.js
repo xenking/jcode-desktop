@@ -5,15 +5,19 @@ const status = document.getElementById('status');
 const form = document.getElementById('connect');
 const font = new URL('./pkg/IBMPlexSans-Regular.ttf', import.meta.url);
 
+class AccessDenied extends Error {}
+
 async function ticketSocket(token) {
     const response = await fetch('/harness/v1/ticket', {
         method: 'POST',
+        signal: AbortSignal.timeout(10000),
         headers: { Authorization: 'Bearer ' + token },
         cache: 'no-store',
         credentials: 'omit',
         redirect: 'error',
     });
-    if (!response.ok) throw new Error('Device or origin denied');
+    if ([401, 403, 404].includes(response.status)) throw new AccessDenied();
+    if (!response.ok) throw new Error('Ticket unavailable');
     const { ticket } = await response.json();
     if (!/^[0-9a-f]{64}$/.test(ticket)) throw new Error('Invalid ticket');
     const url = new URL('/harness/v1', location.origin);
@@ -31,6 +35,83 @@ async function ticketSocket(token) {
     return socket;
 }
 
+async function connect(token) {
+    const socket = await ticketSocket(token);
+    const client = new Harness(socket, label => { status.textContent = label; });
+    try {
+        const hello = await client.request('hello', 'hello_ok', {
+            min_version: 1, max_version: 1, client: 'jcode-desktop-web',
+        });
+        if (hello.version !== 1) throw new AccessDenied();
+        const catalog = await client.request('list_sessions', 'sessions', { limit: 100 });
+        return { socket, client, catalog, capabilities: hello.capabilities };
+    } catch (error) {
+        socket.close();
+        throw error;
+    }
+}
+
+async function run(token) {
+    // A new socket never inherits request IDs, pending sends or a session attachment.
+    let active;
+    let receive;
+    let delay = 1000;
+    for (;;) {
+        let connection;
+        try {
+            connection = await connect(token);
+            const { socket, client, catalog, capabilities } = connection;
+            const closed = new Promise(resolve => socket.addEventListener('close', resolve, { once: true }));
+            const restoring = Boolean(receive);
+            if (!restoring) {
+                const [fontBytes] = await Promise.all([
+                    fetch(font).then(r => {
+                        if (!r.ok) throw new Error('Font unavailable');
+                        return r.arrayBuffer();
+                    }),
+                    init(),
+                ]);
+                receive = await new Promise((resolve, reject) => {
+                    mount(JSON.stringify(catalog), new Uint8Array(fontBytes),
+                        (name, value) => active?.command(name, value) ?? false,
+                        callback => callback ? resolve(callback) : reject(new Error('Graphics unavailable')));
+                });
+                form.remove();
+            }
+            if (socket.readyState === WebSocket.OPEN) {
+                active = client;
+                client.bind(frame => receive(JSON.stringify(frame)), capabilities);
+                if (restoring) receive(JSON.stringify(catalog));
+                const started = performance.now();
+                const heartbeat = setInterval(() => {
+                    client.request('ping', 'pong').catch(() => socket.close(4003, 'No heartbeat'));
+                }, 30000);
+                try {
+                    await closed;
+                } finally {
+                    clearInterval(heartbeat);
+                    active = null;
+                }
+                if (performance.now() - started > 30000) delay = 1000;
+            } else {
+                receive(JSON.stringify({ ev: 'disconnected' }));
+            }
+        } catch (error) {
+            active = null;
+            connection?.socket.close();
+            if (!receive) throw error;
+            if (error instanceof AccessDenied) {
+                status.textContent = 'Access denied';
+                receive(JSON.stringify({ ev: 'access_denied' }));
+                return;
+            }
+        }
+        status.textContent = 'Disconnected · retrying';
+        await new Promise(resolve => setTimeout(resolve, delay));
+        delay = Math.min(delay * 2, 30000);
+    }
+}
+
 if (!window.isSecureContext) {
     status.textContent = 'Use HTTPS or loopback for browser access.';
 } else {
@@ -38,41 +119,14 @@ if (!window.isSecureContext) {
     const input = form.querySelector('input');
     form.onsubmit = async event => {
         event.preventDefault();
+        if (button.disabled) return;
         button.disabled = true;
         status.textContent = 'Connecting…';
-        let socket;
+        const running = run(input.value);
+        input.value = '';
         try {
-            const connecting = ticketSocket(input.value);
-            input.value = '';
-            socket = await connecting;
-            const client = new Harness(socket, label => { status.textContent = label; });
-            const request = client.request.bind(client);
-            const hello = await request('hello', 'hello_ok', {
-                min_version: 1, max_version: 1, client: 'jcode-desktop-web',
-            });
-            if (hello.version !== 1) throw new Error('Unsupported protocol');
-            const [catalog, fontBytes] = await Promise.all([
-                request('list_sessions', 'sessions', { limit: 100 }),
-                fetch(font).then(r => {
-                    if (!r.ok) throw new Error('Font unavailable');
-                    return r.arrayBuffer();
-                }),
-                init(),
-            ]);
-            await new Promise((resolve, reject) => {
-                mount(JSON.stringify(catalog), new Uint8Array(fontBytes),
-                    (name, value) => client.command(name, value), receive => {
-                        if (!receive) return reject(new Error('Graphics initialization failed'));
-                        client.bind(frame => receive(JSON.stringify(frame)), hello.capabilities);
-                        resolve();
-                    });
-            });
-            form.remove();
+            await running;
         } catch {
-            if (socket) {
-                socket.onclose = null;
-                socket.close();
-            }
             status.textContent = 'Check the paired device, gateway origin and browser graphics support.';
             button.disabled = false;
         }
