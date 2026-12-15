@@ -748,6 +748,7 @@ impl Workspace {
                                     reasoning_effort: route.effort.clone(),
                                     auth_method: None,
                                     account_label: None,
+                                    account_masked_email: None,
                                 };
                                 slot.panel
                                     .update_chat(cx, |panel, cx| panel.apply(&event, cx));

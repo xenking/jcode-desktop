@@ -162,6 +162,7 @@ impl Server {
                         reasoning_effort: None,
                         auth_method: None,
                         account_label: None,
+                        account_masked_email: None,
                     },
                     ApiRequest::GetRoutingView if routing.is_some() => ApiEvent::RoutingView {
                         view: jcode_sdk::api::RoutingView { mode: "shadow".into(), ..Default::default() },

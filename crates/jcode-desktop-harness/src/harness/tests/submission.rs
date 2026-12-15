@@ -173,6 +173,7 @@ mod socket_tests {
                             reasoning_effort: None,
                             auth_method: None,
                             account_label: None,
+                            account_masked_email: None,
                         },
                         ApiRequest::ListDraftModels => {
                             let fixture = paired_work_catalog();

@@ -188,6 +188,7 @@ fn runtime_info(routes: Vec<jcode_sdk::ModelRouteInfo>) -> jcode_sdk::ApiEvent {
         reasoning_effort: None,
         auth_method: None,
         account_label: None,
+        account_masked_email: None,
     }
 }
 

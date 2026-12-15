@@ -141,6 +141,7 @@ impl Panel {
                 reasoning_effort: self.reasoning_effort.clone(),
                 auth_method: None,
                 account_label: None,
+                account_masked_email: None,
             },
             cx,
         );
@@ -209,6 +210,7 @@ mod tests {
             reasoning_effort: None,
             auth_method: None,
             account_label: None,
+            account_masked_email: None,
         }
     }
 

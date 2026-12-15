@@ -38,6 +38,7 @@ fn method_pill_selects_existing_provider_inline(cx: &mut gpui::TestAppContext) {
                 reasoning_effort: None,
                 auth_method: Some("oauth".into()),
                 account_label: None,
+                account_masked_email: None,
                 routes: vec![
                     route("gpt-5.6-sol", "openai-oauth"),
                     route("claude-fable-5", "claude-oauth"),
@@ -213,6 +214,7 @@ fn picker_switches_there_and_back_and_marks_row_states(cx: &mut gpui::TestAppCon
         reasoning_effort: None,
         auth_method: Some(auth.into()),
         account_label: None,
+        account_masked_email: None,
         routes,
     };
     // The composer bar no longer carries a login pill (usage moved to the

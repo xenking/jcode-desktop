@@ -368,6 +368,7 @@ fn footer_and_account_model_actions_share_slash_menu_without_new_windows(
                 reasoning_effort: None,
                 auth_method: None,
                 account_label: None,
+                account_masked_email: None,
                 routes: vec![jcode_sdk::ModelRouteInfo {
                     account: None,
                     icon: None,

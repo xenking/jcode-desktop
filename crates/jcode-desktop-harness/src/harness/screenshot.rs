@@ -57,6 +57,7 @@ pub fn composer_picker_fixture_runtime(
         model: Some(model.into()),
         auth_method: Some("openai-oauth".into()),
         account_label: None,
+        account_masked_email: None,
         reasoning_effort,
         routes,
         speed_mode,
@@ -72,6 +73,7 @@ pub fn api_key_picker_fixture_runtime(session_id: &str, label: Option<&str>) -> 
         model: Some(model.into()),
         auth_method: None,
         account_label: label.map(str::to_owned),
+        account_masked_email: None,
         reasoning_effort: None,
         routes: vec![jcode_sdk::ModelRouteInfo {
             model: model.into(),
@@ -142,6 +144,7 @@ pub fn routing_fixture_runtime(session_id: &str, several: bool) -> ApiEvent {
         model: Some("claude-sonnet-5-5".into()),
         auth_method: Some("claude-oauth@claude-fox".into()),
         account_label: Some("claude-fox".into()),
+        account_masked_email: None,
         reasoning_effort: None,
         routes,
         speed_mode: jcode_sdk::api::SpeedMode::Standard,

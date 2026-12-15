@@ -256,6 +256,7 @@ mod tests {
                     reasoning_effort: effort.map(str::to_string),
                     auth_method: None,
                     account_label: None,
+                    account_masked_email: None,
                 },
                 cx,
             );
@@ -389,6 +390,7 @@ mod tests {
                     reasoning_effort: Some("high".into()),
                     auth_method: None,
                     account_label: None,
+                    account_masked_email: None,
                     routes: vec![jcode_sdk::ModelRouteInfo {
                         account: None,
                         icon: None,
@@ -504,6 +506,7 @@ mod tests {
                     reasoning_effort: Some("high".into()),
                     auth_method: None,
                     account_label: None,
+                    account_masked_email: None,
                 },
                 cx,
             );
@@ -521,6 +524,7 @@ mod tests {
                     reasoning_effort: None,
                     auth_method: None,
                     account_label: None,
+                    account_masked_email: None,
                 },
                 cx,
             );
@@ -633,6 +637,7 @@ mod tests {
                         reasoning_effort: Some(effort.into()),
                         auth_method: None,
                         account_label: None,
+                        account_masked_email: None,
                     },
                     cx,
                 );

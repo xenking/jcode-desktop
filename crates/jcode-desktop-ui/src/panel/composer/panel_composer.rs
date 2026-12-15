@@ -1982,6 +1982,7 @@ mod tests {
                     provider: Some("Anthropic".into()),
                     model: Some("claude-opus-4-8".into()),
                     account_label: Some("claude-otter".into()),
+                    account_masked_email: None,
                     auth_method: Some("oauth".into()),
                     reasoning_effort: None,
                     routes: claude_routes(&["claude-otter"], false),

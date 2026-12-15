@@ -603,6 +603,7 @@ fn the_identity_footer_paints_after_runtime_info_and_token_events(cx: &mut gpui:
                     model: Some("gpt-5.6-sol".into()),
                     auth_method: None,
                     account_label: None,
+                    account_masked_email: None,
                     routes: vec![jcode_sdk::ModelRouteInfo {
                         account: None,
                         icon: None,
@@ -644,6 +645,7 @@ fn the_identity_footer_paints_after_runtime_info_and_token_events(cx: &mut gpui:
                     reasoning_effort: None,
                     auth_method: None,
                     account_label: None,
+                    account_masked_email: None,
                 },
                 cx,
             );
@@ -660,6 +662,7 @@ fn the_identity_footer_paints_after_runtime_info_and_token_events(cx: &mut gpui:
                     reasoning_effort: None,
                     auth_method: None,
                     account_label: None,
+                    account_masked_email: None,
                 },
                 cx,
             );
@@ -1475,6 +1478,7 @@ fn model_command_replaces_suggestions_above_input_and_enter_switches_selection(
                     reasoning_effort: None,
                     auth_method: None,
                     account_label: None,
+                    account_masked_email: None,
                     routes: vec![
                         route("claude-fable-5", "anthropic-api-key"),
                         route("gpt-5.6-sol", "openai-oauth"),
