@@ -157,10 +157,20 @@ class TestProvider(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
-        for delta in [{'role': 'assistant', 'content': 'Private stream'}, {'content': ' complete'}, {}]:
+        read_file = request.get('tools') and 'Next message' not in messages and 'tool_calls' not in messages
+        if read_file:
+            call = {'index': 0, 'id': 'read-browser', 'type': 'function', 'function': {
+                'name': 'read', 'arguments': json.dumps({'file_path': 'browser-proof.txt', 'intent': 'Read browser proof'}),
+            }}
+            deltas = [{'role': 'assistant', 'tool_calls': [call]}, {}]
+        else:
+            if request.get('tools') and not resumed and 'Next message' not in messages:
+                self.server.read_ok = 'Text from the remote workspace' in messages
+            deltas = [{'role': 'assistant', 'content': 'Private stream'}, {'content': ' complete'}, {}]
+        for delta in deltas:
             choice = {'index': 0, 'delta': delta}
             if not delta:
-                choice['finish_reason'] = 'stop'
+                choice['finish_reason'] = 'tool_calls' if read_file else 'stop'
             chunk = {'object': 'chat.completion.chunk', 'model': 'fake-model',
                      'id': 'browser-fixture', 'choices': [choice]}
             self.wfile.write(b'data: ' + json.dumps(chunk).encode() + b'\n\n')
@@ -202,6 +212,11 @@ def drive_catalog(browser, screenshot, scrollback, daemon, restart):
     run('wait', '--fn', "document.querySelector('#status').textContent === 'Ready' && document.activeElement.value === ''")
     run('wait', '300')
     run('screenshot', str(screenshot.with_name('reply.png')))
+    width, height = json.loads(run('eval', '[innerWidth, innerHeight]'))
+    click(68, height - 150)
+    run('wait', '250')
+    run('screenshot', str(screenshot.with_name('tool.png')))
+    click(62, height - 35)
     run('keyboard', 'inserttext', 'Next message')
     run('wait', '--fn', "document.activeElement.value === 'Next message'")
     click(47, 26)
@@ -212,7 +227,6 @@ def drive_catalog(browser, screenshot, scrollback, daemon, restart):
     run('screenshot', str(screenshot.with_name('reopen.png')))
     run('press', 'Enter')
     run('wait', '--fn', "document.querySelector('#status').textContent === 'Streaming…'")
-    width, height = json.loads(run('eval', '[innerWidth, innerHeight]'))
     click(width - 45, height - 34)
     run('wait', '--fn', "['Ready', 'Stopped'].includes(document.querySelector('#status').textContent) && document.activeElement.value === ''")
     run('wait', '300')
@@ -238,6 +252,7 @@ def probe(binary, root, screenshot, provider_port, scrollback):
     home, data = root / 'home', root / 'data'
     home.mkdir()
     data.mkdir()
+    (root / 'browser-proof.txt').write_text('Text from the remote workspace\n')
     with socket.socket() as reservation:
         reservation.bind(('127.0.0.1', 0))
         port = reservation.getsockname()[1]
@@ -314,7 +329,8 @@ def probe(binary, root, screenshot, provider_port, scrollback):
                                 "document.querySelector('#status').textContent === 'Access denied'"],
                                check=True, timeout=25, stdout=subprocess.DEVNULL)
                 proof.update(selected_in_gpui=True, turn_completed=True, draft_restored=True,
-                             stopped=True, draft_at_disconnect=True, reconnected=True, revoked=True)
+                             stopped=True, draft_at_disconnect=True, reconnected=True, revoked=True,
+                             tool_result=True)
             return proof
         finally:
             if assets:
@@ -344,9 +360,12 @@ if __name__ == '__main__':
         with ThreadingHTTPServer(('127.0.0.1', 0), TestProvider) as provider:
             provider.resume = Event()
             provider.resumed_prompts = []
+            provider.read_ok = False
             Thread(target=provider.serve_forever, daemon=True).start()
             try:
                 proof = probe(args.binary.resolve(strict=True), Path(directory), args.catalog, provider.server_port, args.scrollback)
+                if args.catalog and not provider.read_ok:
+                    raise RuntimeError('the real read tool did not return the fixture')
                 if args.catalog and provider.resumed_prompts != [[1, 1, 1]]:
                     raise RuntimeError(f'expected one of each user prompt, got {provider.resumed_prompts}')
             finally:

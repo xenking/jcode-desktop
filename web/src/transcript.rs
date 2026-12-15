@@ -3,22 +3,21 @@ use gpui::{
 };
 use serde::Deserialize;
 
-use crate::prompt_background;
+use crate::{
+    prompt_background,
+    tool::{SavedTool, Tool, Update},
+};
 
 #[derive(Deserialize)]
 pub(crate) struct HistoryMessage {
     role: String,
     content: String,
-    tool: Option<Tool>,
-}
-
-#[derive(Deserialize)]
-struct Tool {
-    name: String,
+    tool: Option<SavedTool>,
 }
 
 #[derive(Default)]
 struct Row {
+    tool: Option<Tool>,
     kind: String,
     id: Option<String>,
     content: String,
@@ -32,12 +31,17 @@ pub(crate) struct Transcript {
 
 impl From<HistoryMessage> for Row {
     fn from(msg: HistoryMessage) -> Self {
-        Self {
-            kind: msg
-                .tool
-                .map_or(msg.role, |tool| format!("tool · {}", tool.name)),
-            content: msg.content,
-            id: None,
+        if let Some(tool) = msg.tool {
+            Self {
+                tool: Some(Tool::saved(tool, msg.content)),
+                ..Default::default()
+            }
+        } else {
+            Self {
+                kind: msg.role,
+                content: msg.content,
+                ..Default::default()
+            }
         }
     }
 }
@@ -103,8 +107,47 @@ impl Transcript {
         self.current = None;
     }
 
-    fn render_row(&self, index: usize) -> AnyElement {
+    pub fn tool(&mut self, id: String, update: Update) {
+        let index = self
+            .rows
+            .iter()
+            .rposition(|r| r.tool.as_ref().is_some_and(|t| t.matches(&id)));
+        let index = index.unwrap_or_else(|| {
+            self.current = None;
+            let index = self.rows.len();
+            self.rows.push(Row {
+                tool: Some(Tool::pending(id)),
+                ..Default::default()
+            });
+            self.list.splice(index..index, 1);
+            index
+        });
+        if let Some(tool) = &mut self.rows[index].tool {
+            tool.advance(update);
+            self.list.remeasure_items(index..index + 1);
+        }
+    }
+
+    pub fn finish_turn(&mut self) {
+        self.end_message();
+        for tool in self.rows.iter_mut().filter_map(|r| r.tool.as_mut()) {
+            tool.stop();
+        }
+    }
+
+    fn render_row(&self, index: usize, entity: gpui::Entity<Self>) -> AnyElement {
         let row = &self.rows[index];
+        if let Some(tool) = &row.tool {
+            return tool.render(index, move |_, _, cx| {
+                entity.update(cx, |this, cx| {
+                    if let Some(tool) = this.rows.get_mut(index).and_then(|row| row.tool.as_mut()) {
+                        tool.toggle();
+                        this.list.remeasure_items(index..index + 1);
+                        cx.notify();
+                    }
+                });
+            });
+        }
         let text = StyledText::new(row.content.clone());
         let layout = text.layout().clone();
         let body = match row.kind.as_str() {
@@ -127,7 +170,7 @@ impl gpui::Render for Transcript {
     fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let view = cx.entity();
         gpui::list(self.list.clone(), move |index, _, cx| {
-            view.read(cx).render_row(index)
+            view.read(cx).render_row(index, view.clone())
         })
         .flex_1()
         .min_h_0()

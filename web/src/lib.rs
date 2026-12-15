@@ -13,6 +13,9 @@ mod machine_sessions;
 pub mod prompt_background;
 #[path = "../../crates/jcode-desktop-model/src/text/field.rs"]
 pub mod text_field;
+mod tool;
+#[path = "../../crates/jcode-desktop-ui/src/panel/transcript/tools/streaming_fields.rs"]
+mod tool_streaming;
 mod transcript;
 
 use composer::{Composer, Draft};
@@ -55,6 +58,11 @@ enum Event {
         session_id: String,
         message_id: Option<String>,
         text: String,
+    },
+    Tool {
+        session_id: String,
+        call_id: String,
+        update: tool::Update,
     },
     TextDone {
         session_id: String,
@@ -260,6 +268,16 @@ impl Remote {
                             cx.notify();
                         });
                     }
+                    Event::Tool {
+                        session_id,
+                        call_id,
+                        update,
+                    } if session_id == chat.id => {
+                        chat.transcript.update(cx, |transcript, cx| {
+                            transcript.tool(call_id, update);
+                            cx.notify();
+                        });
+                    }
                     Event::TextDone { session_id } if session_id == chat.id => chat
                         .transcript
                         .update(cx, |transcript, _| transcript.end_message()),
@@ -278,8 +296,10 @@ impl Remote {
                         session_id,
                         success,
                     } if session_id == chat.id => {
-                        chat.transcript
-                            .update(cx, |transcript, _| transcript.end_message());
+                        chat.transcript.update(cx, |transcript, cx| {
+                            transcript.finish_turn();
+                            cx.notify();
+                        });
                         chat.turn = Turn::Idle;
                         self.notice = (success == Some(false)).then_some("The turn stopped.");
                     }
