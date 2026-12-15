@@ -1777,7 +1777,7 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
                         .min_w_0()
                         .truncate()
                         .text_color(theme.TEXT_FAINT)
-                        .child(crate::panel::usage::billing_cycle_note(reset, false))
+                        .child(crate::account_status::billing_cycle_note(reset, false))
                 }),
         )
 }
@@ -1790,7 +1790,7 @@ fn header_credit(
     compact: Option<&str>,
     theme: &crate::theme::Palette,
 ) -> gpui::Stateful<gpui::Div> {
-    let color = crate::panel::meter::credit_color(credit, theme);
+    let color = crate::account_status::credit_color(credit, theme);
     let summary = match &credit.reset {
         Some(reset) => format!("{} · {reset}", credit.reading),
         None => credit.reading.clone(),

@@ -332,7 +332,7 @@ impl PromptInput {
                     Some(if path.as_os_str().is_empty() {
                         String::new()
                     } else {
-                        file_drop::path_text(std::slice::from_ref(path))
+                        path_text(std::slice::from_ref(path))
                     })
                 }
             };
@@ -1043,17 +1043,6 @@ impl PromptInput {
             self.attachments = attachments;
             self.set_content(draft.to_string(), cx);
         } else if self.effort_menu_open() {
-            self.set_content(String::new(), cx);
-        }
-    }
-
-    pub(crate) fn close_model_menu(&mut self, cx: &mut Context<Self>) {
-        if let Some((draft, attachments)) = self.model_menu_draft.take() {
-            self.attachments = attachments;
-            self.set_content(draft.to_string(), cx);
-        } else if self.content.trim() == "/model"
-            || self.content.trim_start().starts_with("/model ")
-        {
             self.set_content(String::new(), cx);
         }
     }

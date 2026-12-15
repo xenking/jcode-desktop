@@ -1,9 +1,10 @@
 //! Compact, truthful context and credential quota meters for the session footer.
 use super::meter::{
-    MeterIds, MeterTooltip, RowsTooltip, credit_color, credit_percent, meter_card, meter_row,
+    MeterIds, MeterTooltip, RowsTooltip, meter_card, meter_row,
 };
 use super::*;
 pub(crate) use crate::account_status::StatusAccounts;
+use crate::account_status::{billing_cycle_note, credit_color, credit_percent};
 use crate::account_status::{configured_usage_reading, usage_color, usage_reading};
 use crate::accounts::{Account, UsageLimit};
 
@@ -196,21 +197,6 @@ pub(crate) fn banked_reset_label(reset: &crate::accounts::BankedReset) -> String
             ),
             None => "0 banked resets".into(),
         },
-    }
-}
-
-/// `Billing cycle resets in 30d 18h (2027-01-01)`, never the provider's raw timestamp.
-pub(crate) fn billing_cycle_note(reset: &str, estimated: bool) -> String {
-    let approx = if estimated { "~" } else { "" };
-    let date = reset
-        .get(..10)
-        .filter(|date| date.as_bytes()[4] == b'-' && date.as_bytes()[7] == b'-')
-        .map(|date| format!(" ({date})"))
-        .unwrap_or_default();
-    match jcode_base::usage::format_reset_time(reset).as_str() {
-        "now" => format!("Billing cycle resets now{date}"),
-        left if left == reset => format!("Billing cycle resets {reset}"),
-        left => format!("Billing cycle resets in {approx}{left}{date}"),
     }
 }
 

@@ -407,7 +407,7 @@ impl PromptInput {
                     if let Some(range) = range {
                         let history = match &context {
                             DraftContext::File { path, .. } => {
-                                file_drop::path_text(std::slice::from_ref(path))
+                                path_text(std::slice::from_ref(path))
                             }
                             DraftContext::Skill(name) => {
                                 kind = SubmissionKind::Skill(name.clone());
@@ -430,7 +430,7 @@ impl PromptInput {
                         if self.file_attachments_enabled {
                             files.push(SubmittedAttachment::File(file));
                         }
-                        let path = file_drop::path_text(&[path]);
+                        let path = path_text(&[path]);
                         (path.clone(), path)
                     };
                     if let Some(range) = range {
@@ -525,6 +525,42 @@ impl PromptInput {
             },
             cx,
         );
+    }
+
+    fn reference_paths(
+        &mut self,
+        paths: &[std::path::PathBuf],
+        announce: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if paths.is_empty() {
+            return;
+        }
+        let mut text = path_text(paths);
+        let before = self.content[..self.sel.cursor()].chars().next_back();
+        if before.is_some_and(|c| !c.is_whitespace()) {
+            text.insert(0, ' ');
+        }
+        text.push(' ');
+        self.replace_text_in_range(None, &text, window, cx);
+        if announce {
+            self.attachment_notice = Some(match paths.len() {
+                1 => "file path added".into(),
+                count => format!("{count} file paths added").into(),
+            });
+        }
+    }
+
+    pub(crate) fn close_model_menu(&mut self, cx: &mut Context<Self>) {
+        if let Some((draft, attachments)) = self.model_menu_draft.take() {
+            self.attachments = attachments;
+            self.set_content(draft.to_string(), cx);
+        } else if self.content.trim() == "/model"
+            || self.content.trim_start().starts_with("/model ")
+        {
+            self.set_content(String::new(), cx);
+        }
     }
 
     fn attach_media(&mut self, payload: AttachmentPayload, cx: &mut Context<Self>) {
@@ -768,6 +804,21 @@ impl PromptInput {
         }
         cx.notify();
     }
+}
+
+fn path_text(paths: &[std::path::PathBuf]) -> String {
+    paths
+        .iter()
+        .map(|path| {
+            let text = path.to_string_lossy();
+            if text.chars().any(char::is_whitespace) {
+                format!("\"{text}\"")
+            } else {
+                text.into_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 impl EntityInputHandler for PromptInput {

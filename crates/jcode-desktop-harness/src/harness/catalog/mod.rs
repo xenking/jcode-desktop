@@ -1,5 +1,5 @@
 //! The persisted session store: the sidebar catalog, unfinished work and live
-//! sessions as read from the jcode home directory.
+//! sessions from the Jcode home directory.
 
 mod refresh;
 mod stamp;

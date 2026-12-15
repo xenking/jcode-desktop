@@ -2,6 +2,7 @@
 //! all draw the same rows-and-bar card, so the card lives below every one of
 //! them and knows none of them.
 use super::*;
+use crate::account_status::{credit_color, credit_percent};
 
 /// Compact structured hover for multi-fact sidebar and composer controls.
 #[derive(Clone)]
@@ -174,16 +175,6 @@ pub(crate) fn usage_bar(
                 .rounded_full()
                 .bg(ink),
         )
-}
-
-/// Ink for a credit or budget bar: the quota windows' ramp, so a nearly spent
-/// budget reads as urgently as a nearly spent window.
-pub(crate) fn credit_color(meter: &crate::accounts::CreditMeter, theme: &Palette) -> gpui::Rgba {
-    crate::account_status::usage_color(credit_percent(meter), theme)
-}
-
-pub(crate) fn credit_percent(meter: &crate::accounts::CreditMeter) -> f32 {
-    (meter.fraction * 100.).clamp(0., 100.)
 }
 
 /// A credit or budget account drawn like a quota window: the amount and its

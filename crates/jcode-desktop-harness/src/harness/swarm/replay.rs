@@ -1,4 +1,4 @@
-//! Reconstruct the swarm on demand, including workers absent after a restart.
+//! Reconstruct the swarm on demand, including workers missing after a restart.
 //! Never scan unrelated sessions. The only retained state is graph metadata.
 use super::*;
 use crate::harness::{

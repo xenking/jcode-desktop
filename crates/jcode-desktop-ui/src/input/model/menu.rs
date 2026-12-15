@@ -599,7 +599,7 @@ impl RouteQuota {
             return Some((format!("{display:.0}%"), used));
         }
         if let Some(credit) = &self.credit {
-            let used = crate::panel::meter::credit_percent(credit).clamp(0.0, 100.0);
+            let used = crate::account_status::credit_percent(credit);
             let display = if show_used { used } else { 100.0 - used };
             return Some((format!("{display:.0}%"), used));
         }

@@ -1,6 +1,6 @@
 //! Session-filtered graph history. Store only changed frames and bounded delivery metadata.
 use super::swarm_graph::Node;
-#[path = "swarm_replay.rs"]
+#[path = "replay.rs"]
 mod reconstruction;
 pub use jcode_base::swarm_traffic::{Flight, deliveries, recent};
 use std::{

@@ -7,7 +7,7 @@ impl DraftContext {
         match self {
             Self::Skill(_) => None,
             Self::File { path, contents } => {
-                let reference = file_drop::path_text(std::slice::from_ref(path));
+                let reference = path_text(std::slice::from_ref(path));
                 Some(match contents {
                     Some(text) => format!("{reference}\n\nFile contents:\n{text}\n\n"),
                     None => reference,

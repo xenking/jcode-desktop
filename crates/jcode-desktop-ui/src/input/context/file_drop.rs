@@ -5,50 +5,7 @@ pub(crate) use jcode_desktop_model::prompt_media::image_media_type;
 use jcode_desktop_model::prompt_media::{self, PromptFile};
 use std::path::PathBuf;
 
-/// Prompt text for referenced paths. Paths with spaces are quoted.
-pub(crate) fn path_text(paths: &[PathBuf]) -> String {
-    paths
-        .iter()
-        .map(|path| {
-            let text = path.to_string_lossy();
-            if text.chars().any(char::is_whitespace) {
-                format!("\"{text}\"")
-            } else {
-                text.into_owned()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 impl PromptInput {
-    /// Name files in the prompt without reading them. The agent opens a path
-    /// with its own tools, so size, type and directories do not matter here.
-    pub(super) fn reference_paths(
-        &mut self,
-        paths: &[PathBuf],
-        announce: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if paths.is_empty() {
-            return;
-        }
-        let mut text = path_text(paths);
-        let before = self.content[..self.sel.cursor()].chars().next_back();
-        if before.is_some_and(|c| !c.is_whitespace()) {
-            text.insert(0, ' ');
-        }
-        text.push(' ');
-        self.replace_text_in_range(None, &text, window, cx);
-        if announce {
-            self.attachment_notice = Some(match paths.len() {
-                1 => "file path added".into(),
-                count => format!("{count} file paths added").into(),
-            });
-        }
-    }
-
     pub(crate) fn choose_files(&self, window: &mut Window, cx: &mut Context<Self>) {
         let selection = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,

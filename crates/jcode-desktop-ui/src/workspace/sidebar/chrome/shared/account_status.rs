@@ -45,6 +45,28 @@ pub(crate) fn usage_color(used: f32, theme: &Palette) -> gpui::Rgba {
     }
 }
 
+pub(crate) fn credit_color(meter: &crate::accounts::CreditMeter, theme: &Palette) -> gpui::Rgba {
+    usage_color(credit_percent(meter), theme)
+}
+
+pub(crate) fn credit_percent(meter: &crate::accounts::CreditMeter) -> f32 {
+    (meter.fraction * 100.).clamp(0., 100.)
+}
+
+pub(crate) fn billing_cycle_note(reset: &str, estimated: bool) -> String {
+    let approx = if estimated { "~" } else { "" };
+    let date = reset
+        .get(..10)
+        .filter(|date| date.as_bytes()[4] == b'-' && date.as_bytes()[7] == b'-')
+        .map(|date| format!(" ({date})"))
+        .unwrap_or_default();
+    match jcode_base::usage::format_reset_time(reset).as_str() {
+        "now" => format!("Billing cycle resets now{date}"),
+        left if left == reset => format!("Billing cycle resets {reset}"),
+        left => format!("Billing cycle resets in {approx}{left}{date}"),
+    }
+}
+
 /// A quota reading the way the info widget words it: `N% used` or `M% left`.
 pub(crate) fn usage_reading(used: f32, show_used: bool) -> String {
     let used = used.clamp(0., 100.).round() as u8;

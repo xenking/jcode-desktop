@@ -1,4 +1,4 @@
-//! Graph events from saved sessions, without retaining transcript bodies.
+//! Graph events recovered from saved sessions without retaining transcript bodies.
 use super::UnfinishedTodo;
 use jcode_base::{
     message::{ContentBlock, Role},

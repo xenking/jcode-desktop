@@ -1,4 +1,4 @@
-//! Local swarm ownership and work dependencies for one selected session.
+//! Local swarm ownership and task dependencies for a selected session.
 use super::LiveSession;
 use jcode_base::{
     plan::is_active_status,
