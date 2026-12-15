@@ -196,8 +196,10 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> Option<gpui::Stateful<gpui::Div>> {
         let target = self.pending_model.as_deref()?;
-        let label = format!("→ {} · queued", chrome::pretty_model_label(Some(target)));
-        let hover = format!("Switching to {target} before the next request. Click to cancel.");
+        let model = chrome::pretty_model_label(Some(model_name(target)));
+        let label = format!("→ {model} · next");
+        let account = route_account(target).map_or_else(String::new, |name| format!(" ({name})"));
+        let hover = format!("Switching to {model}{account} before the next request. Click to cancel.");
         Some(
             chrome::composer_pill("panel-model-pending")
                 .relative()
