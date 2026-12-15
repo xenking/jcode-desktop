@@ -1,9 +1,39 @@
 import init, { mount } from './pkg/jcode_desktop_web.js';
-import { Harness } from './harness.mjs';
 
 const status = document.getElementById('status');
 const form = document.getElementById('connect');
 const font = new URL('./pkg/IBMPlexSans-Regular.ttf', import.meta.url);
+
+function requestClient(socket) {
+    let next = 0;
+    const pending = new Map();
+    socket.onmessage = ({ data }) => {
+        const frame = JSON.parse(data);
+        const reply = pending.get(frame.reply_to);
+        if (!reply) return;
+        pending.delete(frame.reply_to);
+        if (frame.v === 1 && frame.ev === reply.expected) reply.resolve(frame);
+        else reply.reject(new Error('Unexpected Harness reply'));
+    };
+    socket.onclose = () => {
+        status.textContent = 'Disconnected. Reload to pair again.';
+        for (const { reject } of pending.values()) reject(new Error('Disconnected'));
+        pending.clear();
+    };
+    return (req, expected, fields = {}) => new Promise((resolve, reject) => {
+        const id = ++next;
+        const timer = setTimeout(() => {
+            pending.delete(id);
+            reject(new Error('Harness timed out'));
+        }, 15000);
+        pending.set(id, {
+            expected,
+            resolve: value => { clearTimeout(timer); resolve(value); },
+            reject: error => { clearTimeout(timer); reject(error); },
+        });
+        socket.send(JSON.stringify({ v: 1, id, req, ...fields }));
+    });
+}
 
 async function ticketSocket(token) {
     const response = await fetch('/harness/v1/ticket', {
@@ -45,8 +75,7 @@ if (!window.isSecureContext) {
             const connecting = ticketSocket(input.value);
             input.value = '';
             socket = await connecting;
-            const client = new Harness(socket, label => { status.textContent = label; });
-            const request = client.request.bind(client);
+            const request = requestClient(socket);
             const hello = await request('hello', 'hello_ok', {
                 min_version: 1, max_version: 1, client: 'jcode-desktop-web',
             });
@@ -59,15 +88,18 @@ if (!window.isSecureContext) {
                 }),
                 init(),
             ]);
-            await new Promise((resolve, reject) => {
-                mount(JSON.stringify(catalog), new Uint8Array(fontBytes),
-                    (name, value) => client.command(name, value), receive => {
-                        if (!receive) return reject(new Error('Graphics initialization failed'));
-                        client.bind(frame => receive(JSON.stringify(frame)), hello.capabilities);
-                        resolve();
-                    });
+            mount(JSON.stringify(catalog), new Uint8Array(fontBytes), async session_id => {
+                status.textContent = 'Opening…';
+                try {
+                    const frame = await request('attach_session', 'attached', { session_id });
+                    if (frame.session.session_id !== session_id) throw new Error('Wrong session');
+                    status.textContent = 'Attached · ' + (frame.session.title || session_id);
+                } catch {
+                    status.textContent = 'Could not attach to the selected session.';
+                }
             });
             form.remove();
+            status.textContent = 'Connected';
         } catch {
             if (socket) {
                 socket.onclose = null;
