@@ -261,8 +261,19 @@ impl Panel {
         // The model receives `<transcription>` tags. People see a pill instead.
         let (visible, transcribed) = super::voice::tag::strip(text);
         let text = visible.as_ref();
+        let skill = text.strip_prefix("/skill:").and_then(|rest| {
+            let name = rest.split_whitespace().next()?;
+            (!name.is_empty() && rest.starts_with(name)).then_some(name)
+        });
+        let text = match skill {
+            Some(name) => text["/skill:".len() + name.len()..].trim_start(),
+            None => text,
+        };
         let pinned_text = pinned.then(|| {
-            let mut display = text.to_owned();
+            let mut display = match skill {
+                Some(name) => format!("Skill /{name}  {text}"),
+                None => text.to_owned(),
+            };
             if let Some(Item::User(prompt)) = self.items.get(index) {
                 for paste in prompt.pastes() {
                     if let Some(anchor) = paste.anchor {
@@ -404,6 +415,31 @@ impl Panel {
             };
             (body, long.then_some(expanded))
         });
+        let body = if let Some(name) = skill.filter(|_| !pinned) {
+            let theme = Theme::global();
+            div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .gap_1()
+                .child(
+                    div()
+                        .debug_selector(move || format!("skill-invocation-{index}"))
+                        .self_start()
+                        .max_w_full()
+                        .truncate()
+                        .rounded_full()
+                        .px_2()
+                        .py(px(2.))
+                        .bg(theme.INLINE_CODE_BG)
+                        .text_size(px(12.))
+                        .child(format!("Skill  /{name}")),
+                )
+                .when(!text.is_empty(), |card| card.child(body))
+                .into_any_element()
+        } else {
+            body
+        };
         let body = div()
             .relative()
             .min_w_0()
