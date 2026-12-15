@@ -182,7 +182,8 @@ class TestProvider(BaseHTTPRequestHandler):
     def stream_reply(self):
         request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         messages = json.dumps(request.get('messages'))
-        if 'Browser composer check' not in messages:
+        asking = 'Independent draft' in messages
+        if 'Browser composer check' not in messages and not asking:
             self.send_error(400)
             return
         resumed = 'Unsent draft' in messages
@@ -196,20 +197,33 @@ class TestProvider(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
-        read_file = request.get('tools') and 'Next message' not in messages and 'tool_calls' not in messages
-        if read_file:
+        use_tool = request.get('tools') and 'Next message' not in messages and 'tool_calls' not in messages
+        if asking and use_tool:
+            call = {'index': 0, 'id': 'ask-browser', 'type': 'function', 'function': {
+                'name': 'ask', 'arguments': json.dumps({'questions': [{
+                    'question': 'Which colour for the sample?',
+                    'options': [{'label': 'Blue'}, {'label': 'Orange'}],
+                }]}),
+            }}
+            self.server.question_sent = True
+            deltas = [{'role': 'assistant', 'tool_calls': [call]}, {}]
+        elif use_tool:
             call = {'index': 0, 'id': 'read-browser', 'type': 'function', 'function': {
                 'name': 'read', 'arguments': json.dumps({'file_path': 'browser-proof.txt', 'intent': 'Read browser proof'}),
             }}
             deltas = [{'role': 'assistant', 'tool_calls': [call]}, {}]
         else:
-            if request.get('tools') and not resumed and 'Next message' not in messages:
+            if request.get('tools') and asking:
+                self.server.question_answered = any(
+                    m['role'] == 'tool' and 'Orange' in json.dumps(m['content']) for m in request['messages']
+                )
+            elif request.get('tools') and not resumed and 'Next message' not in messages:
                 self.server.read_ok = 'Text from the remote workspace' in messages
             deltas = [{'role': 'assistant', 'content': 'Private stream'}, {'content': ' complete'}, {}]
         for delta in deltas:
             choice = {'index': 0, 'delta': delta}
             if not delta:
-                choice['finish_reason'] = 'tool_calls' if read_file else 'stop'
+                choice['finish_reason'] = 'tool_calls' if use_tool else 'stop'
             chunk = {'object': 'chat.completion.chunk', 'model': 'fake-model',
                      'id': 'browser-fixture', 'choices': [choice]}
             self.wfile.write(b'data: ' + json.dumps(chunk).encode() + b'\n\n')
@@ -434,6 +448,16 @@ def drive_catalog(browser, screenshot, scrollback, daemon, restart, terminal_pro
     run('wait', '--fn', "document.activeElement.value === 'Independent draft'")
     if voice:
         drive_voice(run, click, screenshot)
+    run('press', 'Enter')
+    run('wait', '1750')
+    run('screenshot', str(screenshot.with_name('ask.png')))
+    click(248 + 64, height - 139)
+    run('wait', '250')
+    run('screenshot', str(screenshot.with_name('ask-selected.png')))
+    click(248 + 64, height - 94)
+    run('wait', '--fn', "document.querySelector('#status').textContent === 'Ready'")
+    run('wait', '250')
+    run('screenshot', str(screenshot.with_name('ask-complete.png')))
     if terminal_project:
         click(248 + 187, 26)
         run('wait', '550')
@@ -537,7 +561,7 @@ def probe(binary, root, screenshot, provider_port, scrollback, terminal, voice_p
                     check_shell_closed(project / 'revoke.pid')
                 proof.update(voice=bool(voice_port), web_command=True, selected_in_gpui=True, turn_completed=True, draft_restored=True,
                              stopped=True, draft_at_disconnect=True, reconnected=True, revoked=True,
-                             tool_result=True, workspace_switch=True, files=True)
+                             tool_result=True, workspace_switch=True, files=True, question=True)
             return proof
         finally:
             subprocess.run([*browser, 'tab', 'close', 'gateway'], stdout=subprocess.DEVNULL, timeout=10)
@@ -569,11 +593,15 @@ if __name__ == '__main__':
             provider.resume = Event()
             provider.resumed_prompts = []
             provider.read_ok = False
+            provider.question_sent = False
+            provider.question_answered = False
             Thread(target=provider.serve_forever, daemon=True).start()
             try:
                 with voice_server(args.voice) as port:
                     proof = probe(args.binary.resolve(strict=True), Path(directory), args.catalog,
                                   provider.server_port, args.scrollback, args.terminal, port)
+                if args.catalog and not (provider.question_sent and provider.question_answered):
+                    raise RuntimeError('ask fixture was not answered with Orange')
                 if args.catalog and not provider.read_ok:
                     raise RuntimeError('the real read tool did not return the fixture')
                 if args.catalog and provider.resumed_prompts != [[1, 1, 1]]:
