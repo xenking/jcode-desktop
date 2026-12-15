@@ -3,7 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use std::sync::mpsc::Receiver;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jcode_sdk::{ApiEvent, JcodeClient};
 
@@ -474,6 +474,24 @@ pub(in crate::harness) fn wait_for_reconnect(
         }
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => ReconnectWait::Elapsed,
     }
+}
+
+/// Buffer commands without letting new input bypass the daemon's retry window.
+/// Returns true if the panel closes while waiting.
+pub(super) fn wait_for_resume_retry(
+    commands: &Receiver<SessionCommand>,
+    pending: &mut VecDeque<SessionCommand>,
+    delay: Duration,
+) -> bool {
+    let deadline = Instant::now() + delay;
+    while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+        match wait_for_reconnect(commands, pending, remaining) {
+            ReconnectWait::Stop => return true,
+            ReconnectWait::Elapsed => break,
+            ReconnectWait::Woken => {}
+        }
+    }
+    false
 }
 
 #[cfg(test)]

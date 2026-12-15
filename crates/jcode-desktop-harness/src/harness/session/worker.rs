@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use jcode_sdk::{ApiEvent, Error, ErrorKind, JcodeClient, SessionInfo};
 
@@ -21,7 +21,7 @@ use crate::harness::session::events::{
     is_daemon_connection_closed, load_skill_catalog, namespace_event, queue_wrong_session_retry,
     recover_async_attachment_mismatch, recover_async_busy, retry_countdown_phase, send_retry_phase,
     turn_retry_policy, unsupported_attachments, update_turn_activity, wait_for_reconnect,
-    watch_background_tasks,
+    wait_for_resume_retry, watch_background_tasks,
 };
 use crate::harness::session::runtime_info::{publish_runtime_info, saved_session_identity};
 use crate::harness::session::{
@@ -129,11 +129,6 @@ pub(super) fn session_worker_with_transports(
 
 /// Longest wait between reconnect attempts for a session that keeps failing.
 pub(in crate::harness) const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(30);
-const RESUME_OWNER_BACKOFF: [Duration; 3] = [
-    Duration::from_secs(1),
-    Duration::from_secs(2),
-    Duration::from_secs(4),
-];
 
 /// Exponential backoff for a failing session reconnect.
 ///
@@ -414,7 +409,8 @@ pub(in crate::harness) fn session_worker_with_connector(
                 return;
             }
             if disconnect::resume_owner_is_busy(&error, real_id) {
-                let Some(&delay) = RESUME_OWNER_BACKOFF.get(resume_owner_conflicts) else {
+                let Some(&delay) = disconnect::RESUME_OWNER_BACKOFF.get(resume_owner_conflicts)
+                else {
                     lost(error.to_string());
                     return;
                 };
@@ -425,15 +421,8 @@ pub(in crate::harness) fn session_worker_with_connector(
                 }
                 resume_owner_conflicts += 1;
                 drop(client);
-                // Buffer commands without letting new input bypass the daemon's
-                // retry window. Stop still interrupts the wait.
-                let deadline = Instant::now() + delay;
-                while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
-                    match wait_for_reconnect(&commands, &mut pending, remaining) {
-                        ReconnectWait::Stop => return,
-                        ReconnectWait::Woken => {}
-                        ReconnectWait::Elapsed => break,
-                    }
+                if wait_for_resume_retry(&commands, &mut pending, delay) {
+                    return;
                 }
                 continue;
             }

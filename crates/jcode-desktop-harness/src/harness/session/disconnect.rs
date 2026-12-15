@@ -2,6 +2,13 @@
 use crate::harness::protocol::Update;
 use crate::harness::updates::UpdateSender;
 use jcode_sdk::{Error, ErrorKind, PairedFailure, api::ErrorCode};
+use std::time::Duration;
+
+pub(super) const RESUME_OWNER_BACKOFF: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+];
 
 pub(super) fn is_permanent_connection_failure(error: &Error) -> bool {
     matches!(
