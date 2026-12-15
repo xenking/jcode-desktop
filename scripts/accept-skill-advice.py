@@ -33,10 +33,11 @@ ASK = load(HERE.parent.parent / "jcode/scripts/accept-ask-reload.py", "ask_runti
 JUDGE_MARKER = "You watch a coding session"
 REVIEW_BODY = "REVIEW-HELPER-BODY-MARKER"
 LINT_BODY = "LINT-MODE-BODY-MARKER"
+DOC_BODY = "DOC-HELPER-BODY-MARKER"
 SKILLS = {
     "flow-mode": (
         "---\nname: flow-mode\ndescription: A staged plan and build workflow\nmode: true\n"
-        "suggests: review-helper, test-helper, lint-mode, doc-helper\nstates:\n"
+        "suggests: review-helper, test-helper, lint-mode, doc-helper, final-helper\nstates:\n"
         "  - plan | Planning | 📝\n  - build | Building | check\n  - verify\n---\n"
         "Work in stages.\n"
     ),
@@ -49,7 +50,8 @@ SKILLS = {
         "---\nname: lint-mode\ndescription: Keep the linter clean while working\nmode: true\n"
         f"icon: zap\n---\n{LINT_BODY}\nRun the linter.\n"
     ),
-    "doc-helper": "---\nname: doc-helper\ndescription: Document the change\n---\nWrite docs.\n",
+    "doc-helper": "---\nname: doc-helper\ndescription: Document the change\n---\nDOC-HELPER-BODY-MARKER\nWrite docs.\n",
+    "final-helper": "---\nname: final-helper\ndescription: Check style\n---\nCheck style.\n",
 }
 
 
@@ -101,7 +103,11 @@ class Provider(ASK.Provider):
         self.turns.append({"prompt": prompt[-200:], "tool_results": results,
                            "review_bodies": text.count(REVIEW_BODY),
                            "lint_bodies": text.count(LINT_BODY),
-                           "accepted_review": "Use /review-helper for the current task." in text,
+                           "doc_bodies": text.count(DOC_BODY),
+                           "synthetic_prompt": any(phrase in text for phrase in (
+                               "Use /review-helper for the current task.",
+                               "Use the /lint-mode mode for the current task.",
+                               "Use /doc-helper for the current task.")),
                            "last_tool": next((str(message["content"])[:600] for message in reversed(messages)
                                               if message["role"] == "tool"), None)})
         if "Slow turn" in prompt:
@@ -126,7 +132,7 @@ class Fixture(VERIFY.Instance):
             JCODE_SOCKET=str(self.legacy_socket), JCODE_API_SOCKET=str(self.api_socket),
         )
         (self.profile / "jcode/config.toml").write_text(
-            "[server]\nmobile_push = false\n"
+            "[server]\nmobile_push = false\n[features]\nauto_poke = false\n"
             "[agents]\nmemory_model = \"inherit\"\n"
             "[skill_suggestions]\nenabled = true\nevery_turns = 1\nmin_confidence = 0.5\n"
         )
@@ -190,15 +196,13 @@ class Fixture(VERIFY.Instance):
         items = [entry["item"] for entry in items] if visible else items
         return [item["User"] for item in items if isinstance(item, dict) and "User" in item]
 
-    def accept_prompt_shown(self, prompt, frame):
-        """The daemon-started turn's user message shows as the user's own row."""
-        panel = self.until(f"user row {prompt}", lambda panel: prompt in self.user_messages(panel))
-        assert self.user_messages(panel).count(prompt) == 1, self.user_messages(panel)
-        # Visible rows come from the last painted frame, so wait for a repaint.
-        self.until(f"visible user row {prompt}", lambda panel: prompt in self.user_messages(panel, visible=True),
-                   timeout=10)
-        return {"prompt": prompt, "loaded_as_user": True, "visible": True,
-                "frame": self.screenshot(frame)}
+    def ran_once(self, key, start):
+        self.until(key, lambda panel: any(turn[key] for turn in Provider.turns[start:]))
+        self.until("idle after " + key, lambda panel: panel["status"] == "idle")
+        turns = Provider.turns[start:]
+        assert len(turns) == 1 and turns[0][key] == 1, turns
+        assert not turns[0]["synthetic_prompt"], turns
+
 
     def daemon_pins(self):
         return self.runtime_command(self.target["session_id"], "skills", [])["data"]["pinned_skills"]
@@ -231,18 +235,18 @@ class Fixture(VERIFY.Instance):
         first = self.suggestion("plain suggestion", "review-helper")
         proof["frames"]["plan"] = self.screenshot("2-plan-state-and-suggestion.png")
         self.drive("set_composer", {"text": "Keep this draft"})
+        start = len(Provider.turns)
         self.drive("click", {"selector": "skill-suggestion-run"})
         panel = self.panel()
         assert panel["skill_advice"]["suggestion"] is None, "run hides at once"
         assert panel["composer"] == "Keep this draft", panel["composer"]
-        self.until("accepted turn", lambda panel: any(turn["accepted_review"] for turn in Provider.turns))
+        self.ran_once("review_bodies", start)
         panel = self.until("pins after accept", lambda panel: panel["active_modes"] == ["flow-mode"]
                            and (self.state_of(panel) or {}).get("state") == "plan")
         assert panel["composer"] == "Keep this draft", "the draft is untouched"
         proof["frames"]["plain-run"] = self.screenshot("3-plain-run-keeps-mode.png")
-        proof["plain_accept_prompt"] = self.accept_prompt_shown(
-            "Use /review-helper for the current task.", "3b-plain-accept-user-row.png")
-        assert proof["plain_accept_prompt"]["visible"], "the accept prompt is on screen"
+        assert not any("Use /review-helper for the current task." in str(row)
+                       for row in self.user_messages(panel))
         step("ran-plain", suggestion=first, desktop_modes=panel["active_modes"],
              state=self.state_of(panel), daemon_pins=self.daemon_pins())
 
@@ -268,38 +272,41 @@ class Fixture(VERIFY.Instance):
         assert self.panel()["skill_advice"]["suggestion"] is None, "dismiss hides at once"
         step("dismissed", suggestion=second)
 
-        # A mode: Run appends it to the pinned set and both show.
+        # Run is one invocation, not a persistent change of modes.
         self.submit("Anything else?")
         third = self.suggestion("mode suggestion", "lint-mode")
         assert third["is_mode"], third
         proof["frames"]["mode-suggested"] = self.screenshot("4-build-state-and-mode-suggestion.png")
+        start = len(Provider.turns)
         self.drive("click", {"selector": "skill-suggestion-run"})
-        panel = self.until("grown pin set", lambda panel: panel["active_modes"] == ["flow-mode", "lint-mode"])
-        assert (self.state_of(panel) or {}).get("state") == "build", "the state survives"
-        self.until("mode turn", lambda panel: any(turn["lint_bodies"] for turn in Provider.turns))
-        time.sleep(1)
+        self.ran_once("lint_bodies", start)
+        panel = self.panel()
+        assert (self.state_of(panel) or {}).get("state") == "build"
         pins = self.daemon_pins()
-        assert pins == ["flow-mode", "lint-mode"], pins
-        proof["frames"]["mode-run"] = self.screenshot("5-mode-run-both-pinned.png")
-        proof["mode_accept_prompt"] = self.accept_prompt_shown(
-            "Use the /lint-mode mode for the current task.", "5b-mode-accept-user-row.png")
+        assert panel["active_modes"] == pins == ["flow-mode"], pins
+        proof["frames"]["mode-run"] = self.screenshot("5-mode-run-once.png")
         step("ran-mode", suggestion=third, desktop_modes=panel["active_modes"], daemon_pins=pins,
              state=self.state_of(panel))
 
-        # Busy: Run while a turn runs is refused and the row comes back for a retry.
+        # The slow request remains in flight when Run is clicked.
         self.submit("One more?")
         fourth = self.suggestion("fourth suggestion", "doc-helper")
         self.submit("Slow turn")
-        time.sleep(1)
+        self.until("slow request", lambda panel: "Slow turn" in Provider.turns[-1]["prompt"]
+                   and panel["status"] != "idle")
+        start = len(Provider.turns)
+        self.drive("set_composer", {"text": "Draft during Run"})
         self.drive("click", {"selector": "skill-suggestion-run"})
-        panel = self.until("row back after refusal", lambda panel:
-                           (panel["skill_advice"]["suggestion"] or {}).get("id") == fourth["id"], timeout=10)
-        proof["frames"]["refused"] = self.screenshot("6-busy-refusal-row-back.png")
-        step("refused", suggestion=fourth, status=panel["status"])
+        panel = self.panel()
+        assert panel["skill_advice"]["suggestion"] is None, "Run must acknowledge while busy"
+        assert panel["composer"] == "Draft during Run"
+        self.ran_once("doc_bodies", start)
+        assert self.panel()["composer"] == "Draft during Run"
+        assert self.daemon_pins() == ["flow-mode"]
+        proof["frames"]["queued"] = self.screenshot("6-queued-run.png")
+        step("queued", suggestion=fourth, status=panel["status"])
 
-        # Mute once the turn is over: the judge still runs, nothing shows.
-        time.sleep(5)  # the fake model holds "Slow turn" for 4 seconds
-        self.suggestion("suggestion after the slow turn", "doc-helper")
+        self.suggestion("next suggestion", "final-helper")
         self.drive("click", {"selector": "skill-suggestion-mute"})
         assert self.panel()["skill_advice"]["suggestion"] is None, "mute hides at once"
         judged = len(Provider.judge_calls)
