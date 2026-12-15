@@ -424,20 +424,7 @@ impl Panel {
                                         .items_center()
                                         .gap_1()
                                         .when(!self.demo, |el| {
-                                            el.child(
-                                                super::chrome::bar_icon_button("attach-files", false)
-                                                    .debug_selector(|| "attach-files".into())
-                                                    .tooltip(|_, cx| {
-                                                        cx.new(|_| super::meter::MeterTooltip(
-                                                            "Attach images, videos (up to 16 MiB), or file paths".into(),
-                                                        )).into()
-                                                    })
-                                                    .child(svg().data(PLUS_ICON).size(px(BAR_ICON)).text_color(Theme::global().TEXT_DIM))
-                                                    .on_click(cx.listener(|panel, _, window, cx| {
-                                                        panel.input.update(cx, |input, cx| input.choose_files(window, cx));
-                                                        cx.stop_propagation();
-                                                    })),
-                                            )
+                                            el.child(self.render_attach_files_button(PLUS_ICON, cx))
                                         })
                                         .child(self.render_voice_tab(cx)),
                                 )

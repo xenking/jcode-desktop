@@ -112,7 +112,7 @@ impl Preview {
                 })
             })
             .clone();
-        let too_long = editor.read(cx).content.len() > MAX_CSS;
+        let too_long = editor.read(cx).text().len() > MAX_CSS;
         let mut choices = div().flex().items_center().flex_wrap().gap_2();
         for (label, themed) in [("Desktop theme", true), ("Original", false)] {
             choices = choices.child(pill(label, label, self.styles.themed == themed).on_click(
@@ -139,7 +139,7 @@ impl Preview {
                 pill("html-css-apply", "Apply CSS", true).on_click(cx.listener(
                     |this, _, _, cx| {
                         if let Some(editor) = &this.styles.editor {
-                            let text = &editor.read(cx).content;
+                            let text = editor.read(cx).text();
                             if text.len() <= MAX_CSS {
                                 this.styles.overrides = text.to_string();
                                 this.sync_style();

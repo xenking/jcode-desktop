@@ -8,6 +8,33 @@ pub(super) struct EffortMenuState {
 }
 
 impl Panel {
+    pub(super) fn render_attach_files_button(
+        &self,
+        icon: &'static [u8],
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        super::chrome::bar_icon_button("attach-files", false)
+            .debug_selector(|| "attach-files".into())
+            .tooltip(|_, cx| {
+                cx.new(|_| {
+                    super::meter::MeterTooltip(
+                        "Attach images, videos (up to 16 MiB), or file paths".into(),
+                    )
+                })
+                .into()
+            })
+            .child(
+                gpui::svg()
+                    .data(icon)
+                    .size(px(super::chrome::BAR_ICON))
+                    .text_color(Theme::global().TEXT_DIM),
+            )
+            .on_click(cx.listener(|panel, _, window, cx| {
+                panel.input.update(cx, |input, cx| input.choose_files(window, cx));
+                cx.stop_propagation();
+            }))
+    }
+
     pub(crate) fn refresh_account_meters(&mut self, cx: &mut Context<Self>) {
         self.input.update(cx, |_, cx| cx.notify());
         if let Some((_, search)) = &self.picker_search {

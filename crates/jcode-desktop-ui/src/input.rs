@@ -424,7 +424,8 @@ impl PromptInput {
                 AttachmentPayload::File { path, image, file } => {
                     let (reference, history) = if let Some(image) = image {
                         images.push((image.media_type, image.encoded.to_string()));
-                        (format!("[#image {}]", images.len()), String::new())
+                        image_number += 1;
+                        (format!("[#image {image_number}]"), String::new())
                     } else {
                         if self.file_attachments_enabled {
                             files.push(SubmittedAttachment::File(file));
@@ -511,7 +512,8 @@ impl PromptInput {
         cx: &mut Context<Self>,
     ) {
         let Some(preview) = preview_image(&image.media_type, image.bytes.clone()) else {
-            self.attachment_notice = Some("could not preview pasted image".into());
+            self.attachment_notice =
+                Some(format!("could not preview pasted image ({})", image.label()).into());
             cx.notify();
             return;
         };

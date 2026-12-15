@@ -6,6 +6,7 @@
 //! Prompts are scoped to the composer's project, since a suggestion from
 //! another repository would start work in the wrong place.
 
+#[cfg(test)]
 use std::path::Path;
 use std::sync::Arc;
 
@@ -36,6 +37,7 @@ impl Global for ExamplePrompts {}
 
 /// Personalized prompts for a composer working in `working_dir`. With no
 /// directory, every project's prompts apply.
+#[cfg(test)]
 pub(crate) fn for_dir(cx: &App, working_dir: Option<&str>) -> Vec<SharedString> {
     let Some(prompts) = cx.try_global::<ExamplePrompts>() else {
         return Vec::new();
@@ -162,6 +164,7 @@ fn prompt_text(content: &str) -> Option<String> {
 
 /// A session in a subdirectory of the composer's project, or the reverse,
 /// belongs to the same project.
+#[cfg(test)]
 fn same_project(a: &str, b: &str) -> bool {
     let (a, b) = (Path::new(a), Path::new(b));
     a.starts_with(b) || b.starts_with(a)

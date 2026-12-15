@@ -16,7 +16,6 @@ crate-type = ["rlib", "cdylib"]
 jcode-desktop-sys.workspace = true
 gpui.workspace = true
 gpui-thinking-orbs = { git = "https://github.com/xenking/gpui-thinking-orbs", rev = "e1db851a337ca035092cc70b96b614dab17384e9", default-features = false }
-gpui_platform.workspace = true
 jcode-desktop-accounts-ui.workspace = true
 jcode-desktop-api.workspace = true
 jcode-desktop-harness.workspace = true
