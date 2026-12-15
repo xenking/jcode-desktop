@@ -119,6 +119,7 @@ fn unknown_session_server(
                     reasoning_effort: None,
                     auth_method: None,
                     account_label: None,
+                    account_masked_email: None,
                     speed_mode: Default::default(),
                     speed_options: Vec::new(),
                 },

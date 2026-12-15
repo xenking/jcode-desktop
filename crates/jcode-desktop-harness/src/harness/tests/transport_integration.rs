@@ -162,6 +162,7 @@ impl Fixture {
                             reasoning_effort: None,
                             auth_method: None,
                             account_label: None,
+                            account_masked_email: None,
                         },
                         ApiRequest::RuntimeCommand {
                             session_id,
