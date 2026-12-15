@@ -107,7 +107,7 @@ pub(crate) const REGISTERED_COMMANDS: &[RegisteredCommand] = &[
     RegisteredCommand::public("/judge", "Launch a one-shot headed judge session"),
     RegisteredCommand::public(
         "/effort",
-        "Set reasoning effort (none/minimal/low/medium/high/xhigh/max)",
+        "Set reasoning effort for the current model",
     ),
     RegisteredCommand::public("/fast", "Toggle fast mode"),
     RegisteredCommand::public(

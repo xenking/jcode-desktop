@@ -32,8 +32,6 @@ const DOCK_VEIL_ALPHA: f32 = 0.86;
 const PLUS_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>"#;
 /// Up-arrow send icon for the compact Send button.
 const SEND_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4.5 4.2 20.5 12 4.5 19.8 7.2 12zM7.2 12h6.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
-/// Neutral gauge shown when the session has no effort level yet.
-const EFFORT_UNSET_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 12 16 8"/></g></svg>"#;
 /// Split arrows for the model trigger's routing control.
 const ROUTE_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.17-2.87L3 3M15 9l6-6"/></g></svg>"#;
 /// Filled square for the Stop button, drawn inside its spinning ring.
@@ -126,8 +124,13 @@ impl Panel {
             model_label = "Models".into();
         }
         let effort = effort.or_else(|| {
-            (self.session_deferred() && self.model.is_some() && !self.effort_ladder().is_empty())
-                .then(|| "default".to_owned())
+            let ladder = self.effort_ladder();
+            if crate::effort::default_level(&ladder) == Some("persistent") {
+                Some("persistent".to_owned())
+            } else {
+                (self.session_deferred() && self.model.is_some() && !ladder.is_empty())
+                    .then(|| "default".to_owned())
+            }
         });
         let remote_machine = (!screenshot_mode)
             .then(|| self.remote_machine_label())
@@ -558,7 +561,6 @@ impl Panel {
     ) -> gpui::Div {
         const MODEL_MIN: f32 = 56.;
         const MODEL: &str = "panel-model";
-        const EFFORT: &str = "panel-model-effort";
         let theme = Theme::global();
         let model_open = self.model_picker_open
             || self
@@ -693,6 +695,7 @@ impl Panel {
                         ))
                 })
             });
+        let effort = self.render_effort_control(effort, cx);
         div()
             .debug_selector(|| "panel-model-control".into())
             .flex()
@@ -705,55 +708,7 @@ impl Panel {
                 } else {
                     0.
                 }))
-            .children(effort.map(|effort| {
-                // Icon only: the level's own mark in its own ink. The level
-                // name lives in the tooltip and the Thinking Effort menu.
-                let hover = crate::effort::tooltip(&effort);
-                let open = self.effort_menu.is_some();
-                let mark = crate::effort_icon::icon(&effort, BAR_ICON).unwrap_or_else(|| {
-                    svg()
-                        .debug_selector(|| "effort-icon-unset".into())
-                        .data(EFFORT_UNSET_ICON)
-                        .size(px(BAR_ICON))
-                        .flex_none()
-                        .text_color(theme.composer_secondary())
-                        .into_any_element()
-                });
-                div()
-                    .relative()
-                    .flex_none()
-                    .child(
-                        crate::keyboard::popover_trigger(
-                            bar_button(EFFORT, open),
-                            &self.picker_triggers[PickerKind::Effort as usize],
-                        )
-                        .relative()
-                        .children(crate::fixture_control_targets::marker(
-                            || EFFORT.into(),
-                            || Some(self.session_id.clone()),
-                        ))
-                        .role(gpui::Role::Button)
-                        .aria_label("Thinking effort")
-                        .w(px(TAB_HEIGHT))
-                        .px_0()
-                        .justify_center()
-                        .child(mark)
-                        .when(!open, |el| {
-                            el.tooltip(move |_, cx| cx.new(|_| EffortTooltip(hover.clone())).into())
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_effort_picker(window, cx);
-                            cx.stop_propagation();
-                        })),
-                    )
-                    .children(self.effort_menu.as_ref().map(|state| {
-                        div().absolute().top_0().right_0().child(anchored_popover(
-                            gpui::Anchor::BottomRight,
-                            None,
-                            div().pb(px(6.)).child(state.menu.clone()),
-                        ))
-                    }))
-            }))
+            .children(effort)
             .child(
                 crate::keyboard::popover_trigger(
                     bar_button(MODEL, model_open),

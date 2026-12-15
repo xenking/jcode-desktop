@@ -755,6 +755,7 @@ impl Panel {
             model_picker_open: false,
             picker_search: None,
             effort_menu: None,
+            persistent_turn: Default::default(),
             branch_popover: branch_popover::BranchPopoverState::new(cx),
             picker_triggers: std::array::from_fn(|_| cx.focus_handle()),
             composer_popover_watch: None,

@@ -34,6 +34,7 @@ impl Panel {
                 | ApiEvent::RuntimeInfo { .. }
                 | ApiEvent::SessionRenamed { .. }
                 | ApiEvent::SkillAdvice { .. }
+                | ApiEvent::PersistentTurn { .. }
         ) {
             self.transcript_measurements.invalidate();
         }
@@ -316,6 +317,7 @@ impl Panel {
                 }
             }
             ApiEvent::MessageAccepted { .. } => {
+                self.persistent_turn.start();
                 acknowledge_next(
                     &mut self.pending_users,
                     &mut self.accepted_users,
@@ -704,6 +706,9 @@ impl Panel {
                 // a late attach notification must not resurrect a completed turn.
             }
             ApiEvent::SessionStatus { status, .. } => {
+                if matches!(status.as_str(), "running" | "processing") {
+                    self.persistent_turn.start();
+                }
                 if let Some(notice) = turn::StopNotice::from_status(status) {
                     // New runtimes send a richer event before their legacy status.
                     if !matches!(self.items.last(), Some(Item::Stopped(notice)) if !notice.provisional)
@@ -730,6 +735,9 @@ impl Panel {
             }
             ApiEvent::ConnectionPhase { phase, .. } => {
                 self.connection_phase = phase.clone();
+            }
+            ApiEvent::PersistentTurn { state, .. } => {
+                self.persistent_turn.observe(*state, cx);
             }
             ApiEvent::ModelSwitch {
                 state,

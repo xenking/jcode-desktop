@@ -1605,7 +1605,7 @@ impl PromptInput {
                 .when(on && !compact, |pill| pill.child(effort_row_label(effort)))
                 .tooltip(move |_, cx| {
                     cx.new(|_| {
-                        crate::components::Tooltip::header_text(crate::effort::tooltip(effort))
+                        crate::components::Tooltip::header_text(crate::effort_presentation::tooltip(effort))
                     })
                     .into()
                 })
@@ -1665,7 +1665,7 @@ pub(super) fn provider_logo(
 /// name, because a list row has no hover to hide it in. The level's shape is
 /// drawn beside it by `effort_icon`, so the label carries no text glyph.
 pub(super) fn effort_row_label(effort: &str) -> String {
-    crate::effort::spoken(effort)
+    crate::effort_presentation::spoken(effort)
 }
 
 /// Quota beside a provider header: per window a short name, a thin bar, the

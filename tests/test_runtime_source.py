@@ -23,6 +23,7 @@ class RuntimeSourceTests(unittest.TestCase):
             'crates/jcode-harness-api/src/events.rs': (
                 'pub use session_info::SessionInfo;\naccount_label: Option<String>\neffective_budget: Option<usize>\n'
                 'ToolReceipts {\n'
+                'PersistentTurn {\n'
             ),
             'crates/jcode-harness-api/src/events/history.rs': (
                 'pub struct HistoryTool {\npub tool: Option<HistoryTool>\n'
@@ -84,7 +85,8 @@ class RuntimeSourceTests(unittest.TestCase):
         event = 'crates/jcode-harness-api/src/events.rs'
         history = 'crates/jcode-harness-api/src/events/history.rs'
         for path, fields in (
-            (event, ('account_label: Option<String>', 'effective_budget: Option<usize>', 'ToolReceipts {')),
+            (event, ('account_label: Option<String>', 'effective_budget: Option<usize>', 'ToolReceipts {',
+                     'PersistentTurn {')),
             (history, ('pub struct HistoryTool', 'pub tool: Option<HistoryTool>',
                        'codemode: Option<Box<jcode_session_types::CodemodeSummary>>',
                        'memory: Option<Box<jcode_session_types::MemoryDisplay>>')),

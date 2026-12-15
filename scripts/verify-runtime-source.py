@@ -20,6 +20,7 @@ API_REQUIREMENTS = {
         r"account_label\s*:\s*Option<String>",
         r"effective_budget\s*:\s*Option<usize>",
         r"\bToolReceipts\s*\{",
+        r"\bPersistentTurn\s*\{",
     ),
     "crates/jcode-harness-api/src/events/history.rs": (
         r"pub\s+struct\s+HistoryTool\b",
