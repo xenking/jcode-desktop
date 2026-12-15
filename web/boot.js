@@ -57,18 +57,6 @@ async function run(token) {
     let active;
     let receive;
     let delay = 1000;
-    let next;
-    function command(name, value) {
-        if (!active || next) return false;
-        if (name === 'new') {
-            // A second subscribe on an existing daemon connection can reuse its session.
-            // Rotate first. Once dispatched, creation must never be retried on disconnect.
-            next = { workingDir: value };
-            active.rotate();
-            return true;
-        }
-        return active.command(name, value);
-    }
     for (;;) {
         let connection;
         try {
@@ -86,7 +74,7 @@ async function run(token) {
                 ]);
                 receive = await new Promise((resolve, reject) => {
                     mount(JSON.stringify(catalog), new Uint8Array(fontBytes),
-                        command,
+                        (name, value) => active?.command(name, value) ?? false,
                         callback => callback ? resolve(callback) : reject(new Error('Graphics unavailable')));
                 });
                 form.remove();
@@ -94,13 +82,7 @@ async function run(token) {
             if (socket.readyState === WebSocket.OPEN) {
                 active = client;
                 client.bind(frame => receive(JSON.stringify(frame)), capabilities);
-                if (next) {
-                    const request = next;
-                    next = null;
-                    client.command('new', request.workingDir);
-                } else if (restoring) {
-                    receive(JSON.stringify(catalog));
-                }
+                if (restoring) receive(JSON.stringify(catalog));
                 const started = performance.now();
                 const heartbeat = setInterval(() => {
                     client.request('ping', 'pong').catch(() => socket.close(4003, 'No heartbeat'));
@@ -111,7 +93,6 @@ async function run(token) {
                     clearInterval(heartbeat);
                     active = null;
                 }
-                if (next) continue;
                 if (performance.now() - started > 30000) delay = 1000;
             } else {
                 receive(JSON.stringify({ ev: 'disconnected' }));

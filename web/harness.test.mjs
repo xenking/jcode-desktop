@@ -55,7 +55,7 @@ test('buffer only selected events during attach and never replay an uncertain me
     receive('peer_user_message', { content: 'peer' });
     receive('history', { reply_to: writes.at(-1).id, messages: [] });
     await Promise.resolve();
-    assert.deepEqual(delivered, ['selected', 'history', 'peer_user_message']);
+    assert.deepEqual(delivered, ['history', 'peer_user_message']);
     assert.ok(harness.command('send', 'one prompt'));
     receive('ok', { reply_to: writes.at(-1).id });
     assert.equal(harness.command('send', 'one prompt'), false);

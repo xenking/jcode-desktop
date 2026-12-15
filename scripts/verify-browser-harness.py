@@ -196,12 +196,12 @@ def drive_catalog(browser, screenshot, scrollback, daemon, restart):
     run('wait', '--fn', "document.querySelector('canvas') && document.querySelector('#status').textContent === 'Connected'")
     run('wait', '700')
     run('screenshot', str(screenshot))
-    click(92, 98)
+    click(95, 65)
     run('wait', '--fn', "document.querySelector('#status').textContent === 'Attached · Browser session proof'")
     run('wait', '300')
     run('screenshot', str(screenshot.with_name('history.png')))
     if scrollback:
-        click(248 + 143, 26)
+        click(143, 26)
         run('wait', '600')
         run('screenshot', str(screenshot.with_name('earlier.png')))
     run('keyboard', 'inserttext', 'Browser composer check')
@@ -213,16 +213,16 @@ def drive_catalog(browser, screenshot, scrollback, daemon, restart):
     run('wait', '300')
     run('screenshot', str(screenshot.with_name('reply.png')))
     width, height = json.loads(run('eval', '[innerWidth, innerHeight]'))
-    click(248 + 68, height - 150)
+    click(68, height - 150)
     run('wait', '250')
     run('screenshot', str(screenshot.with_name('tool.png')))
-    click(248 + 62, height - 35)
+    click(62, height - 35)
     run('keyboard', 'inserttext', 'Next message')
     run('wait', '--fn', "document.activeElement.value === 'Next message'")
-    click(248 + 47, 26)
+    click(47, 26)
     run('wait', '--fn', "document.querySelector('#status').textContent === 'Connected'")
     run('wait', '200')
-    click(92, 98)
+    click(95, 65)
     run('wait', '--fn', "document.querySelector('#status').textContent.startsWith('Attached') && document.activeElement.value === 'Next message'")
     run('screenshot', str(screenshot.with_name('reopen.png')))
     run('press', 'Enter')
@@ -246,17 +246,6 @@ def drive_catalog(browser, screenshot, scrollback, daemon, restart):
     run('wait', '--fn', "document.querySelector('#status').textContent === 'Ready' && document.activeElement.value === ''")
     run('wait', '250')
     run('screenshot', str(screenshot.with_name('resumed.png')))
-    click(224, 63)
-    run('wait', '--fn', "document.querySelector('#status').textContent.startsWith('Attached') && !document.querySelector('#status').textContent.endsWith('Browser session proof')")
-    run('wait', '300')
-    run('keyboard', 'inserttext', 'Independent draft')
-    run('wait', '--fn', "document.activeElement.value === 'Independent draft'")
-    run('screenshot', str(screenshot.with_name('workspace.png')))
-    click(93, 132)
-    run('wait', '--fn', "document.querySelector('#status').textContent.endsWith('Browser session proof') && document.activeElement.value === ''")
-    run('wait', '250')
-    click(93, 132)
-    run('wait', '--fn', "document.activeElement.value === 'Independent draft'")
 
 
 def probe(binary, root, screenshot, provider_port, scrollback):
@@ -341,7 +330,7 @@ def probe(binary, root, screenshot, provider_port, scrollback):
                                check=True, timeout=25, stdout=subprocess.DEVNULL)
                 proof.update(selected_in_gpui=True, turn_completed=True, draft_restored=True,
                              stopped=True, draft_at_disconnect=True, reconnected=True, revoked=True,
-                             tool_result=True, workspace_switch=True)
+                             tool_result=True)
             return proof
         finally:
             if assets:
