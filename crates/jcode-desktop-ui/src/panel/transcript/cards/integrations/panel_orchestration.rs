@@ -191,6 +191,30 @@ impl Panel {
         cx.notify();
     }
 
+    fn request_graph_replay(&mut self, cx: &mut Context<Self>) {
+        let Some(graph) = self.orchestration.as_mut().and_then(|state| state.graph.as_mut()) else {
+            return;
+        };
+        let request = graph.prepare_replay();
+        cx.notify();
+        let Some((timeline, nodes)) = request else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let replay = cx
+                .background_executor()
+                .spawn(async move { timeline.full_replay(&nodes) })
+                .await;
+            let _ = this.update(cx, |panel, cx| {
+                if let Some(graph) = panel.orchestration.as_mut().and_then(|s| s.graph.as_mut()) {
+                    graph.install_replay(replay);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn render_orchestration(
         &mut self,
         window: &mut Window,
@@ -198,7 +222,12 @@ impl Panel {
     ) -> gpui::AnyElement {
         let state = self.orchestration.as_ref().expect("orchestration state");
         if let Some(graph) = &state.graph {
-            return graph.render(state, &self.focus_handle, window, cx);
+            return graph.render(
+                state.loaded,
+                &self.focus_handle,
+                window,
+                cx.listener(|panel, _, _, cx| panel.request_graph_replay(cx)),
+            );
         }
         let running = state.sessions.iter().filter(|s| s.running).count();
         let mut list = div()

@@ -239,33 +239,21 @@ impl Graph {
         (elapsed < REPLAY_SECONDS).then_some((elapsed, replay))
     }
 
-    fn request_replay(&mut self, cx: &mut Context<Panel>) {
+    pub(super) fn prepare_replay(&mut self) -> Option<(Timeline, Vec<Node>)> {
         if self.preparing {
-            return;
+            return None;
         }
         if self.fixture || self.playing().is_some() {
             self.toggle_replay();
-            cx.notify();
-            return;
+            return None;
         }
-        let timeline = self.timeline.clone();
-        let nodes = self.nodes.clone();
         self.preparing = true;
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let replay = cx
-                .background_executor()
-                .spawn(async move { timeline.full_replay(&nodes) })
-                .await;
-            let _ = this.update(cx, |panel, cx| {
-                if let Some(graph) = panel.orchestration.as_mut().and_then(|s| s.graph.as_mut()) {
-                    graph.preparing = false;
-                    graph.playback = Some((Instant::now(), replay));
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        Some((self.timeline.clone(), self.nodes.clone()))
+    }
+
+    pub(super) fn install_replay(&mut self, replay: Replay) {
+        self.preparing = false;
+        self.playback = Some((Instant::now(), replay));
     }
 
     fn toggle_replay(&mut self) {
@@ -278,10 +266,10 @@ impl Graph {
 
     pub(super) fn render(
         &self,
-        state: &State,
+        loaded: bool,
         focus: &FocusHandle,
         window: &mut Window,
-        cx: &mut Context<Panel>,
+        on_replay: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
     ) -> AnyElement {
         let t = Theme::global();
         let playing = self.playing();
@@ -341,15 +329,7 @@ impl Graph {
                                 button
                                     .cursor_pointer()
                                     .hover(|el| el.bg(t.HEADER_BG))
-                                    .on_click(cx.listener(|panel, _, _, cx| {
-                                        if let Some(g) = panel
-                                            .orchestration
-                                            .as_mut()
-                                            .and_then(|state| state.graph.as_mut())
-                                        {
-                                            g.request_replay(cx);
-                                        }
-                                    }))
+                                    .on_click(on_replay)
                             })
                             .when(!ready, |button| {
                                 button.tooltip(|_, cx| {
@@ -403,7 +383,7 @@ impl Graph {
         }
         if nodes.is_empty() {
             return view
-                .child(div().p_4().child(if state.loaded {
+                .child(div().p_4().child(if loaded {
                     "Session unavailable"
                 } else {
                     "Loading swarm…"
