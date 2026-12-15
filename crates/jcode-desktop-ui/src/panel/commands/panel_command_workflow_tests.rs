@@ -180,19 +180,17 @@ fn composer_sends_selected_skill_prompt_with_image(cx: &mut gpui::TestAppContext
         window.focus(&handle, cx);
     });
     vcx.simulate_input("/poteto-mode fix this please");
-    panel.update(vcx, |panel, cx| {
-        panel.input.update(cx, |input, cx| {
-            input.attach_image(
-                crate::clipboard_image::ClipboardImage {
-                    media_type: "image/png".into(),
-                    bytes: include_bytes!("../../../../../assets/previews/image-preview.png")
-                        .to_vec(),
-                    width: 24,
-                    height: 16,
-                },
-                cx,
-            );
-        });
+    let input = panel.read_with(vcx, |panel, _| panel.input.clone());
+    input.update(vcx, |input, cx| {
+        input.attach_image(
+            crate::clipboard_image::ClipboardImage {
+                media_type: "image/png".into(),
+                bytes: include_bytes!("../../../../../assets/previews/image-preview.png").to_vec(),
+                width: 24,
+                height: 16,
+            },
+            cx,
+        );
     });
     vcx.simulate_keystrokes("enter");
     assert!(
