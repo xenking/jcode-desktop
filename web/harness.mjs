@@ -112,12 +112,7 @@ export class Harness {
         } else if (frame.ev === 'text_delta') {
             this.#status('Streaming…');
         }
-        if (['tool_start', 'tool_input_delta', 'tool_exec', 'tool_output_delta', 'tool_done'].includes(frame.ev)) {
-            const { ev: kind, session_id, call_id, ...fields } = frame;
-            this.#receive({ ev: 'tool', session_id, call_id, update: { ...fields, kind: kind.slice('tool_'.length) } });
-        } else {
-            this.#receive(frame);
-        }
+        this.#receive(frame);
     }
 
     #write(id, req, fields) {

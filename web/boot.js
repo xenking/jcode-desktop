@@ -41,7 +41,6 @@ async function connect(token) {
     try {
         const hello = await client.request('hello', 'hello_ok', {
             min_version: 1, max_version: 1, client: 'jcode-desktop-web',
-            supports_tool_output_delta: true,
         });
         if (hello.version !== 1) throw new AccessDenied();
         const catalog = await client.request('list_sessions', 'sessions', { limit: 100 });
