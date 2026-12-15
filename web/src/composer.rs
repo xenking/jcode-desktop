@@ -6,11 +6,11 @@ use gpui::{
 };
 use std::ops::Range;
 
+use crate::Remote;
 use crate::text_field::{
     FieldSelection, byte_to_utf16, clicked_word_range, next_grapheme_boundary, next_word_boundary,
     previous_grapheme_boundary, previous_word_boundary, range_from_utf16, range_to_utf16,
 };
-use crate::{Remote, Voice};
 
 #[derive(Default)]
 pub(crate) struct Draft {
@@ -44,28 +44,6 @@ impl Composer {
         old
     }
 
-    fn insert_transcript(&mut self, text: &str, window: &Window) {
-        let draft = &self.draft;
-        let offset = draft.selection.cursor();
-        let mut insert = String::new();
-        if draft.text[..offset]
-            .chars()
-            .next_back()
-            .is_some_and(|ch| !ch.is_whitespace())
-        {
-            insert.push(' ');
-        }
-        insert.push_str(text.trim());
-        if draft.text[offset..]
-            .chars()
-            .next()
-            .is_some_and(|ch| !ch.is_whitespace())
-        {
-            insert.push(' ');
-        }
-        self.replace(offset..offset, &insert, window);
-    }
-
     fn replace(&mut self, range: Range<usize>, text: &str, window: &Window) {
         self.draft.text.replace_range(range.clone(), text);
         self.draft.selection.commit(range.start, text.len());
@@ -87,99 +65,6 @@ impl Composer {
 }
 
 impl Remote {
-    pub(super) fn voice_update(
-        &mut self,
-        state: &str,
-        text: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.voice.busy() {
-            return;
-        }
-        if state == "recording" && self.voice == Voice::Permission {
-            self.voice = Voice::Recording;
-            return;
-        }
-        self.voice = Voice::Ready;
-        self.notice = match state {
-            "transcript" => {
-                if let Some(text) = text.filter(|t| !t.trim().is_empty()) {
-                    self.composer.insert_transcript(&text, window);
-                }
-                None
-            }
-            "empty" => Some("No speech recognised."),
-            "denied" => Some("Microphone permission denied."),
-            "limit" => Some("Recording discarded at the five-minute limit."),
-            "capture_failed" => Some("Could not record audio. Check your microphone."),
-            "hidden" => Some("Recording cancelled when the tab was hidden."),
-            "unconfigured" => Some("Configure dictation on the remote machine."),
-            _ => Some("Could not transcribe this recording."),
-        };
-        self.composer.focus.focus(window, cx);
-    }
-
-    pub(super) fn voice_controls(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let label = match self.voice {
-            Voice::Ready | Voice::Unavailable => "Dictate",
-            Voice::Permission => "Allow mic…",
-            Voice::Recording => "Finish recording",
-            Voice::Transcribing => "Transcribing…",
-        };
-        let button = div()
-            .id("dictate")
-            .px_3()
-            .py_2()
-            .rounded_md()
-            .bg(rgb(0x333333))
-            .child(label)
-            .when(
-                matches!(self.voice, Voice::Ready | Voice::Recording),
-                |el| {
-                    el.cursor_pointer()
-                        .hover(|el| el.bg(rgb(0x414141)))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.notice = None;
-                            match this.voice {
-                                Voice::Ready if this.command("record", "") => {
-                                    this.voice = Voice::Permission
-                                }
-                                Voice::Recording if this.command("transcribe", "") => {
-                                    this.voice = Voice::Transcribing
-                                }
-                                _ => return,
-                            }
-                            cx.notify();
-                        }))
-                },
-            );
-        div()
-            .flex()
-            .flex_none()
-            .gap_2()
-            .items_center()
-            .when(self.voice.busy(), |row| {
-                row.child(
-                    div()
-                        .id("cancel-dictation")
-                        .px_2()
-                        .py_2()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .hover(|el| el.bg(rgb(0x383838)))
-                        .child("Cancel")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.command("discard", "");
-                            this.voice = Voice::Ready;
-                            this.composer.focus.focus(window, cx);
-                            cx.notify();
-                        })),
-                )
-            })
-            .child(button)
-    }
-
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.composer.draft.selection.marked.is_some() {
             return;
