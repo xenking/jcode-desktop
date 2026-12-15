@@ -81,7 +81,7 @@ impl SuggestionRow {
 impl Panel {
     /// Answer the shown suggestion with `skill_suggestion`. The row hides
     /// now, not when the daemon's next snapshot arrives. Run is `accept`: the
-    /// daemon starts the turn itself, so the draft is never touched.
+    /// daemon queues the turn itself, so the draft is never touched.
     pub(super) fn answer_skill_suggestion(
         &mut self,
         action: SuggestionAction,
@@ -103,7 +103,7 @@ impl Panel {
         cx.notify();
     }
 
-    /// The daemon refused an accept, usually because a turn is running.
+    /// The daemon could not queue the accepted suggestion.
     /// Show the row again so the user can retry, with the daemon's reason.
     pub(crate) fn skill_accept_refused(
         &mut self,

@@ -234,22 +234,49 @@ fn run_accepts_through_the_daemon_and_keeps_the_pinned_mode(cx: &mut gpui::TestA
 }
 
 #[gpui::test]
-fn accepting_a_mode_adopts_the_grown_pin_set(cx: &mut gpui::TestAppContext) {
-    let (panel, vcx, _) = open(cx);
+fn accepting_a_mode_while_busy_sends_one_accept_and_keeps_the_draft(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, commands) = open(cx);
     pin(&panel, vcx, &["flow-mode"]);
+    panel.update(vcx, |panel, cx| {
+        panel.status = "busy".into();
+        panel.input.update(cx, |input, cx| {
+            input.attach_image(
+                crate::clipboard_image::ClipboardImage {
+                    media_type: "image/png".into(),
+                    bytes: vec![1, 2, 3],
+                    width: 1,
+                    height: 1,
+                },
+                cx,
+            );
+        });
+        assert!(panel.activity_active());
+    });
+    let before = draft(&panel, vcx);
+    while commands.try_recv().is_ok() {}
+    vcx.run_until_parked();
     let run = vcx.debug_bounds("skill-suggestion-run").unwrap();
     vcx.simulate_click(run.center(), Default::default());
     vcx.run_until_parked();
-    accept_reply(&panel, vcx, serde_json::json!({"suggestion": null, "mode_states": [],
+    let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+    assert!(matches!(sent.as_slice(), [Command::RuntimeCommand {
+        command: RuntimeCommand::SkillSuggestion, args, ..
+    }] if args == &["accept", "sug-3"]));
+    accept_reply(
+        &panel,
+        vcx,
+        serde_json::json!({"suggestion": null, "mode_states": [],
         "muted": false, "changed": true,
-        "accepted": {"skill": "build-mode", "is_mode": true},
-        "pinned_skills": ["flow-mode", "build-mode"], "started": true}));
-    panel.read_with(vcx, |panel, _| {
-        assert_eq!(panel.mode_names(), ["flow-mode", "build-mode"]);
+        "accepted": {"skill": "build-mode", "is_mode": true}}),
+    );
+    assert_eq!(draft(&panel, vcx), before);
+    panel.read_with(vcx, |panel, cx| {
+        assert!(panel.input.read(cx).has_draft_images());
+        assert_eq!(panel.mode_names(), ["flow-mode"]);
         assert_eq!(panel.active_skill, None);
     });
     assert!(vcx.debug_bounds("panel-mode-icon-layers-0").is_some());
-    assert!(vcx.debug_bounds("panel-mode-icon-zap-1").is_some());
+    assert!(vcx.debug_bounds("panel-mode-icon-zap-1").is_none());
 }
 
 #[gpui::test]

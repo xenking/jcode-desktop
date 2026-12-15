@@ -800,23 +800,21 @@ impl Panel {
                                 if this.preview_state.is_some() {
                                     return;
                                 }
-                                if !content.trim().is_empty()
+                                if let crate::input::SubmissionKind::Skill(name) = kind {
+                                    this.submit_skill_invocation(name, content, images, files, cx);
+                                    return;
+                                }
+                                let invocation = this.skill_invocation(&content);
+                                if let Some((name, arguments)) = invocation {
+                                    this.submit_skill_invocation(name, arguments, images, files, cx);
+                                } else if !content.trim().is_empty()
                                     || !images.is_empty()
                                     || !files.is_empty()
                                     || (!queued && this.has_visible_queued_prompts())
                                 {
-                                    let restore = match kind {
-                                        crate::input::SubmissionKind::Skill(name) => {
-                                            Some(this.active_skill.replace(name))
-                                        }
-                                        _ => None,
-                                    };
                                     this.submit_or_queue_with_files(
                                         content, images, files, queued, cx,
                                     );
-                                    if let Some(previous) = restore {
-                                        this.active_skill = previous;
-                                    }
                                 }
                             });
                             return;

@@ -382,51 +382,29 @@ impl Panel {
         content: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.handle_skill_invocation_with_images(content, Vec::new(), false, cx)
-    }
-
-    pub(crate) fn handle_skill_invocation_with_images(
-        &mut self,
-        content: &str,
-        images: Vec<(String, String)>,
-        queued: bool,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(rest) = content.strip_prefix('/') else {
+        let Some((name, arguments)) = self.skill_invocation(content) else {
             return false;
         };
-        let Some((name, description)) = self
+        self.submit_skill_invocation(name, arguments, Vec::new(), Vec::new(), cx);
+        true
+    }
+
+    pub(crate) fn skill_invocation(&self, content: &str) -> Option<(String, String)> {
+        let rest = content.strip_prefix('/')?;
+        let explicit = rest.strip_prefix("skill:");
+        let rest = explicit.unwrap_or(rest);
+        let (name, _) = self
             .skills
             .iter()
             .filter(|(name, _)| {
                 rest.strip_prefix(name)
                     .is_some_and(|tail| tail.is_empty() || tail.starts_with(char::is_whitespace))
-                    && (name == "selfdev"
+                    && (explicit.is_some()
+                        || name == "selfdev"
                         || crate::commands::registered_command(&format!("/{name}")).is_none())
             })
-            .max_by_key(|(name, _)| name.len())
-            .cloned()
-        else {
-            return false;
-        };
-        let prompt = rest[name.len()..].trim();
-        let prompt = match prompt.as_bytes() {
-            [b'"', .., b'"'] | [b'\'', .., b'\''] if prompt.len() >= 2 => {
-                &prompt[1..prompt.len() - 1]
-            }
-            _ => prompt,
-        }
-        .to_string();
-        self.active_skill = Some(name.clone());
-        self.sync_mode_menu(cx);
-        self.items.push(Item::Assistant(format!(
-            "Activated skill: {name} - {description}"
-        )));
-        if !prompt.is_empty() || !images.is_empty() {
-            self.submit_or_queue(prompt, images, queued, cx);
-        }
-        cx.notify();
-        true
+            .max_by_key(|(name, _)| name.len())?;
+        Some((name.clone(), rest[name.len()..].trim().to_owned()))
     }
 
     /// Compose cards a later Gmail call replaced, recomputed only when the

@@ -161,8 +161,7 @@ impl Panel {
                 }
                 // The reply to a suggestion row action is the new snapshot,
                 // already taken above. The row hid at once, so it adds nothing
-                // to the transcript. An accept also names the pinned set,
-                // which the accepted skill joins only when it is a mode.
+                // to the transcript. Older daemons reported modified pins.
                 if *command == jcode_sdk::api::RuntimeCommand::SkillSuggestion {
                     if data["pinned_skills"].is_array() {
                         self.adopt_runtime_pins(data, cx);

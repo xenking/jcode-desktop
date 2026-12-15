@@ -1093,6 +1093,22 @@ impl Panel {
         self.submit_or_queue_with_files(content, images, Vec::new(), queued, cx);
     }
 
+    pub(crate) fn submit_skill_invocation(
+        &mut self,
+        name: String,
+        arguments: String,
+        images: Vec<(String, String)>,
+        files: Vec<crate::input::SubmittedAttachment>,
+        cx: &mut Context<Self>,
+    ) {
+        let content = if arguments.is_empty() {
+            format!("/skill:{name}")
+        } else {
+            format!("/skill:{name} {arguments}")
+        };
+        self.submit_or_queue_with_files(content, images, files, true, cx);
+    }
+
     fn last_turn_hit_cache_pause(&self) -> bool {
         use super::error_row::is_cache_pause_message;
 
@@ -1506,7 +1522,11 @@ impl Panel {
             NEXT_ID.fetch_add(1, Ordering::Relaxed)
         );
         let prompt = jcode_sdk::api::QueuedPrompt {
-            active_skill,
+            active_skill: if content.starts_with("/skill:") {
+                None
+            } else {
+                active_skill
+            },
             client_id: id,
             content,
             images,
@@ -1583,6 +1603,17 @@ impl Panel {
         resume_cache_pause: bool,
         cx: &mut Context<Self>,
     ) {
+        if content.starts_with("/skill:") {
+            self.send_remote_prompt_with_files(
+                content,
+                images,
+                files,
+                jcode_sdk::api::QueuedPromptMode::Queue,
+                None,
+                cx,
+            );
+            return;
+        }
         let steering = self.send_is_steering();
         if resume_cache_pause {
             self.bridge.send(Command::SendAfterCachePause {

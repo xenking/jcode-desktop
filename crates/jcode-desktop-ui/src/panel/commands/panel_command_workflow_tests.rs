@@ -84,8 +84,9 @@ fn skill_invocation_is_not_reported_as_unknown(cx: &mut gpui::TestAppContext) {
         );
     });
     assert!(
-        matches!(commands.try_recv(), Ok(Command::SendSkill { session_id, content, skill, .. })
-        if session_id == "skill-session" && content == "hello" && skill == "poteto-mode")
+        matches!(commands.try_recv(), Ok(Command::QueuePrompt { session_id, prompt })
+        if session_id == "skill-session" && prompt.content == "/skill:poteto-mode hello"
+            && prompt.active_skill.is_none() && prompt.mode == jcode_sdk::api::QueuedPromptMode::Queue)
     );
 }
 
@@ -99,13 +100,13 @@ fn selfdev_skill_does_not_require_a_desktop_checkout(cx: &mut gpui::TestAppConte
         assert!(panel.handle_slash_command("/selfdev fix this", cx));
     });
     assert!(
-        matches!(commands.try_recv(), Ok(Command::SendSkill { skill, content, .. })
-        if skill == "selfdev" && content == "fix this")
+        matches!(commands.try_recv(), Ok(Command::QueuePrompt { prompt, .. })
+        if prompt.content == "/skill:selfdev fix this" && prompt.active_skill.is_none())
     );
 }
 
 #[gpui::test]
-fn late_skill_catalog_does_not_clear_a_locally_selected_skill(cx: &mut gpui::TestAppContext) {
+fn late_skill_catalog_does_not_pin_a_one_off_skill(cx: &mut gpui::TestAppContext) {
     let (bridge, _) = crate::harness::spawn_recording();
     let panel = cx.new(|cx| Panel::new("catalog-race".into(), None, None, bridge, cx));
     panel.update(cx, |panel, cx| {
@@ -117,25 +118,25 @@ fn late_skill_catalog_does_not_clear_a_locally_selected_skill(cx: &mut gpui::Tes
             data: serde_json::json!({"skills": [{"name":"selfdev","description":"Self development"}], "active_skill": null}),
             message: String::new(),
         }, cx);
-        assert_eq!(panel.active_skill.as_deref(), Some("selfdev"));
+        assert!(panel.active_skill.is_none());
     });
 }
 
 #[gpui::test]
-fn composer_bare_selfdev_activates_for_next_prompt(cx: &mut gpui::TestAppContext) {
+fn composer_bare_skill_runs_once_without_pinning(cx: &mut gpui::TestAppContext) {
     cx.update(crate::input::bind_keys);
     let (bridge, commands) = crate::harness::spawn_recording();
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace =
             crate::workspace::Workspace::for_test(crate::learning::Coach::new(), cx);
         workspace.set_test_bridge(bridge);
-        workspace.push_test_panel("bare-selfdev", cx);
+        workspace.push_test_panel("bare-skill", cx);
         workspace
     });
     let panel = workspace.read_with(vcx, |workspace, _| workspace.test_panel(0).unwrap());
     panel.update(vcx, |panel, cx| {
         panel.load_history(vec![], vec![], cx);
-        panel.skills = vec![("selfdev".into(), "Self development".into())];
+        panel.skills = vec![("interrogate".into(), "Review the change".into())];
         panel
             .input
             .update(cx, |input, cx| input.set_skills(panel.skills.clone(), cx));
@@ -144,18 +145,15 @@ fn composer_bare_selfdev_activates_for_next_prompt(cx: &mut gpui::TestAppContext
         let handle = panel.read(cx).input.read(cx).editor_focus();
         window.focus(&handle, cx);
     });
-    vcx.simulate_input("/selfdev");
-    vcx.simulate_keystrokes("enter");
-    assert!(commands.try_recv().is_err());
-    panel.read_with(vcx, |panel, _| {
-        assert_eq!(panel.active_skill.as_deref(), Some("selfdev"))
-    });
-    vcx.simulate_input("hello");
+    vcx.simulate_input("/interrogate");
     vcx.simulate_keystrokes("enter");
     assert!(
-        matches!(commands.try_recv(), Ok(Command::SendSkill { skill, content, .. })
-        if skill == "selfdev" && content == "hello")
+        matches!(commands.try_recv(), Ok(Command::QueuePrompt { prompt, .. })
+        if prompt.content == "/skill:interrogate" && prompt.active_skill.is_none()
+            && prompt.mode == jcode_sdk::api::QueuedPromptMode::Queue)
     );
+    assert!(commands.try_recv().is_err());
+    panel.read_with(vcx, |panel, _| assert!(panel.active_skill.is_none()));
 }
 
 #[gpui::test]
@@ -184,8 +182,8 @@ fn composer_sends_selected_skill_prompt(cx: &mut gpui::TestAppContext) {
     vcx.simulate_input("/poteto-mode fix this please");
     vcx.simulate_keystrokes("enter");
     assert!(
-        matches!(commands.try_recv(), Ok(Command::SendSkill { content, skill, .. })
-        if content == "fix this please" && skill == "poteto-mode")
+        matches!(commands.try_recv(), Ok(Command::QueuePrompt { prompt, .. })
+        if prompt.content == "/skill:poteto-mode fix this please" && prompt.active_skill.is_none())
     );
 }
 

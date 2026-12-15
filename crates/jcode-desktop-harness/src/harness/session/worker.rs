@@ -794,9 +794,22 @@ pub(in crate::harness) fn session_worker_with_connector(
                         }
                         let reminder = collection_reminder(&session_id);
                         let client_id = prompt.client_id.clone();
-                        if let Err(error) =
+                        let skill = prompt
+                            .content
+                            .strip_prefix("/skill:")
+                            .and_then(|rest| rest.split_whitespace().next())
+                            .map(str::to_owned);
+                        let result = if let Some(name) = skill {
+                            client.queue_skill_invocation(
+                                real_id,
+                                prompt,
+                                &name,
+                                reminder.as_deref(),
+                            )
+                        } else {
                             client.queue_prompt_with_reminder(real_id, prompt, reminder.as_deref())
-                        {
+                        };
+                        if let Err(error) = result {
                             let _ = updates.send(Update::QueuePromptFailed {
                                 session_id: session_id.clone(),
                                 client_id,
