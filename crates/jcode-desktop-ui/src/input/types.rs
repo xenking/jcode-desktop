@@ -252,6 +252,25 @@ impl Attachment {
         }
     }
 
+    pub(super) fn document(&self) -> Option<(&str, &str)> {
+        match &self.payload {
+            AttachmentPayload::File {
+                file, image: None, ..
+            } => Some((&file.name, &file.data)),
+            AttachmentPayload::Queued {
+                source:
+                    QueuedAttachment::File(jcode_sdk::api::Attachment::File {
+                        name,
+                        data: Some(data),
+                        ..
+                    }),
+                preview: None,
+                ..
+            } => Some((name, data)),
+            _ => None,
+        }
+    }
+
     pub(super) fn pasted_text(&self) -> Option<&str> {
         match &self.payload {
             AttachmentPayload::Text(text) => Some(text),

@@ -430,7 +430,11 @@ impl PromptInput {
                         if self.file_attachments_enabled {
                             files.push(SubmittedAttachment::File(file));
                         }
-                        let path = path_text(&[path]);
+                        let path = if path.as_os_str().is_empty() {
+                            String::new()
+                        } else {
+                            path_text(&[path])
+                        };
                         (path.clone(), path)
                     };
                     if let Some(range) = range {
@@ -711,7 +715,7 @@ impl PromptInput {
         let Some(attachment) = self.attachments.get(index) else {
             return;
         };
-        if attachment.pasted_text().is_some() {
+        if attachment.pasted_text().is_some() || attachment.document().is_some() {
             self.attachment_preview = Some(paste_preview::Preview::new(index));
             window.focus(&self.preview_close_focus, cx);
             cx.notify();
@@ -1586,6 +1590,7 @@ impl Render for PromptInput {
                                         .w(bounds.size.width)
                                         .h(bounds.size.height);
                                         let chip = if attachment.pasted_text().is_some()
+                                            || attachment.document().is_some()
                                             || matches!(
                                                 attachment.payload,
                                                 AttachmentPayload::Image { .. }

@@ -3,7 +3,7 @@ use gpui::{ExternalPaths, FileDropEvent};
 
 /// A real platform drop: files enter the window over the panel, then land.
 #[gpui::test]
-fn files_dropped_from_the_file_manager_attach_images_and_videos_and_reference_paths(
+fn files_dropped_from_the_file_manager_attach_media_and_portable_documents(
     cx: &mut gpui::TestAppContext,
 ) {
     cx.update(crate::input::bind_keys);
@@ -49,28 +49,29 @@ fn files_dropped_from_the_file_manager_attach_images_and_videos_and_reference_pa
 
     panel.read_with(vcx, |panel, cx| {
         let input = panel.input.read(cx).snapshot();
-        assert_eq!(input.attachments.len(), 2);
+        assert_eq!(input.attachments.len(), 3);
         assert_eq!(input.attachments[0].media_type, "video/quicktime");
         assert_eq!(input.attachments[0].label, "[#image 1]");
         assert_eq!(input.attachments[1].media_type, "image/png");
         assert_eq!(input.attachments[1].label, "[#image 2]");
-        assert_eq!(
-            input.content,
-            format!("look at[#image 1][#image 2] \"{}\" ", notes.display()),
-            "other files are referenced by quoted path"
-        );
+        assert!(input.content.contains("design notes.md"));
+        assert!(!input.content.contains(dir.path().to_str().unwrap()));
     });
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
     let Command::Send {
-        content, images, ..
+        content,
+        images,
+        attachments,
+        ..
     } = commands.try_recv().unwrap()
     else {
         panic!("expected prompt");
     };
-    // Path-bearing prompts are sent literally, including the space that lets
-    // the user continue typing after the path chip.
-    assert_eq!(content, format!("look at[video 1][#image 1] \"{}\" ", notes.display()));
+    assert_eq!(content.trim(), "look at[video 1][#image 1]");
+    assert!(matches!(attachments.as_slice(),
+        [jcode_sdk::api::Attachment::File {name, data: Some(data), path: None, ..}]
+        if name == "design notes.md" && data == "IyBub3Rlcw=="));
     assert_eq!(
         images,
         vec![

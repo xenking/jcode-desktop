@@ -9,6 +9,7 @@ pub(super) type MeasuredBounds = Rc<Cell<Option<Bounds<Pixels>>>>;
 
 pub(super) struct Preview {
     pub index: usize,
+    document: std::cell::OnceCell<String>,
     dimensions: std::cell::OnceCell<Option<(u32, u32)>>,
 }
 
@@ -17,6 +18,7 @@ impl Preview {
         Self {
             index,
             dimensions: std::cell::OnceCell::new(),
+            document: std::cell::OnceCell::new(),
         }
     }
 }
@@ -50,6 +52,28 @@ impl PromptInput {
         let index = preview.index;
         let attachment = self.attachments.get(index)?;
         if let Some(text) = attachment.pasted_text() {
+            return Some(self.render_text_preview(index, text, window, cx));
+        }
+        if let Some((_, data)) = attachment.document() {
+            let text = preview.document.get_or_init(|| {
+                use base64::Engine as _;
+                let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) else {
+                    return "Could not decode this attachment.".into();
+                };
+                let Ok(text) = String::from_utf8(bytes) else {
+                    return "Binary file. The original bytes will be attached.".into();
+                };
+                if text.contains('\0') {
+                    return "Binary file. The original bytes will be attached.".into();
+                }
+                if text.len() > 64 * 1024 {
+                    return format!(
+                        "{}\n\n… Preview truncated. The full file will be attached.",
+                        &text[..text.floor_char_boundary(64 * 1024)]
+                    );
+                }
+                text
+            });
             return Some(self.render_text_preview(index, text, window, cx));
         }
         let (image, encoded) = match &attachment.payload {
@@ -209,6 +233,10 @@ impl PromptInput {
                 .cursor_pointer()
                 .child(label)
         };
+        let filename = self.attachments[index]
+            .document()
+            .map(|(name, _)| name.to_owned());
+        let document = filename.is_some();
         let dialog = div()
             .id("paste-text-preview-dialog")
             .debug_selector(|| "paste-text-preview-dialog".into())
@@ -244,7 +272,13 @@ impl PromptInput {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child("Pasted text")
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(filename.unwrap_or_else(|| "Pasted text".into())),
+                    )
                     .child(
                         div()
                             .flex()
@@ -252,12 +286,18 @@ impl PromptInput {
                             .child(
                                 action(
                                     "paste-text-inline",
-                                    "Make inline",
+                                    if document { "Remove" } else { "Make inline" },
                                     &self.preview_remove_focus,
                                 )
                                 .debug_selector(|| "paste-text-inline".into())
                                 .on_click(cx.listener(
                                     move |this, _, window, cx| {
+                                        if document {
+                                            this.close_attachment_preview(window, cx);
+                                            this.remove_attachment(index, cx);
+                                            cx.stop_propagation();
+                                            return;
+                                        }
                                         let Some(attachment) = this.attachments.get(index) else {
                                             return;
                                         };

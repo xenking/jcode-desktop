@@ -780,7 +780,14 @@ impl PromptInput {
                     .is_ok_and(|meta| meta.is_file() && meta.len() <= 10 * 1024 * 1024)
         });
         self.reference_paths(&referenced, paths.is_empty(), window, cx);
-        let paths = &paths;
+        self.attach_local_files(&paths, cx);
+    }
+
+    pub(super) fn attach_local_files(
+        &mut self,
+        paths: &[std::path::PathBuf],
+        cx: &mut Context<Self>,
+    ) {
         let mut attached_size: u64 = self
             .attachments
             .iter()
@@ -896,7 +903,11 @@ impl PromptInput {
             self.attachments.push(Attachment {
                 label: marker.into(),
                 payload: AttachmentPayload::File {
-                    path: path.clone(),
+                    path: if image.is_some() {
+                        path.clone()
+                    } else {
+                        Default::default()
+                    },
                     image,
                     file,
                 },

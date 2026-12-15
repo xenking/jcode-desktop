@@ -1,5 +1,5 @@
 //! Files selected in the native picker or dragged in from the file manager.
-//! Images and videos attach inline. Other files are inserted as path references.
+//! Explicitly selected documents travel with the prompt. Folders stay references.
 use super::*;
 pub(crate) use jcode_desktop_model::prompt_media::image_media_type;
 use jcode_desktop_model::prompt_media::{self, PromptFile};
@@ -34,6 +34,7 @@ impl PromptInput {
             self.close_model_menu(cx);
         }
         let mut referenced = Vec::new();
+        let mut documents = Vec::new();
         let mut error = None;
         let mut media_types = Vec::new();
         for path in paths {
@@ -61,6 +62,9 @@ impl PromptInput {
                         Err(_) => referenced.push(path.clone()),
                     }
                 }
+                PromptFile::Path if self.file_attachments_enabled && !path.is_dir() => {
+                    documents.push(path.clone());
+                }
                 PromptFile::Path => referenced.push(path.clone()),
             }
         }
@@ -69,6 +73,9 @@ impl PromptInput {
             self.attachment_notice = Some(reason.into());
         } else if let Some(count) = prompt_media::attachment_count(media_types.into_iter()) {
             self.attachment_notice = Some(format!("{count} attached").into());
+        }
+        if !documents.is_empty() {
+            self.attach_local_files(&documents, cx);
         }
         window.focus(&self.focus_handle.clone(), cx);
         cx.notify();
@@ -108,11 +115,19 @@ mod tests {
         assert!(vcx.debug_bounds("paste-text-preview-dialog").is_some());
         input.update_in(vcx, |input, window, cx| {
             input.close_attachment_preview(window, cx);
-            input.dispatch_submission(SubmissionKind::Message, input.content.to_string(), false, window, cx);
+            input.dispatch_submission(
+                SubmissionKind::Message,
+                input.content.to_string(),
+                false,
+                window,
+                cx,
+            );
         });
         let (text, files) = sent.take().unwrap();
         assert_eq!(text.trim(), "Review");
-        let [SubmittedAttachment::File(file)] = files.as_slice() else { panic!("missing file") };
+        let [SubmittedAttachment::File(file)] = files.as_slice() else {
+            panic!("missing file")
+        };
         assert_eq!(file.name, "design notes.md");
         assert_eq!(file.data, "IyBub3Rlcw==");
     }

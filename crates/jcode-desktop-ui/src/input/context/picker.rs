@@ -269,7 +269,7 @@ impl PromptInput {
                 in_skills
             });
             let mut tools = Vec::new();
-            if "attach images".contains(&query) {
+            if "attach images files documents".contains(&query) {
                 tools.push(row("Attach…".into(), String::new(), None, Action::Attach));
             }
             if picker.root.is_some() && "files workspace project".contains(&query) {
@@ -387,7 +387,7 @@ impl PromptInput {
         cx: &mut Context<Self>,
     ) {
         match action {
-            Action::Attach => self.prompt_for_attachments(window, cx),
+            Action::Attach => self.choose_files(window, cx),
             Action::Skill(name) => self.insert_context(DraftContext::Skill(name), None, window, cx),
             Action::File(path) => {
                 let range = from_mention
@@ -475,24 +475,6 @@ impl PromptInput {
         });
         self.dismiss_ghost();
         cx.notify();
-    }
-
-    fn prompt_for_attachments(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let response = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some("Attach to prompt".into()),
-        });
-        cx.spawn_in(window, async move |input, cx| {
-            let Ok(Ok(Some(paths))) = response.await else {
-                return;
-            };
-            let _ = cx.update(|window, cx| {
-                let _ = input.update(cx, |editor, cx| editor.drop_files(&paths, window, cx));
-            });
-        })
-        .detach();
     }
 }
 

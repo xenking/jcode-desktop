@@ -18,7 +18,7 @@ impl Panel {
             .tooltip(|_, cx| {
                 cx.new(|_| {
                     super::meter::MeterTooltip(
-                        "Attach images, videos (up to 16 MiB), or file paths".into(),
+                        "Attach files (10 MiB each), images or videos (16 MiB). Use @ to reference a path.".into(),
                     )
                 })
                 .into()
