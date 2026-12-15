@@ -42,7 +42,6 @@ export class Harness {
     #pending = new Map();
     #session = null;
     #page;
-    #files;
     #sending = null;
     #loading = null;
     #receive;
@@ -67,7 +66,6 @@ export class Harness {
             if (this.#receive) this.#status('Disconnected');
             this.#session = null;
             this.#page = null;
-            this.#files = null;
             this.#loading = null;
             this.#receive?.({ ev: 'disconnected' });
             this.#clearSend();
@@ -80,7 +78,6 @@ export class Harness {
         this.#receive = null;
         this.#session = null;
         this.#page = null;
-        this.#files = null;
         this.#socket.close(1000);
     }
 
@@ -174,22 +171,6 @@ export class Harness {
             if (session_id) this.#leave(session_id);
             if (name === 'new') this.#open(null, value);
             else this.#open(value);
-        } else if (name === 'close-file') {
-            this.#files = null;
-        } else if (session_id && (name === 'directory' || name === 'file')) {
-            const path = value;
-            const files = name === 'directory'
-                ? this.request('list_directory', 'directory_entries', { session_id, path })
-                : this.request('read_file', 'file_content', { session_id, path, max_bytes: 131072 });
-            this.#files = files;
-            const failed = { ev: 'file_failed', path };
-            files.catch(() => failed).then(frame => {
-                if (this.#files !== files || this.#session !== session_id) return;
-                this.#files = null;
-                const view = frame.session_id === session_id && (frame.path ?? path) === path
-                    ? { ...frame, path } : failed;
-                this.#receive({ ev: 'files', session_id, view });
-            });
         } else if (name === 'refresh') {
             this.request('list_sessions', 'sessions', { limit: 100 }).then(
                 frame => this.#receive?.({ ev: 'catalog', sessions: frame.sessions }),
@@ -234,7 +215,6 @@ export class Harness {
     #leave(session_id) {
         this.#session = null;
         this.#page = null;
-        this.#files = null;
         this.#loading = null;
         this.#status('Connected');
         this.#detach = this.request('detach_session', 'ok', { session_id })
