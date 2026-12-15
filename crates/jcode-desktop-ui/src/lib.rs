@@ -43,6 +43,8 @@ mod diff_view;
 mod effort;
 #[path = "panel/composer/support/effort_icon.rs"]
 mod effort_icon;
+#[path = "panel/composer/support/effort_presentation.rs"]
+mod effort_presentation;
 #[path = "panel/composer/support/example_prompts.rs"]
 mod example_prompts;
 #[path = "host/control/fixture_control_targets.rs"]

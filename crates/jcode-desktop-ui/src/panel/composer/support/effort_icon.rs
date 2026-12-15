@@ -7,7 +7,7 @@
 //! burst. Off is a slashed ring, minimal a ring with an eighth filled, and the
 //! swarm modes a connected cluster. Every mark is a monochrome SVG whose paint
 //! is only an alpha mask: the element's text color is its ink, taken from the
-//! heat scale (`effort::tint`), so no font or file decides the color.
+//! heat scale (`effort_presentation::ink`), so no font or file decides the color.
 
 use gpui::prelude::FluentBuilder;
 use gpui::{AnyElement, Rgba, svg};
@@ -15,67 +15,7 @@ use gpui::{InteractiveElement, IntoElement, ParentElement, Styled, div, px};
 
 use crate::theme::{Palette, Theme};
 
-#[path = "spark_assets.rs"]
-mod spark_assets;
-use spark_assets::SparkLevel;
-
-/// What a level draws as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Glyph {
-    /// Reasoning off: a ring crossed by a slash.
-    Off,
-    /// The bottom rung: a ring with its first eighth filled from 12 o'clock.
-    Minimal,
-    /// Low to max: the Spark family.
-    Spark(SparkLevel),
-    /// Orchestration modes: a cluster of connected nodes.
-    Swarm { deep: bool },
-}
-
-/// The glyph for a level, or `None` for a value that names no known rung, so
-/// an unknown level keeps its word rather than borrowing a mark.
-pub(crate) fn glyph(effort: &str) -> Option<Glyph> {
-    Some(match effort.trim().to_ascii_lowercase().as_str() {
-        "none" => Glyph::Off,
-        "minimal" => Glyph::Minimal,
-        "low" => Glyph::Spark(SparkLevel::Low),
-        "medium" => Glyph::Spark(SparkLevel::Medium),
-        "high" => Glyph::Spark(SparkLevel::High),
-        "xhigh" => Glyph::Spark(SparkLevel::XHigh),
-        "max" => Glyph::Spark(SparkLevel::Max),
-        "swarm" => Glyph::Swarm { deep: false },
-        "swarm-deep" => Glyph::Swarm { deep: true },
-        _ => return None,
-    })
-}
-
-impl Glyph {
-    /// The monochrome SVG for this glyph.
-    pub(crate) fn svg(self) -> &'static [u8] {
-        match self {
-            Self::Off => include_bytes!("icons/effort-none.svg"),
-            Self::Minimal => include_bytes!("icons/effort-minimal.svg"),
-            Self::Spark(level) => level.svg(),
-            Self::Swarm { deep: false } => include_bytes!("icons/effort-swarm.svg"),
-            Self::Swarm { deep: true } => include_bytes!("icons/effort-swarm-deep.svg"),
-        }
-    }
-}
-
-/// The SVG for `effort`, or `None` for an unknown level. Menus that take raw
-/// icon data (the Thinking Effort menu) draw the same mark as the bar.
-pub(crate) fn svg_data(effort: &str) -> Option<&'static [u8]> {
-    glyph(effort).map(Glyph::svg)
-}
-
-/// Ink for a level: the heat scale, with the swarm modes in the accent so they
-/// read as their own thing rather than the faint bottom rung.
-pub(crate) fn ink(effort: &str, theme: &Palette) -> Rgba {
-    match glyph(effort) {
-        Some(Glyph::Swarm { .. }) => theme.ACCENT,
-        _ => crate::effort::tint(effort, theme),
-    }
-}
+use crate::effort_presentation::{ink, svg_data};
 
 /// The drawn mark for `effort` at `size` points, or `None` for an unknown
 /// level. The element carries `effort-icon-<level>` for tests.
@@ -160,7 +100,7 @@ fn picker_palette(effort: &str, theme: &Palette) -> (Rgba, Rgba) {
 mod tests {
     use super::*;
 
-    const LEVELS: [&str; 9] = [
+    const LEVELS: [&str; 10] = [
         "none",
         "minimal",
         "low",
@@ -168,6 +108,7 @@ mod tests {
         "high",
         "xhigh",
         "max",
+        "persistent",
         "swarm",
         "swarm-deep",
     ];
@@ -193,46 +134,12 @@ mod tests {
     }
 
     #[test]
-    fn spark_shapes_match_the_five_effort_levels() {
-        for (level, expected) in [
-            ("low", SparkLevel::Low),
-            ("medium", SparkLevel::Medium),
-            ("high", SparkLevel::High),
-            ("xhigh", SparkLevel::XHigh),
-            (" Max ", SparkLevel::Max),
-        ] {
-            assert_eq!(glyph(level), Some(Glyph::Spark(expected)));
-            assert!(expected.svg().starts_with(b"<svg"));
-            assert_eq!(svg_data(level), Some(expected.svg()));
-        }
-        assert_eq!(glyph("none"), Some(Glyph::Off));
-        assert_eq!(glyph("minimal"), Some(Glyph::Minimal));
-        assert_eq!(glyph("swarm"), Some(Glyph::Swarm { deep: false }));
-        assert_eq!(glyph("swarm-deep"), Some(Glyph::Swarm { deep: true }));
-        assert_eq!(glyph("future"), None);
-    }
-
-    /// Off and minimal stay rings, not sparks: off is slashed, minimal fills
-    /// an eighth. An unknown level gets no mark at all.
-    #[test]
-    fn off_minimal_and_unknown_levels_keep_their_own_marks() {
-        let text = |level| std::str::from_utf8(svg_data(level).unwrap()).unwrap();
-        for level in ["none", "minimal"] {
-            assert!(text(level).contains("<circle"), "{level} is a ring");
-        }
-        assert!(text("none").contains("M4 12 L12 4"), "off is slashed");
-        assert!(
-            text("minimal").contains(" A3.9 3.9 "),
-            "minimal is a sector"
-        );
+    fn unknown_levels_keep_their_name_without_borrowing_a_mark() {
         for unknown in ["future", "", "ultra", "swarm-deeper"] {
-            assert_eq!(glyph(unknown), None, "{unknown:?}");
-            assert!(svg_data(unknown).is_none(), "{unknown:?}");
+            assert!(svg_data(unknown).is_none(), "{unknown}");
         }
     }
 
-    /// Each level has its own well-formed monochrome SVG, painted only in an
-    /// alpha mask so the caller's ink is the only color.
     #[test]
     fn every_level_has_a_distinct_monochrome_svg() {
         let marks: Vec<&[u8]> = LEVELS.iter().filter_map(|l| svg_data(l)).collect();
@@ -261,6 +168,5 @@ mod tests {
     fn swarm_modes_are_inked_apart_from_the_faint_bottom_rung() {
         let theme = Theme::global();
         assert_eq!(ink("swarm", theme), theme.ACCENT);
-        assert_eq!(ink("high", theme), crate::effort::tint("high", theme));
     }
 }

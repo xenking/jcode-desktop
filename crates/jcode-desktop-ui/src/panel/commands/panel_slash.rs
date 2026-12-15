@@ -328,7 +328,7 @@ impl Panel {
                     } else {
                         format!(
                             "Effort: `{}`. Use `/effort <{}>`{keys} to change it.",
-                            crate::effort::spoken(current),
+                            crate::effort_presentation::spoken(current),
                             ladder.join("|")
                         )
                     }));

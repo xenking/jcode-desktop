@@ -1,6 +1,11 @@
 //! Opening and closing the composer popovers.
+use super::chrome::{BAR_ICON, EffortTooltip, TAB_HEIGHT, bar_button};
 use super::*;
-use crate::components::{ContextMenu, ContextMenuEntry};
+use crate::components::{ContextMenu, ContextMenuEntry, anchored_popover};
+use gpui::svg;
+
+/// Neutral gauge shown when the session has no effort level yet.
+const EFFORT_UNSET_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 12 16 8"/></g></svg>"#;
 
 pub(super) struct EffortMenuState {
     pub(super) menu: Entity<ContextMenu>,
@@ -8,6 +13,78 @@ pub(super) struct EffortMenuState {
 }
 
 impl Panel {
+    pub(super) fn render_effort_control(
+        &self,
+        effort: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        const EFFORT: &str = "panel-model-effort";
+        let theme = Theme::global();
+        let persistent = self.persistent_turn.display(chrono::Utc::now());
+        let effort = effort.or_else(|| persistent.as_ref().map(|_| "persistent".to_owned()));
+        effort.map(|effort| {
+            let (level, label, hover) = match persistent {
+                Some(display) => (display.mark, Some(display.label), display.tooltip),
+                None => (
+                    effort.as_str(),
+                    (effort == "persistent").then(|| crate::effort_presentation::spoken(&effort)),
+                    crate::effort_presentation::tooltip(&effort),
+                ),
+            };
+            let open = self.effort_menu.is_some();
+            let mark = crate::effort_icon::icon(level, BAR_ICON).unwrap_or_else(|| {
+                svg()
+                    .debug_selector(|| "effort-icon-unset".into())
+                    .data(EFFORT_UNSET_ICON)
+                    .size(px(BAR_ICON))
+                    .flex_none()
+                    .text_color(theme.composer_secondary())
+                    .into_any_element()
+            });
+            div()
+                .relative()
+                .flex_shrink_1()
+                .min_w(px(TAB_HEIGHT))
+                .child(
+                    crate::keyboard::popover_trigger(
+                        bar_button(EFFORT, open),
+                        &self.picker_triggers[PickerKind::Effort as usize],
+                    )
+                    .relative()
+                    .children(crate::fixture_control_targets::marker(
+                        || EFFORT.into(),
+                        || Some(self.session_id.clone()),
+                    ))
+                    .role(gpui::Role::Button)
+                    .aria_label("Thinking effort")
+                    .when(label.is_none(), |el| el.w(px(TAB_HEIGHT)).px_0())
+                    .justify_center()
+                    .child(mark)
+                    .children(label.map(|label| {
+                        div()
+                            .debug_selector(|| "panel-persistent-effort-label".into())
+                            .min_w_0()
+                            .truncate()
+                            .child(label)
+                    }))
+                    .when(!open, |el| {
+                        el.tooltip(move |_, cx| cx.new(|_| EffortTooltip(hover.clone())).into())
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.toggle_effort_picker(window, cx);
+                        cx.stop_propagation();
+                    })),
+                )
+                .children(self.effort_menu.as_ref().map(|state| {
+                    div().absolute().top_0().right_0().child(anchored_popover(
+                        gpui::Anchor::BottomRight,
+                        None,
+                        div().pb(px(6.)).child(state.menu.clone()),
+                    ))
+                }))
+        })
+    }
+
     pub(super) fn render_attach_files_button(
         &self,
         icon: &'static [u8],
@@ -30,7 +107,9 @@ impl Panel {
                     .text_color(Theme::global().TEXT_DIM),
             )
             .on_click(cx.listener(|panel, _, window, cx| {
-                panel.input.update(cx, |input, cx| input.choose_files(window, cx));
+                panel
+                    .input
+                    .update(cx, |input, cx| input.choose_files(window, cx));
                 cx.stop_propagation();
             }))
     }
@@ -146,6 +225,9 @@ impl Panel {
                 });
             });
             input.apply_picker_settings(settings, cx);
+            if kind == PickerKind::Effort {
+                input.set_effort_state(self.effort_ladder(), self.reasoning_effort.clone(), cx);
+            }
             input.scope_account_usage_to(&self.session_id);
             input.set_pending_session(deferred, cx);
             if let Some((_, routes)) = pin_routes {
@@ -281,7 +363,8 @@ impl Panel {
                     .as_ref()
                     .and_then(|record| record.effort.as_deref())
             })
-            .map(|effort| effort.trim().to_ascii_lowercase());
+            .map(|effort| effort.trim().to_ascii_lowercase())
+            .or_else(|| (default_level == Some("persistent")).then(|| "persistent".to_owned()));
         let panel = cx.weak_entity();
         let menu = cx.new(|cx| {
             let mut menu = ContextMenu::new(cx)
@@ -291,7 +374,7 @@ impl Panel {
             for level in ladder {
                 let panel = panel.clone();
                 let mut entry = ContextMenuEntry::new(
-                    crate::effort::label(level).to_string(),
+                    crate::effort_presentation::label(level).to_owned(),
                     move |window, app| {
                         let _ = panel.update(app, |panel, cx| {
                             panel.effort_menu = None;
@@ -303,10 +386,10 @@ impl Panel {
                     },
                 );
                 entry = entry.debug_selector(format!("effort-menu-{level}"));
-                if let Some(mark) = crate::effort_icon::svg_data(level) {
+                if let Some(mark) = crate::effort_presentation::svg_data(level) {
                     entry = entry
                         .icon(mark)
-                        .icon_color(crate::effort_icon::ink(level, Theme::global()));
+                        .icon_color(crate::effort_presentation::ink(level, Theme::global()));
                 }
                 if default_level == Some(level) {
                     entry = entry.detail("(default)");
