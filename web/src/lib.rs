@@ -6,7 +6,6 @@ use gpui_platform_web::{CanvasFontFallback, WebBackendPreference, WebPlatform};
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 
-mod ask;
 mod composer;
 mod files;
 #[path = "../../crates/jcode-desktop-ui/src/workspace/remotes/machine_sessions.rs"]
@@ -85,19 +84,6 @@ enum Event {
     },
     TerminalFailed {
         session_id: String,
-    },
-    AskRequest {
-        session_id: String,
-        #[serde(flatten)]
-        card: ask::Card,
-    },
-    AskClosed {
-        session_id: String,
-        request_id: String,
-    },
-    AskFailed {
-        session_id: String,
-        request_id: String,
     },
     PageFailed,
     Files {
@@ -187,7 +173,6 @@ struct Conversation {
     paging: bool,
     turn: Turn,
     files: Option<files::View>,
-    questions: ask::Questions,
     terminal: Option<gpui::Entity<terminal::Pane>>,
 }
 
@@ -266,7 +251,6 @@ impl Remote {
                     paging: false,
                     turn: Turn::Idle,
                     files: None,
-                    questions: ask::Questions::default(),
                     terminal: None,
                 });
                 self.composer.focus.focus(window, cx);
@@ -356,17 +340,6 @@ impl Remote {
                         self.notice = Some("Terminal ended or was unavailable.");
                         self.composer.focus.focus(window, cx);
                     }
-                    Event::AskRequest { session_id, card } if session_id == chat.id => {
-                        chat.questions.open(card)
-                    }
-                    Event::AskClosed {
-                        session_id,
-                        request_id,
-                    } if session_id == chat.id => chat.questions.close(&request_id),
-                    Event::AskFailed {
-                        session_id,
-                        request_id,
-                    } if session_id == chat.id => chat.questions.failed(&request_id),
                     Event::Earlier {
                         session_id,
                         messages,
@@ -636,23 +609,6 @@ impl Remote {
             return root.child(terminal.clone());
         } else {
             root = root.child(chat.transcript.clone());
-        }
-        if self.connected
-            && self.opening.is_none()
-            && let Some(card) = chat.questions.render(|id, revision, action| {
-                cx.listener(move |this, _, _, cx| {
-                    if let Some(chat) = &mut this.chat
-                        && let Some(payload) = chat.questions.act(&id, revision, &action)
-                        && !this.command("answer", &payload)
-                        && let Some(chat) = &mut this.chat
-                    {
-                        chat.questions.failed(&id);
-                    }
-                    cx.notify();
-                })
-            })
-        {
-            root = root.child(card);
         }
         if let Some(notice) = self.notice {
             root = root.child(div().text_color(rgb(0xf28b8b)).child(notice));
