@@ -70,6 +70,11 @@ PROBE = r"""
             await send(5, {req:'rename_session', session_id, title:'Browser session proof'}, 'ok');
             const list = await send(6, {req:'list_sessions'}, 'sessions');
             if (!list.sessions.some(row => row.session_id === session_id)) throw Error('not listed');
+            const folder = await send(7, {req:'list_directory', session_id, path:'notes'}, 'directory_entries');
+            if (folder.entries.some(e => e.path === 'notes/outside')) throw Error('unexpected symlink');
+            const preview = await send(8, {req:'read_file', session_id, path:'notes/README.md'}, 'file_content');
+            if (!preview.content.includes('Remote project notes · Привет!')) throw Error('wrong file');
+            await send(9, {req:'read_file', session_id, path:'notes/binary.bin'}, 'error');
             const page = await fetch(assets + '/index.html').then(r => r.text());
             const parsed = new DOMParser().parseFromString(page, 'text/html');
             document.head.replaceChildren(...parsed.head.childNodes);
@@ -201,9 +206,25 @@ def drive_catalog(browser, screenshot, scrollback, daemon, restart):
     run('wait', '300')
     run('screenshot', str(screenshot.with_name('history.png')))
     if scrollback:
-        click(248 + 143, 26)
+        click(248 + 190, 26)
         run('wait', '600')
         run('screenshot', str(screenshot.with_name('earlier.png')))
+    click(248 + 123, 26)
+    run('wait', '350')
+    run('screenshot', str(screenshot.with_name('files.png')))
+    click(248 + 90, 102)
+    run('wait', '350')
+    run('screenshot', str(screenshot.with_name('folder.png')))
+    click(248 + 90, 109)
+    run('wait', '350')
+    run('screenshot', str(screenshot.with_name('preview.png')))
+    click(248 + 30, 63)
+    run('wait', '300')
+    click(248 + 75, 130)
+    run('wait', '300')
+    run('screenshot', str(screenshot.with_name('binary.png')))
+    click(248 + 123, 26)
+    run('wait', '200')
     run('keyboard', 'inserttext', 'Browser composer check')
     run('wait', '200')
     run('screenshot', str(screenshot.with_name('draft.png')))
@@ -263,7 +284,12 @@ def probe(binary, root, screenshot, provider_port, scrollback):
     home, data = root / 'home', root / 'data'
     home.mkdir()
     data.mkdir()
-    (root / 'browser-proof.txt').write_text('Text from the remote workspace\n')
+    project = root / 'Browser project'
+    (project / 'notes').mkdir(parents=True)
+    (project / 'browser-proof.txt').write_text('Text from the remote workspace\n')
+    (project / 'notes' / 'README.md').write_text('Remote project notes · Привет!\n')
+    (project / 'notes' / 'binary.bin').write_bytes(bytes([255, 254]))
+    (project / 'notes' / 'outside').symlink_to(home)
     with socket.socket() as reservation:
         reservation.bind(('127.0.0.1', 0))
         port = reservation.getsockname()[1]
@@ -318,7 +344,7 @@ def probe(binary, root, screenshot, provider_port, scrollback):
         try:
             assets = static_assets(origin) if screenshot else None
             site = f'http://127.0.0.1:{assets.server_port}' if assets else None
-            script = (f'const assets={json.dumps(site)}, expectedOrigin={json.dumps(origin)}, privateRoot={json.dumps(str(root))}, '
+            script = (f'const assets={json.dumps(site)}, expectedOrigin={json.dumps(origin)}, privateRoot={json.dumps(str(project))}, '
                       f'scrollback={json.dumps(scrollback)}, invite={json.dumps(invite)};\n' + PROBE)
             result = subprocess.run([*browser, 'eval', '--stdin'], input=script, text=True,
                                     capture_output=True, timeout=30)
@@ -341,7 +367,7 @@ def probe(binary, root, screenshot, provider_port, scrollback):
                                check=True, timeout=25, stdout=subprocess.DEVNULL)
                 proof.update(selected_in_gpui=True, turn_completed=True, draft_restored=True,
                              stopped=True, draft_at_disconnect=True, reconnected=True, revoked=True,
-                             tool_result=True, workspace_switch=True)
+                             tool_result=True, workspace_switch=True, files=True)
             return proof
         finally:
             if assets:

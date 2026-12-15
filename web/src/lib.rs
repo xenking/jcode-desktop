@@ -7,6 +7,7 @@ use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 
 mod composer;
+mod files;
 #[path = "../../crates/jcode-desktop-ui/src/workspace/remotes/machine_sessions.rs"]
 mod machine_sessions;
 #[path = "../../crates/jcode-desktop-ui-core/src/prompt_background.rs"]
@@ -64,6 +65,10 @@ enum Event {
         before: Option<String>,
     },
     PageFailed,
+    Files {
+        session_id: String,
+        view: files::View,
+    },
     PeerUserMessage {
         session_id: String,
         content: String,
@@ -128,6 +133,7 @@ struct Conversation {
     before: Option<String>,
     paging: bool,
     turn: Turn,
+    files: Option<files::View>,
 }
 
 struct Remote {
@@ -198,6 +204,7 @@ impl Remote {
                     before,
                     paging: false,
                     turn: Turn::Idle,
+                    files: None,
                 });
                 self.composer.focus.focus(window, cx);
             }
@@ -265,6 +272,9 @@ impl Remote {
                         chat.before = before;
                         chat.paging = false;
                         self.notice = None;
+                    }
+                    Event::Files { session_id, view } if session_id == chat.id => {
+                        chat.files = Some(view);
                     }
                     Event::PageFailed => {
                         chat.paging = false;
@@ -447,32 +457,43 @@ impl Remote {
             .gap_4()
             .pr(px(180.))
             .child(back)
-            .when_some(chat.before.clone(), |header, before| {
-                header.child(
-                    div()
-                        .id("earlier")
-                        .flex_none()
-                        .text_color(rgb(0xbcbcbc))
-                        .child(if chat.paging {
-                            "Loading…"
-                        } else {
-                            "Earlier messages"
-                        })
-                        .when(!chat.paging && self.connected, |el| {
-                            el.cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if this.command("earlier", &before)
-                                        && let Some(chat) = &mut this.chat
-                                    {
-                                        chat.paging = true;
-                                        cx.notify();
-                                    }
-                                }))
-                        }),
-                )
-            })
+            .child(self.files_button(chat.files.is_some(), cx))
+            .when_some(
+                chat.before.clone().filter(|_| chat.files.is_none()),
+                |header, before| {
+                    header.child(
+                        div()
+                            .id("earlier")
+                            .flex_none()
+                            .text_color(rgb(0xbcbcbc))
+                            .child(if chat.paging {
+                                "Loading…"
+                            } else {
+                                "Earlier messages"
+                            })
+                            .when(!chat.paging && self.connected, |el| {
+                                el.cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if this.command("earlier", &before)
+                                            && let Some(chat) = &mut this.chat
+                                        {
+                                            chat.paging = true;
+                                            cx.notify();
+                                        }
+                                    }))
+                            }),
+                    )
+                },
+            )
             .child(div().truncate().child(title));
-        root = root.child(header).child(chat.transcript.clone());
+        root = root.child(header);
+        if let Some(files) = &chat.files {
+            root = root.child(files.render(|command, path| {
+                cx.listener(move |this, _, _, cx| this.browse(command, &path, cx))
+            }));
+        } else {
+            root = root.child(chat.transcript.clone());
+        }
         if let Some(notice) = self.notice {
             root = root.child(div().text_color(rgb(0xf28b8b)).child(notice));
         }
