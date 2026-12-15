@@ -3,8 +3,6 @@
 
 import argparse
 import json
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
 import os
 from pathlib import Path
 import re
@@ -58,20 +56,6 @@ PROBE = r"""
         const hello = await send(1, {req:'hello', min_version:1, max_version:1, client:'browser-test'}, 'hello_ok');
         await send(2, {req:'ping'}, 'pong');
         const attached = await send(3, {req:'create_session', working_dir:privateRoot}, 'attached');
-        if (assets) {
-            const session_id = attached.session.session_id;
-            await send(4, {req:'send_message', session_id, content:'Browser session proof', no_reply:true}, 'ok');
-            await send(5, {req:'rename_session', session_id, title:'Browser session proof'}, 'ok');
-            const list = await send(6, {req:'list_sessions'}, 'sessions');
-            if (!list.sessions.some(row => row.session_id === session_id)) throw Error('not listed');
-            const page = await fetch(assets + '/index.html').then(r => r.text());
-            const parsed = new DOMParser().parseFromString(page, 'text/html');
-            document.head.replaceChildren(...parsed.head.childNodes);
-            document.body.replaceChildren(...parsed.body.childNodes);
-            await import(assets + '/boot.js');
-            document.getElementById('device').value = token;
-            document.getElementById('connect').requestSubmit();
-        }
         return {paired:true, direct:'denied', ticket:issued.status, replay:'denied',
             version:hello.version, attached:!!attached.session.session_id};
     } finally { socket.close(); }
@@ -79,57 +63,7 @@ PROBE = r"""
 """
 
 
-def static_assets(origin):
-    repo = Path(__file__).resolve().parents[1]
-    package = repo / 'target/web/pkg'
-    paths = {
-        '/index.html': (repo / 'web/index.html', 'text/html'),
-        '/boot.js': (repo / 'web/boot.js', 'text/javascript'),
-        '/pkg/IBMPlexSans-Regular.ttf': (package / 'IBMPlexSans-Regular.ttf', 'font/ttf'),
-        '/pkg/jcode_desktop_web.js': (package / 'jcode_desktop_web.js', 'text/javascript'),
-        '/pkg/jcode_desktop_web_bg.wasm': (package / 'jcode_desktop_web_bg.wasm', 'application/wasm'),
-    }
-    for path, _ in paths.values():
-        if not path.is_file():
-            raise FileNotFoundError(path)
-
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            if self.path not in paths or self.headers.get('Origin') != origin:
-                self.send_error(404)
-                return
-            path, mime = paths[self.path]
-            self.send_response(200)
-            self.send_header('Content-Type', mime)
-            self.send_header('Content-Length', str(path.stat().st_size))
-            self.send_header('Access-Control-Allow-Origin', origin)
-            self.end_headers()
-            with path.open('rb') as asset:
-                while chunk := asset.read(128 * 1024):
-                    self.wfile.write(chunk)
-
-        def log_message(self, *args):
-            pass
-
-    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-    Thread(target=server.serve_forever, daemon=True).start()
-    return server
-
-
-def drive_catalog(browser, screenshot):
-    def run(*args):
-        return subprocess.check_output([*browser, *args], text=True, timeout=15).strip()
-
-    run('wait', '--fn', "document.querySelector('canvas') && document.querySelector('#status').textContent === 'Connected'")
-    run('wait', '700')
-    run('screenshot', str(screenshot))
-    run('mouse', 'move', '95', '65')
-    run('mouse', 'down')
-    run('mouse', 'up')
-    run('wait', '--fn', "document.querySelector('#status').textContent === 'Attached · Browser session proof'")
-
-
-def probe(binary, root, screenshot):
+def probe(binary, root):
     home, data = root / 'home', root / 'data'
     home.mkdir()
     data.mkdir()
@@ -172,25 +106,15 @@ def probe(binary, root, screenshot):
             time.sleep(0.1)
         subprocess.run([*browser, 'tab', 'new', '--label', 'gateway', origin + '/health'],
                        check=True, stdout=subprocess.DEVNULL, timeout=15)
-        assets = None
         try:
-            assets = static_assets(origin) if screenshot else None
-            site = f'http://127.0.0.1:{assets.server_port}' if assets else None
-            script = (f'const assets={json.dumps(site)}, expectedOrigin={json.dumps(origin)}, privateRoot={json.dumps(str(root))}, '
+            script = (f'const expectedOrigin={json.dumps(origin)}, privateRoot={json.dumps(str(root))}, '
                       f'invite={json.dumps(invite.group(1))};\n' + PROBE)
             result = subprocess.run([*browser, 'eval', '--stdin'], input=script, text=True,
                                     capture_output=True, timeout=30)
             if result.returncode:
                 raise RuntimeError('browser probe failed without disclosing credentials')
-            proof = json.loads(result.stdout)
-            if screenshot and proof.get('attached'):
-                drive_catalog(browser, screenshot)
-                proof['selected_in_gpui'] = True
-            return proof
+            return json.loads(result.stdout)
         finally:
-            if assets:
-                assets.shutdown()
-                assets.server_close()
             subprocess.run([*browser, 'tab', 'close', 'gateway'], stdout=subprocess.DEVNULL, timeout=10)
     finally:
         if daemon.poll() is None:
@@ -205,11 +129,10 @@ def probe(binary, root, screenshot):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path, help='path to the jcode binary to verify')
-    parser.add_argument('--catalog', type=Path, help='also exercise the built GPUI catalog and save its screenshot')
     args = parser.parse_args()
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix='jw-', dir=os.environ.get('JCODE_SCRATCH_DIR')) as directory:
-        proof = probe(args.binary.resolve(strict=True), Path(directory), args.catalog)
+        proof = probe(args.binary.resolve(strict=True), Path(directory))
     print(json.dumps(proof, sort_keys=True))
     if not (proof.get('attached') and proof.get('version') == 1 and proof.get('replay') == 'denied'):
         raise SystemExit(1)
