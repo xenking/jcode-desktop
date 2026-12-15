@@ -80,6 +80,44 @@ mod tests {
     use super::*;
 
     #[gpui::test]
+    fn attached_document_survives_restore_and_sends_the_snapshot_not_a_local_path(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("design notes.md");
+        std::fs::write(&path, b"# notes").unwrap();
+        let sent = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let out = sent.clone();
+        let (input, vcx) = cx.add_window_view(|_, cx| {
+            PromptInput::new_with_queue_files(cx, "test", move |_, text, _, files, _, _, _| {
+                *out.borrow_mut() = Some((text, files));
+            })
+        });
+        input.update_in(vcx, |input, window, cx| {
+            input.set_content("Review".into(), cx);
+            input.drop_files(std::slice::from_ref(&path), window, cx);
+            assert_eq!(input.attachments.len(), 1, "file was reduced to a path");
+            assert!(input.content.contains("design notes.md"));
+            assert!(!input.content.contains(dir.path().to_str().unwrap()));
+            let draft = input.snapshot();
+            std::fs::write(&path, "changed on disk").unwrap();
+            input.restore(draft, cx);
+            input.activate_attachment(0, window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("paste-text-preview-dialog").is_some());
+        input.update_in(vcx, |input, window, cx| {
+            input.close_attachment_preview(window, cx);
+            input.dispatch_submission(SubmissionKind::Message, input.content.to_string(), false, window, cx);
+        });
+        let (text, files) = sent.take().unwrap();
+        assert_eq!(text.trim(), "Review");
+        let [SubmittedAttachment::File(file)] = files.as_slice() else { panic!("missing file") };
+        assert_eq!(file.name, "design notes.md");
+        assert_eq!(file.data, "IyBub3Rlcw==");
+    }
+
+    #[gpui::test]
     fn oversized_video_is_not_sent_as_a_path_and_existing_video_can_be_removed(
         cx: &mut gpui::TestAppContext,
     ) {
