@@ -2,10 +2,11 @@ use super::*;
 use crate::components::Tooltip;
 use crate::components::styles::Radius;
 use crate::input::popup::Popup;
-use crate::swarm_glyph::{Icon, Mark};
 use gpui::AnyElement;
 use jcode_sdk::api::RuntimeCommand;
 use serde::Deserialize;
+
+const WRENCH: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M14 3a6 6 0 0 0-3.7 7.4L3 17.7A2.35 2.35 0 0 0 6.3 21l7.3-7.3A6 6 0 0 0 21 6l-4.4 4.4-3-3L18 3a6 6 0 0 0-4 0Z"/></svg>"#;
 
 #[derive(Deserialize, Clone, Copy)]
 struct Meter {
@@ -100,7 +101,12 @@ impl Panel {
                     || "worker-limits".into(),
                     || Some(self.session_id.clone()),
                 ))
-                .child(Mark::still(Icon::Tool, color, chrome::BAR_ICON).render(None))
+                .child(
+                    gpui::svg()
+                        .data(WRENCH)
+                        .size(px(chrome::BAR_ICON))
+                        .text_color(color),
+                )
                 .tooltip(move |_, cx| cx.new(|_| Tooltip::text(tip.clone())).into())
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_limits(window, cx)))
                 .into_any_element(),
