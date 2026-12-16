@@ -780,7 +780,10 @@ impl Panel {
                     return self.render_user_image_chip(index, image, cx);
                 }
                 if self.clean_chat_with_display(display)
-                    && matches!(image.source, jcode_sdk::RenderedImageSource::ToolResult { .. })
+                    && matches!(
+                        image.source,
+                        jcode_sdk::RenderedImageSource::ToolResult { .. }
+                    )
                 {
                     return self.render_tool_attachment(index, image, display.screenshot_mode, cx);
                 }

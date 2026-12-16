@@ -441,8 +441,10 @@ mod context_feed_tests {
             for event in [&start, &delta, &done] {
                 panel.apply(event, cx);
             }
-            assert!(matches!(panel.items.as_slice(), [Item::Tool { done: true, input: actual, .. }]
-                if completed_tool_summary("skill_manage", actual, true) == "Loaded skill /tdd"));
+            assert!(
+                matches!(panel.items.as_slice(), [Item::Tool { done: true, input: actual, .. }]
+                if completed_tool_summary("skill_manage", actual, true) == "Loaded skill /tdd")
+            );
         });
     }
 

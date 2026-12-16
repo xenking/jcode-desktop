@@ -368,7 +368,10 @@ impl PromptInput {
                     encoded,
                     ..
                 }
-                | AttachmentPayload::Video { media_type, encoded } => {
+                | AttachmentPayload::Video {
+                    media_type,
+                    encoded,
+                } => {
                     images.push((media_type, encoded.to_string()));
                     // The daemon assigns persistent IDs to images, not videos.
                     let output = if video {
@@ -524,7 +527,9 @@ impl PromptInput {
         self.attach_media(
             AttachmentPayload::Image {
                 media_type: image.media_type,
-                encoded: base64::engine::general_purpose::STANDARD.encode(image.bytes).into(),
+                encoded: base64::engine::general_purpose::STANDARD
+                    .encode(image.bytes)
+                    .into(),
                 preview,
             },
             cx,
@@ -1576,11 +1581,25 @@ impl Render for PromptInput {
                                                     .as_ref()
                                                     .map(|image| image.preview.clone()),
                                             },
-                                            image_chip_numbers[index].filter(|_| !video).map_or_else(
-                                                || if video { "Video".into() } else { crate::image_chip::label(&attachment.label) },
-                                                crate::image_chip::numbered_label,
-                                            ),
-                                            if video { "video-attachment" } else { "composer-image-chip" },
+                                            image_chip_numbers[index]
+                                                .filter(|_| !video)
+                                                .map_or_else(
+                                                    || {
+                                                        if video {
+                                                            "Video".into()
+                                                        } else {
+                                                            crate::image_chip::label(
+                                                                &attachment.label,
+                                                            )
+                                                        }
+                                                    },
+                                                    crate::image_chip::numbered_label,
+                                                ),
+                                            if video {
+                                                "video-attachment"
+                                            } else {
+                                                "composer-image-chip"
+                                            },
                                             "composer-image-thumbnail",
                                             "composer-image-label",
                                         )

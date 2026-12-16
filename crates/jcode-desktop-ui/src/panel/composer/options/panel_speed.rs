@@ -28,7 +28,11 @@ impl SessionSpeed {
 }
 
 impl Panel {
-    pub(crate) fn apply_speed_picker_fixture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn apply_speed_picker_fixture(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !crate::harness::screenshot_mode() {
             return;
         }

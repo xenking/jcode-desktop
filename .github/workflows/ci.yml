@@ -95,7 +95,9 @@ jobs:
           components: rustfmt
       - name: Check Desktop workspace formatting
         working-directory: jcode-desktop
-        run: cargo fmt --all -- --check
+        # At the workspace root, cargo fmt covers every member. --all also
+        # recurses into the separately maintained sibling Jcode checkout.
+        run: cargo fmt -- --check
       - uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
         with:
           workspaces: jcode-desktop

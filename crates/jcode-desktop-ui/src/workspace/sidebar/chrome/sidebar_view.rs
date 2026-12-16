@@ -739,7 +739,10 @@ impl Workspace {
                     .hover(|el| el.bg(Theme::global().TOOL_BG))
                     .tooltip(crate::components::Tooltip::text(hint).builder())
                     .child(
-                        gpui::svg().data(icon).size(px(15.0)).text_color(Theme::global().TEXT),
+                        gpui::svg()
+                            .data(icon)
+                            .size(px(15.0))
+                            .text_color(Theme::global().TEXT),
                     )
             };
             let owner = cx.weak_entity();

@@ -432,7 +432,9 @@ impl Panel {
             .and_then(|&(_, item)| self.absolute_prompt_number(item))
             .unwrap_or(0);
         let number = sent + index + 1;
-        let background = theme.prompt_background(0).blend(theme.TEXT_USER.opacity(0.09));
+        let background = theme
+            .prompt_background(0)
+            .blend(theme.TEXT_USER.opacity(0.09));
         let group: SharedString = format!("queue-row-local-{index}").into();
         div()
             .id(("queued-prompt", index))

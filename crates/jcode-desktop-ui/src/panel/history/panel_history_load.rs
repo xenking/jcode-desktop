@@ -231,7 +231,10 @@ impl Panel {
             .iter()
             .filter_map(|item| match item {
                 Item::Image(image)
-                    if matches!(image.source, jcode_sdk::RenderedImageSource::ToolResult { .. }) =>
+                    if matches!(
+                        image.source,
+                        jcode_sdk::RenderedImageSource::ToolResult { .. }
+                    ) =>
                 {
                     Some(image)
                 }

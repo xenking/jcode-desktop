@@ -34,7 +34,10 @@ static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 /// Pass raw HTML directly to the isolated renderer, never through a Markdown
 /// fence (a document can itself contain arbitrary Markdown or backticks).
 pub(crate) fn tool_card(input: &str, call_id: &str) -> Option<impl IntoElement + use<>> {
-    Some(HtmlPreview::with_key(Document::parse(input)?.html, &format!("tool-{call_id}")))
+    Some(HtmlPreview::with_key(
+        Document::parse(input)?.html,
+        &format!("tool-{call_id}"),
+    ))
 }
 
 #[derive(IntoElement)]

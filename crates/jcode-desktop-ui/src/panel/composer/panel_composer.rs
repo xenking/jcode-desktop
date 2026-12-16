@@ -501,7 +501,13 @@ impl Panel {
         for icon in icons {
             entries.push(icon.into_any_element());
             if let Some(name) = &single_name {
-                entries.push(div().min_w_0().truncate().child(name.clone()).into_any_element());
+                entries.push(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .child(name.clone())
+                        .into_any_element(),
+                );
             }
             entries.extend(states.next().flatten());
         }
@@ -1457,7 +1463,9 @@ mod tests {
         vcx.simulate_input("ast");
         vcx.run_until_parked();
         assert!(panel.read_with(vcx, |panel, _| panel.picker_search.is_some()));
-        let filter = vcx.debug_bounds("model-picker-filter").expect("filter button");
+        let filter = vcx
+            .debug_bounds("model-picker-filter")
+            .expect("filter button");
         vcx.simulate_click(filter.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
         assert!(
