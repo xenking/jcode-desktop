@@ -1,7 +1,5 @@
 //! Compact, truthful context and credential quota meters for the session footer.
-use super::meter::{
-    MeterIds, MeterTooltip, RowsTooltip, meter_card, meter_row,
-};
+use super::meter::{MeterIds, MeterTooltip, RowsTooltip, meter_card, meter_row};
 use super::*;
 pub(crate) use crate::account_status::StatusAccounts;
 use crate::account_status::{billing_cycle_note, credit_color, credit_percent};

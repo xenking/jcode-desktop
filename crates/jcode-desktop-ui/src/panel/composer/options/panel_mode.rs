@@ -317,7 +317,10 @@ mod tests {
                 None
             }
         });
-        assert_eq!(sent.as_deref(), Some("/skill:verify-jcode Check the preview"));
+        assert_eq!(
+            sent.as_deref(),
+            Some("/skill:verify-jcode Check the preview")
+        );
         assert!(vcx.debug_bounds("composer-image-chip").is_none());
         assert!(!panel.read_with(vcx, |panel, _| {
             panel.mode_names().iter().any(|mode| mode == "verify-jcode")

@@ -303,7 +303,9 @@ impl Panel {
                             _ => None,
                         });
                 let video = image.is_some_and(TranscriptImage::is_video);
-                let key = (!video).then(|| crate::image_chip::session_image_key(marker)).flatten();
+                let key = (!video)
+                    .then(|| crate::image_chip::session_image_key(marker))
+                    .flatten();
                 let number = self
                     .gallery_image_ordinal(marker)
                     .or_else(|| image.and_then(TranscriptImage::image_ordinal));
@@ -319,7 +321,11 @@ impl Panel {
                     marker.to_owned(),
                     markdown::PromptImage {
                         slot,
-                        label: if video { "Video".into() } else { crate::image_chip::prompt_label(marker, number) },
+                        label: if video {
+                            "Video".into()
+                        } else {
+                            crate::image_chip::prompt_label(marker, number)
+                        },
                         preview: image
                             .filter(|_| !video)
                             .and_then(|image| self.gallery_image_asset(image))
@@ -1421,7 +1427,13 @@ mod tests {
     #[gpui::test]
     fn a_skill_invocation_is_not_a_raw_chat_command(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| {
-            Panel::new("skill-card".into(), None, None, crate::harness::spawn_inert(), cx)
+            Panel::new(
+                "skill-card".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            )
         });
         for (text, typed) in [
             ("/skill:interrogate", true),

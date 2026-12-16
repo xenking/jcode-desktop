@@ -10,6 +10,21 @@ pub(super) const RESUME_OWNER_BACKOFF: [Duration; 3] = [
     Duration::from_secs(4),
 ];
 
+/// Wait before the next attach after `conflicts` consecutive owner rejections.
+///
+/// The first few retries are quick, since the owner is often mid-reconnect.
+/// A rejection that persists means another connection really holds the
+/// session; every retry spawns a fresh bridge process, so back off to 10 min.
+pub(in crate::harness) fn resume_owner_delay(conflicts: usize) -> Duration {
+    RESUME_OWNER_BACKOFF
+        .get(conflicts)
+        .copied()
+        .unwrap_or_else(|| {
+            let steps = (conflicts - RESUME_OWNER_BACKOFF.len()).min(4) as u32;
+            Duration::from_secs(60 << steps).min(Duration::from_secs(600))
+        })
+}
+
 pub(super) fn is_permanent_connection_failure(error: &Error) -> bool {
     matches!(
         error.kind,

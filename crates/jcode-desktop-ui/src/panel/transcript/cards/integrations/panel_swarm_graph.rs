@@ -137,7 +137,8 @@ impl Graph {
             );
         }
         for (i, (_, flight)) in graph.flights.iter().enumerate() {
-            graph.timeline
+            graph
+                .timeline
                 .record(now - Duration::from_secs(10 * i as u64), flight.clone());
         }
         graph.hints = diagnostics(&graph.nodes, 14, 4500, 1, 60);

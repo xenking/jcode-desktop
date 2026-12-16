@@ -878,19 +878,22 @@ impl Render for Panel {
                     .truncate()
                     .child(notice)
             }))
-            .when(self.waiting_for_live_session() && self.provisional_items > 0, |body| {
-                body.child(
-                    div()
-                        .debug_selector(|| "panel-attach-preview".into())
-                        .flex_none()
-                        .px_3()
-                        .py_1()
-                        .text_size(px(11.0))
-                        .text_color(theme.composer_secondary())
-                        .truncate()
-                        .child("Saved preview · Waiting for live session"),
-                )
-            })
+            .when(
+                self.waiting_for_live_session() && self.provisional_items > 0,
+                |body| {
+                    body.child(
+                        div()
+                            .debug_selector(|| "panel-attach-preview".into())
+                            .flex_none()
+                            .px_3()
+                            .py_1()
+                            .text_size(px(11.0))
+                            .text_color(theme.composer_secondary())
+                            .truncate()
+                            .child("Saved preview · Waiting for live session"),
+                    )
+                },
+            )
             .children(self.render_chat_blockers(active_error, window, cx))
             .children(publish_tracker)
             .children(self.render_rewind_hint())

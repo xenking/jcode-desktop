@@ -192,7 +192,11 @@ impl Panel {
     }
 
     fn request_graph_replay(&mut self, cx: &mut Context<Self>) {
-        let Some(graph) = self.orchestration.as_mut().and_then(|state| state.graph.as_mut()) else {
+        let Some(graph) = self
+            .orchestration
+            .as_mut()
+            .and_then(|state| state.graph.as_mut())
+        else {
             return;
         };
         let request = graph.prepare_replay();
@@ -227,7 +231,8 @@ impl Panel {
                     loaded: state.loaded,
                     focus: &self.focus_handle,
                     scroll: &state.scroll,
-                    reduce_motion: cx.reduce_motion() || crate::config::get().appearance.reduce_motion,
+                    reduce_motion: cx.reduce_motion()
+                        || crate::config::get().appearance.reduce_motion,
                 },
                 window,
                 cx.listener(|panel, _, _, cx| panel.request_graph_replay(cx)),

@@ -25,13 +25,19 @@ pub(super) fn compact_credit(credits: &Credits) -> Option<String> {
     if !credits.known || !used.is_finite() || !limit.is_finite() || limit <= 0.0 {
         return None;
     }
-    let left = credits.balance.filter(|value| value.is_finite() && *value >= 0.0)
+    let left = credits
+        .balance
+        .filter(|value| value.is_finite() && *value >= 0.0)
         .unwrap_or((limit - used).max(0.0));
     let prefix = match credits.unit? {
         jcode_base::usage::CreditUnit::Usd => "$",
         jcode_base::usage::CreditUnit::Credits => "",
     };
-    Some(format!("{prefix}{}/{prefix}{}", compact_amount(left), compact_amount(limit)))
+    Some(format!(
+        "{prefix}{}/{prefix}{}",
+        compact_amount(left),
+        compact_amount(limit)
+    ))
 }
 
 #[test]
