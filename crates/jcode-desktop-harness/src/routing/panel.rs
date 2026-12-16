@@ -35,7 +35,6 @@ pub struct Choice {
     pub account: String,
     /// `🦊 claude-fox`: icon, then the name the user gave it.
     pub text: String,
-    pub serving: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,10 +46,8 @@ pub struct RoutingPanel {
     warnings: Vec<String>,
     /// Whether Jcode may move the session between accounts by itself.
     pub auto: bool,
-    /// The pin this session holds, when a decision reported one.
-    pub pinned: Option<String>,
     /// Every account in auto-switch order, for the pin pills.
-    pub accounts: Vec<Choice>,
+    accounts: Vec<Choice>,
 }
 
 impl RoutingPanel {
@@ -90,7 +87,6 @@ impl RoutingPanel {
             .map(|account| Choice {
                 account: account.id.clone(),
                 text: choice_text(view, &account.id),
-                serving: account.id == serving,
             })
             .collect::<Vec<_>>();
         let icon = chip
@@ -113,14 +109,13 @@ impl RoutingPanel {
                 .map(|chip| chip.warnings.iter().map(|w| super::named(w)).collect())
                 .unwrap_or_default(),
             auto,
-            pinned: pinned_account(chip),
             accounts,
         })
     }
 
-    /// Whether there is more than one account, so a pin control means anything.
-    pub fn offers_pin(&self) -> bool {
-        self.accounts.len() > 1
+    /// Only auto-routing has a choice for an account-only pin to override.
+    pub fn account_pin_choices(&self) -> Option<&[Choice]> {
+        (self.auto && self.accounts.len() > 1).then_some(&self.accounts)
     }
 }
 
@@ -215,14 +210,6 @@ fn why_text(chip: Option<&RoutingChip>) -> Option<String> {
     let chip = chip?;
     let reason = super::named(&chip.reason);
     (!reason.is_empty()).then_some(reason)
-}
-
-/// The account this session is pinned to, when the decision said so.
-fn pinned_account(chip: Option<&RoutingChip>) -> Option<String> {
-    let chip = chip?;
-    let rest = chip.reason.trim().strip_prefix("pinned to ")?;
-    let account = rest.split_whitespace().next()?;
-    Some(account_name(account).to_owned())
 }
 
 #[cfg(test)]
@@ -321,6 +308,7 @@ mod tests {
         let panel = RoutingPanel::new(Some(&view()), Some(&chip), None, None, false, 0).unwrap();
         assert!(panel.next.is_none());
         assert!(!panel.auto);
+        assert!(panel.account_pin_choices().is_none());
         assert_eq!(panel.now.reason, "default; auto-switch is off");
     }
 
@@ -355,24 +343,20 @@ mod tests {
         let pinned = chip("claude:claude-fox", "pinned to claude:claude-fox");
         let panel = RoutingPanel::new(Some(&view()), Some(&pinned), None, None, true, 0).unwrap();
         assert_eq!(panel.now.reason, "pinned by you");
-        assert_eq!(panel.pinned.as_deref(), Some("claude-fox"));
         assert_eq!(panel.why.as_deref(), Some("pinned to claude-fox"));
     }
 
     #[test]
-    fn the_pin_choices_follow_auto_switch_order_and_mark_the_serving_one() {
+    fn the_pin_choices_follow_auto_switch_order() {
         let chip = chip("claude:claude-otter", "priority 2");
         let panel = RoutingPanel::new(Some(&view()), Some(&chip), None, None, true, 0).unwrap();
         let order: Vec<_> = panel
-            .accounts
+            .account_pin_choices()
+            .expect("auto routing with two accounts offers account pins")
             .iter()
-            .map(|choice| (choice.account.as_str(), choice.serving))
+            .map(|choice| choice.account.as_str())
             .collect();
-        assert_eq!(
-            order,
-            [("claude:claude-fox", false), ("claude:claude-otter", true)]
-        );
-        assert!(panel.offers_pin());
+        assert_eq!(order, ["claude:claude-fox", "claude:claude-otter"]);
     }
 
     #[test]
@@ -388,7 +372,7 @@ mod tests {
             0,
         )
         .unwrap();
-        assert!(!panel.offers_pin());
+        assert!(panel.account_pin_choices().is_none());
         assert!(panel.next.is_none());
     }
 

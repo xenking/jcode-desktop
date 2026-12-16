@@ -13,7 +13,9 @@ impl Render for Panel {
         }
         self.transcript_viewport = self.transcript_list.viewport_bounds().size;
         if std::mem::take(&mut self.focus_pending) {
-            if self.composer_popover_focus(cx).is_none()
+            if self.routing_popover.is_some() && self.picker_search.is_none() {
+                window.focus(&self.routing_popover_focus, cx);
+            } else if self.composer_popover_focus(cx).is_none()
                 && let Some(trigger) = self.composer_popover_trigger.take()
             {
                 window.focus(&trigger, cx);
