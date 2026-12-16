@@ -149,6 +149,66 @@ fn send(commands: &Sender<SessionCommand>, content: &str) {
 }
 
 #[test]
+fn work_tool_output_keeps_each_calls_prefix_before_the_final_frame() {
+    let (commands, rx) = channel();
+    let (tx, updates) = update_channel();
+    let (initial, mut socket) = connect(AttachReply::Accepted, channel().0);
+    initial.attach_session(SESSION).unwrap();
+    let worker = std::thread::spawn(move || {
+        session_worker_with_connector(work_id(), rx, tx, Some(initial), |_| panic!("reconnected"));
+    });
+    send(&commands, "load two skills");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut results = Vec::new();
+    while results.len() < 2 && Instant::now() < deadline {
+        let Ok(Update::Event { event, .. }) = updates.try_recv() else {
+            std::thread::sleep(Duration::from_millis(5));
+            continue;
+        };
+        match event {
+            ApiEvent::MessageAccepted { .. } => {
+                let mut emit =
+                    |event| write_frame(&mut socket, &ServerFrame::event(event)).unwrap();
+                for (session, call, part) in [
+                    (SESSION, "a", "начало "),
+                    ("another", "a", "not ours"),
+                    (SESSION, "b", "second "),
+                    (SESSION, "a", "середина "),
+                ] {
+                    emit(ApiEvent::ToolOutputDelta {
+                        session_id: session.into(),
+                        call_id: call.into(),
+                        delta: part.into(),
+                    });
+                }
+                for (id, tail) in [("b", "end"), ("a", "конец")] {
+                    emit(ApiEvent::ToolDone {
+                        session_id: SESSION.into(),
+                        call_id: id.into(),
+                        name: "skill_manage".into(),
+                        output: tail.into(),
+                        error: None,
+                        codemode: None,
+                        ask: None,
+                        memory: None,
+                    });
+                }
+            }
+            ApiEvent::ToolDone {
+                session_id, output, ..
+            } => {
+                assert_eq!(session_id, work_id());
+                results.push(output);
+            }
+            _ => {}
+        }
+    }
+    let _ = commands.send(SessionCommand::Stop);
+    worker.join().unwrap();
+    assert_eq!(results, ["second end", "начало середина конец"]);
+}
+
+#[test]
 fn work_resume_recovers_from_legacy_conflict_without_replaying_prompt() {
     let ui_id = work_id();
     let worker_id = ui_id.clone();
