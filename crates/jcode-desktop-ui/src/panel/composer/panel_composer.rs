@@ -151,7 +151,6 @@ impl Panel {
         let cache_pill = self.render_cache_pill(cx);
         let rig_hud = self.render_rig_hud(cx);
         let activity_icon = self.render_session_status(cx);
-        let routing_chip = self.render_routing_chip(cx);
         let image_toggle = self.render_image_pane_toggle(cx);
         // Status group: what the session and its helpers are doing now.
         let meta = div()
@@ -343,7 +342,6 @@ impl Panel {
                     .child(modes)
                     .child(bar_divider())
             }))
-            .children(routing_chip)
             .child(self.render_model_control(model_label, effort, account_icon, cx))
             .children(self.render_pending_model_chip(cx))
             .when(send.is_some(), |el| el.child(bar_divider()))

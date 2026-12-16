@@ -144,18 +144,24 @@ impl Panel {
         }
     }
 
-    /// The icon of the account the session runs on, for the composer's model
-    /// chip: the routing chip's account, else the OAuth login the runtime
-    /// reports. `None` unless the provider has several accounts (or the user
-    /// set an icon), since the daemon resolves icons only then.
     pub(crate) fn serving_account_icon(&self, cx: &App) -> Option<String> {
-        if let Some(chip) = self.routing_chip.clone() {
-            return self.with_account_icons(chip, cx).icon;
-        }
-        let label = self.account_label.as_deref()?;
-        self.input
-            .read(cx)
-            .login_icon(self.provider.as_deref(), label)
+        let (account, icon) = if let Some(chip) = &self.routing_chip {
+            let icon = self.with_account_icons(chip.clone(), cx).icon;
+            (chip.account.as_str(), icon)
+        } else {
+            let label = self.account_label.as_deref()?;
+            let icon = self
+                .input
+                .read(cx)
+                .login_icon(self.provider.as_deref(), label);
+            (label, icon)
+        };
+        icon.or_else(|| {
+            (crate::harness::is_remote_session(&self.session_id)
+                && self.serving_api_key_provider().is_none()
+                && !account.trim().is_empty())
+            .then(|| jcode_session_types::account_icon::account_icon(account, None))
+        })
     }
 
     pub(crate) fn sidebar_account_icon(&self, cx: &App) -> Option<String> {
@@ -663,37 +669,6 @@ impl Panel {
                     cx,
                 );
             }))
-    }
-
-    /// Name the remote serving account when it has no icon on the route trigger.
-    pub(super) fn render_routing_chip(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
-        if self.serving_account_icon(cx).is_some()
-            || self.serving_api_key_provider().is_some()
-            || !crate::harness::is_remote_session(&self.session_id)
-        {
-            return None;
-        }
-        // The other machine's decision names the account when its daemon
-        // sent one, so a move it made stays accurate here; otherwise the
-        // runtime's own label. No icon reaches this branch, so the name is
-        // all the text needs.
-        let account = self
-            .routing_chip
-            .as_ref()
-            .map(RoutingChip::account_text)
-            .or_else(|| self.account_label.clone())?;
-        let account = account.trim();
-        (!account.is_empty()).then(|| {
-            super::chrome::bar_button("composer-serving-account", false)
-                .cursor_default()
-                .min_w_0()
-                .max_w(px(220.))
-                .child(div().truncate().child(account.to_owned()))
-                .into_any_element()
-        })
     }
 
     /// The gate card: the reason, one pill row per way out, and Cancel.
