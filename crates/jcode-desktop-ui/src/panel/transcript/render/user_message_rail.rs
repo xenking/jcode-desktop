@@ -1377,8 +1377,8 @@ mod tests {
             "preview must be anchored to the rail"
         );
         assert!(
-            card.size.width >= px(600.0),
-            "card should use available width"
+            card.size.width <= px(428.) && card.size.width < viewport.size.width * 0.65,
+            "the preview obscures the transcript: {card:?} in {viewport:?}"
         );
         for (selector, prompt, reply) in [
             ("rail-expand-prompt", true, false),
@@ -1783,7 +1783,8 @@ mod tests {
             prompt: "a".repeat(120),
             ..Default::default()
         };
-        assert_eq!(card_width(&preview, 700.0), 640.0);
+        assert_eq!(card_width(&preview, 1400.0), 420.0);
+        assert_eq!(card_width(&preview, 600.0), 360.0);
         assert_eq!(card_width(&preview, 220.0), 220.0);
     }
 
