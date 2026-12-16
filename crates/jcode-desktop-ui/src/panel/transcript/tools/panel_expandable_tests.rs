@@ -134,6 +134,70 @@ fn markdown_tool_output_is_rendered_and_selectable(cx: &mut gpui::TestAppContext
 }
 
 #[gpui::test]
+fn expanded_skill_load_shows_complete_markdown_once(cx: &mut gpui::TestAppContext) {
+    let middle: String = (0..90).map(|n| format!("- Step {n}\n")).collect();
+    let output = format!(
+        "## Skill: demo\n\n**Base directory**: /remote/skills/demo\n\n# Skill: demo\n\n\
+         Start with **the first instruction**.\n\n{middle}\nFinish with `the final command`."
+    );
+    let (panel, vcx) = panel_with(cx, vec![skill_load_item(output)]);
+
+    assert!(vcx.debug_bounds("tool-detail").is_none());
+    click(vcx, "tool-header");
+    assert!(vcx.debug_bounds("tool-detail-markdown").is_some());
+    assert!(vcx.debug_bounds("tool-detail-0-scroll").is_some());
+    assert!(vcx.debug_bounds("tool-argument-table").is_none());
+    let text = document_text(&panel, vcx);
+    for line in [
+        "the first instruction",
+        "Step 45",
+        "Step 89",
+        "the final command",
+    ] {
+        assert!(text.contains(line), "Missing {line:?} in {text}");
+    }
+    assert_eq!(text.matches("Skill: demo").count(), 1, "{text}");
+    assert!(!text.contains("**the first instruction**"), "{text}");
+}
+
+#[gpui::test]
+fn expanded_skill_load_hides_incomplete_legacy_results(cx: &mut gpui::TestAppContext) {
+    for output in [
+        "Result stored (22530 bytes): result:abcdef\n170 lines, 22274 bytes omitted.\n\
+         ## Skill: demo\n\n**Base directory**: /remote/skills/demo\n\n# Skill: demo\n\nTail fragment",
+        "Tail fragment\n\n- Never delete branches automatically.",
+        r#"{"output":"Tail fragment"}"#,
+    ] {
+        let (panel, vcx) = panel_with(cx, vec![skill_load_item(output.into())]);
+        click(vcx, "tool-header");
+        assert!(vcx.debug_bounds("tool-argument-table").is_none());
+        let text = document_text(&panel, vcx);
+        assert!(text.contains("Full skill text unavailable"), "{text}");
+        for fragment in [
+            "Result stored",
+            "Tail fragment",
+            "result:abcdef",
+            "Base directory",
+            "action: load",
+        ] {
+            assert!(!text.contains(fragment), "Unexpected {fragment:?} in {text}");
+        }
+    }
+}
+
+fn skill_load_item(output: String) -> Item {
+    Item::Tool {
+        call_id: "skill-load".into(),
+        name: "skill_manage".into(),
+        input: r#"{"action":"load","name":"demo"}"#.into(),
+        output,
+        done: true,
+        error: None,
+        ask: None,
+    }
+}
+
+#[gpui::test]
 fn bash_result_displays_exit_badge(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = panel_with(
         cx,
