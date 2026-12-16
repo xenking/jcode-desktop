@@ -103,7 +103,7 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
                 "choices": ["not_now", "deny", "allow_for_session"]
             }
         })],
-        // The owner's report: a Slack post whose text is long Russian markdown.
+        // An approval for sending a long Markdown message.
         "ask-mcp-long" => vec![approval(json!({
             "dryRun": true,
             "ref": "@vladislav.tishchenko",
@@ -112,7 +112,7 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
         // An ask an attached client (a review hub) opened, not the agent.
         "ask-client" => vec![question(
             "Merge",
-            "Пачка https://example.test/archives/fixture/p1754 заапрувлена. Мерджим через merge-chain?",
+            "The batch at https://example.test/archives/fixture/p1754 is approved. Merge through the merge chain?",
             false,
             vec![
                 option("Go", ""),

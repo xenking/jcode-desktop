@@ -728,7 +728,9 @@ pub(crate) fn route_quota_for_account(
         .and_then(|report| report.credits.as_ref())
         .and_then(crate::accounts::Credits::meter)
         .filter(|_| credit_billed || windows.is_empty());
-    let compact_credit = report.and_then(|report| report.credits.as_ref()).and_then(credit::compact_credit);
+    let compact_credit = report
+        .and_then(|report| report.credits.as_ref())
+        .and_then(credit::compact_credit);
     RouteQuota {
         windows,
         banked_resets,

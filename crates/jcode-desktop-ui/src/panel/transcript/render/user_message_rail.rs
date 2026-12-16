@@ -1199,8 +1199,7 @@ impl gpui::Element for RailCard {
             self.viewport.top + CARD_MARGIN,
             self.viewport.bottom - CARD_MARGIN,
         );
-        let left =
-            (origin_x - f32::from(card.width)).max(self.viewport.left + CARD_MARGIN);
+        let left = (origin_x - f32::from(card.width)).max(self.viewport.left + CARD_MARGIN);
         self.card_bounds
             .set(Some(Bounds::new(point(px(left), px(top)), card)));
         self.card.prepaint_at(point(px(left), px(top)), window, cx);

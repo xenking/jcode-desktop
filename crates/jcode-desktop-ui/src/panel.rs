@@ -199,8 +199,6 @@ use scroll_motion::WheelGlide;
 mod account_routing;
 #[path = "panel/transcript/cards/panel_agent_message.rs"]
 mod agent_message;
-#[path = "panel/transcript/cards/panel_file_attachments.rs"]
-mod file_attachments;
 #[path = "panel/ask/panel_ask.rs"]
 mod ask;
 #[path = "panel/ask/panel_ask_fixtures.rs"]
@@ -228,6 +226,8 @@ mod decision;
 #[path = "panel/activity/routing/panel_decision_tests.rs"]
 #[cfg(test)]
 mod decision_tests;
+#[path = "panel/transcript/cards/panel_file_attachments.rs"]
+mod file_attachments;
 #[path = "panel/composer/panel_fork_prompt.rs"]
 mod fork_prompt;
 #[path = "panel/activity/routing/panel_gate_picker.rs"]

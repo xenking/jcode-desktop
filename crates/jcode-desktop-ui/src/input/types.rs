@@ -289,9 +289,10 @@ impl Attachment {
                 encoded,
                 ..
             }
-            | AttachmentPayload::Video { media_type, encoded } => {
-                (media_type.clone(), encoded.to_string())
-            }
+            | AttachmentPayload::Video {
+                media_type,
+                encoded,
+            } => (media_type.clone(), encoded.to_string()),
             AttachmentPayload::Queued {
                 source,
                 replacement,
@@ -426,7 +427,9 @@ impl AttachmentPayload {
         if video && (encoded.is_empty() || encoded.len() > base64::encoded_len(limit, true)?) {
             return None;
         }
-        let bytes = base64::engine::general_purpose::STANDARD.decode(&encoded).ok()?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&encoded)
+            .ok()?;
         if video {
             return (bytes.len() <= limit).then(|| Self::Video {
                 media_type,
@@ -445,10 +448,15 @@ pub(super) fn restore_attachments(attachments: Vec<AttachmentSnapshot>) -> Vec<A
     attachments
         .into_iter()
         .filter_map(|attachment| {
-            if attachment.media_type.starts_with("image/") || attachment.media_type.starts_with("video/") {
+            if attachment.media_type.starts_with("image/")
+                || attachment.media_type.starts_with("video/")
+            {
                 return Some(Attachment {
                     label: attachment.label.into(),
-                    payload: AttachmentPayload::restore_media(attachment.media_type, attachment.encoded)?,
+                    payload: AttachmentPayload::restore_media(
+                        attachment.media_type,
+                        attachment.encoded,
+                    )?,
                 });
             }
             let bytes = base64::engine::general_purpose::STANDARD
