@@ -17,22 +17,20 @@ pub(super) fn conversation_item(item: &Item) -> bool {
         // in the conversation; full history still contains every trace row.
         Item::Tool {
             name,
-            done,
+            done: true,
             ask,
             input,
             error,
             ..
-        } => {
-            *done
-                && ((name == "ask"
-                    && (ask.is_some() || error.is_some() || !decision::management_receipt(input)))
-                    || (error.is_none() && tool_summary::skill_tool_summary(name, input).is_some()))
+        } if name == "ask" => {
+            ask.is_some() || error.is_some() || !decision::management_receipt(input)
         }
         Item::AgentMessage {
             is_prompt, message, ..
         } => *is_prompt || classify::is_external(message),
         Item::SideQuestion(_) => true,
-        Item::Reasoning(_)
+        Item::Tool { .. }
+        | Item::Reasoning(_)
         | Item::BackgroundTask { .. }
         | Item::Todos(_)
         | Item::ResponseStats(_)
@@ -44,10 +42,11 @@ pub(super) fn conversation_item(item: &Item) -> bool {
         | Item::Memory(_)
         | Item::Wake(_)
         | Item::CacheMiss(_) => false,
-        Item::AutoPokeNotice(_)
-        | Item::SwarmWorkerNotice(_)
-        | Item::ClientDecision(_)
-        | Item::InterruptionNotice { .. } => true,
+        // Mode announcements share the generic notice row in live and restored history.
+        Item::SwarmWorkerNotice(message) => {
+            !message.starts_with("Mode loaded: /") && !message.starts_with("Modes loaded: /")
+        }
+        Item::AutoPokeNotice(_) | Item::ClientDecision(_) | Item::InterruptionNotice { .. } => true,
     }
 }
 
