@@ -1572,6 +1572,13 @@ impl Panel {
                                                         index, &call_id, input, output, error.as_deref(),
                                                         codemode, window, cx,
                                                     )
+                                                } else if *done && error.is_none()
+                                                    && let Some(source) = tool_output::skill_load_markdown(name, input, detail_output)
+                                                {
+                                                    div().debug_selector(|| "tool-detail-markdown".into())
+                                                        .font_family(Theme::global().FONT_AI)
+                                                        .child(markdown::render(source, tool_output::markdown_row(index), &self.transcript_selection, window, cx))
+                                                        .into_any_element()
                                                 } else if let Some((args, result)) = tool_output::bash_sections(name, input, detail_output, error.as_deref()) {
                                                     div().flex().flex_col()
                                                         .child(div().debug_selector(|| "tool-bash-command".into()).child(tool_output::selectable_arguments(args, index, self.transcript_selection.clone(), window, cx)))

@@ -281,6 +281,27 @@ pub(super) fn markdown_output(name: &str, output: &str) -> Option<String> {
     looks_like_markdown.then_some(output)
 }
 
+pub(super) fn skill_load_markdown<'a>(name: &str, input: &str, output: &'a str) -> Option<&'a str> {
+    if name.trim_start_matches("functions.") != "skill_manage" {
+        return None;
+    }
+    let args: serde_json::Map<String, serde_json::Value> = serde_json::from_str(input).ok()?;
+    if args.get("action").is_some_and(|action| action != "load") {
+        return None;
+    }
+    Some(skill_prompt(output).unwrap_or("Full skill text unavailable."))
+}
+
+fn skill_prompt(output: &str) -> Option<&str> {
+    let (skill, rest) = output.strip_prefix("## Skill: ")?.split_once("\n\n")?;
+    let (_, prompt) = rest
+        .strip_prefix("**Base directory**: ")?
+        .split_once("\n\n")?;
+    let (title, _) = prompt.strip_prefix("# Skill: ")?.split_once("\n\n")?;
+    (title == skill && !prompt.ends_with("\n… [output truncated for live display]"))
+        .then_some(prompt)
+}
+
 pub(super) fn markdown_row(index: usize) -> usize {
     usize::MAX.saturating_sub(index.saturating_add(1))
 }

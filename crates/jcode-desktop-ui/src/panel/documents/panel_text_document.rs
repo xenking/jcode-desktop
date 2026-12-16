@@ -512,7 +512,18 @@ fn segments_with_regions(
                     }
                 }
                 let output = tool_output::distinct_output(output, error.as_deref());
-                if let Some((args, result)) =
+                if *done && error.is_none()
+                    && let Some(source) = tool_output::skill_load_markdown(name, input, output)
+                {
+                    for (key, text) in markdown::selection_segments(
+                        source,
+                        tool_output::markdown_row(index),
+                        false,
+                        false,
+                    ) {
+                        push(key.to_string(), text.to_string());
+                    }
+                } else if let Some((args, result)) =
                     tool_output::bash_sections(name, input, output, error.as_deref())
                 {
                     push(format!("tool-detail-{index}"), args.into_text());
