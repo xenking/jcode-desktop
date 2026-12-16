@@ -38,6 +38,8 @@ pub(super) struct FakeDaemon {
     todo_reads: Arc<AtomicUsize>,
     todo_completed: Arc<AtomicBool>,
     session_version: Arc<AtomicUsize>,
+    /// Whether `list_sessions` reports a user client connected to each session.
+    user_connected: Arc<AtomicBool>,
     /// What `list_sessions` answers; `None` cuts the connection instead, as a
     /// daemon whose list request dies does.
     sessions: Arc<Mutex<Option<Vec<String>>>>,
@@ -77,6 +79,7 @@ impl FakeDaemon {
             todo_reads: Arc::default(),
             todo_completed: Arc::default(),
             session_version: Arc::default(),
+            user_connected: Arc::default(),
             sessions: Arc::new(Mutex::new(Some(Vec::new()))),
         }
     }
@@ -229,7 +232,7 @@ impl FakeDaemon {
                         sessions: ids
                             .into_iter()
                             .map(|id| {
-                                serde_json::from_value(json!({"session_id": id, "status": "idle", "updated_at_ms": self.session_version.load(Ordering::Acquire)}))
+                                serde_json::from_value(json!({"session_id": id, "status": "idle", "user_connected": self.user_connected.load(Ordering::Acquire), "updated_at_ms": self.session_version.load(Ordering::Acquire)}))
                                     .expect("a minimal session")
                             })
                             .collect(),
@@ -572,6 +575,41 @@ fn machine_discovery_delivers_namespaced_worker_facts_and_checklists() {
         matches!(update, Update::RemoteCatalogTodo { .. }).then_some(update)
     });
     assert!(daemon.todo_reads.load(Ordering::Acquire) > before_failure);
+}
+
+#[test]
+fn a_connected_session_is_not_reread_every_listing_while_its_record_is_unchanged() {
+    let daemon = FakeDaemon::new(true);
+    daemon.todo_enabled.store(true, Ordering::Release);
+    daemon.user_connected.store(true, Ordering::Release);
+    daemon.set_sessions(Some(vec!["session_fox_123_deadbeef"]));
+    let (links, updates) = links();
+    let mut links = links
+        .discovering_every(Duration::from_millis(40))
+        .refreshing_idle_todos_after(Duration::MAX);
+    attach(&mut links, Some(PAIRED), &daemon);
+    let Update::RemoteCatalogTodo { unfinished, .. } =
+        next(&updates, "initial checklist", |update| {
+            matches!(update, Update::RemoteCatalogTodo { .. }).then_some(update)
+        })
+    else {
+        unreachable!()
+    };
+    // A connected session is in use, not abandoned work.
+    assert!(unfinished.is_none());
+    // Each listing is delivered before its checklist work, so the third
+    // repeated listing proves that the previous two polls finished.
+    for _ in 0..3 {
+        next(&updates, "repeated listing", |update| {
+            matches!(update, Update::MachineSessions { result: Ok(_), .. }).then_some(update)
+        });
+    }
+    assert_eq!(daemon.todo_reads.load(Ordering::Acquire), 1);
+    daemon.session_version.store(1, Ordering::Release);
+    next(&updates, "checklist after the record changes", |update| {
+        matches!(update, Update::RemoteCatalogTodo { .. }).then_some(update)
+    });
+    assert_eq!(daemon.todo_reads.load(Ordering::Acquire), 2);
 }
 
 #[test]

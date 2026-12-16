@@ -27,8 +27,9 @@ const SPACE: &str = "desktop";
 /// How often a paired machine is asked which sessions it has.
 const DISCOVER_EVERY: Duration = Duration::from_secs(20);
 
-/// Idle checklists can change even when their session catalog records do not.
-const IDLE_TODO_REFRESH_AFTER: Duration = DISCOVER_EVERY.saturating_mul(3);
+/// A session whose record has not changed has its checklist read this rarely:
+/// a checklist edited from outside its session leaves the record alone.
+const IDLE_TODO_REFRESH_AFTER: Duration = DISCOVER_EVERY.saturating_mul(30);
 
 /// The newest sessions a paired machine lists, as the local catalog does.
 const DISCOVER_LIMIT: u32 = 100;
@@ -436,15 +437,17 @@ impl Discover {
                     if self.stop.load(Ordering::Acquire) {
                         return;
                     }
-                    let active = session.user_connected
-                        || matches!(
-                            session.status.as_str(),
-                            "active" | "attached" | "running" | "working"
-                        )
-                        || session.swarm_status.as_deref().is_some_and(|status| {
-                            matches!(status, "active" | "running" | "working")
-                        });
-                    if !active
+                    let working = matches!(
+                        session.status.as_str(),
+                        "active" | "attached" | "running" | "working"
+                    ) || session
+                        .swarm_status
+                        .as_deref()
+                        .is_some_and(|status| matches!(status, "active" | "running" | "working"));
+                    // A connected user client is presence, not progress: an agent
+                    // at work changes the session record, which is read anyway.
+                    let active = session.user_connected || working;
+                    if !working
                         && todo_versions.get(&session.session_id).is_some_and(
                             |(version, read_at)| {
                                 version == &session

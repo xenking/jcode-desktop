@@ -34,6 +34,9 @@ use crate::harness::updates::UpdateSender;
 const SKILLS_RETRY_INTERVAL: Duration = Duration::from_secs(2);
 #[cfg(test)]
 const SKILLS_RETRY_INTERVAL: Duration = Duration::from_millis(20);
+/// A session that stays busy is asked again ever more rarely; the turn-close
+/// path retries as soon as the turn ends.
+const SKILLS_RETRY_MAX: Duration = SKILLS_RETRY_INTERVAL.saturating_mul(30);
 
 type UsageQueries = (SyncSender<()>, Receiver<Option<jcode_sdk::UsageTotals>>);
 
@@ -593,7 +596,8 @@ pub(in crate::harness) fn session_worker_with_connector(
             );
         // Right after an attach or restart the daemon can still be busy with
         // the session, so an unanswered request is retried until it lands.
-        let mut skills_retry_at = std::time::Instant::now() + SKILLS_RETRY_INTERVAL;
+        let mut skills_retry_delay = SKILLS_RETRY_INTERVAL;
+        let mut skills_retry_at = std::time::Instant::now() + skills_retry_delay;
         let _ = updates.send(Update::AskAttachment {
             session_id: session_id.clone(),
             attachment_id: ask_attachment_id,
@@ -1812,7 +1816,8 @@ pub(in crate::harness) fn session_worker_with_connector(
             if !skills_loaded && !client.is_closed() && std::time::Instant::now() >= skills_retry_at
             {
                 skills_loaded = load_skill_catalog(&client, real_id, &session_id, None, &updates);
-                skills_retry_at = std::time::Instant::now() + SKILLS_RETRY_INTERVAL;
+                skills_retry_delay = (skills_retry_delay * 2).min(SKILLS_RETRY_MAX);
+                skills_retry_at = std::time::Instant::now() + skills_retry_delay;
             }
 
             if !turn_active && tab_wait.refresh_due() {
@@ -1938,6 +1943,9 @@ pub(in crate::harness) fn session_worker_with_connector(
                         | ApiEvent::TurnDone { .. }
                         | ApiEvent::TurnStopped { .. }
                 ) || (was_active && !turn_active);
+                if let ApiEvent::BackgroundTasks { snapshot, .. } = &event {
+                    tab_wait.observe_tasks(snapshot, std::time::Instant::now());
+                }
                 let _ = updates.send(Update::Event {
                     session_id: session_id.clone(),
                     event: namespace_event(event, &address),

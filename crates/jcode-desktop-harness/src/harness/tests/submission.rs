@@ -87,15 +87,25 @@ mod socket_tests {
         writer: Arc<Mutex<UnixStream>>,
         thread: Option<JoinHandle<()>>,
         attachment_id: u64,
+        skill_request_times: Arc<Mutex<Vec<Instant>>>,
     }
 
     impl Worker {
         fn new(on_send: impl FnMut(&ApiRequest) -> Vec<ApiEvent> + Send + 'static) -> Self {
-            Self::with_attachments(true, on_send)
+            Self::build(true, 1, on_send)
         }
 
         fn with_attachments(
             supports_attachments: bool,
+            on_send: impl FnMut(&ApiRequest) -> Vec<ApiEvent> + Send + 'static,
+        ) -> Self {
+            Self::build(supports_attachments, 1, on_send)
+        }
+
+        /// The daemon refuses the first `skill_refusals` skills requests as busy.
+        fn build(
+            supports_attachments: bool,
+            skill_refusals: usize,
             mut on_send: impl FnMut(&ApiRequest) -> Vec<ApiEvent> + Send + 'static,
         ) -> Self {
             let (client_socket, server_socket) = UnixStream::pair().unwrap();
@@ -103,6 +113,8 @@ mod socket_tests {
             let writer = Arc::new(Mutex::new(server_socket));
             let server_writer = writer.clone();
             let (request_tx, requests) = channel();
+            let skill_request_times = Arc::new(Mutex::new(Vec::new()));
+            let times = skill_request_times.clone();
             std::thread::spawn(move || {
                 // Attaching mid-turn: the first skills request is refused.
                 let mut skill_requests = 0;
@@ -124,7 +136,8 @@ mod socket_tests {
                             ..
                         } => {
                             skill_requests += 1;
-                            if skill_requests == 1 {
+                            times.lock().unwrap().push(Instant::now());
+                            if skill_requests <= skill_refusals {
                                 ApiEvent::Error {
                                     code: jcode_sdk::api::ErrorCode::Internal,
                                     message: "Session is busy. Retry this runtime command after the current turn.".into(),
@@ -256,6 +269,7 @@ mod socket_tests {
                 writer,
                 thread: Some(thread),
                 attachment_id: 0,
+                skill_request_times,
             };
             let attachment_id = Cell::new(0);
             worker.wait_for(|update| {
@@ -390,6 +404,25 @@ mod socket_tests {
                 event: ApiEvent::RuntimeCommandResult { command: jcode_sdk::api::RuntimeCommand::Skills, data, .. }, ..
             } if data["pinned_skills"] == serde_json::json!(["daemon"]))
         });
+    }
+
+    #[test]
+    fn a_session_that_stays_busy_is_asked_for_skills_ever_more_rarely() {
+        let worker = Worker::build(true, usize::MAX, |_| vec![]);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while worker.skill_request_times.lock().unwrap().len() < 7 {
+            assert!(
+                Instant::now() < deadline,
+                "worker stopped asking for skills"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let times = worker.skill_request_times.lock().unwrap();
+        let last_gap = times[6] - times[5];
+        assert!(
+            last_gap >= Duration::from_millis(500),
+            "the seventh request came {last_gap:?} after the sixth"
+        );
     }
 
     #[test]
