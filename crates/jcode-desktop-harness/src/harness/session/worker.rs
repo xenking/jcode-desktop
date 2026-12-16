@@ -1,6 +1,6 @@
 //! The session worker: attach, stream events, serve commands and reconnect.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
@@ -506,6 +506,7 @@ pub(in crate::harness) fn session_worker_with_connector(
         // Activity from the dead transport must not suppress recovery on its
         // replacement. The new attachment supplies its own live state.
         let mut turn_active = false;
+        let mut tool_prefixes = HashMap::<String, String>::new();
         let mut recovery = recovery::Recovery::default();
         // Acceptance and rejection belong to this transport. A lost ack on
         // the previous connection must not block server-directed recovery.
@@ -1828,7 +1829,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                 });
             }
             let event_wait_started = std::time::Instant::now();
-            if let Some(event) = events.next_timeout(Duration::from_millis(100)) {
+            if let Some(mut event) = events.next_timeout(Duration::from_millis(100)) {
                 reported_disconnected_events = false;
                 if recover_async_attachment_mismatch(&event, &mut unaccepted_sends, &mut pending) {
                     lost("session connection changed; reconnecting".into());
@@ -1864,6 +1865,30 @@ pub(in crate::harness) fn session_worker_with_connector(
                 // when the connection owns the request but has not named it.
                 if event_session_id(&event).is_some_and(|id| id != real_id) {
                     continue;
+                }
+                match &mut event {
+                    ApiEvent::ToolOutputDelta { call_id, delta, .. } => {
+                        tool_prefixes
+                            .entry(call_id.clone())
+                            .or_default()
+                            .push_str(delta);
+                        continue;
+                    }
+                    ApiEvent::ToolDone {
+                        call_id, output, ..
+                    } => {
+                        if let Some(mut prefix) = tool_prefixes.remove(call_id) {
+                            prefix.push_str(output);
+                            *output = prefix;
+                        }
+                    }
+                    ApiEvent::ToolStart { call_id, .. } => {
+                        tool_prefixes.remove(call_id);
+                    }
+                    ApiEvent::TurnDone { .. } | ApiEvent::TurnStopped { .. } => {
+                        tool_prefixes.clear();
+                    }
+                    _ => {}
                 }
                 if matches!(event, ApiEvent::History { .. }) {
                     history.loaded();

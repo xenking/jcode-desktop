@@ -91,6 +91,7 @@ pub(in crate::harness) fn event_session_id(event: &ApiEvent) -> Option<&str> {
         | ApiEvent::ReasoningDone { session_id, .. }
         | ApiEvent::ToolStart { session_id, .. }
         | ApiEvent::ToolInputDelta { session_id, .. }
+        | ApiEvent::ToolOutputDelta { session_id, .. }
         | ApiEvent::ToolExec { session_id, .. }
         | ApiEvent::ToolDone { session_id, .. }
         | ApiEvent::ToolReceipts { session_id, .. }
@@ -187,6 +188,7 @@ pub(in crate::harness) fn namespace_event(
         | ApiEvent::ReasoningDone { session_id, .. }
         | ApiEvent::ToolStart { session_id, .. }
         | ApiEvent::ToolInputDelta { session_id, .. }
+        | ApiEvent::ToolOutputDelta { session_id, .. }
         | ApiEvent::ToolExec { session_id, .. }
         | ApiEvent::ToolDone { session_id, .. }
         | ApiEvent::ToolReceipts { session_id, .. }
