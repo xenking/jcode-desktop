@@ -3,6 +3,8 @@
 
 #[cfg(test)]
 mod general;
+#[cfg(feature = "iroh")]
+mod iroh_live;
 #[cfg(all(test, unix))]
 mod live_file_references;
 #[cfg(all(test, unix))]
