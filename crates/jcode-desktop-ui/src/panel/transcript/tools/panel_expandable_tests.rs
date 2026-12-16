@@ -192,7 +192,10 @@ fn expanded_skill_load_hides_incomplete_legacy_results(cx: &mut gpui::TestAppCon
             "Base directory",
             "action: load",
         ] {
-            assert!(!text.contains(fragment), "Unexpected {fragment:?} in {text}");
+            assert!(
+                !text.contains(fragment),
+                "Unexpected {fragment:?} in {text}"
+            );
         }
     }
 }

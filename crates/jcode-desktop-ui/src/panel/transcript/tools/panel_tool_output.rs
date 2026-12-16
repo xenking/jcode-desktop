@@ -282,7 +282,8 @@ pub(super) fn markdown_output(name: &str, output: &str) -> Option<String> {
 }
 
 pub(super) fn skill_load_markdown<'a>(name: &str, input: &str, output: &'a str) -> Option<&'a str> {
-    if name.trim_start_matches("functions.") != "skill_manage" {
+    let name = name.strip_prefix("functions.").unwrap_or(name);
+    if !matches!(name, "skill_manage" | "skill" | "Skill") {
         return None;
     }
     let args: serde_json::Map<String, serde_json::Value> = serde_json::from_str(input).ok()?;

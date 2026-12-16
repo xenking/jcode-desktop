@@ -512,7 +512,8 @@ fn segments_with_regions(
                     }
                 }
                 let output = tool_output::distinct_output(output, error.as_deref());
-                if *done && error.is_none()
+                if *done
+                    && error.is_none()
                     && let Some(source) = tool_output::skill_load_markdown(name, input, output)
                 {
                     for (key, text) in markdown::selection_segments(
