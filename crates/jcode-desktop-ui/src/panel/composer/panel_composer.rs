@@ -1929,9 +1929,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn paired_attach_shows_the_named_account_without_a_routing_alert(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn paired_otter_uses_an_icon_instead_of_an_account_pill(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
         let session_id = crate::harness::remote_session_id(
             "paired:0123456789abcdef0123456789abcdef",
@@ -1942,13 +1940,13 @@ mod tests {
             panel.apply(
                 &jcode_sdk::ApiEvent::RuntimeInfo {
                     session_id,
-                    provider: Some("Anthropic".into()),
-                    model: Some("claude-opus-4-8".into()),
-                    account_label: Some("claude-otter".into()),
+                    provider: Some("OpenAI".into()),
+                    model: Some("gpt-6.3-astra".into()),
+                    account_label: Some("openai-otter".into()),
                     account_masked_email: None,
                     auth_method: Some("oauth".into()),
                     reasoning_effort: None,
-                    routes: claude_routes(&["claude-otter"], false),
+                    routes: Vec::new(),
                     speed_mode: Default::default(),
                     speed_options: Vec::new(),
                 },
@@ -1957,6 +1955,11 @@ mod tests {
             assert!(panel.routing_chip.is_none());
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("composer-serving-account").is_some());
+        assert!(vcx.debug_bounds("composer-serving-account").is_none());
+        panel.read_with(vcx, |panel, cx| {
+            assert_eq!(panel.serving_account_icon(cx).as_deref(), Some("🦦"));
+        });
+        assert!(vcx.debug_bounds("panel-model-account-icon").is_some());
+        assert!(vcx.debug_bounds("panel-model-name").is_some());
     }
 }
