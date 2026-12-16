@@ -983,6 +983,139 @@ fn pin(
     }
 }
 
+#[gpui::test]
+fn backing_out_of_the_work_route_picker_returns_to_routing(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    cx.update(crate::input::bind_keys);
+    let (panel, vcx, commands) = paired_panel_with_bridge(cx);
+    click_route_control(vcx, "panel-model-route");
+    panel.update(vcx, |panel, cx| panel.set_route_pins(Ok(route_view(7)), cx));
+    vcx.run_until_parked();
+    click_route_control(vcx, "route-pin-choose");
+    vcx.simulate_input("opus");
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("route-pin-choose").is_some(),
+        "Escape from choosing a model and account should return to Routing"
+    );
+    assert!(!commands.try_iter().any(|command| matches!(
+        command,
+        Bridge::SetModel { .. } | Bridge::UpdateRoutePin { .. } | Bridge::Send { .. }
+    )));
+    vcx.simulate_keystrokes("tab enter");
+    vcx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
+    vcx.run_until_parked();
+    assert!(
+        commands.try_iter().any(|command| matches!(
+            command,
+            Bridge::RoutingIntent {
+                action: RoutingIntentAction::Status,
+                ..
+            }
+        )),
+        "Tab and Enter activate the Work status button after returning to Routing"
+    );
+}
+
+fn check_routing_account_controls(cx: &mut gpui::TestAppContext, work: bool) {
+    let (panel, vcx, commands) = if work {
+        paired_panel_with_bridge(cx)
+    } else {
+        routed_panel(cx, "priority 1")
+    };
+    let id = panel.update(vcx, |panel, cx| {
+        let id = panel.session_id.clone();
+        panel.apply(
+            &event(serde_json::json!({
+                "ev": "routing_decision", "session_id": id, "account": "claude:claude-fox",
+                "reason": "start", "warnings": [], "pending": null,
+            })),
+            cx,
+        );
+        panel.set_session_routing_view(Ok(super::popover_tests::two_account_view()), cx);
+        panel.set_route_pins(Ok(route_view(7)), cx);
+        id
+    });
+    vcx.run_until_parked();
+    click_route_control(vcx, "panel-model-route");
+    click_route_control(vcx, "routing-account-controls");
+    click_route_control(vcx, "routing-panel-choice-1");
+    click_route_control(vcx, "routing-panel-release");
+    let sent = commands
+        .try_iter()
+        .filter_map(|command| match command {
+            Bridge::RoutingIntent { session_id, action } => {
+                assert_eq!(session_id, id);
+                Some(action)
+            }
+            Bridge::UpdateRoutePin { .. } | Bridge::SetModel { .. } => {
+                panic!("account pins don't change the model or exact route")
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        sent,
+        [
+            RoutingIntentAction::Pin {
+                account: Some("claude:claude-otter".into())
+            },
+            RoutingIntentAction::Pin { account: None }
+        ]
+    );
+}
+
+#[gpui::test]
+fn local_routing_account_controls_use_acct(cx: &mut gpui::TestAppContext) {
+    check_routing_account_controls(cx, false);
+}
+
+#[gpui::test]
+fn work_routing_account_controls_use_acct(cx: &mut gpui::TestAppContext) {
+    check_routing_account_controls(cx, true);
+}
+
+#[gpui::test]
+fn work_model_switch_from_routing_does_not_pin(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    cx.update(crate::input::bind_keys);
+    let (panel, vcx, commands) = paired_panel_with_bridge(cx);
+    let id = panel.update(vcx, |panel, cx| {
+        let id = panel.session_id.clone();
+        panel.apply(
+            &event(serde_json::json!({
+                "ev": "runtime_info", "session_id": id, "model": "claude-opus-4-8",
+                "provider": "Anthropic", "auth_method": "oauth", "account_label": "work",
+                "routes": [exact_route()],
+            })),
+            cx,
+        );
+        id
+    });
+    vcx.run_until_parked();
+    click_route_control(vcx, "panel-model-route");
+    assert!(vcx.debug_bounds("routing-panel-model").is_none());
+    panel.update(vcx, |panel, cx| panel.set_route_pins(Ok(route_view(7)), cx));
+    vcx.run_until_parked();
+    click_route_control(vcx, "routing-panel-model");
+    vcx.simulate_input("opus");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("routing-panel").is_some());
+    let sent = commands.try_iter().collect::<Vec<_>>();
+    assert!(sent.iter().any(|command| matches!(command,
+        Bridge::SetModel { session_id, model } if session_id == &id && model == "claude-oauth@work:claude-opus-4-8"
+    )));
+    assert!(
+        !sent
+            .iter()
+            .any(|command| matches!(command, Bridge::UpdateRoutePin { .. }))
+    );
+}
+
 fn check_pin_controls(cx: &mut gpui::TestAppContext, work: bool) {
     cx.update(crate::bind_workspace_keys);
     cx.update(crate::input::bind_keys);
@@ -1057,6 +1190,18 @@ fn check_pin_controls(cx: &mut gpui::TestAppContext, work: bool) {
     } else {
         pick(vcx);
     }
+    click_route_control(vcx, "route-pin-four-hours");
+    assert!(matches!(
+        take(7),
+        RoutingIntentAction::PinRoute {
+            duration_secs: Some(14_400),
+            ..
+        }
+    ));
+    panel.update(vcx, |panel, cx| {
+        panel.route_pin_settled(7, Err("Test rejection".into()), cx)
+    });
+    vcx.run_until_parked();
     click_route_control(vcx, "route-pin-session");
     let route = exact_route();
     assert_eq!(

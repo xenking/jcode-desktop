@@ -145,6 +145,8 @@ impl Panel {
         pin_routes: Option<(u64, std::rc::Rc<[jcode_sdk::ModelRouteInfo]>)>,
         cx: &mut Context<Self>,
     ) {
+        let from_routing = self.routing_popover.is_some()
+            && matches!(kind, PickerKind::Model | PickerKind::RoutePin);
         self.swarm_list_open = false;
         self.routing_popover = None;
         self.effort_menu = None;
@@ -200,7 +202,11 @@ impl Panel {
                         }
                         panel.picker_search = None;
                         panel.model_picker_open = false;
-                        panel.composer_popover_trigger = None;
+                        if from_routing {
+                            panel.routing_popover.get_or_insert_default();
+                        } else {
+                            panel.composer_popover_trigger = None;
+                        }
                         panel.focus_pending = true;
                         cx.notify();
                     });
@@ -211,6 +217,9 @@ impl Panel {
                     panel.update(app, |panel, cx| {
                         panel.picker_search = None;
                         panel.model_picker_open = false;
+                        if from_routing {
+                            panel.routing_popover.get_or_insert_default();
+                        }
                         panel.focus_pending = true;
                         cx.notify();
                     });
