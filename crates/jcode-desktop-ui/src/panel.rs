@@ -219,6 +219,8 @@ pub(crate) mod cache_timer;
 mod composer;
 #[path = "panel/activity/usage/panel_context_usage.rs"]
 mod context_usage;
+#[path = "panel/activity/usage/worker_limits.rs"]
+mod worker_limits;
 #[path = "panel/activity/usage/context_usage_breakdown.rs"]
 mod context_usage_breakdown;
 #[path = "panel/activity/routing/panel_decision.rs"]
