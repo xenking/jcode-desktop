@@ -1,9 +1,10 @@
-//! Local-only SSH target discovery. Never runs ssh, a shell, or Match exec.
+//! Remote target validation and local-only SSH discovery. Never runs ssh, a shell, or Match exec.
 //!
 //! Discovery is deliberately best effort: bounded regular-file reads, include
 //! depth, directory entries, and target counts. Call it off the UI thread since
 //! even local filesystem metadata may be slow on network-mounted home folders.
 
+use crate::managed_cloud::Destination;
 use std::{
     collections::HashSet,
     fs::{self, OpenOptions},
@@ -18,17 +19,60 @@ const MAX_BYTES: usize = 1024 * 1024;
 const MAX_ENTRIES: usize = 4096;
 const MAX_HOSTS: usize = 512;
 
+pub(crate) const IROH_PREFIX: &str = "iroh:";
+
+pub(crate) enum RemoteTarget<'a> {
+    Cloud(Destination<'a>),
+    Paired(&'a str),
+    Iroh(&'a str),
+    Ssh(String),
+}
+
+impl<'a> RemoteTarget<'a> {
+    pub(crate) fn parse(input: &'a str) -> Result<Self, String> {
+        let value = input.trim();
+        let has_control = input.chars().any(char::is_control);
+        if let Some(peer) = value.strip_prefix(IROH_PREFIX) {
+            // Validate the textual forms here. The SDK validates the public key
+            // or decodes the ticket before it attempts to connect.
+            let base32 = |text: &str| {
+                text.bytes()
+                    .all(|b| b.is_ascii_alphabetic() || (b'2'..=b'7').contains(&b))
+            };
+            let endpoint_id = (peer.len() == 64
+                && peer
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+                || (peer.len() == 52 && base32(peer));
+            // An ID-only endpoint ticket has at least 55 base32 characters after its kind.
+            let ticket = peer
+                .strip_prefix("endpoint")
+                .is_some_and(|body| body.len() >= 55 && base32(body));
+            if !has_control && (endpoint_id || ticket) {
+                return Ok(Self::Iroh(peer));
+            }
+            return Err("Enter an iroh endpoint ID or endpoint ticket after iroh:".into());
+        }
+        if !has_control {
+            if let Some(destination) = Destination::parse(value) {
+                return Ok(Self::Cloud(destination));
+            }
+            if paired_id(value).is_some() {
+                return Ok(Self::Paired(value));
+            }
+        }
+        validate_host(input).map(Self::Ssh)
+    }
+}
+
 /// Validate a saved Desktop destination without admitting it as an SSH alias.
 pub fn validate_destination(value: &str) -> Result<String, String> {
-    if paired_id(value).is_some() {
-        return Ok(value.to_owned());
-    }
-    if !value.chars().any(char::is_control)
-        && crate::managed_cloud::Destination::parse(value.trim()).is_some()
-    {
-        return Ok(value.trim().to_owned());
-    }
-    validate_host(value)
+    Ok(match RemoteTarget::parse(value)? {
+        RemoteTarget::Cloud(destination) => destination.preference(),
+        RemoteTarget::Paired(host) => host.to_owned(),
+        RemoteTarget::Iroh(peer) => format!("{IROH_PREFIX}{peer}"),
+        RemoteTarget::Ssh(host) => host,
+    })
 }
 
 /// The destination encoded in an unbound remote draft ID.
@@ -346,8 +390,49 @@ fn config_words(line: &str) -> Option<Vec<String>> {
 }
 
 #[cfg(test)]
+pub(crate) const TEST_IROH_ENDPOINT_ID: &str =
+    "ae58ff8833241ac82d6ff7611046ed67b5072d142c588d0063e942d9a75502b6";
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validates_iroh_destinations_without_admitting_them_as_ssh() {
+        for peer in [
+            TEST_IROH_ENDPOINT_ID,
+            "vzmp7cbteqnmqllp65qrarxnm62qoliufrmi2add5fbntj2vak3a",
+            "endpointacxfr74igmsbvsbnn73wcecg5vt3kbzncqwfrdiampuufwnhkublmaa",
+        ] {
+            let destination = format!("iroh:{peer}");
+            assert_eq!(
+                validate_destination(&format!("  {destination}  ")).unwrap(),
+                destination
+            );
+            assert!(validate_host(&destination).is_err());
+            let draft = format!("startup://draft/remote/{destination}/request");
+            assert_eq!(remote_draft_host(&draft), Some(destination.as_str()));
+        }
+    }
+
+    #[test]
+    fn malformed_iroh_destinations_report_iroh_errors() {
+        for input in [
+            "iroh:",
+            "iroh:localhost",
+            "iroh:2001:db8::1",
+            "iroh:endpointabc",
+            "iroh:endpoint/abc",
+            "iroh:endpoint abc",
+            &format!("iroh:{TEST_IROH_ENDPOINT_ID}\n"),
+        ] {
+            let error = validate_destination(input).unwrap_err();
+            assert!(
+                error.contains("iroh endpoint ID or endpoint ticket"),
+                "{error}"
+            );
+        }
+    }
 
     #[test]
     fn validates_destinations_and_preserves_spelling() {

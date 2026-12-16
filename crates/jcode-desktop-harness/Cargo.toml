@@ -12,6 +12,7 @@ description = "Jcode Desktop's harness bridge: SDK sessions, remote and managed-
 path = "src/lib.rs"
 
 [features]
+iroh = ["jcode-sdk/iroh"]
 # Test-only bridge helpers (recording bridges, `Bridge::drain`) and the
 # test-mode guards that keep managed-cloud sync from reaching a real host.
 # jcode-desktop-ui enables this from its dev-dependencies only, so the

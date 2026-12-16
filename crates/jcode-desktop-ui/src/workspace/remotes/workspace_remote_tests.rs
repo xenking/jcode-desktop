@@ -488,10 +488,11 @@ fn machines_input_validates_and_connects_without_changing_default(cx: &mut gpui:
     });
     tests::open_test_machines(&workspace, vcx);
     click(vcx, "machine-host-input");
-    vcx.simulate_input("button@desktop");
+    let iroh = "iroh:endpointacxfr74igmsbvsbnn73wcecg5vt3kbzncqwfrdiampuufwnhkublmaa";
+    vcx.simulate_input(iroh);
     click(vcx, "machine-connect-input");
     assert!(
-        matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, .. }) if host == "button@desktop")
+        matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, request_id: Some(id), .. }) if host == iroh && pending::remote_draft_host(&id) == Some(iroh))
     );
     tests::open_test_machines(&workspace, vcx);
     workspace.update(vcx, |w, cx| {

@@ -19,4 +19,19 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 justrust build -p jcode-desktop
 ```
 
+## Remote machines over iroh (experimental)
+
+Build Desktop with `justrust build -p jcode-desktop --features iroh`. Use an
+iroh-enabled `jcode serve` on the remote machine. It does not need Tailscale or SSH.
+
+On the Desktop machine, run `jcode iroh identity` using the same `JCODE_HOME`
+as Desktop. Add its public Endpoint ID to the server's allowlist with
+`jcode iroh allow CLIENT_ENDPOINT_ID "Desktop"`. Set `enabled = true` under
+`[iroh]` in the server's `config.toml` and start or restart the server. Do not
+copy the client's `iroh/secret.key` to the server.
+
+In **Machines**, enter `iroh:<server-endpoint-id>` or `iroh:<server-ticket>`
+in the host field and click **Connect**. The server logs a ticket when its
+iroh listener starts.
+
 [MIT License](LICENSE). Copyright (c) 2026 Jeremy Huang.

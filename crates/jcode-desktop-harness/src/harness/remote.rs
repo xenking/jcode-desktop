@@ -1,7 +1,9 @@
-//! Persistent session addresses for SSH-backed native panels.
+//! Persistent session addresses for remote native panels.
 //!
 //! Only the address crosses the UI/snapshot boundary. SDK calls always receive
 //! the original remote ID, never its desktop namespace.
+
+use crate::remote_targets::IROH_PREFIX;
 
 pub(super) mod preview;
 pub(super) mod sessions;
@@ -14,6 +16,33 @@ pub(super) mod transport;
 const PREFIX: &str = "ssh://";
 const CLOUD_PREFIX: &str = "cloud://";
 const PAIRED_PREFIX: &str = "paired://";
+const IROH_SESSION_PREFIX: &str = "iroh://";
+
+fn connect_iroh(peer: &str) -> jcode_sdk::Result<(jcode_sdk::JcodeClient, bool)> {
+    #[cfg(feature = "iroh")]
+    {
+        jcode_sdk::JcodeClient::connect_iroh(
+            peer,
+            jcode_sdk::ConnectOptions {
+                client_name: format!("jcode-desktop-iroh/{}", crate::client_version()),
+                supports_inline_html: crate::supports_inline_html(),
+                supports_applets: true,
+                supports_user_response: true,
+                ensure_runtime: false,
+                ..Default::default()
+            },
+        )
+        .map(|client| (client, false))
+    }
+    #[cfg(not(feature = "iroh"))]
+    {
+        let _ = peer;
+        Err(jcode_sdk::Error::new(
+            jcode_sdk::ErrorKind::InvalidOption,
+            "This Jcode Desktop build does not support iroh. Build with the `iroh` Cargo feature.",
+        ))
+    }
+}
 
 /// Test whether an ID belongs to a remote namespace, even if malformed.
 pub fn is_remote_session(session_id: &str) -> bool {
@@ -56,6 +85,7 @@ enum Kind {
     Ssh,
     Cloud,
     Paired,
+    Iroh,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +100,8 @@ impl SessionAddress {
             (Kind::Cloud, remote)
         } else if let Some(remote) = id.strip_prefix(PAIRED_PREFIX) {
             (Kind::Paired, remote)
+        } else if let Some(remote) = id.strip_prefix(IROH_SESSION_PREFIX) {
+            (Kind::Iroh, remote)
         } else if let Some(remote) = id.strip_prefix(PREFIX) {
             (Kind::Ssh, remote)
         } else {
@@ -88,6 +120,13 @@ impl SessionAddress {
             Kind::Paired => {
                 let host = format!("paired:{host}");
                 crate::remote_targets::paired_id(&host).ok_or("Invalid paired machine ID")?;
+                host
+            }
+            Kind::Iroh => {
+                let host = format!("{IROH_PREFIX}{host}");
+                if host != crate::remote_targets::validate_destination(&host)? {
+                    return Err("Invalid iroh session peer".into());
+                }
                 host
             }
             Kind::Ssh => {
@@ -123,10 +162,15 @@ impl SessionAddress {
 }
 
 pub(super) fn is_remote(id: &str) -> bool {
-    id.starts_with(PREFIX) || id.starts_with(CLOUD_PREFIX) || id.starts_with(PAIRED_PREFIX)
+    [PREFIX, CLOUD_PREFIX, PAIRED_PREFIX, IROH_SESSION_PREFIX]
+        .iter()
+        .any(|prefix| id.starts_with(prefix))
 }
 
 pub(super) fn namespace(host: &str, session_id: &str) -> String {
+    if let Some(peer) = host.strip_prefix(IROH_PREFIX) {
+        return format!("{IROH_SESSION_PREFIX}{peer}/{}", encode(session_id));
+    }
     if let Some(id) = crate::remote_targets::paired_id(host) {
         return format!("{PAIRED_PREFIX}{id}/{}", encode(session_id));
     }
@@ -313,5 +357,77 @@ mod tests {
             assert_eq!(restored.ui_id("a/b"), id);
         }
         assert!(crate::remote_targets::validate_host("cloud:ai-core").is_err());
+    }
+
+    #[test]
+    fn iroh_session_addresses_restore_the_remote_host() {
+        let peer = crate::remote_targets::TEST_IROH_ENDPOINT_ID;
+        let target = format!("iroh:{peer}");
+        let id = remote_session_id(&target, "a/b");
+        assert_eq!(id, format!("iroh://{peer}/a%2Fb"));
+        assert!(is_remote_session(&id));
+        assert_eq!(session_address(&id), Some((Some(target), "a/b".into())));
+        assert!(is_remote_session("iroh://not-an-id/session"));
+        assert!(session_address("iroh://not-an-id/session").is_none());
+    }
+
+    #[test]
+    fn iroh_connection_rejects_invalid_targets_without_an_ssh_error() {
+        let Err(error) = transport::RemoteTransports::default().connect("iroh:") else {
+            panic!("an empty iroh destination connected");
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("iroh endpoint ID or endpoint ticket")
+        );
+    }
+
+    #[cfg(not(feature = "iroh"))]
+    #[test]
+    fn iroh_connection_in_default_build_names_the_feature() {
+        let target = format!("iroh:{}", crate::remote_targets::TEST_IROH_ENDPOINT_ID);
+        let Err(error) = transport::RemoteTransports::default().connect(&target) else {
+            panic!("iroh connected without its Cargo feature");
+        };
+        assert!(error.to_string().contains("`iroh` Cargo feature"));
+    }
+
+    #[cfg(feature = "iroh")]
+    #[test]
+    #[ignore = "requires an isolated iroh daemon and creates a session"]
+    fn iroh_live_creates_and_reopens_remote_session() {
+        use crate::harness::{Command, Update, updates::update_channel};
+
+        let target = std::env::var("JCODE_IROH_TEST_TARGET").expect("set iroh:<ticket-or-id>");
+        assert!(target.starts_with(IROH_PREFIX));
+        let transports = transport::RemoteTransports::default();
+        let (updates, received_updates) = update_channel();
+        let (internal, created) = std::sync::mpsc::channel();
+        sessions::create_remote_session(target.clone(), None, None, updates, internal, |host| {
+            transports.connect_with_progress(host, &mut |_| {})
+        });
+        let Ok(Command::CreatedInternal {
+            session, client, ..
+        }) = created.try_recv()
+        else {
+            while let Ok(update) = received_updates.try_recv() {
+                if let Update::RemoteStatus { message, .. } = update {
+                    eprintln!("{message}");
+                }
+            }
+            panic!("iroh session creation failed");
+        };
+        let (host, session_id) = session_address(&session.session_id).unwrap();
+        assert_eq!(host.as_deref(), Some(target.as_str()));
+        drop(client);
+        let reopened = transports
+            .connect(&host.unwrap())
+            .expect("reconnect over iroh");
+        let attached = reopened
+            .attach_session(&session_id)
+            .expect("reattach remote session");
+        assert_eq!(attached.session_id, session_id);
+        reopened.ping().expect("reopened iroh session is live");
     }
 }
