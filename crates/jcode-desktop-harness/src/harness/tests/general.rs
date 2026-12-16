@@ -27,6 +27,18 @@ fn unknown_session_reconnects_back_off_to_the_cap() {
 }
 
 #[test]
+fn persistent_owner_conflict_spawns_few_bridges_per_hour() {
+    // Every attach attempt is one connector call, i.e. one `api-bridge` process.
+    let hour = Duration::from_secs(3600);
+    let (mut elapsed, mut attempts) = (Duration::ZERO, 0);
+    while elapsed < hour {
+        attempts += 1;
+        elapsed += crate::harness::session::disconnect::resume_owner_delay(attempts - 1);
+    }
+    assert!(attempts <= 15, "{attempts} bridge spawns in an hour");
+}
+
+#[test]
 fn runtime_revive_is_throttled() {
     let now = Instant::now();
     assert!(revive_due(None, now));

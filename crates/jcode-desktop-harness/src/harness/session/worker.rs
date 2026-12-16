@@ -423,17 +423,13 @@ pub(in crate::harness) fn session_worker_with_connector(
                 return;
             }
             if disconnect::resume_owner_is_busy(&error, real_id) {
-                let delay = disconnect::RESUME_OWNER_BACKOFF
-                    .get(resume_owner_conflicts)
-                    .copied()
-                    .unwrap_or(Duration::from_secs(30));
+                let delay = disconnect::resume_owner_delay(resume_owner_conflicts);
                 if resume_owner_conflicts == 0 {
                     let _ = updates.send(Update::SessionAttaching {
                         session_id: session_id.clone(),
                     });
                 }
-                resume_owner_conflicts =
-                    (resume_owner_conflicts + 1).min(disconnect::RESUME_OWNER_BACKOFF.len());
+                resume_owner_conflicts += 1;
                 drop(client);
                 if wait_for_resume_retry(&commands, &mut pending, delay) {
                     return;
