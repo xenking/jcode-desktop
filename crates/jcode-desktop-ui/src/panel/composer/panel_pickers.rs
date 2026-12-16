@@ -296,6 +296,8 @@ impl Panel {
         } else if self.effort_menu.take().is_some() {
         } else if self.branch_popover.open {
             self.branch_popover.open = false;
+        } else if self.worker_limits.focus.is_some() {
+            self.worker_limits.focus = None;
         } else {
             self.swarm_list_open = false;
             if self.routing_popover.take().is_some() {

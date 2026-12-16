@@ -5,6 +5,19 @@ use jcode_sdk::api::ContextOccupancySource;
 
 impl Panel {
     pub(crate) fn apply_event(&mut self, event: &ApiEvent, cx: &mut Context<Self>) {
+        if let ApiEvent::RuntimeCommandResult {
+            session_id,
+            command: jcode_sdk::api::RuntimeCommand::WorkerBudget,
+            data,
+            message,
+        } = event
+        {
+            if session_id == &self.session_id {
+                self.worker_limits.receive(data, message);
+                cx.notify();
+            }
+            return;
+        }
         if matches!(
             event,
             ApiEvent::TextDelta { .. }

@@ -314,10 +314,14 @@ impl Panel {
             .children(display_modes);
         // The project on the left gives way first; on the right the status
         // text and mode label yield before the model, which keeps a readable minimum.
-        let usage: Vec<gpui::AnyElement> = [self.render_context_meter(cx), cache_pill]
-            .into_iter()
-            .flatten()
-            .collect();
+        let usage: Vec<gpui::AnyElement> = [
+            self.render_context_meter(cx),
+            cache_pill,
+            self.limits_trigger(cx),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         let send = self.render_send_button(cx);
         // Modes stand apart from the model, which keeps its effort beside it.
         let modes = self.render_mode_control(cx);
@@ -395,6 +399,7 @@ impl Panel {
             .flex()
             .flex_col()
             .children(self.render_context_usage(cx))
+            .children(self.limits_popup(cx))
             .children(self.render_swarm_list(window, cx))
             .children(self.render_routing_panel(cx))
             .children(strips)

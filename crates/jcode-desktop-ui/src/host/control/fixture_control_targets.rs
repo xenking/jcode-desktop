@@ -184,6 +184,7 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || (selector.starts_with("openrig-chat:") && selector.ends_with(":open"))
         || matches!(selector, "finished-workers" | "finished-tasks" | "active-work-resize-drag")
         || selector == "hover:panel-cache"
+        || matches!(selector, "worker-limits" | "extend-tools" | "extend-time" | "extend-requests")
         || (matches!(selector, "panel-mode" | "panel-mode-first")
             && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref() == Ok("mode-picker"))
         || selector == "panel-model-pending"
