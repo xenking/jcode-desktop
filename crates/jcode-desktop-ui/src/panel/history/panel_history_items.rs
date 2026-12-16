@@ -276,34 +276,48 @@ mod context_feed_tests {
     use super::*;
 
     #[gpui::test]
-    fn context_feed_mode_notice_is_not_a_prompt_or_duplicate(cx: &mut gpui::TestAppContext) {
-        let (_, vcx) = cx.add_window_view(|_, cx| {
+    fn context_feed_mode_notice_is_full_only_live_or_restored(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
             let mut panel = Panel::new("s".into(), None, None, crate::harness::spawn_inert(), cx);
             panel.set_clean_chat(Some(true), cx);
-            let notice = "Modes loaded: /review, /selfdev";
-            let event = ApiEvent::SwarmWorkerNotice {
-                session_id: "s".into(),
-                message: notice.into(),
-            };
-            panel.apply(&event, cx);
-            let messages = serde_json::from_value(serde_json::json!([{
-                "role": "mode_notice", "content": notice
-            }]))
+            panel
+        });
+        let notice = "Modes loaded: /review, /selfdev";
+        let event = ApiEvent::SwarmWorkerNotice {
+            session_id: "s".into(),
+            message: notice.into(),
+        };
+        panel.update(vcx, |panel, cx| panel.apply(&event, cx));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("swarm-worker-notice").is_none());
+
+        panel.update(vcx, |panel, cx| {
+            let messages = serde_json::from_value(serde_json::json!([
+                {"role": "user", "content": "Modes loaded: /review, /selfdev"},
+                {"role": "assistant", "content": "The review is complete."},
+                {"role": "mode_notice", "content": notice}
+            ]))
             .unwrap();
             panel.load_history(messages, Vec::new(), cx);
             panel.apply(&event, cx);
-            assert!(
-                matches!(panel.items.as_slice(), [Item::SwarmWorkerNotice(text)] if text == notice)
+            assert_eq!(
+                panel.items.len(),
+                3,
+                "the replay must not duplicate the notice"
             );
-            assert_eq!(prompt::prompt_number(&panel.items, 0), None);
-            panel
         });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("swarm-worker-notice").is_none());
+        assert!(vcx.debug_bounds("prompt-number-0-1").is_some());
+        assert!(vcx.debug_bounds("assistant-response").is_some());
+
+        panel.update(vcx, |panel, cx| panel.set_clean_chat(Some(false), cx));
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("swarm-worker-notice").is_some());
     }
 
     #[test]
-    fn context_feed_shows_successful_skill_usage_in_clean_chat() {
+    fn context_feed_hides_restored_skill_tools_in_clean_chat() {
         let messages = serde_json::from_value(serde_json::json!([
             {"role": "tool", "content": "## Skill: tdd\n\nInstructions",
              "tool": {"id": "a", "name": "skill_manage", "input": {"action": "load", "name": "tdd"}}},
@@ -324,7 +338,7 @@ mod context_feed_tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(visible, ["a", "b"]);
+        assert!(visible.is_empty(), "unexpected tool cards: {visible:?}");
     }
 
     #[test]
@@ -396,7 +410,7 @@ mod context_feed_tests {
     }
 
     #[gpui::test]
-    fn context_feed_skill_call_is_visible_once_live_or_restored(cx: &mut gpui::TestAppContext) {
+    fn context_feed_skill_call_is_full_only_even_when_expanded(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| {
             let mut panel = Panel::new("s".into(), None, None, crate::harness::spawn_inert(), cx);
             panel.set_clean_chat(Some(true), cx);
@@ -429,23 +443,48 @@ mod context_feed_tests {
                 panel.apply(event, cx);
             }
         });
-        vcx.run_until_parked();
-        assert!(vcx.debug_bounds("tool-header").is_some());
-        panel.update(vcx, |panel, cx| {
-            let messages = serde_json::from_value(serde_json::json!([{
-                "role": "tool", "content": output,
-                "tool": {"id": "a", "name": "skill_manage", "input": input}
-            }]))
-            .unwrap();
-            panel.load_history(messages, Vec::new(), cx);
-            for event in [&start, &delta, &done] {
-                panel.apply(event, cx);
+        for restored in [false, true] {
+            if restored {
+                panel.update(vcx, |panel, cx| {
+                    let messages = serde_json::from_value(serde_json::json!([{
+                        "role": "tool", "content": output,
+                        "tool": {"id": "a", "name": "skill_manage", "input": input}
+                    }]))
+                    .unwrap();
+                    panel.load_history(messages, Vec::new(), cx);
+                    for event in [&start, &delta, &done] {
+                        panel.apply(event, cx);
+                    }
+                    assert_eq!(
+                        panel.items.len(),
+                        1,
+                        "the replay must not duplicate the tool"
+                    );
+                });
+            }
+            vcx.run_until_parked();
+            assert!(
+                vcx.debug_bounds("tool-header").is_none(),
+                "skill card in Chat (restored={restored})"
+            );
+
+            panel.update(vcx, |panel, cx| panel.set_clean_chat(Some(false), cx));
+            vcx.run_until_parked();
+            let header = vcx.debug_bounds("tool-header").expect("skill card in Full");
+            if vcx.debug_bounds("tool-detail").is_none() {
+                vcx.simulate_click(header.center(), Default::default());
+                vcx.run_until_parked();
             }
             assert!(
-                matches!(panel.items.as_slice(), [Item::Tool { done: true, input: actual, .. }]
-                if completed_tool_summary("skill_manage", actual, true) == "Loaded skill /tdd")
+                vcx.debug_bounds("tool-detail").is_some(),
+                "expanded output in Full"
             );
-        });
+
+            panel.update(vcx, |panel, cx| panel.set_clean_chat(Some(true), cx));
+            vcx.run_until_parked();
+            assert!(vcx.debug_bounds("tool-header").is_none());
+            assert!(vcx.debug_bounds("tool-detail").is_none());
+        }
     }
 
     #[gpui::test]
