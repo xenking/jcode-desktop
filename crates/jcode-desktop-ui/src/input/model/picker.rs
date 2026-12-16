@@ -1395,7 +1395,9 @@ impl PromptInput {
         .child(logo_svg(parts.logo, &parts.provider, 13.0, faint))
         .child(
             div()
-                .id(gpui::SharedString::from(format!("model-picker-label-{index}")))
+                .id(gpui::SharedString::from(format!(
+                    "model-picker-label-{index}"
+                )))
                 .debug_selector(move || format!("model-picker-group-label-{index}"))
                 .min_w(px(42.))
                 .truncate()
@@ -1411,7 +1413,9 @@ impl PromptInput {
                 .debug_selector(move || format!("model-picker-account-active-{index}"))
                 .flex_none()
                 .text_color(Theme::global().ACCENT)
-                .id(gpui::SharedString::from(format!("model-picker-active-{index}")))
+                .id(gpui::SharedString::from(format!(
+                    "model-picker-active-{index}"
+                )))
                 .child("◆")
                 .tooltip(|_, cx| {
                     cx.new(|_| crate::components::Tooltip::header_text("Active account"))
@@ -1746,8 +1750,10 @@ fn header_quota(index: usize, quota: &model_menu::RouteQuota) -> gpui::Div {
                 .text_color(theme.TEXT_DIM)
                 .child(format!("↻ {count}"))
                 .tooltip(move |_, cx| {
-                    cx.new(|_| crate::components::Tooltip::header_text(format!("{count} banked resets")))
-                        .into()
+                    cx.new(|_| {
+                        crate::components::Tooltip::header_text(format!("{count} banked resets"))
+                    })
+                    .into()
                 })
         }))
         .children(

@@ -105,10 +105,7 @@ pub(crate) const REGISTERED_COMMANDS: &[RegisteredCommand] = &[
     RegisteredCommand::public("/autojudge", "Show/toggle automatic end-of-turn judging"),
     RegisteredCommand::public("/review", "Launch a one-shot headed review session"),
     RegisteredCommand::public("/judge", "Launch a one-shot headed judge session"),
-    RegisteredCommand::public(
-        "/effort",
-        "Set reasoning effort for the current model",
-    ),
+    RegisteredCommand::public("/effort", "Set reasoning effort for the current model"),
     RegisteredCommand::public("/fast", "Toggle fast mode"),
     RegisteredCommand::public(
         "/speed",

@@ -30,7 +30,8 @@ impl Panel {
         if let Item::User(prompt) = &mut self.items[index] {
             prompt.replace_text(content.clone());
         }
-        let slots: Vec<_> = self.user_attachment_range(index)
+        let slots: Vec<_> = self
+            .user_attachment_range(index)
             .filter(|&slot| is_browser_image(&self.items[slot]))
             .collect();
         for (position, (slot, image_id)) in slots.into_iter().zip(image_ids).enumerate() {
@@ -123,7 +124,8 @@ impl Panel {
             };
             let range = self.user_attachment_range(owner);
             let offset = next_slot.entry(ordinal).or_default();
-            let index = range.clone()
+            let index = range
+                .clone()
                 .filter(|&slot| is_browser_image(&self.items[slot]))
                 .nth(*offset);
             *offset += 1;
@@ -182,7 +184,9 @@ impl Panel {
     ) -> Option<usize> {
         let owned = self.user_attachment_range(user_index);
         let Some(id) = crate::image_chip::session_image_key(marker) else {
-            return owned.filter(|&index| is_browser_image(&self.items[index])).nth(slot);
+            return owned
+                .filter(|&index| is_browser_image(&self.items[index]))
+                .nth(slot);
         };
         let matches = |item: &Item| matches!(item, Item::Image(image) if image.has_image_id(id));
         owned

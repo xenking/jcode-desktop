@@ -303,7 +303,10 @@ impl PromptInput {
                     encoded,
                     ..
                 }
-                | AttachmentPayload::Video { media_type, encoded } => {
+                | AttachmentPayload::Video {
+                    media_type,
+                    encoded,
+                } => {
                     images.push((media_type.clone(), encoded.to_string()));
                     None
                 }

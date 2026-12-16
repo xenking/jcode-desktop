@@ -1665,18 +1665,15 @@ impl Panel {
             )));
         self.stamp_user(index);
         let mut image_number = image_base;
-        self.items.extend(
-            images
-                .into_iter()
-                .map(|(media_type, data)| {
-                    let mut image = TranscriptImage::new(media_type, data, None);
-                    if !image.is_video() {
-                        image_number = image_number.saturating_add(1);
-                        image.provisional_image_ordinal = Some(image_number);
-                    }
-                    Item::Image(image)
-                }),
-        );
+        self.items
+            .extend(images.into_iter().map(|(media_type, data)| {
+                let mut image = TranscriptImage::new(media_type, data, None);
+                if !image.is_video() {
+                    image_number = image_number.saturating_add(1);
+                    image.provisional_image_ordinal = Some(image_number);
+                }
+                Item::Image(image)
+            }));
         self.pending_users.push_back(index);
         crate::sounds::play(crate::sounds::Cue::Sent, cx);
         self.stick_to_bottom = true;
@@ -2270,7 +2267,10 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let (content, _) = super::voice::tag::strip(content);
-        let images: Vec<_> = images.iter().filter(|(mime, _)| !mime.starts_with("video/")).collect();
+        let images: Vec<_> = images
+            .iter()
+            .filter(|(mime, _)| !mime.starts_with("video/"))
+            .collect();
         let (content, _) = crate::image_chip::numbered_text(&content, images.len());
         let flat = content.split_whitespace().collect::<Vec<_>>().join(" ");
         let ranges = crate::image_chip::image_marker_ranges(&flat);
@@ -2299,10 +2299,12 @@ impl Panel {
             .id(("queue-image-chip", index))
             .flex_none();
             if let Some(image) = image {
-                chip = chip.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_image_preview(image.clone(), window, cx);
-                    cx.stop_propagation();
-                }));
+                chip = chip
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_image_preview(image.clone(), window, cx);
+                        cx.stop_propagation();
+                    }));
             }
             row = row.child(chip);
             offset = range.end;
@@ -2317,7 +2319,10 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let (content, _) = super::voice::tag::strip(content);
-        let images: Vec<_> = images.iter().filter(|(mime, _)| !mime.starts_with("video/")).collect();
+        let images: Vec<_> = images
+            .iter()
+            .filter(|(mime, _)| !mime.starts_with("video/"))
+            .collect();
         let (content, _) = crate::image_chip::numbered_text(&content, images.len());
         let ranges = crate::image_chip::image_marker_ranges(&content);
         let body = div()

@@ -1281,7 +1281,10 @@ fn a_panel_the_user_closes_stays_closed_while_the_machine_is_connected(
         dismiss_gone(vcx, &w);
         vcx.run_until_parked();
     }
-    assert!(!shows_open(vcx, &w, "session_owl_2_bb"), "the closed panel came back");
+    assert!(
+        !shows_open(vcx, &w, "session_owl_2_bb"),
+        "the closed panel came back"
+    );
 }
 
 #[gpui::test]

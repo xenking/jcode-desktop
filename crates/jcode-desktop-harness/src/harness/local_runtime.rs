@@ -257,7 +257,10 @@ fn spawn_draft_model_refresher(
                 }
                 last = Some(fresh.clone());
                 let (current, routes) = fresh;
-                if updates.send(Update::DraftModels { current, routes }).is_err() {
+                if updates
+                    .send(Update::DraftModels { current, routes })
+                    .is_err()
+                {
                     break;
                 }
             }

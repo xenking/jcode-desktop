@@ -588,7 +588,9 @@ impl TranscriptImage {
 
     pub(super) fn preview(media_type: &str, data: &str) -> Option<Arc<gpui::Image>> {
         let format = gpui::ImageFormat::from_mime_type(media_type)?;
-        let bytes = base64::engine::general_purpose::STANDARD.decode(data).ok()?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .ok()?;
         Some(crate::image_cache::encoded(format, bytes))
     }
 

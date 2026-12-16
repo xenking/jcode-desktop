@@ -3,8 +3,8 @@
 //!
 //! The daemon sends a whole snapshot on every change. Both views read it
 //! from [`crate::skill_advice::SessionAdvice`]; nothing here is per mode.
-use super::*;
 use super::chrome::BAR_ICON;
+use super::*;
 use crate::components::styles::TextSize;
 use crate::components::{Button, ButtonStyle, Tooltip};
 use crate::skill_advice::{SessionAdvice, SuggestionAction};

@@ -85,13 +85,16 @@ fn files_dropped_from_the_file_manager_attach_media_and_portable_documents(
     let id = "img_0123456789abcdef0123456789abcdef";
     panel.update(vcx, |p, cx| {
         let acknowledged = content.replace("[#image 1]", &format!("[#{id}]"));
-        p.apply(&ApiEvent::UserImageIds {
-            session_id: "drop-test".into(),
-            original_content: content,
-            content: acknowledged,
-            image_ids: vec![id.into()],
-            image_ordinals: vec![9],
-        }, cx);
+        p.apply(
+            &ApiEvent::UserImageIds {
+                session_id: "drop-test".into(),
+                original_content: content,
+                content: acknowledged,
+                image_ids: vec![id.into()],
+                image_ordinals: vec![9],
+            },
+            cx,
+        );
     });
     panel.read_with(vcx, |p, _| {
         let [image] = p.session_image_indices().try_into().unwrap();
@@ -162,14 +165,22 @@ fn picked_video_survives_draft_restore_and_queue_edit_without_an_image_preview(
     assert_eq!(images, [("video/webm".into(), "GkXfow==".into())]);
     assert!(vcx.debug_bounds("video-attachment").is_none());
     assert!(vcx.debug_bounds("panel-images").is_none());
-    let video_rows = |p: &Panel| p.items.iter().filter(|item| matches!(item, Item::Image(item)
-        if item.is_video() && item.preview.is_none() && item.data == "GkXfow==")).count();
+    let video_rows = |p: &Panel| {
+        p.items
+            .iter()
+            .filter(|item| {
+                matches!(item, Item::Image(item)
+        if item.is_video() && item.preview.is_none() && item.data == "GkXfow==")
+            })
+            .count()
+    };
     assert_eq!(panel.read_with(vcx, |p, _| video_rows(p)), 0);
     panel.update(vcx, |p, cx| {
         let delivery = serde_json::from_value(serde_json::json!({
             "ev":"soft_interrupt_injected", "session_id":"picker-test", "point":"D",
             "content":content, "client_ids":[],
-        })).unwrap();
+        }))
+        .unwrap();
         p.apply(&delivery, cx);
         assert_eq!(video_rows(p), 1);
         let snapshot = serde_json::to_vec(&p.transcript_snapshot()).unwrap();

@@ -3,9 +3,7 @@ use super::*;
 
 pub(super) fn conversation_item(item: &Item) -> bool {
     match item {
-        Item::User(prompt) => {
-            classify::is_pinnable_prompt(item) || !prompt.files().is_empty()
-        }
+        Item::User(prompt) => classify::is_pinnable_prompt(item) || !prompt.files().is_empty(),
         Item::Assistant(text) | Item::AssistantOutput { text, .. } => !text.trim().is_empty(),
         Item::Image(image) => match &image.source {
             jcode_sdk::RenderedImageSource::UserInput

@@ -85,7 +85,10 @@ fn the_row_shows_the_skill_and_its_reason_on_one_line(cx: &mut gpui::TestAppCont
     let (panel, vcx, _) = open(cx);
     let row = vcx.debug_bounds("skill-suggestion").unwrap();
     let input = vcx.debug_bounds("composer-text-slot").unwrap();
-    assert!(row.bottom() <= input.top(), "the row sits above the composer");
+    assert!(
+        row.bottom() <= input.top(),
+        "the row sits above the composer"
+    );
     assert_eq!(row.size.height, px(ROW_HEIGHT), "one line, never wrapped");
     for part in [
         "skill-suggestion-skill",
@@ -95,13 +98,18 @@ fn the_row_shows_the_skill_and_its_reason_on_one_line(cx: &mut gpui::TestAppCont
         "skill-suggestion-mute",
     ] {
         let bounds = vcx.debug_bounds(part).unwrap();
-        assert!(bounds.top() >= row.top() && bounds.bottom() <= row.bottom(), "{part}");
+        assert!(
+            bounds.top() >= row.top() && bounds.bottom() <= row.bottom(),
+            "{part}"
+        );
     }
     // A long reason is cut, not wrapped, and keeps every button in the row.
     panel.update(vcx, |panel, cx| {
         panel.apply_event(
-            &advice(serde_json::json!({"suggestion": {"id": "sug-4", "skill": "review-helper",
-                "reason": "word ".repeat(200), "is_mode": false}})),
+            &advice(
+                serde_json::json!({"suggestion": {"id": "sug-4", "skill": "review-helper",
+                "reason": "word ".repeat(200), "is_mode": false}}),
+            ),
             cx,
         );
     });
@@ -202,7 +210,10 @@ fn run_accepts_through_the_daemon_and_keeps_the_pinned_mode(cx: &mut gpui::TestA
     let run = vcx.debug_bounds("skill-suggestion-run").unwrap();
     vcx.simulate_click(run.center(), Default::default());
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("skill-suggestion").is_none(), "hidden at once");
+    assert!(
+        vcx.debug_bounds("skill-suggestion").is_none(),
+        "hidden at once"
+    );
     let sent_now: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
     assert!(
         matches!(sent_now.as_slice(), [Command::RuntimeCommand {
@@ -211,17 +222,28 @@ fn run_accepts_through_the_daemon_and_keeps_the_pinned_mode(cx: &mut gpui::TestA
         "exactly the accept request, no message: {}",
         sent_now.len()
     );
-    assert_eq!(draft(&panel, vcx), "Keep this draft", "the draft is untouched");
+    assert_eq!(
+        draft(&panel, vcx),
+        "Keep this draft",
+        "the draft is untouched"
+    );
     // A plain skill leaves the pinned set as it was.
-    accept_reply(&panel, vcx, serde_json::json!({"suggestion": null,
+    accept_reply(
+        &panel,
+        vcx,
+        serde_json::json!({"suggestion": null,
         "mode_states": [{"mode": "flow-mode", "state": "build", "label": "Building",
             "source": "judge"}],
         "muted": false, "changed": true,
         "accepted": {"skill": "review-helper", "is_mode": false},
-        "pinned_skills": ["flow-mode"], "started": true}));
+        "pinned_skills": ["flow-mode"], "started": true}),
+    );
     panel.read_with(vcx, |panel, _| {
         assert_eq!(panel.mode_names(), ["flow-mode"]);
-        assert_eq!(panel.active_skill, None, "the plain skill is never Desktop's active skill");
+        assert_eq!(
+            panel.active_skill, None,
+            "the plain skill is never Desktop's active skill"
+        );
     });
     assert!(vcx.debug_bounds("panel-mode-state-flow-mode").is_some());
     // The next plain message carries no skill that could replace the pins.
@@ -240,8 +262,10 @@ fn accepting_a_mode_while_busy_sends_one_accept_and_keeps_the_draft(cx: &mut gpu
     panel.update(vcx, |panel, cx| {
         panel.status = "busy".into();
         panel.apply_event(
-            &advice(serde_json::json!({"suggestion": {"id": "sug-3", "skill": "build-mode",
-                "reason": "The design is ready to build.", "is_mode": true}})),
+            &advice(
+                serde_json::json!({"suggestion": {"id": "sug-3", "skill": "build-mode",
+                "reason": "The design is ready to build.", "is_mode": true}}),
+            ),
             cx,
         );
         assert!(panel.activity_active());
@@ -251,7 +275,8 @@ fn accepting_a_mode_while_busy_sends_one_accept_and_keeps_the_draft(cx: &mut gpu
         input.attach_image(
             crate::clipboard_image::ClipboardImage {
                 media_type: "image/png".into(),
-                bytes: include_bytes!("../../../../../../assets/previews/image-preview.png").to_vec(),
+                bytes: include_bytes!("../../../../../../assets/previews/image-preview.png")
+                    .to_vec(),
                 width: 24,
                 height: 16,
             },
@@ -300,7 +325,10 @@ fn a_busy_refusal_brings_the_row_back_and_a_stale_reply_hides_it(cx: &mut gpui::
         );
     });
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("skill-suggestion").is_some(), "back for a retry");
+    assert!(
+        vcx.debug_bounds("skill-suggestion").is_some(),
+        "back for a retry"
+    );
     while commands.try_recv().is_ok() {}
     // Retry; this time the id went stale. Nothing starts and the row stays hidden.
     let run = vcx.debug_bounds("skill-suggestion-run").unwrap();
@@ -308,10 +336,17 @@ fn a_busy_refusal_brings_the_row_back_and_a_stale_reply_hides_it(cx: &mut gpui::
     vcx.run_until_parked();
     assert_eq!(sent(&commands), vec![vec!["accept", "sug-3"]]);
     let modes = panel.read_with(vcx, |panel, _| panel.mode_names().to_vec());
-    accept_reply(&panel, vcx, serde_json::json!({"suggestion": null, "mode_states": [],
-        "muted": false, "changed": false}));
+    accept_reply(
+        &panel,
+        vcx,
+        serde_json::json!({"suggestion": null, "mode_states": [],
+        "muted": false, "changed": false}),
+    );
     assert!(vcx.debug_bounds("skill-suggestion").is_none());
-    assert_eq!(panel.read_with(vcx, |panel, _| panel.mode_names().to_vec()), modes);
+    assert_eq!(
+        panel.read_with(vcx, |panel, _| panel.mode_names().to_vec()),
+        modes
+    );
 }
 
 #[gpui::test]
@@ -322,7 +357,12 @@ fn every_action_is_reachable_from_the_keyboard(cx: &mut gpui::TestAppContext) {
     vcx.run_until_parked();
     let focused = |panel: &Entity<Panel>, vcx: &mut gpui::VisualTestContext| {
         vcx.update(|window, app| {
-            panel.read(app).skill_suggestion.focus.iter().position(|f| f.is_focused(window))
+            panel
+                .read(app)
+                .skill_suggestion
+                .focus
+                .iter()
+                .position(|f| f.is_focused(window))
         })
     };
     assert_eq!(focused(&panel, vcx), Some(0));

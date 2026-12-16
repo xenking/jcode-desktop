@@ -165,7 +165,11 @@ mod tests {
         assert!(!suggestion.is_mode);
         let state = advice.mode_state("flow-mode").unwrap();
         assert_eq!(
-            (state.state.as_str(), state.label.as_str(), state.icon.as_deref()),
+            (
+                state.state.as_str(),
+                state.label.as_str(),
+                state.icon.as_deref()
+            ),
             ("build", "Building", Some("🔨"))
         );
         assert_eq!(state.source, ModeStateSource::Todo);
@@ -220,7 +224,10 @@ mod tests {
             "mode_states": [{"mode": "other-mode", "state": "plan", "label": "Planning",
                 "source": "judge"}]}))));
         assert!(advice.suggestion().is_none(), "the old suggestion is gone");
-        assert!(advice.mode_state("flow-mode").is_none(), "the old state is gone");
+        assert!(
+            advice.mode_state("flow-mode").is_none(),
+            "the old state is gone"
+        );
         assert_eq!(advice.mode_state("other-mode").unwrap().label, "Planning");
         // The `skill_suggestion` reply carries the snapshot as `data` itself.
         assert!(advice.observe(&reply(
@@ -249,7 +256,10 @@ mod tests {
             "muted": true}))]);
         assert!(advice.suggestion().is_none());
         assert_eq!(advice.answer(SuggestionAction::Run), None);
-        assert!(advice.mode_state("flow-mode").is_some(), "states still show");
+        assert!(
+            advice.mode_state("flow-mode").is_some(),
+            "states still show"
+        );
     }
 
     #[test]
@@ -261,7 +271,11 @@ mod tests {
         ];
         for (action, request) in cases {
             let mut advice = observed(&[full()]);
-            assert_eq!(advice.answer(action), Some(request.iter().map(|arg| arg.to_string()).collect()), "{action:?}");
+            assert_eq!(
+                advice.answer(action),
+                Some(request.iter().map(|arg| arg.to_string()).collect()),
+                "{action:?}"
+            );
             assert!(advice.suggestion().is_none(), "{action:?} hides the row");
             assert_eq!(advice.answer(action), None, "{action:?} answers once");
             // A snapshot sent before the daemon saw the action stays hidden.
@@ -282,7 +296,13 @@ mod tests {
             accepted_id(RuntimeCommand::SkillSuggestion, &args).as_deref(),
             Some("sug-3")
         );
-        assert_eq!(accepted_id(RuntimeCommand::SkillSuggestion, &["dismiss".into(), "sug-3".into()]), None);
+        assert_eq!(
+            accepted_id(
+                RuntimeCommand::SkillSuggestion,
+                &["dismiss".into(), "sug-3".into()]
+            ),
+            None
+        );
         assert_eq!(accepted_id(RuntimeCommand::Mode, &args), None);
         // "Session is busy": the same suggestion shows again for a retry.
         advice.refused("sug-3");
