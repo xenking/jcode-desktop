@@ -160,6 +160,18 @@ fn expanded_skill_load_shows_complete_markdown_once(cx: &mut gpui::TestAppContex
     assert!(!text.contains("**the first instruction**"), "{text}");
 }
 
+#[test]
+fn skill_load_aliases_show_the_prompt_not_tool_arguments() {
+    let prompt = "# Skill: demo\n\nComplete.";
+    let output = format!("## Skill: demo\n\n**Base directory**: /work\n\n{prompt}");
+    for name in ["skill", "Skill", "functions.skill_manage"] {
+        assert_eq!(
+            tool_output::skill_load_markdown(name, r#"{"name":"demo"}"#, &output),
+            Some(prompt)
+        );
+    }
+}
+
 #[gpui::test]
 fn expanded_skill_load_hides_incomplete_legacy_results(cx: &mut gpui::TestAppContext) {
     for output in [
