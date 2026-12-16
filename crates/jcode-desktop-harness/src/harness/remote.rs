@@ -33,6 +33,7 @@ fn connect_iroh(peer: &str) -> jcode_sdk::Result<(jcode_sdk::JcodeClient, bool)>
             },
         )
         .map(|client| (client, false))
+        .map_err(iroh_connection_hint)
     }
     #[cfg(not(feature = "iroh"))]
     {
@@ -42,6 +43,27 @@ fn connect_iroh(peer: &str) -> jcode_sdk::Result<(jcode_sdk::JcodeClient, bool)>
             "This Jcode Desktop build does not support iroh. Build with the `iroh` Cargo feature.",
         ))
     }
+}
+
+#[cfg(feature = "iroh")]
+fn iroh_connection_hint(mut error: jcode_sdk::Error) -> jcode_sdk::Error {
+    use jcode_sdk::ErrorKind;
+
+    if matches!(
+        error.kind,
+        ErrorKind::ConnectFailed
+            | ErrorKind::Transport
+            | ErrorKind::HandshakeFailed
+            | ErrorKind::Disconnected
+    ) {
+        // The SDK can report an allowlist rejection as ordinary connection loss.
+        error.message.push_str(concat!(
+            ". Check that jcode serve is running and this device is on its iroh allowlist. ",
+            "Run `jcode iroh identity` with Desktop's JCODE_HOME to find its public key. ",
+            "If missing, add it on the server with `jcode iroh allow` and restart jcode serve."
+        ));
+    }
+    error
 }
 
 /// Test whether an ID belongs to a remote namespace, even if malformed.
@@ -391,6 +413,20 @@ mod tests {
             panic!("iroh connected without its Cargo feature");
         };
         assert!(error.to_string().contains("`iroh` Cargo feature"));
+    }
+
+    #[cfg(feature = "iroh")]
+    #[test]
+    fn iroh_connection_hint_keeps_the_original_diagnosis() {
+        use jcode_sdk::{Error, ErrorKind};
+
+        let error = iroh_connection_hint(Error::new(ErrorKind::Transport, "connection lost"));
+        assert_eq!(error.kind, ErrorKind::Transport);
+        assert!(error.message.starts_with("connection lost."));
+        assert!(error.message.contains("`jcode iroh allow`"));
+
+        let invalid = Error::new(ErrorKind::InvalidOption, "invalid target");
+        assert_eq!(iroh_connection_hint(invalid.clone()), invalid);
     }
 
     #[cfg(feature = "iroh")]
