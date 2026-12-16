@@ -62,7 +62,7 @@ fn focus(workspace: &Entity<Workspace>, vcx: &mut gpui::VisualTestContext, compo
 /// This GPUI version names its public primitive `dispatch_keystroke` (singular).
 /// Do not dispatch an Action directly: parsing, keymap matching, and bubbling
 /// through the rendered focus tree are part of the behavior being verified.
-fn dispatch_keystrokes(vcx: &mut gpui::VisualTestContext, keys: &str) {
+fn dispatch_keystrokes(vcx: &mut gpui::VisualTestContext, keys: &'static str) {
     for key in keys.split_whitespace() {
         vcx.update(|window, cx| {
             window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
@@ -289,7 +289,11 @@ fn clicking_terminal_in_workspace_keeps_terminal_focused_and_active(cx: &mut gpu
     });
 }
 
-fn check_existing_service_panel(cx: &mut gpui::TestAppContext, chord: &str, session_id: &str) {
+fn check_existing_service_panel(
+    cx: &mut gpui::TestAppContext,
+    chord: &'static str,
+    session_id: &str,
+) {
     let (workspace, vcx, commands) = setup(cx);
     // Deliberately use a bare panel, not new_gmail/new_todoist. This exercises
     // the existing-panel action branch without creating a service client.
