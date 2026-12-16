@@ -66,7 +66,7 @@ fn asked_for_state(commands: &[Command]) -> bool {
 fn four_tasks_parked_on_two_live_awaits_are_silent(cx: &mut gpui::TestAppContext) {
     let (panel, commands) = panel(cx);
     let ids = ["await-session_example-a", "await-session_example-b"];
-    let todos = ["Источники", "Разбор кода", "Отчёт", "Ещё один проект"]
+    let todos = ["Sources", "Code analysis", "Report", "Another project"]
         .iter()
         .enumerate()
         .map(|(i, name)| TodoItem {

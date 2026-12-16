@@ -634,7 +634,7 @@ fn the_card_never_covers_the_transcript_by_default_and_a_drag_stays_inside_the_w
 fn a_long_recommended_label_does_not_paint_into_its_badge_or_comment(
     cx: &mut gpui::TestAppContext,
 ) {
-    let label = "По методу: POST/PUT свободно в trusted, DELETE всегда спрашивает";
+    let label = "By method: allow POST and PUT in trusted mode, but always ask before DELETE";
     let option = format!("{label} (Recommended)");
     let (panel, vcx) = open(
         cx,
