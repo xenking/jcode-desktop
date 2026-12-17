@@ -219,8 +219,6 @@ pub(crate) mod cache_timer;
 mod composer;
 #[path = "panel/activity/usage/panel_context_usage.rs"]
 mod context_usage;
-#[path = "panel/activity/usage/worker_limits.rs"]
-mod worker_limits;
 #[path = "panel/activity/usage/context_usage_breakdown.rs"]
 mod context_usage_breakdown;
 #[path = "panel/activity/routing/panel_decision.rs"]
@@ -246,6 +244,8 @@ mod side_question;
 mod swarm_card;
 #[path = "panel/transcript/cards/integrations/panel_swarm_indicator.rs"]
 mod swarm_indicator;
+#[path = "panel/activity/usage/worker_limits.rs"]
+mod worker_limits;
 pub(crate) use swarm_indicator::OpenSwarmWorker;
 #[path = "panel/documents/review/panel_diff.rs"]
 mod diff_review;

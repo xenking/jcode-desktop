@@ -1,5 +1,29 @@
 [
   {
+    "path": "crates/jcode-desktop-harness/src/harness/tests/resume_recovery.rs",
+    "sha256": "2003c8e5fa83070ae8993a1aebbd833df4aa78c62817b6e43274855218652d3b",
+    "count": 1,
+    "reason": "Neutral Cyrillic tool output checks that multi-byte prefixes of two interleaved calls join intact."
+  },
+  {
+    "path": "crates/jcode-desktop-harness/src/harness/tests/resume_recovery.rs",
+    "sha256": "0a99971dab923986ebceeba5c7d4b52aa91f4a32185a77d37ee7f6447794bca5",
+    "count": 1,
+    "reason": "Neutral Cyrillic tool output checks that multi-byte prefixes of two interleaved calls join intact."
+  },
+  {
+    "path": "crates/jcode-desktop-harness/src/harness/tests/resume_recovery.rs",
+    "sha256": "4a72a8276e4f5723b4bcea770bc15be8bb38452add43da00c3788263dcaba26e",
+    "count": 1,
+    "reason": "Neutral Cyrillic tool output checks that multi-byte prefixes of two interleaved calls join intact."
+  },
+  {
+    "path": "crates/jcode-desktop-harness/src/harness/tests/resume_recovery.rs",
+    "sha256": "9249d3be016359fb371bfa0c4ea261af265e42a322d4f0e3e972678f75e4290e",
+    "count": 1,
+    "reason": "Neutral Cyrillic tool output checks that multi-byte prefixes of two interleaved calls join intact."
+  },
+  {
     "path": "crates/jcode-desktop-model/src/search/global.rs",
     "sha256": "7626a74495f7b8907fdc498257fbc16125c23add3df119d0885284165eb62413",
     "count": 1,
