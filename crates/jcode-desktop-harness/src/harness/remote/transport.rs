@@ -1,5 +1,6 @@
 //! Bridge-run-scoped SSH master reuse with one short-lived unattached cloud client.
 use crate::managed_cloud::{self, Destination};
+use crate::remote_targets::RemoteTarget;
 use jcode_sdk::{JcodeClient, SharedSshTransport, SshConnectOptions, WeakSharedSshTransport};
 use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
@@ -51,7 +52,7 @@ impl RemoteTransports {
         if let Some(connector) = &self.connector {
             return connector(host);
         }
-        let Some(destination) = Destination::parse(host) else {
+        let Some(destination) = Destination::parse(host.trim()) else {
             return self.connect(host);
         };
         let state = self
@@ -96,36 +97,38 @@ impl RemoteTransports {
         if let Some(connector) = &self.connector {
             return connector(host).map(|client| (client, false));
         }
-        if let Some(destination) = Destination::parse(host) {
-            return self.connect_cloud(destination, progress);
-        }
-        if crate::remote_targets::paired_id(host).is_some() {
-            let destination = crate::paired::find(host).map_err(|message| {
-                jcode_sdk::Error::new(jcode_sdk::ErrorKind::InvalidOption, message)
-            })?;
-            let token = crate::paired::token(&destination.id).map_err(|message| {
-                jcode_sdk::Error::new(
-                    jcode_sdk::ErrorKind::Paired(jcode_sdk::PairedFailure::NoToken),
-                    message,
-                )
-            })?;
-            return JcodeClient::connect_paired_harness(
-                &destination.endpoint,
-                &token,
-                jcode_sdk::ConnectOptions {
-                    client_name: format!("jcode-desktop-paired/{}", crate::client_version()),
-                    supports_inline_html: crate::supports_inline_html(),
-                    supports_applets: true,
-                    supports_user_response: true,
-                    ensure_runtime: false,
-                    ..Default::default()
-                },
-            )
-            .map(|client| (client, false));
-        }
-        let host = crate::remote_targets::validate_host(host).map_err(|message| {
+        let target = RemoteTarget::parse(host).map_err(|message| {
             jcode_sdk::Error::new(jcode_sdk::ErrorKind::InvalidOption, message)
         })?;
+        let host = match target {
+            RemoteTarget::Cloud(destination) => return self.connect_cloud(destination, progress),
+            RemoteTarget::Iroh(peer) => return super::connect_iroh(peer),
+            RemoteTarget::Paired(host) => {
+                let destination = crate::paired::find(host).map_err(|message| {
+                    jcode_sdk::Error::new(jcode_sdk::ErrorKind::InvalidOption, message)
+                })?;
+                let token = crate::paired::token(&destination.id).map_err(|message| {
+                    jcode_sdk::Error::new(
+                        jcode_sdk::ErrorKind::Paired(jcode_sdk::PairedFailure::NoToken),
+                        message,
+                    )
+                })?;
+                return JcodeClient::connect_paired_harness(
+                    &destination.endpoint,
+                    &token,
+                    jcode_sdk::ConnectOptions {
+                        client_name: format!("jcode-desktop-paired/{}", crate::client_version()),
+                        supports_inline_html: crate::supports_inline_html(),
+                        supports_applets: true,
+                        supports_user_response: true,
+                        ensure_runtime: false,
+                        ..Default::default()
+                    },
+                )
+                .map(|client| (client, false));
+            }
+            RemoteTarget::Ssh(host) => host,
+        };
         let options = SshConnectOptions {
             supports_inline_html: crate::supports_inline_html(),
             supports_user_response: true,

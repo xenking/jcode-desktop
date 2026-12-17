@@ -790,7 +790,7 @@ fn remote_host_value(host: Option<&str>) -> std::io::Result<String> {
 fn normalized_remote_hosts(hosts: &[String]) -> Vec<String> {
     let mut result = Vec::new();
     for host in hosts {
-        if let Ok(host) = jcode_desktop_harness::remote_targets::validate_host(host)
+        if let Ok(host) = jcode_desktop_harness::remote_targets::validate_destination(host)
             && !result.contains(&host)
         {
             result.push(host);
@@ -1399,6 +1399,7 @@ mod tests {
 
     #[test]
     fn remote_preferences_persist_shared_and_standalone_and_switch_back_local() {
+        let iroh_host = "iroh:ae58ff8833241ac82d6ff7611046ed67b5072d142c588d0063e942d9a75502b6";
         for standalone in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("config.toml");
@@ -1416,6 +1417,8 @@ mod tests {
                     " desktop ".into(),
                     "desktop".into(),
                     "user@[::1]".into(),
+                    iroh_host.into(),
+                    "iroh:bad".into(),
                     "-bad".into(),
                 ],
             )
@@ -1435,7 +1438,10 @@ mod tests {
                 config.workspace.default_remote_host.as_deref(),
                 Some("user@desktop")
             );
-            assert_eq!(config.workspace.remote_hosts, ["desktop", "user@[::1]"]);
+            assert_eq!(
+                config.workspace.remote_hosts,
+                ["desktop", "user@[::1]", iroh_host]
+            );
             persist_default_remote_host_at(&path, standalone, Some("cloud:ai-core")).unwrap();
             let config = parse(&fs::read_to_string(&path).unwrap(), standalone)
                 .unwrap()
@@ -1444,7 +1450,10 @@ mod tests {
                 config.workspace.default_remote_host.as_deref(),
                 Some("cloud:ai-core")
             );
-            assert_eq!(config.workspace.remote_hosts, ["desktop", "user@[::1]"]);
+            assert_eq!(
+                config.workspace.remote_hosts,
+                ["desktop", "user@[::1]", iroh_host]
+            );
             for local in [None, Some(""), Some("   ")] {
                 persist_default_remote_host_at(&path, standalone, local).unwrap();
                 let text = fs::read_to_string(&path).unwrap();
@@ -1452,7 +1461,10 @@ mod tests {
                 assert_eq!(text.matches("default_remote_host =").count(), 1);
                 let config = parse(&text, standalone).unwrap().normalize();
                 assert!(config.workspace.default_remote_host.is_none());
-                assert_eq!(config.workspace.remote_hosts, ["desktop", "user@[::1]"]);
+                assert_eq!(
+                    config.workspace.remote_hosts,
+                    ["desktop", "user@[::1]", iroh_host]
+                );
             }
             persist_remote_hosts_at(&path, standalone, &[]).unwrap();
             assert!(

@@ -62,12 +62,15 @@ pub(in crate::harness) fn create_remote_session(
         .and_then(|host| {
             let managed = crate::managed_cloud::Destination::parse(&host).is_some();
             let paired = crate::remote_targets::paired_id(&host).is_some();
+            let iroh = host.starts_with(crate::remote_targets::IROH_PREFIX);
             let _ = updates.send(Update::RemoteStatus {
                 host: host.clone(),
                 message: if managed {
                     "Checking your Jcode Cloud machine…".into()
                 } else if paired {
                     "Connecting to paired machine…".into()
+                } else if iroh {
+                    "Connecting over iroh…".into()
                 } else {
                     format!("Connecting to {host} over SSH...")
                 },
@@ -81,7 +84,7 @@ pub(in crate::harness) fn create_remote_session(
             })?;
             let _ = updates.send(Update::RemoteStatus {
                 host: host.clone(),
-                message: if managed || paired {
+                message: if managed || paired || iroh {
                     "Connected. Creating Jcode session…".into()
                 } else {
                     "SSH connected. Creating Jcode session...".into()

@@ -515,9 +515,13 @@ impl Workspace {
         let weak = cx.weak_entity();
         let cancel = weak.clone();
         cx.new(|cx| {
-            PromptInput::new(cx, "SSH alias or user@hostname", move |host, _, _, app| {
-                let _ = weak.update(app, |this, cx| this.connect_typed_ssh(&host, cx));
-            })
+            PromptInput::new(
+                cx,
+                "SSH host or iroh:<ticket or ID>",
+                move |host, _, _, app| {
+                    let _ = weak.update(app, |this, cx| this.connect_machine(Some(host), cx));
+                },
+            )
             .with_on_overlay_cancel(move |app| {
                 let _ = cancel.update(app, |this, cx| this.close_machines(cx));
                 true
@@ -570,16 +574,6 @@ impl Workspace {
         self.focus_pending = true;
         self.retarget_camera();
         cx.notify();
-    }
-
-    fn connect_typed_ssh(&mut self, host: &str, cx: &mut Context<Self>) {
-        match crate::remote_targets::validate_host(host) {
-            Ok(host) => self.connect_machine(Some(host), cx),
-            Err(error) => {
-                self.remotes.notice = Some(error);
-                cx.notify();
-            }
-        }
     }
 
     pub(super) fn connect_machine(&mut self, host: Option<String>, cx: &mut Context<Self>) {
@@ -893,11 +887,11 @@ impl Workspace {
                             cx.listener(|this, _, _, cx| {
                                 if let Some(input) = &this.remotes.input {
                                     let host = input.read(cx).snapshot().content;
-                                    this.connect_typed_ssh(&host, cx);
+                                    this.connect_machine(Some(host), cx);
                                 }
                             }),
                         )
-                        .child("Connect via SSH"),
+                        .child("Connect"),
                 );
         } else {
             picker = picker.child(
@@ -912,7 +906,7 @@ impl Workspace {
                             this.open_machines(window, cx);
                         }),
                     )
-                    .child("Add SSH host…"),
+                    .child("Add remote host…"),
             );
         }
         picker.child(div().text_color(theme.TEXT_DIM)

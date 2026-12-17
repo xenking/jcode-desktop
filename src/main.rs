@@ -63,12 +63,24 @@ fn bind_reload_keys(cx: &mut App) {
     ]);
 }
 
+/// Cargo flags that give the reloadable UI the host's optional features.
+fn ui_feature_args(iroh: bool) -> &'static [&'static str] {
+    if iroh {
+        &["--features", "jcode-desktop/iroh"]
+    } else {
+        &[]
+    }
+}
+
 fn rebuild_ui(force: bool) -> anyhow::Result<()> {
     let mut command = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     // Unify dependency features with the host build. Building only the plugin
     // can give shared GPUI event types different Rust TypeIds, so native mouse
     // events silently fail their downcast across the plugin boundary.
     command.args(["build", "-p", "jcode-desktop", "-p", "jcode-desktop-ui"]);
+    // Without the host's features a rebuilt UI links a harness that refuses
+    // iroh targets, so Ctrl+R would drop every iroh machine.
+    command.args(ui_feature_args(cfg!(feature = "iroh")));
     // A hot reload only loads the UI cdylib, so relinking the host executable
     // is wasted work (about 2.5 s and ~2 GiB of linker RSS per Ctrl+R).
     // `--lib` keeps both packages selected, so feature resolution and GPUI
@@ -1207,6 +1219,15 @@ mod tests {
                 gpui::QuitMode::Default
             ));
         }
+    }
+
+    #[test]
+    fn ui_rebuild_forwards_the_host_iroh_feature() {
+        assert_eq!(
+            super::ui_feature_args(true),
+            ["--features", "jcode-desktop/iroh"]
+        );
+        assert!(super::ui_feature_args(false).is_empty());
     }
 
     #[test]
