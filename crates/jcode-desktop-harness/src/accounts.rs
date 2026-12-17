@@ -1988,6 +1988,11 @@ mod tests {
             (credits.balance, credits.used, credits.limit),
             (Some(0.0), Some(125.5), Some(2500.0))
         );
+        assert_eq!(credits.cap_remaining(), Some(2374.5));
+        assert_eq!(
+            credits.monthly_meter().unwrap().reading,
+            "2,374 of 2,500 credits left"
+        );
         assert_eq!(credits.unit, Some(jcode_base::usage::CreditUnit::Credits));
         assert_eq!(credits.resets_at.as_deref(), Some("2026-12-01T00:00:00Z"));
         let cursor = &accounts
