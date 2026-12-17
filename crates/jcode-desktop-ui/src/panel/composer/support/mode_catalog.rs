@@ -14,6 +14,30 @@ pub(crate) struct ModeMetadata {
 
 pub(crate) type ModeCatalog = HashMap<String, ModeMetadata>;
 
+/// Skill names with their descriptions, and the mode metadata the `+` menu
+/// shows, from `/skills` listing entries a runtime reports.
+pub(crate) fn skill_listing(entries: &[serde_json::Value]) -> (Vec<(String, String)>, ModeCatalog) {
+    let mut skills = Vec::with_capacity(entries.len());
+    let mut catalog = ModeCatalog::with_capacity(entries.len());
+    for skill in entries {
+        let Some(name) = skill["name"].as_str() else {
+            continue;
+        };
+        let description = skill["description"].as_str().unwrap_or("");
+        skills.push((name.to_owned(), description.to_owned()));
+        catalog.insert(
+            name.to_owned(),
+            ModeMetadata {
+                mode: skill["mode"].as_bool(),
+                icon: skill["icon"].as_str().map(str::to_owned),
+                path: skill["path"].as_str().map(Into::into),
+                source: serde_json::from_value(skill["source"].clone()).ok(),
+            },
+        );
+    }
+    (skills, catalog)
+}
+
 pub(crate) fn is_mode(name: &str, metadata: Option<&ModeMetadata>) -> bool {
     metadata
         .and_then(|item| item.mode)

@@ -1463,3 +1463,7 @@ mod cloud_routing_tests;
 #[cfg(test)]
 #[path = "workspace_remote_gone_tests.rs"]
 mod remote_gone_tests;
+
+#[cfg(test)]
+#[path = "workspace_remote_draft_controls_tests.rs"]
+mod remote_draft_controls_tests;

@@ -43,6 +43,11 @@ fn expect_catalog_lookup(commands: &std::sync::mpsc::Receiver<Command>, host: &s
     };
     assert_eq!(pending::remote_draft_host(&request_id), Some(host));
     assert!(
+        matches!(commands.try_recv(), Ok(Command::LoadRemoteDraftSkills { request_id: skills, .. })
+            if skills == request_id),
+        "the draft asks its machine for skills too"
+    );
+    assert!(
         commands.try_recv().is_err(),
         "no session creation before Send"
     );
@@ -584,6 +589,8 @@ fn remote_failure_survives_local_status_and_startup_retry_is_explicit(
     });
     let request_id = workspace.read_with(vcx, |w, cx| w.slots[0].panel.session_id(cx).to_owned());
     workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));
+    let _ = commands.try_recv();
+    // The draft's read-only skill lookup is not part of the retry contract.
     let _ = commands.try_recv();
     workspace.update(vcx, |w, cx| {
         w.apply(

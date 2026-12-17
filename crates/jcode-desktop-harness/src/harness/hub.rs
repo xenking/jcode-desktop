@@ -151,6 +151,28 @@ pub(super) fn run_with_transports(
                     let _ = updates.send(Update::RemoteDraftModels { request_id, result });
                 });
             }
+            Command::LoadRemoteDraftSkills {
+                request_id,
+                working_dir,
+            } => {
+                let transports = transports.clone();
+                let updates = updates.clone();
+                std::thread::spawn(move || {
+                    let result = crate::remote_targets::remote_draft_host(&request_id)
+                        .ok_or_else(|| "Invalid draft destination".to_owned())
+                        .and_then(|host| {
+                            transports
+                                .connect_read_only(host)
+                                .and_then(|client| client.list_draft_skills(working_dir.as_deref()))
+                                .map_err(|error| error.to_string())
+                        });
+                    let _ = updates.send(Update::RemoteDraftSkills {
+                        request_id,
+                        working_dir,
+                        result,
+                    });
+                });
+            }
             Command::CreateSession {
                 working_dir,
                 request_id,

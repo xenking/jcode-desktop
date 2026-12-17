@@ -306,6 +306,21 @@ impl Workspace {
                     });
                 }
             }
+            Update::RemoteDraftSkills {
+                request_id,
+                working_dir,
+                result,
+            } => {
+                if let Some(slot) = self
+                    .slots
+                    .iter()
+                    .find(|slot| !slot.closing && slot.panel.session_id(cx) == request_id)
+                {
+                    slot.panel.update_chat(cx, |panel, cx| {
+                        panel.receive_remote_draft_skills(working_dir, result, cx);
+                    });
+                }
+            }
             Update::Status(status) => {
                 if self.status == status {
                     return false;

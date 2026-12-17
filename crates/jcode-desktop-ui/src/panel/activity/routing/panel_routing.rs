@@ -161,20 +161,29 @@ impl Panel {
     pub(crate) fn serving_account_icon(&self, cx: &App) -> Option<String> {
         let (account, icon) = if let Some(chip) = &self.routing_chip {
             let icon = self.with_account_icons(chip.clone(), cx).icon;
-            (chip.account.as_str(), icon)
-        } else {
-            let label = self.account_label.as_deref()?;
+            (chip.account.clone(), icon)
+        } else if let Some(label) = self.account_label.as_deref() {
             let icon = self
                 .input
                 .read(cx)
                 .login_icon(self.provider.as_deref(), label);
-            (label, icon)
+            (label.to_owned(), icon)
+        } else if self.is_pending_session() {
+            // No runtime has reported an account yet: the draft starts on the
+            // route its model choice names in the destination's catalog.
+            let model = self
+                .draft_config
+                .model
+                .as_deref()
+                .or(self.model.as_deref())?;
+            self.input.read(cx).chosen_route_account(model)?
+        } else {
+            return None;
         };
+        let remote = crate::harness::is_remote_session(&self.session_id) || self.is_remote_draft();
         icon.or_else(|| {
-            (crate::harness::is_remote_session(&self.session_id)
-                && self.serving_api_key_provider().is_none()
-                && !account.trim().is_empty())
-            .then(|| jcode_session_types::account_icon::account_icon(account, None))
+            (remote && self.serving_api_key_provider().is_none() && !account.trim().is_empty())
+                .then(|| jcode_session_types::account_icon::account_icon(&account, None))
         })
     }
 

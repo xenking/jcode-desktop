@@ -36,12 +36,18 @@ impl Panel {
 
     pub(super) fn load_draft_skills(&mut self, cx: &mut Context<Self>) {
         if self.is_remote_draft() {
+            // This machine's skills and pins say nothing about the draft's
+            // machine: ask it, as a local draft asks this one.
             self.skills.clear();
             self.mode_catalog.clear();
             self.active_skill = None;
             self.pinned_modes.clear();
             self.draft_config.modes.clear();
             self.sync_mode_menu(cx);
+            self.bridge.send(Command::LoadRemoteDraftSkills {
+                request_id: self.session_id.clone(),
+                working_dir: self.working_dir.clone(),
+            });
             return;
         }
 
@@ -74,7 +80,7 @@ impl Panel {
         cx.spawn(async move |panel, cx| {
             let (skills, catalog) = skills.await;
             let _ = panel.update(cx, |panel, cx| {
-                if !panel.session_deferred()
+                if !panel.is_pending_session()
                     || panel.session_id != draft
                     || panel.working_dir != cwd
                 {
@@ -87,6 +93,34 @@ impl Panel {
             });
         })
         .detach();
+    }
+
+    /// The draft's machine answered which skills it offers in `working_dir`.
+    /// A reply for a folder or session this panel has since left is stale.
+    pub(crate) fn receive_remote_draft_skills(
+        &mut self,
+        working_dir: Option<String>,
+        result: Result<Vec<serde_json::Value>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_remote_draft() || self.working_dir != working_dir {
+            return;
+        }
+        // Without a list the menu still offers Attach and MCP, as before.
+        let Ok(entries) = result else { return };
+        (self.skills, self.mode_catalog) = crate::mode_catalog::skill_listing(&entries);
+        self.sync_mode_menu(cx);
+        cx.notify();
+    }
+
+    /// The rows of the open `+` menu, or nothing when it is closed.
+    #[cfg(test)]
+    pub(crate) fn context_menu_values_for_test(&self, cx: &App) -> Vec<String> {
+        self.picker_search
+            .as_ref()
+            .filter(|(kind, _)| *kind == PickerKind::Context)
+            .map(|(_, menu)| menu.read(cx).command_suggestion_values())
+            .unwrap_or_default()
     }
 
     /// Read the MCP files off the UI thread for the `+` menu's MCP submenu.

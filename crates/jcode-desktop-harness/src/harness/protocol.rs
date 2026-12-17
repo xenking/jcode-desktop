@@ -119,6 +119,13 @@ pub enum Update {
         request_id: String,
         result: Result<DraftModelCatalog, String>,
     },
+    /// The skills a remote draft's machine offers in `working_dir`, as
+    /// `/skills` listing entries.
+    RemoteDraftSkills {
+        request_id: String,
+        working_dir: Option<String>,
+        result: Result<Vec<serde_json::Value>, String>,
+    },
     /// Connection lifecycle status line, shown until connected.
     Status(String),
     /// A local startup draft is waiting for its next connection attempt.
@@ -455,6 +462,12 @@ pub enum Command {
     },
     LoadRemoteDraftModels {
         request_id: String,
+    },
+    /// Ask the draft's machine which skills a session in `working_dir` would
+    /// offer, before that session exists.
+    LoadRemoteDraftSkills {
+        request_id: String,
+        working_dir: Option<String>,
     },
     /// Credentials for `provider` changed. Tell the daemon on this session's
     /// own connection: the post-login model switch is session-local, so a

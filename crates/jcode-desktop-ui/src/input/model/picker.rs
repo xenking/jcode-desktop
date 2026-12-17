@@ -357,6 +357,15 @@ impl PromptInput {
         )
     }
 
+    /// The account (`provider:label`) and icon of the route `model` names:
+    /// the exact picker row, or the one route that serves the bare model.
+    pub(crate) fn chosen_route_account(&self, model: &str) -> Option<(String, Option<String>)> {
+        let spec =
+            model_menu::current_spec(Some(model), &self.command_models, &self.model_details)?;
+        let route = self.model_details.get(spec)?;
+        Some((route.account.clone()?, route.icon.clone()))
+    }
+
     /// Step one: visible routes, grouped and ranked. A model with reasoning
     /// levels opens step two instead of switching.
     fn model_rows(&self, query: &str) -> Vec<CommandSuggestion> {

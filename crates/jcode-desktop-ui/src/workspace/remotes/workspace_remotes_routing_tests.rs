@@ -607,6 +607,10 @@ fn new_session_action_and_button_use_the_active_machine(cx: &mut gpui::TestAppCo
             matches!(commands.try_recv(), Ok(Command::LoadRemoteDraftModels { request_id })
             if pending::remote_draft_host(&request_id) == Some(WORK_HOST))
         );
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::LoadRemoteDraftSkills { .. })
+        ));
     }
     assert!(commands.try_recv().is_err());
     workspace.update(vcx, |w, cx| w.request_deferred_sessions(cx));

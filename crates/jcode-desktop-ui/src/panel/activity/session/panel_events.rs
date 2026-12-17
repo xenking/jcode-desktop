@@ -236,34 +236,8 @@ impl Panel {
                     }
                 }
                 if *command == jcode_sdk::api::RuntimeCommand::Skills {
-                    let skills = data["skills"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|skill| {
-                            Some((
-                                skill["name"].as_str()?.to_string(),
-                                skill["description"].as_str().unwrap_or("").to_string(),
-                            ))
-                        })
-                        .collect::<Vec<_>>();
-                    self.skills = skills;
-                    self.mode_catalog = data["skills"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|skill| {
-                            Some((
-                                skill["name"].as_str()?.to_owned(),
-                                crate::mode_catalog::ModeMetadata {
-                                    mode: skill["mode"].as_bool(),
-                                    icon: skill["icon"].as_str().map(str::to_owned),
-                                    path: skill["path"].as_str().map(Into::into),
-                                    source: serde_json::from_value(skill["source"].clone()).ok(),
-                                },
-                            ))
-                        })
-                        .collect();
+                    let entries = data["skills"].as_array().map_or(&[][..], Vec::as_slice);
+                    (self.skills, self.mode_catalog) = crate::mode_catalog::skill_listing(entries);
                     let multiselect = if data["pinned_skills"].is_array() {
                         true
                     } else if data.get("active_skill").is_some() {

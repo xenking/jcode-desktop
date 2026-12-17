@@ -128,7 +128,9 @@ impl Panel {
             if crate::effort::default_level(&ladder) == Some("persistent") {
                 Some("persistent".to_owned())
             } else {
-                (self.session_deferred() && self.model.is_some() && !ladder.is_empty())
+                // The draft owns its effort until its session attaches, also
+                // while the create request is in flight.
+                (self.is_pending_session() && self.model.is_some() && !ladder.is_empty())
                     .then(|| "default".to_owned())
             }
         });
