@@ -211,6 +211,9 @@ impl Panel {
 
     pub(crate) fn set_status(&mut self, status: impl Into<String>, cx: &mut Context<Self>) {
         self.status = status.into();
+        if self.status == "connected" {
+            self.worker_limits = Default::default();
+        }
         cx.notify();
     }
 

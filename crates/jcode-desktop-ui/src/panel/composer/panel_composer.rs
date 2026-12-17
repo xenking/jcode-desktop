@@ -151,7 +151,6 @@ impl Panel {
         let cache_pill = self.render_cache_pill(cx);
         let rig_hud = self.render_rig_hud(cx);
         let activity_icon = self.render_session_status(cx);
-        let routing_chip = self.render_routing_chip(cx);
         let image_toggle = self.render_image_pane_toggle(cx);
         // Status group: what the session and its helpers are doing now.
         let meta = div()
@@ -315,10 +314,14 @@ impl Panel {
             .children(display_modes);
         // The project on the left gives way first; on the right the status
         // text and mode label yield before the model, which keeps a readable minimum.
-        let usage: Vec<gpui::AnyElement> = [self.render_context_meter(cx), cache_pill]
-            .into_iter()
-            .flatten()
-            .collect();
+        let usage: Vec<gpui::AnyElement> = [
+            self.render_context_meter(cx),
+            cache_pill,
+            self.limits_trigger(cx),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         let send = self.render_send_button(cx);
         // Modes stand apart from the model, which keeps its effort beside it.
         let modes = self.render_mode_control(cx);
@@ -343,7 +346,6 @@ impl Panel {
                     .child(modes)
                     .child(bar_divider())
             }))
-            .children(routing_chip)
             .child(self.render_model_control(model_label, effort, account_icon, cx))
             .children(self.render_pending_model_chip(cx))
             .when(send.is_some(), |el| el.child(bar_divider()))
@@ -397,6 +399,7 @@ impl Panel {
             .flex()
             .flex_col()
             .children(self.render_context_usage(cx))
+            .children(self.limits_popup(cx))
             .children(self.render_swarm_list(window, cx))
             .children(self.render_routing_panel(cx))
             .children(strips)
@@ -1929,9 +1932,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn paired_attach_shows_the_named_account_without_a_routing_alert(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn paired_otter_uses_an_icon_instead_of_an_account_pill(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| Panel::new_preview(PreviewState::Empty, cx));
         let session_id = crate::harness::remote_session_id(
             "paired:0123456789abcdef0123456789abcdef",
@@ -1942,13 +1943,13 @@ mod tests {
             panel.apply(
                 &jcode_sdk::ApiEvent::RuntimeInfo {
                     session_id,
-                    provider: Some("Anthropic".into()),
-                    model: Some("claude-opus-4-8".into()),
-                    account_label: Some("claude-otter".into()),
+                    provider: Some("OpenAI".into()),
+                    model: Some("gpt-6.3-astra".into()),
+                    account_label: Some("openai-otter".into()),
                     account_masked_email: None,
                     auth_method: Some("oauth".into()),
                     reasoning_effort: None,
-                    routes: claude_routes(&["claude-otter"], false),
+                    routes: Vec::new(),
                     speed_mode: Default::default(),
                     speed_options: Vec::new(),
                 },
@@ -1957,6 +1958,11 @@ mod tests {
             assert!(panel.routing_chip.is_none());
         });
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("composer-serving-account").is_some());
+        assert!(vcx.debug_bounds("composer-serving-account").is_none());
+        panel.read_with(vcx, |panel, cx| {
+            assert_eq!(panel.serving_account_icon(cx).as_deref(), Some("🦦"));
+        });
+        assert!(vcx.debug_bounds("panel-model-account-icon").is_some());
+        assert!(vcx.debug_bounds("panel-model-name").is_some());
     }
 }

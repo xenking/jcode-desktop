@@ -618,6 +618,13 @@ pub(in crate::harness) fn session_worker_with_connector(
         // whether it arrives by request (here) or unsolicited (model switches).
         publish_runtime_info(&client, real_id, &session_id, &updates);
 
+        let budget_command = jcode_sdk::api::RuntimeCommand::WorkerBudget;
+        let mut has_budget = false;
+        let mut last_budget_read = std::time::Instant::now();
+        if client.supports("worker_budget_v1") {
+            pending.push_back(SessionCommand::RuntimeCommand(budget_command, Vec::new()));
+        }
+
         let mut tab_wait = tab_wait::State::default();
         tab_wait.refresh(&client, real_id, &session_id, &updates);
         loop {
@@ -1478,10 +1485,18 @@ pub(in crate::harness) fn session_worker_with_connector(
                         let held =
                             is_pin.then(|| SessionCommand::RuntimeCommand(command, args.clone()));
                         let accepting = crate::skill_advice::accepted_id(command, &args);
+                        let extension = command == budget_command && !args.is_empty();
                         // Route through the session's own client and native id,
                         // including remote transports, never the local runtime.
                         match client.runtime_command(real_id, command, args) {
                             Ok(mut output) => {
+                                if command == budget_command {
+                                    has_budget = output.data["budget"].is_object();
+                                    last_budget_read = std::time::Instant::now();
+                                    if extension {
+                                        output.data["extension"] = true.into();
+                                    }
+                                }
                                 output.session_id = session_id.clone();
                                 let _ = updates.send(Update::Event {
                                     session_id: session_id.clone(),
@@ -1498,6 +1513,17 @@ pub(in crate::harness) fn session_worker_with_connector(
                                 held_pins.extend(held);
                                 held_pins_retry_at =
                                     std::time::Instant::now() + SKILLS_RETRY_INTERVAL;
+                            }
+                            Err(error) if command == budget_command => {
+                                let _ = updates.send(Update::Event {
+                                    session_id: session_id.clone(),
+                                    event: ApiEvent::RuntimeCommandResult {
+                                        session_id: session_id.clone(),
+                                        command,
+                                        data: serde_json::json!({"failed": true, "extension":extension}),
+                                        message: error.message,
+                                    },
+                                });
                             }
                             Err(error) if cache_resume => {
                                 let _ = updates.send(Update::Event {
@@ -1964,6 +1990,16 @@ pub(in crate::harness) fn session_worker_with_connector(
                         | ApiEvent::TurnDone { .. }
                         | ApiEvent::TurnStopped { .. }
                 ) || (was_active && !turn_active);
+                if has_budget
+                    && ((was_active && !turn_active)
+                        || (matches!(
+                            event,
+                            ApiEvent::ToolDone { .. } | ApiEvent::RequestUsage { .. }
+                        ) && last_budget_read.elapsed() >= Duration::from_secs(15)))
+                {
+                    last_budget_read = std::time::Instant::now();
+                    pending.push_back(SessionCommand::RuntimeCommand(budget_command, Vec::new()));
+                }
                 if let ApiEvent::BackgroundTasks { snapshot, .. } = &event {
                     tab_wait.observe_tasks(snapshot, std::time::Instant::now());
                 }

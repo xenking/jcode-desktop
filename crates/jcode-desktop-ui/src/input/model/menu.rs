@@ -1231,6 +1231,11 @@ mod tests {
             Some("125.50 of 2500.00 credits used")
         );
         assert_eq!(
+            business.compact_credit.as_deref(),
+            Some("2.4k/2.5k"),
+            "the picker header shows the cap remaining like the accounts meter"
+        );
+        assert_eq!(
             business.billing_reset.as_deref(),
             Some("2026-12-01T00:00:00Z")
         );

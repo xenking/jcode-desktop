@@ -654,6 +654,7 @@ impl Panel {
             route_pin: Default::default(),
             routing_popover: None,
             routing_popover_focus: cx.focus_handle(),
+            worker_limits: Default::default(),
             routing_trigger_focus: cx.focus_handle(),
             routing_gate: None,
             gate_picker: gate_picker::GatePicker::new(cx),

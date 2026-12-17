@@ -41,13 +41,14 @@ pub(super) fn two_account_view() -> RoutingView {
 fn open<'a>(
     cx: &'a mut gpui::TestAppContext,
     reason: &str,
+    width: f32,
     height: f32,
 ) -> (&'a mut gpui::VisualTestContext, Vec<Bounds<Pixels>>) {
     let (bridge, _commands) = crate::harness::spawn_recording();
     let (panel, vcx) =
         cx.add_window_view(|_, cx| Panel::new("session-a".into(), None, None, bridge, cx));
     let handle = vcx.update(|window, _| window.window_handle());
-    vcx.simulate_window_resize(handle, gpui::size(px(900.), px(height)));
+    vcx.simulate_window_resize(handle, gpui::size(px(width), px(height)));
     panel.update(vcx, |panel, cx| {
         panel.set_routing_view(Some(two_account_view()), cx)
     });
@@ -83,7 +84,7 @@ fn open<'a>(
 fn a_long_why_wraps_inside_the_panel_and_the_next_section_starts_below_it(
     cx: &mut gpui::TestAppContext,
 ) {
-    let (vcx, windows) = open(cx, LONG, 800.);
+    let (vcx, windows) = open(cx, LONG, 900., 800.);
     let panel = vcx.debug_bounds("routing-panel").expect("panel");
     assert!(!windows.is_empty(), "the serving account's windows show");
     let why = vcx.debug_bounds("routing-panel-why").expect("the why");
@@ -126,7 +127,7 @@ fn a_long_why_wraps_inside_the_panel_and_the_next_section_starts_below_it(
 
 #[gpui::test]
 fn a_short_why_stays_on_one_line(cx: &mut gpui::TestAppContext) {
-    let (vcx, _windows) = open(cx, SHORT, 800.);
+    let (vcx, _windows) = open(cx, SHORT, 900., 800.);
     let why = vcx.debug_bounds("routing-panel-why").expect("the why");
     assert!(why.size.height < px(26.), "{why:?}");
 }
@@ -134,7 +135,7 @@ fn a_short_why_stays_on_one_line(cx: &mut gpui::TestAppContext) {
 #[gpui::test]
 fn a_why_taller_than_the_window_scrolls_inside_the_panel(cx: &mut gpui::TestAppContext) {
     let reason = LONG.repeat(3);
-    let (vcx, windows) = open(cx, &reason, 220.);
+    let (vcx, windows) = open(cx, &reason, 900., 220.);
     let panel = vcx.debug_bounds("routing-panel").expect("panel");
     let body = vcx.debug_bounds("routing-panel-body").expect("body scroll");
     assert!(
@@ -146,4 +147,24 @@ fn a_why_taller_than_the_window_scrolls_inside_the_panel(cx: &mut gpui::TestAppC
         why.bottom() > body.bottom() || windows.iter().any(|row| row.bottom() > body.bottom()),
         "content overflows the body and scrolls: {why:?} in {body:?}"
     );
+}
+
+#[gpui::test]
+fn now_next_quota_and_why_fit_a_narrow_panel(cx: &mut gpui::TestAppContext) {
+    let (vcx, _) = open(cx, LONG, 298., 520.);
+    let panel = vcx.debug_bounds("routing-panel").unwrap();
+    let now = vcx.debug_bounds("routing-panel-now-heading").unwrap();
+    let next = vcx.debug_bounds("routing-panel-next-heading").unwrap();
+    assert!((now.left() - next.left()).abs() <= px(0.5));
+    for selector in [
+        "routing-panel-next-trigger",
+        "routing-panel-window-0",
+        "routing-panel-why",
+    ] {
+        let row = vcx.debug_bounds(selector).unwrap();
+        assert!(
+            row.left() >= panel.left() && row.right() <= panel.right(),
+            "{selector}: {row:?} in {panel:?}"
+        );
+    }
 }

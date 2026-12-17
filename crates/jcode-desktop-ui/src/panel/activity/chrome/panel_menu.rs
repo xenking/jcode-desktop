@@ -28,6 +28,7 @@ impl Panel {
             || self.effort_menu.is_some()
             || self.branch_popover.open
             || self.swarm_list_open
+            || self.worker_limits.focus.is_some()
             || self.routing_popover.is_some()
             || self.login.is_some()
             || self.recovery_picker_open
@@ -44,7 +45,9 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.effort_menu.is_some() {
+        if let Some(focus) = self.worker_limits.focus.clone() {
+            self.dismiss(&focus, true, window, cx);
+        } else if self.effort_menu.is_some() {
             self.close_effort_menu(window, cx);
         } else if self.branch_popover.open {
             self.close_branch_popover(true, window, cx);

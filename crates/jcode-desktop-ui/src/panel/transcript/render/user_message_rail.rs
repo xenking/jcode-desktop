@@ -45,7 +45,7 @@ const DASH_HEIGHT: f32 = 2.0;
 const STRIP_WIDTH: f32 = DASH_RIGHT + DASH_HOVER_WIDTH + 4.0;
 /// Shortest visible transcript that still shows the rail.
 const MIN_VIEWPORT: f32 = 48.0;
-const CARD_WIDTH: f32 = 640.0;
+const CARD_WIDTH: f32 = 420.0;
 const CARD_GAP: f32 = 8.0;
 /// Space kept between a card and the transcript viewport's edges.
 const CARD_MARGIN: f32 = 4.0;
@@ -74,8 +74,9 @@ fn card_width(preview: &TurnPreview, available: f32) -> f32 {
         .map(|line| line.chars().count())
         .max()
         .unwrap_or(0);
-    (chars.min(90) as f32 * 7.0 + 24.0)
-        .clamp(300.0, CARD_WIDTH)
+    let cap = (available * 0.6).clamp(300.0, CARD_WIDTH);
+    (chars as f32 * 7.0 + 24.0)
+        .clamp(300.0, cap)
         .min(available.max(1.0))
 }
 
@@ -1377,8 +1378,8 @@ mod tests {
             "preview must be anchored to the rail"
         );
         assert!(
-            card.size.width >= px(600.0),
-            "card should use available width"
+            card.size.width <= px(428.) && card.size.width < viewport.size.width * 0.65,
+            "the preview obscures the transcript: {card:?} in {viewport:?}"
         );
         for (selector, prompt, reply) in [
             ("rail-expand-prompt", true, false),
@@ -1568,7 +1569,7 @@ mod tests {
     fn rail_stacks_evenly_spaced_dashes_and_previews_the_hovered_turn(
         cx: &mut gpui::TestAppContext,
     ) {
-        let (panel, vcx) = rail_panel(cx, 700., 520., 3, 40);
+        let (panel, vcx) = rail_panel(cx, 1000., 520., 3, 40);
 
         let rail = vcx.debug_bounds("user-message-rail").expect("rail");
         let dashes: Vec<Bounds<Pixels>> = (0..3).map(|turn| marker_bounds(vcx, turn)).collect();
@@ -1783,7 +1784,8 @@ mod tests {
             prompt: "a".repeat(120),
             ..Default::default()
         };
-        assert_eq!(card_width(&preview, 700.0), 640.0);
+        assert_eq!(card_width(&preview, 1400.0), 420.0);
+        assert_eq!(card_width(&preview, 600.0), 360.0);
         assert_eq!(card_width(&preview, 220.0), 220.0);
     }
 

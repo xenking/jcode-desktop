@@ -750,6 +750,85 @@ fn credit_billed_headers_draw_a_bar_with_amount_and_reset(cx: &mut gpui::TestApp
     assert!(bar.size.width > px(0.) && bar.size.height > px(0.));
 }
 
+/// A workspace Business login with a monthly cap and a zero prepaid balance
+/// draws the cap's remaining credits in the picker header, not `0/2.5k`.
+#[gpui::test]
+fn business_credit_header_uses_the_monthly_cap_remaining(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(crate::panel::usage::StatusAccounts(vec![
+            crate::accounts::Account {
+                id: "openai".into(),
+                display_name: "OpenAI".into(),
+                status: "available".into(),
+                auth_kind: "OAuth".into(),
+                method: String::new(),
+                limits: Vec::new(),
+                usage_reports: vec![crate::accounts::UsageReport {
+                    models: None,
+                    identity: Some(crate::accounts::LoginIdentity {
+                        label: "business".into(),
+                        display_name: "Business".into(),
+                        icon: None,
+                        kind: crate::accounts::LoginKind::Credits,
+                        active: true,
+                    }),
+                    credits: Some(crate::accounts::Credits {
+                        known: true,
+                        summary: "0 credits left · 125.5 of 2500 credits used".into(),
+                        used_fraction: Some(125.5 / 2500.),
+                        balance: Some(0.0),
+                        used: Some(125.5),
+                        limit: Some(2500.),
+                        unit: Some(jcode_base::usage::CreditUnit::Credits),
+                        resets_at: Some("2026-12-01T00:00:00Z".into()),
+                        resets_estimated: false,
+                    }),
+                    provider_name: "OpenAI (ChatGPT)".into(),
+                    account_label: Some("business".into()),
+                    limits: Vec::new(),
+                    extra_info: Vec::new(),
+                    banked_reset: None,
+                }],
+            },
+        ]))
+    });
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| PromptInput::new(cx, "test", |_, _, _, _| {})))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        let route = jcode_sdk::ModelRouteInfo {
+            account: Some("openai:business".into()),
+            icon: None,
+            speed_options: Vec::new(),
+            reasoning_efforts: None,
+            model: "gpt-6".into(),
+            provider: "OpenAI".into(),
+            api_method: "openai-oauth@business".into(),
+            available: true,
+            detail: String::new(),
+            usage: None,
+        };
+        input.set_model_routes(Vec::new(), &[route], None, cx);
+        input.set_content("/model ".into(), cx);
+    });
+    vcx.run_until_parked();
+    let key = input
+        .read_with(vcx, |input, _| input.model_details.keys().next().cloned())
+        .expect("the Business route detail");
+    let quota = input
+        .read_with(vcx, |input, cx| input.route_quota(&key, cx))
+        .expect("the Business route quota");
+    assert_eq!(quota.compact_credit.as_deref(), Some("2.4k/2.5k"));
+    assert!(
+        vcx.debug_bounds("model-picker-credit-0").is_some(),
+        "credit meter beside the Business header"
+    );
+}
+
 fn account_routes() -> Vec<jcode_sdk::ModelRouteInfo> {
     ["claude-otter", "claude-fox", "claude-panda"]
         .into_iter()

@@ -219,6 +219,8 @@ pub(crate) mod cache_timer;
 mod composer;
 #[path = "panel/activity/usage/panel_context_usage.rs"]
 mod context_usage;
+#[path = "panel/activity/usage/worker_limits.rs"]
+mod worker_limits;
 #[path = "panel/activity/usage/context_usage_breakdown.rs"]
 mod context_usage_breakdown;
 #[path = "panel/activity/routing/panel_decision.rs"]
@@ -475,6 +477,7 @@ pub struct Panel {
     /// the transcript only claims success once the bookmark persisted.
     pending_save_requests: usize,
     context_usage: context_usage::State,
+    worker_limits: worker_limits::WorkerLimits,
     /// Memory pipeline activity for the session, when something is running.
     /// Display-only: it feeds the composer status line, never the transcript.
     memory_activity: Option<jcode_sdk::api::MemoryActivitySnapshot>,
@@ -1170,6 +1173,7 @@ impl Panel {
                     .is_some()
                     .then(|| self.routing_popover_focus.clone())
             })
+            .or_else(|| self.worker_limits.focus.clone())
     }
 
     fn dismiss_composer_popover(
@@ -1184,6 +1188,9 @@ impl Panel {
 
     fn watch_composer_popover_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = self.composer_popover_focus(cx);
+        if focus != self.worker_limits.focus || self.context_usage.is_open() {
+            self.worker_limits.focus = None;
+        }
         if self.composer_popover_watch.as_ref().map(|(f, _, _)| f) == focus.as_ref() {
             return;
         }
