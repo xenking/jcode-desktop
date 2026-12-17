@@ -142,13 +142,20 @@ pub struct CreditMeter {
 }
 
 impl Credits {
-    /// Remaining room in the monthly cap, which is not the prepaid balance.
-    pub fn monthly_meter(&self) -> Option<CreditMeter> {
+    /// Remaining room in the stated monthly cap: `limit - used`, never
+    /// negative. The prepaid balance is a separate pool and not this cap.
+    pub fn cap_remaining(&self) -> Option<f64> {
         let (used, limit) = self.used.zip(self.limit)?;
         if !self.known || !used.is_finite() || used < 0.0 || !limit.is_finite() || limit <= 0.0 {
             return None;
         }
-        let remaining = (limit - used).max(0.0);
+        Some((limit - used).max(0.0))
+    }
+
+    /// Remaining room in the monthly cap, which is not the prepaid balance.
+    pub fn monthly_meter(&self) -> Option<CreditMeter> {
+        let remaining = self.cap_remaining()?;
+        let (used, limit) = self.used.zip(self.limit)?;
         let reading = match self.unit? {
             jcode_base::usage::CreditUnit::Usd => {
                 let cap = if limit.fract() == 0.0 {
