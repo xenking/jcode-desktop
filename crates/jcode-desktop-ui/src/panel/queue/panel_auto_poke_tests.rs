@@ -328,6 +328,43 @@ fn tool_commentary_is_not_a_delivered_final_answer(cx: &mut gpui::TestAppContext
 }
 
 #[gpui::test]
+fn an_answer_shown_through_user_response_is_a_delivered_final_answer(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (panel, commands) = panel(cx);
+    panel.update(cx, |p, cx| {
+        p.submit_or_queue("do work".into(), vec![], false, cx);
+        for event in [
+            ApiEvent::ToolStart {
+                session_id: p.session_id.clone(),
+                call_id: "answer-1".into(),
+                name: "user_response".into(),
+            },
+            ApiEvent::ToolDone {
+                memory: None,
+                session_id: p.session_id.clone(),
+                call_id: "answer-1".into(),
+                name: "user_response".into(),
+                output: "Shown to the user.".into(),
+                error: None,
+                codemode: None,
+                ask: None,
+            },
+        ] {
+            p.apply(&event, cx);
+        }
+        turn_done(p, cx);
+    });
+    cx.run_until_parked();
+    drain(&commands);
+
+    panel.update(cx, |p, cx| {
+        p.todo_state_received(snapshot(vec![item("work", "completed")]), cx);
+    });
+    assert!(sent(&drain(&commands)).is_empty());
+}
+
+#[gpui::test]
 fn gate_digest_effects_are_acknowledged_to_the_runtime(cx: &mut gpui::TestAppContext) {
     let (panel, commands) = panel(cx);
     panel.update(cx, |p, cx| {

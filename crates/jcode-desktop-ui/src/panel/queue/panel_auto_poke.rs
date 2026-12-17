@@ -177,6 +177,12 @@ impl AutoPoke {
             ApiEvent::TextReplace { .. } if self.assistant_tail == AssistantTail::Empty => {
                 self.assistant_tail = AssistantTail::Streaming;
             }
+            // The answer itself, shown as a card. The turn may end right here.
+            ApiEvent::ToolDone {
+                name, error: None, ..
+            } if name == "user_response" => {
+                self.assistant_tail = AssistantTail::Complete;
+            }
             // Commentary before a tool or before a new input is not a final answer.
             ApiEvent::ToolStart { .. }
             | ApiEvent::ToolExec { .. }
