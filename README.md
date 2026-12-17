@@ -35,4 +35,15 @@ In **Machines**, enter `iroh:<server-endpoint-id>` or `iroh:<server-ticket>`
 in the host field and click **Connect**. The server logs a ticket when its
 iroh listener starts.
 
+To use your own relay instead of iroh's public relays, set `[iroh] relay_urls`
+in the Desktop machine's `$JCODE_HOME/config.toml`, the same `JCODE_HOME` as
+`jcode iroh identity` and `iroh/secret.key`, for example
+`relay_urls = ["https://relay.example/iroh-relay"]`. A non-empty list replaces
+the public relays and keeps each URL's path prefix, while an empty or absent
+list keeps the public relays. A relay generally admits only allowlisted
+Endpoint IDs, so a machine whose Endpoint ID is not on the relay's allowlist
+cannot use it. See
+[`docs/IROH_TRANSPORT.md`](https://github.com/xenking/jcode/blob/master/docs/IROH_TRANSPORT.md)
+in Jcode for the config, allowlist and relay details.
+
 [MIT License](LICENSE). Copyright (c) 2026 Jeremy Huang.

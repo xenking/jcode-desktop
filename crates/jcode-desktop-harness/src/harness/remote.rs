@@ -6,6 +6,8 @@
 use crate::remote_targets::IROH_PREFIX;
 
 pub(super) mod preview;
+#[cfg(feature = "iroh")]
+mod relays;
 pub(super) mod sessions;
 #[cfg(unix)]
 pub(super) mod transport;
@@ -21,8 +23,10 @@ const IROH_SESSION_PREFIX: &str = "iroh://";
 fn connect_iroh(peer: &str) -> jcode_sdk::Result<(jcode_sdk::JcodeClient, bool)> {
     #[cfg(feature = "iroh")]
     {
-        jcode_sdk::JcodeClient::connect_iroh(
+        let config_path = relays::config_path()?;
+        relays::connect_iroh(
             peer,
+            &config_path,
             jcode_sdk::ConnectOptions {
                 client_name: format!("jcode-desktop-iroh/{}", crate::client_version()),
                 supports_inline_html: crate::supports_inline_html(),
@@ -30,6 +34,9 @@ fn connect_iroh(peer: &str) -> jcode_sdk::Result<(jcode_sdk::JcodeClient, bool)>
                 supports_user_response: true,
                 ensure_runtime: false,
                 ..Default::default()
+            },
+            |peer, options, relays| {
+                jcode_sdk::JcodeClient::connect_iroh_with_relays(peer, options, relays)
             },
         )
         .map(|client| (client, false))

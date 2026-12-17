@@ -4450,6 +4450,7 @@ dependencies = [
  "jcode-message-types",
  "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]
@@ -4516,6 +4517,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "futures",
+ "iroh",
  "jcode-applet-types",
  "jcode-base",
  "jcode-build-support",
