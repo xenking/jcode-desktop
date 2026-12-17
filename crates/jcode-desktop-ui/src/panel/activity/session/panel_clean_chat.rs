@@ -25,6 +25,17 @@ pub(super) fn conversation_item(item: &Item) -> bool {
         } if name == "ask" => {
             ask.is_some() || error.is_some() || !decision::management_receipt(input)
         }
+        // The agent's answer travels as a tool call, yet it is the reply itself.
+        Item::Tool {
+            name,
+            input,
+            output,
+            done,
+            error,
+            ..
+        } if name == "user_response" => {
+            user_response::answer(name, input, output, *done, error.as_deref()).is_some()
+        }
         Item::AgentMessage {
             is_prompt, message, ..
         } => *is_prompt || classify::is_external(message),

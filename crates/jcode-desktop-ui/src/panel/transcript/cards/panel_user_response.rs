@@ -14,30 +14,41 @@ pub(super) fn parse(name: &str, input: &str) -> Option<Response> {
         .flatten()
 }
 
-/// A max-height constraint preserves natural height for short responses. GPUI's
-/// overflow scrolling only has a scroll range when the content exceeds the cap.
-fn height_cap(viewport: Pixels) -> Pixels {
-    px(f32::from(viewport).max(1.))
+/// The answer a `user_response` call carries, or `None` while it is still a
+/// tool row: input not yet complete, or the call failed. The tool result is
+/// the same Markdown, so it stands in when restored history lost the input.
+pub(super) fn answer(
+    name: &str,
+    input: &str,
+    output: &str,
+    done: bool,
+    error: Option<&str>,
+) -> Option<Response> {
+    if name != "user_response" || error.is_some() {
+        return None;
+    }
+    parse(name, input).or_else(|| {
+        (done && !output.trim().is_empty()).then(|| Response {
+            content: output.to_owned(),
+            title: None,
+        })
+    })
 }
 
 pub(super) fn render(
     response: &Response,
     index: usize,
-    viewport_height: Option<Pixels>,
     selection: &Entity<TextSelection>,
     on_preview: markdown::MediaPreviewHandler,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let card = div()
+    div()
         .id(("user-response", index))
         .debug_selector(|| "user-response-card".into())
         .w_full()
         .min_w_0()
         .flex_shrink_0()
-        .when_some(viewport_height, |el, viewport| {
-            el.max_h(height_cap(viewport))
-        })
         .rounded_xl()
         .bg(Theme::global().TOOL_BG)
         .p_4()
@@ -62,12 +73,8 @@ pub(super) fn render(
             cx,
             false,
             on_preview,
-        ));
-    if viewport_height.is_some() {
-        crate::transcript_scroll::vertical(card).into_any_element()
-    } else {
-        card.into_any_element()
-    }
+        ))
+        .into_any_element()
 }
 
 pub(super) fn fixture_items_for(fixture: &str) -> Vec<super::Item> {
@@ -124,15 +131,10 @@ mod tests {
         assert!(parse("user_response", r#"{"content":42}"#).is_none());
     }
 
-    #[core::prelude::v1::test]
-    fn sizing_caps_at_viewport_without_imposing_minimum_content_height() {
-        assert_eq!(height_cap(px(600.)), px(600.));
-        assert_eq!(height_cap(px(240.)), px(240.));
-        assert_eq!(height_cap(px(0.)), px(1.));
-    }
-
     #[gpui::test]
-    fn rendered_short_and_long_cards_use_natural_and_capped_height(cx: &mut gpui::TestAppContext) {
+    fn an_answer_is_readable_without_expanding_in_full_and_clean_chat(
+        cx: &mut gpui::TestAppContext,
+    ) {
         cx.update(crate::bind_workspace_keys);
         let (workspace, vcx) = cx.add_window_view(|_, cx| {
             let mut workspace =
@@ -144,41 +146,51 @@ mod tests {
         let panel = workspace
             .read_with(vcx, |workspace, _| workspace.test_panel(0))
             .unwrap();
-        let fixtures = fixture_items();
-        let mut heights = Vec::new();
-        for item in fixtures {
-            panel.update(vcx, |panel, cx| {
-                panel.expanded_regions.clear();
-                if let crate::panel::Item::Tool { call_id, .. } = &item {
-                    panel.expanded_regions.insert(call_id.clone());
-                }
-                *panel.items = vec![item];
-                cx.notify();
-            });
-            vcx.run_until_parked();
-            let card = vcx
-                .debug_bounds("user-response-card")
-                .expect("response card painted");
-            let transcript = vcx.debug_bounds("transcript").expect("transcript painted");
+        for clean_chat in [false, true] {
+            let mut heights = Vec::new();
+            for item in fixture_items() {
+                panel.update(vcx, |panel, cx| {
+                    panel.set_clean_chat(Some(clean_chat), cx);
+                    panel.expanded_regions.clear();
+                    *panel.items = vec![item];
+                    cx.notify();
+                });
+                vcx.run_until_parked();
+                let card = vcx
+                    .debug_bounds("user-response-card")
+                    .unwrap_or_else(|| panic!("answer must be painted, clean_chat={clean_chat}"));
+                let transcript = vcx.debug_bounds("transcript").expect("transcript painted");
+                assert!(
+                    card.size.width >= transcript.size.width * 0.85,
+                    "card should fill transcript: {card:?} {transcript:?}"
+                );
+                assert!(
+                    vcx.debug_bounds("tool-detail-0-scroll").is_none(),
+                    "an answer is not a collapsible tool row"
+                );
+                heights.push(card.size.height);
+            }
+            assert!(heights[0] > px(0.));
             assert!(
-                card.size.width >= transcript.size.width * 0.85,
-                "card should fill transcript: {card:?} {transcript:?}"
+                heights[1] > heights[0] + px(50.),
+                "a long answer keeps its full height: {heights:?}"
             );
-            let scroll = vcx
-                .debug_bounds("tool-detail-0-scroll")
-                .expect("tool scroll viewport");
-            assert!(scroll.size.height <= px(crate::panel::expandable::MAX_HEIGHT));
-            assert!(
-                scroll.bottom() <= transcript.bottom(),
-                "scroll viewport stays inside transcript"
-            );
-            heights.push(card.size.height);
         }
-        assert!(heights[0] > px(0.));
-        assert!(
-            heights[1] > heights[0] + px(50.),
-            "short content should remain natural height: {heights:?}"
+    }
+
+    #[core::prelude::v1::test]
+    fn a_failed_or_unfinished_call_is_not_an_answer() {
+        let input = r#"{"content":"hi"}"#;
+        assert!(answer("user_response", input, "", false, None).is_some());
+        assert!(answer("user_response", input, "", true, Some("no client")).is_none());
+        assert!(answer("user_response", "{\"conte", "", false, None).is_none());
+        assert_eq!(
+            answer("user_response", "{}", "restored **text**", true, None)
+                .map(|response| response.content),
+            Some("restored **text**".into()),
+            "history that lost the input still has the Markdown result"
         );
+        assert!(answer("bash", input, "out", true, None).is_none());
     }
 
     #[core::prelude::v1::test]

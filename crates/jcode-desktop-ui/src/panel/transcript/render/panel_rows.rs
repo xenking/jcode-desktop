@@ -1120,6 +1120,18 @@ impl Panel {
                         )
                         .into_any_element();
                 }
+                if let Some(response) =
+                    user_response::answer(name, input, output, *done, error.as_deref())
+                {
+                    return user_response::render(
+                        &response,
+                        index,
+                        &self.transcript_selection,
+                        self.media_preview_handler(cx),
+                        window,
+                        cx,
+                    );
+                }
                 if name == "ask" && *done {
                     return self.render_decision(
                         index,
@@ -1400,21 +1412,7 @@ impl Panel {
                             .clone();
                         let applet_instance = crate::applet_runtime::get(cx)
                             .tool_card_instance_id(&self.session_id, &call_id);
-                        let mut supplement = if let Some(response) = error
-                            .is_none()
-                            .then(|| user_response::parse(name, input))
-                            .flatten()
-                        {
-                            Some(user_response::render(
-                                &response,
-                                index,
-                                None,
-                                &self.transcript_selection,
-                                self.media_preview_handler(cx),
-                                window,
-                                cx,
-                            ))
-                        } else if let Some(instance) = applet_instance {
+                        let mut supplement = if let Some(instance) = applet_instance {
                             crate::applet_surface::card_with_tasks(
                                 &instance,
                                 true,
