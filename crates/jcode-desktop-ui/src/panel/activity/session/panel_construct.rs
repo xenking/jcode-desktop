@@ -653,6 +653,7 @@ impl Panel {
             session_routing_view: None,
             route_pin: Default::default(),
             routing_popover: None,
+            routing_multiplier_edit: None,
             routing_popover_focus: cx.focus_handle(),
             worker_limits: Default::default(),
             routing_trigger_focus: cx.focus_handle(),

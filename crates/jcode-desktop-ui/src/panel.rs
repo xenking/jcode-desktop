@@ -567,6 +567,8 @@ pub struct Panel {
     /// The account popover opened from the chip, or by an `/acct` reply.
     /// Routing text lives here, never in the transcript.
     routing_popover: Option<crate::routing::popover::RoutingPopover>,
+    /// Inline capacity multiplier editor for one account row.
+    routing_multiplier_edit: Option<account_routing::MultiplierEdit>,
     routing_popover_focus: FocusHandle,
     routing_trigger_focus: FocusHandle,
     /// A spending limit holds the turn until the person answers.

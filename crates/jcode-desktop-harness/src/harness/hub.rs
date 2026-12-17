@@ -674,6 +674,26 @@ pub(super) fn run_with_transports(
                     });
                 }
             }
+            Command::SetRoutingMultiplier {
+                session_id,
+                account,
+                multiplier,
+            } => {
+                let sent = workers.get(&session_id).is_some_and(|worker| {
+                    worker
+                        .send(SessionCommand::SetRoutingMultiplier {
+                            account: account.clone(),
+                            multiplier,
+                        })
+                        .is_ok()
+                });
+                if !sent {
+                    let _ = updates.send(Update::RoutingMultiplierResult {
+                        session_id,
+                        result: Err("The session is not connected.".into()),
+                    });
+                }
+            }
             Command::RefreshSessionRoutingView { session_id } => {
                 send_to_session_worker(
                     &mut workers,

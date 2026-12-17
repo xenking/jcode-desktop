@@ -154,3 +154,54 @@ fn exact_work_route_pin_state_survives_reconnect_without_replaying_stale_clicks(
     worker.join().unwrap();
     replacement.disconnect();
 }
+
+#[test]
+fn paired_routing_multiplier_roundtrips_set_and_clear() {
+    let host = "paired:0123456789abcdef0123456789abcdef";
+    let ui_id = remote::namespace(host, "same-id");
+    let (commands, rx) = channel();
+    let (tx, updates) = update_channel();
+    let state = Arc::new(Mutex::new(None));
+    let runtime_state = state.clone();
+    let worker_id = ui_id.clone();
+    let worker = std::thread::spawn(move || {
+        session_worker_with_connector(worker_id, rx, tx, None, |address| {
+            assert_eq!(address.host.as_deref(), Some(host));
+            assert_eq!(address.session_id, "same-id");
+            let (client, _server) =
+                Server::with_ledger(0, 0, None, None, Some(runtime_state.clone()));
+            Ok(client)
+        });
+    });
+    let capacity = || {
+        let update = wait_update(
+            &updates,
+            |update| matches!(update, Update::RoutingMultiplierResult { session_id, .. } if session_id == &ui_id),
+        );
+        let Update::RoutingMultiplierResult { result, .. } = update else {
+            unreachable!()
+        };
+        result.unwrap().accounts[0]
+            .capacity
+            .clone()
+            .expect("capacity")
+    };
+    commands
+        .send(SessionCommand::SetRoutingMultiplier {
+            account: "claude:team".into(),
+            multiplier: Some(20.0),
+        })
+        .unwrap();
+    let set = capacity();
+    assert_eq!((set.multiplier, set.scale_source.as_str()), (20.0, "plan default"));
+    commands
+        .send(SessionCommand::SetRoutingMultiplier {
+            account: "claude:team".into(),
+            multiplier: None,
+        })
+        .unwrap();
+    let cleared = capacity();
+    assert_eq!(cleared.multiplier, 1.0);
+    commands.send(SessionCommand::Stop).unwrap();
+    worker.join().unwrap();
+}

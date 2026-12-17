@@ -1325,6 +1325,18 @@ pub(in crate::harness) fn session_worker_with_connector(
                             route_pins.refresh();
                         }
                     }
+                    SessionCommand::SetRoutingMultiplier {
+                        account,
+                        multiplier,
+                    } => {
+                        let result = client
+                            .set_routing_multiplier(&account, multiplier)
+                            .map_err(|error| error.message);
+                        let _ = updates.send(Update::RoutingMultiplierResult {
+                            session_id: session_id.clone(),
+                            result,
+                        });
+                    }
                     SessionCommand::RefreshRoutingView => {
                         watch_routing_view = true;
                         route_pins.refresh();

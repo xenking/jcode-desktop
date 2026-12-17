@@ -260,6 +260,12 @@ pub enum Update {
         session_id: String,
         result: Result<String, String>,
     },
+    /// The updated routing view after setting or clearing an account's
+    /// multiplier override, or why it failed.
+    RoutingMultiplierResult {
+        session_id: String,
+        result: Result<jcode_sdk::api::RoutingView, String>,
+    },
     SessionRoutingView {
         session_id: String,
         result: Result<jcode_sdk::api::RoutingView, String>,
@@ -617,6 +623,14 @@ pub enum Command {
     RoutingIntent {
         session_id: String,
         action: jcode_sdk::RoutingIntentAction,
+    },
+    /// Set or clear one account's capacity multiplier override on the
+    /// session's runtime: the paired host for a paired session, else the local
+    /// daemon. `None` returns the account to its plan's multiplier.
+    SetRoutingMultiplier {
+        session_id: String,
+        account: String,
+        multiplier: Option<f64>,
     },
     RefreshSessionRoutingView {
         session_id: String,

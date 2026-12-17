@@ -110,6 +110,10 @@ pub(super) enum SessionCommand {
         choice: jcode_sdk::RoutingGateChoice,
     },
     RoutingIntent(jcode_sdk::RoutingIntentAction),
+    SetRoutingMultiplier {
+        account: String,
+        multiplier: Option<f64>,
+    },
     RefreshRoutingView,
     UpdateRoutePin {
         attachment_id: u64,

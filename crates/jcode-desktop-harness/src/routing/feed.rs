@@ -213,6 +213,7 @@ pub fn fixture() -> RoutingView {
             egress: None,
             on_limit: "ask".into(),
             windows: vec![window("5h", 42.0, 9_000)],
+            capacity: None,
         }],
         budgets: vec![
             budget("hf-month", "huggingface", "usd", 100.0, 80.0, Some(82.0)),
@@ -274,6 +275,7 @@ pub fn panel_fixture() -> RoutingView {
                 resets_at: Some(now + resets_in),
                 model_class: None,
             }],
+            capacity: None,
         };
     RoutingView {
         mode: "auto".into(),

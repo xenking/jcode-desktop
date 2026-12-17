@@ -167,6 +167,39 @@ impl Server {
                     ApiRequest::GetRoutingView if routing.is_some() => ApiEvent::RoutingView {
                         view: jcode_sdk::api::RoutingView { mode: "shadow".into(), ..Default::default() },
                     },
+                    ApiRequest::SetRoutingMultiplier { account, multiplier } if routing.is_some() => {
+                        assert_eq!(account, "claude:team");
+                        let multiplier = multiplier.unwrap_or(1.0);
+                        ApiEvent::RoutingView {
+                            view: jcode_sdk::api::RoutingView {
+                                mode: "auto".into(),
+                                paid: "off".into(),
+                                accounts: vec![jcode_sdk::api::RoutingAccountView {
+                                    id: "claude:team".into(),
+                                    icon: None,
+                                    kind: "subscription".into(),
+                                    priority: Some(1),
+                                    class_priority: Default::default(),
+                                    models: Vec::new(),
+                                    egress: None,
+                                    on_limit: "switch".into(),
+                                    windows: Vec::new(),
+                                    capacity: Some(jcode_sdk::api::RoutingCapacityView {
+                                        multiplier,
+                                        measured_scale: None,
+                                        effective_scale: multiplier,
+                                        scale_source: "plan default".into(),
+                                        room_units: None,
+                                        deadline: None,
+                                        deadline_kind: None,
+                                        absorb_units: None,
+                                        use_or_lose: false,
+                                    }),
+                                }],
+                                ..Default::default()
+                            },
+                        }
+                    }
                     ApiRequest::RoutingIntent { session_id, action } if routing.is_some() => {
                         assert_eq!(session_id, "same-id");
                         exact_route_reply(action, &mut routing.as_ref().unwrap().lock().unwrap())

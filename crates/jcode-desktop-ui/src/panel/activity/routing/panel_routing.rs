@@ -26,6 +26,14 @@ const EDIT_ICON: &[u8] = include_bytes!("../../../../../../assets/icons/pencil.s
 const LIST_ICON: &[u8] = include_bytes!("../../../../../../assets/icons/list.svg");
 const PIN_ICON: &[u8] = include_bytes!("../../../../../../assets/icons/pin.svg");
 
+/// Inline editor for one account's capacity multiplier override.
+pub(super) struct MultiplierEdit {
+    pub account: String,
+    pub input: Entity<PromptInput>,
+    pub error: Option<String>,
+    pub submitting: bool,
+}
+
 impl Panel {
     /// Record the daemon's decision for the chip. A move to another account is
     /// announced once as a notice row, with its reason, and keeps the chip up
@@ -441,6 +449,98 @@ impl Panel {
         }
     }
 
+    /// The updated view after a multiplier override was set or cleared.
+    pub(crate) fn routing_multiplier_result(
+        &mut self,
+        result: Result<RoutingView, String>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(view) => {
+                self.routing_multiplier_edit = None;
+                self.set_session_routing_view(Ok(view), cx);
+            }
+            Err(error) => {
+                if let Some(edit) = &mut self.routing_multiplier_edit {
+                    edit.submitting = false;
+                    edit.error = Some(error);
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn open_routing_multiplier_edit(
+        &mut self,
+        account: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(edit) = &self.routing_multiplier_edit
+            && edit.account == account
+        {
+            window.focus(&edit.input.read(cx).editor_focus(), cx);
+            return;
+        }
+        let weak = cx.weak_entity();
+        let submit_account = account.to_owned();
+        let input = cx.new(|cx| {
+            PromptInput::new(cx, "20x or auto", move |text, _, _, cx| {
+                let account = submit_account.clone();
+                let _ = weak.update(cx, |panel, cx| {
+                    panel.submit_routing_multiplier_text(&account, &text, cx);
+                });
+            })
+            .without_command_completion()
+            .without_chrome()
+            .with_compact_padding()
+        });
+        window.focus(&input.read(cx).editor_focus(), cx);
+        self.routing_multiplier_edit = Some(MultiplierEdit {
+            account: account.to_owned(),
+            input,
+            error: None,
+            submitting: false,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn submit_routing_multiplier_text(
+        &mut self,
+        account: &str,
+        raw: &str,
+        cx: &mut Context<Self>,
+    ) {
+        match parse_multiplier_input(raw) {
+            Ok(multiplier) => self.dispatch_routing_multiplier(account, multiplier, cx),
+            Err(error) => {
+                if let Some(edit) = &mut self.routing_multiplier_edit {
+                    edit.error = Some(error);
+                    edit.submitting = false;
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn dispatch_routing_multiplier(
+        &mut self,
+        account: &str,
+        multiplier: Option<f64>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(edit) = &mut self.routing_multiplier_edit {
+            edit.error = None;
+            edit.submitting = true;
+        }
+        self.bridge.send(Command::SetRoutingMultiplier {
+            session_id: self.session_id.clone(),
+            account: account.to_owned(),
+            multiplier,
+        });
+        cx.notify();
+    }
+
     /// Show the daemon's answer to a routing intent in the account popover.
     /// Routing text is never a transcript item.
     pub(crate) fn routing_intent_reply(
@@ -489,6 +589,7 @@ impl Panel {
     }
 
     pub(super) fn close_routing_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.routing_multiplier_edit = None;
         self.dismiss_composer_popover(&self.routing_popover_focus.clone(), false, window, cx);
         window.focus(&self.routing_trigger_focus, cx);
     }
@@ -542,6 +643,9 @@ impl Panel {
             sections.push(routing_now_block(panel, pinned, theme));
             if !pinned {
                 sections.push(routing_next_block(panel, theme));
+            }
+            if !panel.account_rows().is_empty() {
+                sections.push(self.routing_accounts_block(panel, theme, cx));
             }
             if panel.why().is_some() || !panel.warnings().is_empty() {
                 sections.push(
@@ -764,6 +868,200 @@ impl Panel {
             .into_any_element()
     }
 
+    fn routing_accounts_block(
+        &self,
+        panel: &crate::routing::panel::RoutingPanel,
+        theme: &crate::theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let mut block = div()
+            .debug_selector(|| "routing-panel-accounts".into())
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(routing_heading(
+                "routing-panel-accounts-heading",
+                "Accounts",
+                theme,
+            ));
+        for (index, row) in panel.account_rows().iter().enumerate() {
+            let editing = self
+                .routing_multiplier_edit
+                .as_ref()
+                .is_some_and(|edit| edit.account == row.account);
+            block = block.child(self.routing_account_row(index, row, editing, theme, cx));
+            if editing && let Some(edit) = &self.routing_multiplier_edit {
+                block = block.child(self.routing_multiplier_editor(index, row, edit, theme, cx));
+            }
+        }
+        block.into_any_element()
+    }
+
+    fn routing_account_row(
+        &self,
+        index: usize,
+        row: &crate::routing::panel::AccountRow,
+        editing: bool,
+        theme: &crate::theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let label_selector = format!("routing-account-label-{index}");
+        let label = div()
+            .debug_selector(move || label_selector.clone())
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_size(px(11.))
+            .text_color(theme.TEXT)
+            .child(match &row.icon {
+                Some(icon) => format!("{icon} {}", row.name),
+                None => row.name.clone(),
+            });
+        let mut facts = div()
+            .id(format!("routing-account-facts-{index}"))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(3.))
+            .whitespace_nowrap()
+            .text_size(px(10.))
+            .text_color(theme.TEXT_DIM)
+            .tooltip(Tooltip::text(row.detail()).builder());
+        if let Some(text) = &row.multiplier_text {
+            facts = facts.child(
+                div()
+                    .debug_selector(move || format!("routing-account-multiplier-{index}"))
+                    .child(text.clone()),
+            );
+        }
+        if let Some(text) = &row.room_text {
+            facts = facts.child(
+                div()
+                    .debug_selector(move || format!("routing-account-room-{index}"))
+                    .child(text.clone()),
+            );
+        }
+        if let Some(text) = &row.deadline_text {
+            let marker = row.deadline_marker().unwrap_or("⏳");
+            let color = if row.deadline_is_grant {
+                theme.WARN
+            } else {
+                theme.composer_secondary()
+            };
+            facts = facts.child(
+                div()
+                    .debug_selector(move || format!("routing-account-deadline-{index}"))
+                    .text_color(color)
+                    .child(format!("{marker} {text}")),
+            );
+        }
+        if let Some(marker) = row.use_or_lose_marker() {
+            facts = facts.child(
+                div()
+                    .debug_selector(move || format!("routing-account-use-or-lose-{index}"))
+                    .text_color(theme.WARN)
+                    .child(marker),
+            );
+        }
+        let account = row.account.clone();
+        let edit_button = IconButton::new(
+            format!("routing-account-edit-{index}"),
+            "Change capacity multiplier",
+        )
+        .icon(EDIT_ICON, 11.)
+        .tooltip(Tooltip::text(row.detail()))
+        .selected(editing)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.open_routing_multiplier_edit(&account, window, cx);
+        }));
+        div()
+            .debug_selector(move || format!("routing-account-row-{index}"))
+            .flex()
+            .items_center()
+            .gap_1()
+            .h(px(20.))
+            .min_w_0()
+            .overflow_hidden()
+            .child(label)
+            .child(facts)
+            .child(edit_button)
+    }
+
+    fn routing_multiplier_editor(
+        &self,
+        index: usize,
+        row: &crate::routing::panel::AccountRow,
+        edit: &MultiplierEdit,
+        theme: &crate::theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let input_for_set = edit.input.clone();
+        let account_for_set = edit.account.clone();
+        let account_for_auto = edit.account.clone();
+        div()
+            .debug_selector(move || format!("routing-account-editor-{index}"))
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .min_w_0()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .debug_selector(move || {
+                                format!("routing-account-multiplier-input-{index}")
+                            })
+                            .flex_1()
+                            .min_w_0()
+                            .child(edit.input.clone()),
+                    )
+                    .child(
+                        Button::new(format!("routing-account-set-{index}"), "Set")
+                            .button_style(ButtonStyle::Subtle)
+                            .debug_selector(format!("routing-account-set-{index}"))
+                            .disabled(edit.submitting)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let value = input_for_set.read(cx).text_owned();
+                                this.submit_routing_multiplier_text(&account_for_set, &value, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new(format!("routing-account-auto-{index}"), "Auto")
+                            .button_style(ButtonStyle::Subtle)
+                            .debug_selector(format!("routing-account-auto-{index}"))
+                            .disabled(edit.submitting)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.dispatch_routing_multiplier(&account_for_auto, None, cx);
+                            })),
+                    ),
+            )
+            .children(edit.error.clone().map(|error| {
+                div()
+                    .debug_selector(move || format!("routing-account-error-{index}"))
+                    .text_size(px(10.))
+                    .text_color(theme.ERROR)
+                    .whitespace_normal()
+                    .child(error)
+            }))
+            .child(
+                div()
+                    .debug_selector(move || format!("routing-account-scale-{index}"))
+                    .text_size(px(10.))
+                    .text_color(theme.TEXT_DIM)
+                    .whitespace_normal()
+                    .child(
+                        row.scale_detail
+                            .clone()
+                            .unwrap_or_else(|| "scale unknown".into()),
+                    ),
+            )
+    }
+
     fn routing_manage_button(&self, cx: &mut Context<Self>) -> IconButton {
         let session = self.session_id.clone();
         icon_action(
@@ -979,6 +1277,27 @@ fn routing_heading(
         .text_size(px(11.))
         .text_color(theme.TEXT_DIM)
         .child(text)
+}
+
+fn parse_multiplier_input(raw: &str) -> Result<Option<f64>, String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err("Enter a multiplier like 20x or auto".into());
+    }
+    if raw.eq_ignore_ascii_case("auto") {
+        return Ok(None);
+    }
+    let number = raw
+        .strip_suffix('x')
+        .or_else(|| raw.strip_suffix('X'))
+        .unwrap_or(raw);
+    let value: f64 = number
+        .parse()
+        .map_err(|_| format!("`{raw}` is not a multiplier like 20x or auto"))?;
+    if !(value.is_finite() && value > 0.0) {
+        return Err("Multiplier must be a positive number".into());
+    }
+    Ok(Some(value))
 }
 
 fn routing_tone_color(

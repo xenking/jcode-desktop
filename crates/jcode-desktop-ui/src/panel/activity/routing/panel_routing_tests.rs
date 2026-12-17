@@ -1079,6 +1079,79 @@ fn work_routing_account_controls_use_acct(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+fn paired_routing_multiplier_edit_dispatches_to_the_paired_host(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    cx.update(crate::input::bind_keys);
+    let (panel, vcx, commands) = paired_panel_with_bridge(cx);
+    let id = panel.update(vcx, |panel, cx| {
+        let id = panel.session_id.clone();
+        panel.set_session_routing_view(Ok(super::popover_tests::capacity_view()), cx);
+        panel.apply(
+            &event(serde_json::json!({
+                "ev": "routing_decision", "session_id": id,
+                "account": "claude:claude-fox", "reason": "start",
+                "warnings": [], "pending": null,
+            })),
+            cx,
+        );
+        panel.open_routing_panel(cx);
+        cx.notify();
+        id
+    });
+    vcx.run_until_parked();
+    assert!(id.starts_with("paired://"), "paired host scope: {id}");
+    let sent = |commands: &std::sync::mpsc::Receiver<Bridge>| {
+        commands
+            .try_iter()
+            .filter_map(|command| match command {
+                Bridge::SetRoutingMultiplier {
+                    session_id,
+                    account,
+                    multiplier,
+                } => Some((session_id, account, multiplier)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let edit = vcx
+        .debug_bounds("routing-account-edit-0")
+        .expect("edit control");
+    vcx.simulate_click(edit.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("routing-account-multiplier-input-0")
+            .is_some()
+    );
+    vcx.simulate_input("10");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(
+        sent(&commands),
+        vec![(id.clone(), "claude:claude-fox".into(), Some(10.0))]
+    );
+
+    panel.update(vcx, |panel, cx| {
+        panel.routing_multiplier_result(Ok(super::popover_tests::capacity_view()), cx)
+    });
+    vcx.run_until_parked();
+    let edit = vcx
+        .debug_bounds("routing-account-edit-0")
+        .expect("edit control again");
+    vcx.simulate_click(edit.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    let auto = vcx
+        .debug_bounds("routing-account-auto-0")
+        .expect("reset to automatic");
+    vcx.simulate_click(auto.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(
+        sent(&commands),
+        vec![(id, "claude:claude-fox".into(), None)]
+    );
+}
+
+#[gpui::test]
 fn work_model_switch_from_routing_does_not_pin(cx: &mut gpui::TestAppContext) {
     cx.update(crate::bind_workspace_keys);
     cx.update(crate::input::bind_keys);

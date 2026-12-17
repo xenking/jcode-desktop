@@ -1063,6 +1063,16 @@ impl Workspace {
                     }
                 }
             }
+            Update::RoutingMultiplierResult { session_id, result } => {
+                if let Some(slot) = self
+                    .slots
+                    .iter()
+                    .find(|slot| slot.panel.session_id(cx) == session_id)
+                {
+                    slot.panel
+                        .update_chat(cx, |panel, cx| panel.routing_multiplier_result(result, cx));
+                }
+            }
             Update::SessionRoutingView { session_id, result } => {
                 if let Some(slot) = self
                     .slots

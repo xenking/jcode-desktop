@@ -37,6 +37,108 @@ pub struct Choice {
     pub text: String,
 }
 
+/// One account row of the routing panel: its name and the compact capacity
+/// facts the daemon reported, when a valid policy exists.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AccountRow {
+    pub account: String,
+    pub name: String,
+    pub icon: Option<String>,
+    /// Configured or plan capacity multiplier.
+    pub multiplier: Option<f64>,
+    /// `20x`, ...
+    pub multiplier_text: Option<String>,
+    pub room_units: Option<f64>,
+    /// `$42.5`, or `?` when the room is unknown.
+    pub room_text: Option<String>,
+    /// Unix seconds.
+    pub deadline: Option<i64>,
+    /// `reset` or `grant`.
+    pub deadline_kind: Option<String>,
+    /// Compact remaining time, e.g. `2h` or `3d 4h`.
+    pub deadline_text: Option<String>,
+    /// The deadline is an expiring reset grant.
+    pub deadline_is_grant: bool,
+    pub absorb_units: Option<f64>,
+    pub use_or_lose: bool,
+    /// `measured`, `derived from <accounts>` or `plan default`.
+    pub scale_source: Option<String>,
+    /// `scale $20.00/percent · plan default`.
+    pub scale_detail: Option<String>,
+}
+
+impl AccountRow {
+    /// The glyph before the deadline; a grant gets its own mark.
+    pub fn deadline_marker(&self) -> Option<&'static str> {
+        self.deadline
+            .map(|_| if self.deadline_is_grant { "↻" } else { "⏳" })
+    }
+
+    /// Clear marker for an account whose room is use-or-lose.
+    pub fn use_or_lose_marker(&self) -> Option<&'static str> {
+        self.use_or_lose.then_some("🔥")
+    }
+
+    /// Hover/detail line naming the account and its scale source.
+    pub fn detail(&self) -> String {
+        match &self.scale_detail {
+            Some(scale) => format!("{} · {scale}", self.name),
+            None => self.name.clone(),
+        }
+    }
+}
+
+/// `20x`, `1.5x`.
+pub fn multiplier_text(value: f64) -> String {
+    if !value.is_finite() {
+        return "?x".into();
+    }
+    let text = format!("{value:.2}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    format!("{text}x")
+}
+
+/// Compact units (one unit is one API-equivalent USD): `$120`, `$42.5`, `$4.50`.
+pub fn room_text(units: f64) -> String {
+    if !units.is_finite() {
+        return "$?".into();
+    }
+    if units >= 100.0 {
+        format!("${units:.0}")
+    } else if units >= 10.0 {
+        format!("${units:.1}")
+    } else {
+        format!("${units:.2}")
+    }
+}
+
+/// Compact remaining time to a deadline: `2h`, `45m`, `3d 4h`.
+pub fn deadline_text(seconds: i64) -> String {
+    if seconds <= 0 {
+        return "now".into();
+    }
+    let days = seconds / 86_400;
+    let hours = (seconds % 86_400) / 3_600;
+    let minutes = (seconds % 3_600) / 60;
+    if days > 0 {
+        if hours > 0 {
+            format!("{days}d {hours}h")
+        } else {
+            format!("{days}d")
+        }
+    } else if hours > 0 {
+        if hours < 10 && minutes > 0 {
+            format!("{hours}h {minutes}m")
+        } else {
+            format!("{hours}h")
+        }
+    } else if minutes > 0 {
+        format!("{minutes}m")
+    } else {
+        "<1m".into()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct RoutingPanel {
     now: Now,
@@ -48,6 +150,8 @@ pub struct RoutingPanel {
     pub auto: bool,
     /// Every account in auto-switch order, for the pin pills.
     accounts: Vec<Choice>,
+    /// Every account row in auto-switch order, with compact capacity facts.
+    account_rows: Vec<AccountRow>,
 }
 
 impl RoutingPanel {
@@ -89,6 +193,10 @@ impl RoutingPanel {
                 text: choice_text(view, &account.id),
             })
             .collect::<Vec<_>>();
+        let account_rows = ordered
+            .iter()
+            .map(|account| account_row(view, account, now_unix))
+            .collect();
         let icon = chip
             .and_then(|chip| chip.icon.clone())
             .or_else(|| icon_for(Some(view), serving));
@@ -110,12 +218,49 @@ impl RoutingPanel {
                 .unwrap_or_default(),
             auto,
             accounts,
+            account_rows,
         })
     }
 
     /// Only auto-routing has a choice for an account-only pin to override.
     pub fn account_pin_choices(&self) -> Option<&[Choice]> {
         (self.auto && self.accounts.len() > 1).then_some(&self.accounts)
+    }
+
+    /// Every account row in auto-switch order, with its capacity facts.
+    pub fn account_rows(&self) -> &[AccountRow] {
+        &self.account_rows
+    }
+}
+
+fn account_row(view: &RoutingView, account: &RoutingAccountView, now_unix: i64) -> AccountRow {
+    let capacity = account.capacity.as_ref();
+    let deadline = capacity.and_then(|capacity| capacity.deadline);
+    let deadline_kind = capacity.and_then(|capacity| capacity.deadline_kind.clone());
+    let deadline_is_grant = deadline.is_some() && deadline_kind.as_deref() == Some("grant");
+    AccountRow {
+        account: account.id.clone(),
+        name: account_name(&account.id).to_owned(),
+        icon: icon_for(Some(view), &account.id),
+        multiplier: capacity.map(|capacity| capacity.multiplier),
+        multiplier_text: capacity.map(|capacity| multiplier_text(capacity.multiplier)),
+        room_units: capacity.and_then(|capacity| capacity.room_units),
+        room_text: capacity
+            .map(|capacity| capacity.room_units.map_or_else(|| "?".into(), room_text)),
+        deadline,
+        deadline_kind,
+        deadline_text: capacity
+            .map(|_| deadline.map_or_else(|| "?".into(), |at| deadline_text(at - now_unix))),
+        deadline_is_grant,
+        absorb_units: capacity.and_then(|capacity| capacity.absorb_units),
+        use_or_lose: capacity.is_some_and(|capacity| capacity.use_or_lose),
+        scale_source: capacity.map(|capacity| capacity.scale_source.clone()),
+        scale_detail: capacity.map(|capacity| {
+            format!(
+                "scale ${:.2}/percent · {}",
+                capacity.effective_scale, capacity.scale_source
+            )
+        }),
     }
 }
 
@@ -239,6 +384,7 @@ mod tests {
             egress: None,
             on_limit: on_limit.into(),
             windows: vec![window(used)],
+            capacity: None,
         }
     }
 
@@ -404,5 +550,95 @@ mod tests {
         .unwrap();
         assert_eq!(panel.now.account, "claude-fox");
         assert_eq!(panel.now.reason, "default for this session");
+    }
+
+    #[test]
+    fn account_rows_carry_compact_capacity_facts_and_scale_source() {
+        use jcode_session_types::routing::RoutingCapacityView;
+        let now = 1_800_000_000;
+        let mut view = view();
+        for account in &mut view.accounts {
+            account.capacity = Some(if account.id == "claude:claude-fox" {
+                RoutingCapacityView {
+                    multiplier: 20.0,
+                    measured_scale: None,
+                    effective_scale: 20.0,
+                    scale_source: "plan default".into(),
+                    room_units: Some(42.5),
+                    deadline: Some(now + 7_200),
+                    deadline_kind: Some("reset".into()),
+                    absorb_units: Some(10.0),
+                    use_or_lose: true,
+                }
+            } else {
+                RoutingCapacityView {
+                    multiplier: 5.0,
+                    measured_scale: Some(3.0),
+                    effective_scale: 15.0,
+                    scale_source: "derived from claude:claude-otter".into(),
+                    room_units: Some(4.5),
+                    deadline: Some(now + 3 * 86_400 + 4 * 3_600),
+                    deadline_kind: Some("grant".into()),
+                    absorb_units: None,
+                    use_or_lose: false,
+                }
+            });
+        }
+        let chip = chip("claude:claude-fox", "priority 1");
+        let panel = RoutingPanel::new(Some(&view), Some(&chip), None, None, true, now).unwrap();
+        let row = |id: &str| {
+            panel
+                .account_rows()
+                .iter()
+                .find(|row| row.account == id)
+                .unwrap()
+        };
+        let fox = row("claude:claude-fox");
+        assert_eq!(fox.name, "claude-fox");
+        assert_eq!(fox.multiplier_text.as_deref(), Some("20x"));
+        assert_eq!(fox.room_text.as_deref(), Some("$42.5"));
+        assert_eq!(fox.deadline_text.as_deref(), Some("2h"));
+        assert!(!fox.deadline_is_grant);
+        assert_eq!(fox.deadline_marker(), Some("⏳"));
+        assert!(fox.use_or_lose);
+        assert_eq!(fox.use_or_lose_marker(), Some("🔥"));
+        assert_eq!(
+            fox.scale_detail.as_deref(),
+            Some("scale $20.00/percent · plan default")
+        );
+        assert_eq!(
+            fox.detail(),
+            "claude-fox · scale $20.00/percent · plan default"
+        );
+
+        let otter = row("claude:claude-otter");
+        assert_eq!(otter.multiplier_text.as_deref(), Some("5x"));
+        assert_eq!(otter.room_text.as_deref(), Some("$4.50"));
+        assert_eq!(otter.deadline_text.as_deref(), Some("3d 4h"));
+        assert!(otter.deadline_is_grant);
+        assert_eq!(otter.deadline_marker(), Some("↻"));
+        assert!(!otter.use_or_lose);
+        assert_eq!(otter.use_or_lose_marker(), None);
+        assert_eq!(
+            otter.scale_detail.as_deref(),
+            Some("scale $15.00/percent · derived from claude:claude-otter")
+        );
+    }
+
+    #[test]
+    fn an_account_without_capacity_reports_no_capacity_facts() {
+        let chip = chip("claude:claude-fox", "priority 1");
+        let panel = RoutingPanel::new(Some(&view()), Some(&chip), None, None, true, 0).unwrap();
+        let fox = panel
+            .account_rows()
+            .iter()
+            .find(|row| row.account == "claude:claude-fox")
+            .unwrap();
+        assert_eq!(fox.multiplier_text, None);
+        assert_eq!(fox.room_text, None);
+        assert_eq!(fox.deadline_text, None);
+        assert_eq!(fox.deadline_marker(), None);
+        assert_eq!(fox.use_or_lose_marker(), None);
+        assert_eq!(fox.scale_detail, None);
     }
 }
