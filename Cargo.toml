@@ -49,6 +49,9 @@ description = "Jcode Desktop: a spatial, niri-inspired canvas of Jcode sessions"
 license.workspace = true
 
 [features]
+# `iroh` compiles the iroh machine in. It opens no connection until a machine
+# with an iroh address is added.
+default = ["iroh"]
 iroh = ["jcode-desktop-harness/iroh"]
 
 [dependencies]

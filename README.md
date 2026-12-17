@@ -21,8 +21,9 @@ justrust build -p jcode-desktop
 
 ## Remote machines over iroh (experimental)
 
-Build Desktop with `justrust build -p jcode-desktop --features iroh`. Use an
-iroh-enabled `jcode serve` on the remote machine. It does not need Tailscale or SSH.
+Default builds of Desktop include the iroh machine. A build made with
+`--no-default-features` needs `--features iroh`. Use an iroh-enabled
+`jcode serve` on the remote machine. It does not need Tailscale or SSH.
 
 On the Desktop machine, run `jcode iroh identity` using the same `JCODE_HOME`
 as Desktop. Add its public Endpoint ID to the server's allowlist with
