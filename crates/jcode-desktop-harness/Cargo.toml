@@ -12,7 +12,7 @@ description = "Jcode Desktop's harness bridge: SDK sessions, remote and managed-
 path = "src/lib.rs"
 
 [features]
-iroh = ["jcode-sdk/iroh"]
+iroh = ["jcode-sdk/iroh", "dep:iroh"]
 # Test-only bridge helpers (recording bridges, `Bridge::drain`) and the
 # test-mode guards that keep managed-cloud sync from reaching a real host.
 # jcode-desktop-ui enables this from its dev-dependencies only, so the
@@ -27,6 +27,7 @@ jcode-sdk = { path = "../../../jcode/crates/jcode-sdk" }
 jcode-build-support = { path = "../../../jcode/crates/jcode-build-support" }
 jcode-applet-types = { path = "../../../jcode/crates/jcode-applet-types" }
 jcode-session-types = { path = "../../../jcode/crates/jcode-session-types" }
+iroh = { version = "=1.7.0", default-features = false, features = ["tls-aws-lc-rs"], optional = true }
 async-channel = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "macros"] }
 log = "0.4"
