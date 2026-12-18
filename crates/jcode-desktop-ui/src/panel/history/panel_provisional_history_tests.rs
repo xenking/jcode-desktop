@@ -4,6 +4,7 @@ fn history(pairs: &[(&str, &str)]) -> crate::persisted_history::History {
     let messages = pairs
         .iter()
         .map(|(role, content)| jcode_sdk::HistoryMessage {
+            id: None,
             author: None,
             memory: None,
             attachments: Vec::new(),

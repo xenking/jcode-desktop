@@ -55,6 +55,7 @@ mod tests {
 
     fn message(role: &str, content: &str) -> HistoryMessage {
         HistoryMessage {
+            id: None,
             attachments: Vec::new(),
             response_stats: None,
             timestamp_ms: None,

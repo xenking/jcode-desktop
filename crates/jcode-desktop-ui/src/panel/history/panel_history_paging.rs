@@ -456,6 +456,7 @@ mod tests {
         values
             .iter()
             .map(|(role, content)| jcode_sdk::HistoryMessage {
+                id: None,
                 author: None,
                 memory: None,
                 attachments: Vec::new(),
@@ -1125,6 +1126,7 @@ mod tests {
         vcx.simulate_window_resize(handle, gpui::size(px(600.), px(500.)));
         let messages = (0..50)
             .map(|i| jcode_sdk::HistoryMessage {
+                id: None,
                 author: None,
                 memory: None,
                 attachments: Vec::new(),
@@ -1401,6 +1403,7 @@ mod tests {
         vcx.simulate_window_resize(handle, gpui::size(px(600.), px(500.)));
         let mut initial = rows(&[("system", marker())]);
         initial.extend((0..50).map(|i| jcode_sdk::HistoryMessage {
+            id: None,
             author: None,
             memory: None,
             attachments: Vec::new(),

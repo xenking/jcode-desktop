@@ -1153,6 +1153,7 @@ pub(super) fn load_preview_history(id: &str) -> Result<PreviewHistory, String> {
         && id.starts_with("resume-fixture-")
     {
         let message = |role: &str, content: String| jcode_sdk::HistoryMessage {
+            id: None,
             memory: None,
             attachments: Vec::new(),
             response_stats: None,

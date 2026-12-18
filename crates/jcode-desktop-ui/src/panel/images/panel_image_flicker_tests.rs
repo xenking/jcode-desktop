@@ -330,6 +330,7 @@ fn inline_html_requires_success_and_replays_the_same_document(cx: &mut gpui::Tes
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("html-preview-card").is_some());
     let history = |content: &str| jcode_sdk::HistoryMessage {
+        id: None,
         ask: None,
         attachments: Vec::new(),
         author: None,

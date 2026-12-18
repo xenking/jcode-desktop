@@ -26,6 +26,7 @@ fn click(vcx: &mut gpui::VisualTestContext, selector: &'static str) {
 fn messages() -> Vec<jcode_sdk::HistoryMessage> {
     (0..80)
         .map(|i| jcode_sdk::HistoryMessage {
+            id: None,
             author: None,
             memory: None,
             attachments: Vec::new(),
@@ -297,6 +298,7 @@ fn resume_preview_uses_full_chat_history_shape() {
 #[gpui::test]
 fn resume_preview_renders_through_the_chat_panel_without_composer(cx: &mut gpui::TestAppContext) {
     let message = |role: &str, content: &str| jcode_sdk::HistoryMessage {
+        id: None,
         author: None,
         memory: None,
         attachments: Vec::new(),

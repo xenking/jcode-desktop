@@ -369,6 +369,7 @@ fn width_change_remeasures_visible_rows_without_content_invalidation(
 #[gpui::test]
 fn sent_paste_opens_in_place_and_stays_with_its_message(cx: &mut gpui::TestAppContext) {
     let user = |text: &str, paste: &str| jcode_sdk::HistoryMessage {
+        id: None,
         role: "user".into(),
         content: text.into(),
         author: None,

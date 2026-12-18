@@ -86,6 +86,7 @@ pub(super) fn reply(session: &Session, command: &Command) -> Option<Update> {
     let messages = messages
         .into_iter()
         .map(|row| jcode_sdk::HistoryMessage {
+            id: None,
             memory: None,
             author: row.author,
             role: row.role,
