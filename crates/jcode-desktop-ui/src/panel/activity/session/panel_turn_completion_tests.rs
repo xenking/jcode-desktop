@@ -146,6 +146,7 @@ fn reconnect_history_does_not_extend_a_preceding_framed_answer(cx: &mut gpui::Te
             panel.apply(&event, cx);
         }
         let message = |role: &str, content: &str| jcode_sdk::HistoryMessage {
+            id: None,
             author: None,
             memory: None,
             role: role.into(),
@@ -200,12 +201,12 @@ fn reconnect_turn_completion_reconciles_idle_and_active_history(cx: &mut gpui::T
             panel.streaming_text = "partial".into();
             panel.connection_phase = "streaming".into();
             panel.status = "lost: reconnecting".into();
-            panel.load_history(vec![jcode_sdk::HistoryMessage { author: None,
+            panel.load_history(vec![jcode_sdk::HistoryMessage { id: None, author: None,
                 memory: None,
                 attachments: Vec::new(),
                 response_stats: None, timestamp_ms: None, tool: None, role: "user".into(), content: "hello".into(),
     ask: None,
-            }, jcode_sdk::HistoryMessage { author: None,
+            }, jcode_sdk::HistoryMessage { id: None, author: None,
                 memory: None,
                 attachments: Vec::new(),
                 response_stats: None, timestamp_ms: None, tool: None,
@@ -265,6 +266,7 @@ fn reconnect_history_does_not_replay_previous_answer_over_a_new_turn(
         panel.load_history(
             vec![
                 jcode_sdk::HistoryMessage {
+                    id: None,
                     author: None,
                     memory: None,
                     attachments: Vec::new(),
@@ -276,6 +278,7 @@ fn reconnect_history_does_not_replay_previous_answer_over_a_new_turn(
                     ask: None,
                 },
                 jcode_sdk::HistoryMessage {
+                    id: None,
                     author: None,
                     memory: None,
                     attachments: Vec::new(),

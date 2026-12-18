@@ -143,6 +143,7 @@ fn workspace_fork_with_prompt_shows_the_question_and_working_indicator(
 
 fn user_message(content: &str) -> jcode_sdk::HistoryMessage {
     jcode_sdk::HistoryMessage {
+        id: None,
         author: None,
         memory: None,
         attachments: Vec::new(),

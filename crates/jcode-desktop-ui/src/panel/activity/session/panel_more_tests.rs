@@ -715,7 +715,7 @@ fn reconnect_history_recovers_a_response_missed_by_the_event_stream(cx: &mut gpu
         *panel.items = vec![Item::User("hello".into())];
         panel.load_history(
             vec![
-                jcode_sdk::HistoryMessage { author: None,
+                jcode_sdk::HistoryMessage { id: None, author: None,
                     memory: None,
                     attachments: Vec::new(),
                     response_stats: None, timestamp_ms: None, tool: None,
@@ -723,7 +723,7 @@ fn reconnect_history_recovers_a_response_missed_by_the_event_stream(cx: &mut gpu
                     content: "hello".into(),
     ask: None,
                 },
-                jcode_sdk::HistoryMessage { author: None,
+                jcode_sdk::HistoryMessage { id: None, author: None,
                     memory: None,
                     attachments: Vec::new(),
                     response_stats: None, timestamp_ms: None, tool: None,
@@ -744,8 +744,8 @@ fn reconnect_history_recovers_a_response_missed_by_the_event_stream(cx: &mut gpu
         *panel.items = vec![Item::User("next".into())];
         panel.streaming_text = "partial".into();
         panel.load_history(
-            vec![jcode_sdk::HistoryMessage { author: None, attachments: Vec::new(), role: "user".into(), content: "next".into(), response_stats: None, timestamp_ms: None, tool: None,
-    ask: None, memory: None, }, jcode_sdk::HistoryMessage { author: None, attachments: Vec::new(),
+            vec![jcode_sdk::HistoryMessage { id: None, author: None, attachments: Vec::new(), role: "user".into(), content: "next".into(), response_stats: None, timestamp_ms: None, tool: None,
+    ask: None, memory: None, }, jcode_sdk::HistoryMessage { id: None, author: None, attachments: Vec::new(),
                 response_stats: None, timestamp_ms: None, tool: None,
                 role: "assistant".into(),
                 content: "partial response completed".into(),
@@ -825,6 +825,7 @@ fn history_restores_pasted_images_after_their_user_prompt(cx: &mut gpui::TestApp
         panel.items.clear();
         panel.load_history(
             vec![jcode_sdk::HistoryMessage {
+                id: None,
                 author: None,
                 memory: None,
                 attachments: Vec::new(),

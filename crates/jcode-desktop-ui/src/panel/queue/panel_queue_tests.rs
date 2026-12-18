@@ -893,6 +893,7 @@ fn already_delivered_automation_receipt_does_not_duplicate_restored_history(
         panel.set_clean_chat(Some(true), cx);
         panel.load_history(
             vec![jcode_sdk::HistoryMessage {
+                id: None,
                 role: "user".into(),
                 content: "Review the changes".into(),
                 author: Some(jcode_session_types::MessageAuthor::Automation {

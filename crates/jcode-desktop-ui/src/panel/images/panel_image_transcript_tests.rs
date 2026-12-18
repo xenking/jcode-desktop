@@ -105,6 +105,7 @@ fn session_gallery_appears_only_after_older_images_are_known(cx: &mut gpui::Test
 
 fn image_marker_history_message() -> jcode_sdk::HistoryMessage {
     jcode_sdk::HistoryMessage {
+        id: None,
         author: None,
         memory: None,
         attachments: Vec::new(),
@@ -1179,6 +1180,7 @@ fn tool(call: &str) -> Item {
 
 fn message(role: &str, content: &str) -> jcode_sdk::HistoryMessage {
     jcode_sdk::HistoryMessage {
+        id: None,
         author: None,
         memory: None,
         attachments: Vec::new(),

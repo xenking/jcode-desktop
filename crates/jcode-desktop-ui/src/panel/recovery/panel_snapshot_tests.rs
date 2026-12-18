@@ -14,6 +14,7 @@ fn setup(cx: &mut gpui::TestAppContext) -> (Entity<Panel>, &mut gpui::VisualTest
 fn history(rows: &[(&str, &str)]) -> Vec<jcode_sdk::HistoryMessage> {
     rows.iter()
         .map(|(role, content)| jcode_sdk::HistoryMessage {
+            id: None,
             author: None,
             memory: None,
             attachments: Vec::new(),

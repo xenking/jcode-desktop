@@ -434,6 +434,7 @@ mod tests {
             panel.history_loaded = false;
             let message =
                 |role: &str, content: &str, at: i64, stats: bool| jcode_sdk::HistoryMessage {
+                    id: None,
                     author: None,
                     memory: None,
                     attachments: Vec::new(),
@@ -700,6 +701,7 @@ mod tests {
         let history = || {
             vec![
                 jcode_sdk::HistoryMessage {
+                    id: None,
                     author: None,
                     memory: None,
                     attachments: Vec::new(),
@@ -711,6 +713,7 @@ mod tests {
                     ask: None,
                 },
                 jcode_sdk::HistoryMessage {
+                    id: None,
                     author: None,
                     memory: None,
                     attachments: Vec::new(),

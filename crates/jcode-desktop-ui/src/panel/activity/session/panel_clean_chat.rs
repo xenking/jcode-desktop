@@ -529,6 +529,7 @@ mod tests {
         panel.update(vcx, |panel, cx| {
             panel.set_clean_chat(Some(true), cx);
             let message = |content: &str, author| jcode_sdk::HistoryMessage {
+                id: None,
                 role: "user".into(),
                 content: content.into(),
                 author,
@@ -570,6 +571,7 @@ mod tests {
             panel.set_clean_chat(Some(true), cx);
             panel.load_history(
                 vec![jcode_sdk::HistoryMessage {
+                    id: None,
                     role: "user".into(),
                     content: format!("Review the changes\n{}", jcode_session_types::paste_marker(1)),
                     author: Some(jcode_session_types::MessageAuthor::Automation {

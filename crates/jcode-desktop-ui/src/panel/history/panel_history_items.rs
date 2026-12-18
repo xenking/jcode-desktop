@@ -528,7 +528,7 @@ mod client_decision_tests {
     use super::*;
 
     fn system_row(ask: Option<Box<jcode_session_types::AskRecord>>) -> jcode_sdk::HistoryMessage {
-        jcode_sdk::HistoryMessage { author: None,
+        jcode_sdk::HistoryMessage { id: None, author: None,
             memory: None,
             timestamp_ms: None,
             response_stats: None,

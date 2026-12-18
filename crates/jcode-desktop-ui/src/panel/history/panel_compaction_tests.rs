@@ -61,6 +61,7 @@ fn wake_rows_replay_from_typed_roles_and_expand_the_actual_input(cx: &mut gpui::
         let messages = kinds
             .into_iter()
             .map(|kind| jcode_sdk::HistoryMessage {
+                id: None,
                 author: None,
                 role: WakeKinds::from(kind).display_role(),
                 content: body.into(),
@@ -151,6 +152,7 @@ fn a_live_wake_before_the_first_history_reply_stays_one_row(cx: &mut gpui::TestA
         panel.apply(&live, cx);
         panel.load_history(
             vec![jcode_sdk::HistoryMessage {
+                id: None,
                 author: None,
                 role,
                 content: "Build · exit 0".into(),
