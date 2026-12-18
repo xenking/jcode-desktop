@@ -67,7 +67,8 @@ fn iroh_connection_hint(mut error: jcode_sdk::Error) -> jcode_sdk::Error {
         error.message.push_str(concat!(
             ". Check that jcode serve is running and this device is on its iroh allowlist. ",
             "Run `jcode iroh identity` with Desktop's JCODE_HOME to find its public key. ",
-            "If missing, add it on the server with `jcode iroh allow` and restart jcode serve."
+            "If missing, add it on the server with `jcode iroh allow` and retry the connection. ",
+            "The running server picks up the new key within a second."
         ));
     }
     error
@@ -434,6 +435,28 @@ mod tests {
 
         let invalid = Error::new(ErrorKind::InvalidOption, "invalid target");
         assert_eq!(iroh_connection_hint(invalid.clone()), invalid);
+    }
+
+    #[cfg(feature = "iroh")]
+    #[test]
+    fn iroh_refused_key_hint_names_allow_and_retry_without_a_restart() {
+        use jcode_sdk::{Error, ErrorKind};
+
+        let error = iroh_connection_hint(Error::new(
+            ErrorKind::ConnectFailed,
+            "connect to iroh peer: peer not allowed",
+        ));
+        assert!(
+            error.message.contains("`jcode iroh allow`"),
+            "{}",
+            error.message
+        );
+        assert!(
+            error.message.contains("retry the connection"),
+            "{}",
+            error.message
+        );
+        assert!(!error.message.contains("restart"), "{}", error.message);
     }
 
     #[cfg(feature = "iroh")]
