@@ -558,6 +558,7 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
                     completion_confidence: None,
                     stage: Some(6),
                     assigned_to: Some("session_flamingo_1_a".into()),
+                    ..Default::default()
                 };
                 let mut todos: Vec<_> = (0..10)
                     .flat_map(|g| {

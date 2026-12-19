@@ -622,6 +622,9 @@ fn the_identity_footer_paints_after_runtime_info_and_token_events(cx: &mut gpui:
             );
             panel.apply(
                 &ApiEvent::TokenUsage {
+                    cache_write_ttls: None,
+                    pricing: None,
+                    prompt_tokens: None,
                     session_id: "session-a".into(),
                     input: 100_000,
                     output: 8_000,
@@ -1722,14 +1725,17 @@ fn completed_todo_tool_paints_as_a_native_card(cx: &mut gpui::TestAppContext) {
         .debug_bounds("pinned-todo-details-paper")
         .expect("pinned todos are always expanded");
     let intent = vcx
-        .debug_bounds("pinned-todo-intent-row")
+        .debug_bounds("pinned-todo-intention")
         .expect("intent row heads the card");
     assert!(intent.top() >= paper.top());
     let count = vcx
         .debug_bounds("pinned-todo-count")
         .expect("progress count");
     assert!(count.right() <= paper.right());
-    assert!(vcx.debug_bounds("pinned-todo-intent-state").is_some());
+    assert!(
+        vcx.debug_bounds("selectable-text-pinned-todo-intention")
+            .is_some()
+    );
     assert!(vcx.debug_bounds("todo-row-confidence").is_some());
     let rows = vcx.debug_bounds("todo-row").expect("task rows");
     assert!(rows.top() > intent.bottom());

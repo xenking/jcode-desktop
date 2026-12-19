@@ -37,7 +37,8 @@ fn queue_card_actions_delete_and_edit(cx: &mut gpui::TestAppContext) {
     vcx.simulate_click(delete, Default::default());
     vcx.run_until_parked();
     panel.update(vcx, |p, cx| {
-        p.input.update(cx, |input, cx| input.set_content("my draft".into(), cx));
+        p.input
+            .update(cx, |input, cx| input.set_content("my draft".into(), cx));
     });
     let edit = vcx.debug_bounds("recall-queued-prompt-0").unwrap().center();
     vcx.simulate_click(edit, Default::default());
@@ -118,7 +119,11 @@ fn queue_card_remote_actions_wait_for_confirmation(cx: &mut gpui::TestAppContext
     let first = panel.read_with(vcx, |p, _| p.prompt_queue.remote[0].clone());
     assert_eq!(held.as_deref(), Some(first.client_id.as_str()));
     panel.read_with(vcx, |p, cx| {
-        assert_eq!(p.prompt_queue.remote.len(), 2, "the queue keeps the held prompt");
+        assert_eq!(
+            p.prompt_queue.remote.len(),
+            2,
+            "the queue keeps the held prompt"
+        );
         assert!(p.input.read(cx).content.is_empty());
     });
     vcx.run_until_parked();
@@ -235,42 +240,78 @@ fn expanded_queue_renders_clickable_inline_thumbnails(cx: &mut gpui::TestAppCont
     for remote in [false, true] {
         let image = image_preview::fixture_image();
         let (panel, vcx) = cx.add_window_view(|_, cx| {
-            let mut panel = Panel::new("queue-image".into(), None, None, crate::harness::spawn_inert(), cx);
+            let mut panel = Panel::new(
+                "queue-image".into(),
+                None,
+                None,
+                crate::harness::spawn_inert(),
+                cx,
+            );
             panel.history_loaded = true;
             panel.startup_layout = None;
             panel.status = "running".into();
             panel.items.push(Item::User("initial".into()));
             let images = vec![("image/png".into(), image.data.clone())];
             if remote {
-                panel.prompt_queue.remote.push(jcode_sdk::api::QueuedPrompt {
-                    active_skill: None,
-                    client_id: "with-image".into(),
-                    content: "[image]".into(),
-                    images,
-                    attachments: vec![],
-                    mode: jcode_sdk::api::QueuedPromptMode::Steer,
-                    editing: false,
-                });
+                panel
+                    .prompt_queue
+                    .remote
+                    .push(jcode_sdk::api::QueuedPrompt {
+                        active_skill: None,
+                        client_id: "with-image".into(),
+                        content: "[image]".into(),
+                        images,
+                        attachments: vec![],
+                        mode: jcode_sdk::api::QueuedPromptMode::Steer,
+                        editing: false,
+                    });
             } else {
-                panel.submit_or_queue("first line\nInspect [#image 1] then continue".into(), images, true, cx);
+                panel.submit_or_queue(
+                    "first line\nInspect [#image 1] then continue".into(),
+                    images,
+                    true,
+                    cx,
+                );
             }
             panel
         });
         let handle = vcx.update(|window, _| window.window_handle());
         vcx.simulate_window_resize(handle, gpui::size(px(800.), px(600.)));
         vcx.run_until_parked();
-        let row = if remote { "queue-row-text-remote-0" } else { "queue-row-text-0" };
+        let row = if remote {
+            "queue-row-text-remote-0"
+        } else {
+            "queue-row-text-0"
+        };
         let summary = vcx.debug_bounds(row).expect("queue summary");
-        vcx.simulate_click(gpui::point(summary.right() - px(5.), summary.center().y), Default::default());
+        vcx.simulate_click(
+            gpui::point(summary.right() - px(5.), summary.center().y),
+            Default::default(),
+        );
         vcx.run_until_parked();
-        let thumbnail = vcx.debug_bounds("queue-expanded-image-thumbnail").expect("expanded queue thumbnail");
+        let thumbnail = vcx
+            .debug_bounds("queue-expanded-image-thumbnail")
+            .expect("expanded queue thumbnail");
         let summary = vcx.debug_bounds(row).expect("expanded queue summary");
         assert!(thumbnail.top() >= summary.bottom());
-        let body = vcx.debug_bounds("queue-expanded-content").expect("expanded queue content");
-        assert_eq!(thumbnail.top() > body.top() + px(14.), !remote, "the local image follows an explicit line break");
-        let chip = vcx.debug_bounds("queue-expanded-image-chip").expect("expanded queue image chip");
-        let label = vcx.debug_bounds("queue-expanded-image-label").expect("expanded queue image label");
-        assert!(label.right() <= chip.right(), "label must fit inside the chip: {label:?} {chip:?}");
+        let body = vcx
+            .debug_bounds("queue-expanded-content")
+            .expect("expanded queue content");
+        assert_eq!(
+            thumbnail.top() > body.top() + px(14.),
+            !remote,
+            "the local image follows an explicit line break"
+        );
+        let chip = vcx
+            .debug_bounds("queue-expanded-image-chip")
+            .expect("expanded queue image chip");
+        let label = vcx
+            .debug_bounds("queue-expanded-image-label")
+            .expect("expanded queue image label");
+        assert!(
+            label.right() <= chip.right(),
+            "label must fit inside the chip: {label:?} {chip:?}"
+        );
         vcx.simulate_click(thumbnail.center(), Default::default());
         vcx.run_until_parked();
         assert!(panel.read_with(vcx, |panel, _| panel.image_preview.is_some()));
@@ -306,7 +347,10 @@ fn queue_card_matches_composer_and_never_blocks_the_transcript(cx: &mut gpui::Te
     assert_eq!(card.left(), composer.left(), "card left edge");
     assert_eq!(card.right(), composer.right(), "card right edge");
     assert_eq!(card.size.width, composer.size.width, "card width");
-    assert!(card.bottom() <= composer.top(), "card sits above the composer");
+    assert!(
+        card.bottom() <= composer.top(),
+        "card sits above the composer"
+    );
     let surface = super::card::Kit::surface(Theme::global());
     assert!(
         surface.a <= 0.06,
@@ -350,8 +394,15 @@ fn queue_row_edit_is_inline_without_an_overflow_menu(cx: &mut gpui::TestAppConte
     vcx.simulate_click(edit, Default::default());
     vcx.run_until_parked();
     panel.read_with(vcx, |p, cx| {
-        assert_eq!(p.prompt_queue.prompts.len(), 2, "Edit never takes the message out of the queue");
-        assert!(p.input.read(cx).content.is_empty(), "the composer is not involved");
+        assert_eq!(
+            p.prompt_queue.prompts.len(),
+            2,
+            "Edit never takes the message out of the queue"
+        );
+        assert!(
+            p.input.read(cx).content.is_empty(),
+            "the composer is not involved"
+        );
     });
     assert!(vcx.debug_bounds("queue-edit-input").is_some());
 }
@@ -380,10 +431,12 @@ fn remote_queue_row_edit_is_inline(cx: &mut gpui::TestAppContext) {
     let edit = vcx.debug_bounds("remote-queue-edit-0").unwrap().center();
     vcx.simulate_click(edit, Default::default());
     vcx.run_until_parked();
-    assert!(std::iter::from_fn(|| commands.try_recv().ok()).any(|command| matches!(
-        command,
-        Command::SetQueuedPromptEditing { editing: true, .. }
-    )));
+    assert!(
+        std::iter::from_fn(|| commands.try_recv().ok()).any(|command| matches!(
+            command,
+            Command::SetQueuedPromptEditing { editing: true, .. }
+        ))
+    );
     panel.read_with(vcx, |p, _| assert_eq!(p.prompt_queue.remote.len(), 2));
 }
 
@@ -415,9 +468,16 @@ fn escape_dismisses_row_actions_without_pausing_the_queue(cx: &mut gpui::TestApp
     vcx.run_until_parked();
     panel.read_with(vcx, |p, _| {
         assert!(p.prompt_queue.card_menu.is_none(), "Esc closes row actions");
-        assert!(p.prompt_queue.card_expanded.is_none(), "Esc collapses the row");
+        assert!(
+            p.prompt_queue.card_expanded.is_none(),
+            "Esc collapses the row"
+        );
         assert!(!p.prompt_queue.paused, "Esc must not pause the queue");
-        assert_eq!(p.prompt_queue.prompts.len(), 2, "Esc keeps every queued prompt");
+        assert_eq!(
+            p.prompt_queue.prompts.len(),
+            2,
+            "Esc keeps every queued prompt"
+        );
     });
     assert!(
         commands.try_recv().is_err(),
@@ -437,6 +497,7 @@ fn paused_queue_is_labelled_in_the_header_and_resumes(cx: &mut gpui::TestAppCont
         panel.items.push(Item::User("initial".into()));
         for content in ["first queued message", "second queued message"] {
             panel.prompt_queue.prompts.push(QueuedPrompt {
+                legacy_steer_id: None,
                 files: Vec::new(),
                 content: content.into(),
                 images: vec![],
@@ -486,6 +547,7 @@ fn reconnect_waits_neutrally_then_flushes_the_queue(cx: &mut gpui::TestAppContex
         panel.prompt_queue.waiting_for_connection = true;
         panel.items.push(Item::User("initial".into()));
         panel.prompt_queue.prompts.push(QueuedPrompt {
+            legacy_steer_id: None,
             files: Vec::new(),
             content: "typed during the outage".into(),
             images: vec![],
@@ -513,7 +575,10 @@ fn reconnect_waits_neutrally_then_flushes_the_queue(cx: &mut gpui::TestAppContex
         assert!(p.prompt_queue.send_all_on_connect);
         assert_eq!(p.prompt_queue.prompts.len(), 1, "the queue is preserved");
     });
-    assert!(commands.try_recv().is_err(), "nothing is sent while offline");
+    assert!(
+        commands.try_recv().is_err(),
+        "nothing is sent while offline"
+    );
     // The session comes back: the queue flushes itself and honours Send all now.
     panel.update(vcx, |p, cx| {
         p.apply(
@@ -522,10 +587,11 @@ fn reconnect_waits_neutrally_then_flushes_the_queue(cx: &mut gpui::TestAppContex
         )
     });
     vcx.run_until_parked();
-    let queued = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
-        Command::QueuePrompt { prompt, .. } => Some(prompt),
-        _ => None,
-    });
+    let queued =
+        std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
+            Command::QueuePrompt { prompt, .. } => Some(prompt),
+            _ => None,
+        });
     let queued = queued.expect("the outage prompt reaches the daemon queue on reconnect");
     assert_eq!(queued.content, "typed during the outage");
     assert!(

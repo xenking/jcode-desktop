@@ -456,6 +456,69 @@ pub(super) fn todo_sections(todos: &[TodoCardItem], compact: bool) -> Vec<TodoSe
     sections
 }
 
+struct PinnedText<'a> {
+    items: &'a [TodoCardItem],
+    selection: &'a Entity<TextSelection>,
+    window: &'a Window,
+    cx: &'a App,
+}
+
+impl jcode_gpui_components::pinned_todo::Decorations for PinnedText<'_> {
+    fn text(&self, key: String, text: &str) -> gpui::AnyElement {
+        let text = if key.starts_with("group-") {
+            text.to_uppercase()
+        } else {
+            text.to_owned()
+        };
+        text_selection::plain(
+            self.selection.clone(),
+            format!("pinned-todo-{key}"),
+            text,
+            self.window,
+            self.cx,
+        )
+    }
+
+    fn marker(&self, index: usize, mark: gpui::Div) -> gpui::AnyElement {
+        let item = &self.items[index];
+        let mark = if let Some(label) = todo_confidence_label(item) {
+            mark.id(("pinned-todo-confidence", index))
+                .debug_selector(|| "todo-row-confidence".into())
+                .tooltip(move |_, cx| {
+                    cx.new(|_| meter::MeterTooltip(format!("Confidence: {label}")))
+                        .into()
+                })
+                .into_any_element()
+        } else {
+            mark.into_any_element()
+        };
+        let Some(assignee) = &item.assigned_to else {
+            return mark;
+        };
+        let full = assignee.clone();
+        let label = assignee
+            .strip_prefix("session_")
+            .and_then(|rest| rest.split('_').next())
+            .unwrap_or(assignee)
+            .to_owned();
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(mark)
+            .child(
+                div()
+                    .id(("pinned-todo-assignee", index))
+                    .debug_selector(move || format!("pinned-todo-assignee-{index}"))
+                    .text_size(px(10.))
+                    .text_color(Theme::global().TEXT_FAINT)
+                    .tooltip(move |_, cx| cx.new(|_| meter::MeterTooltip(full.clone())).into())
+                    .child(label),
+            )
+            .into_any_element()
+    }
+}
+
 pub(super) fn render_todo_card_with_style(
     payload: &TodoCardPayload,
     style: TodoCardStyle,
@@ -464,12 +527,30 @@ pub(super) fn render_todo_card_with_style(
     window: &Window,
     cx: &App,
 ) -> gpui::AnyElement {
+    // The full shared view fits short plans. Keep the active-lane view for
+    // expanded plans that would fill the Desktop dock with completed lanes.
     if let TodoCardStyle::Pinned {
         body_max,
         collapsed,
     } = style
+        && (collapsed || payload.todos.len() as f32 * 20. + 16. <= body_max)
     {
-        return todo_shared::render(payload, !collapsed, body_max, selection, window, cx);
+        let decorations = PinnedText {
+            items: &payload.todos,
+            selection,
+            window,
+            cx,
+        };
+        return todo_shared::render(
+            payload,
+            !collapsed,
+            body_max,
+            &decorations,
+            payload
+                .goals
+                .iter()
+                .map(|goal| render_todo_gate_row(goal).into_any_element()),
+        );
     }
     let intention = payload
         .plan

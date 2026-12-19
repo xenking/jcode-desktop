@@ -695,7 +695,11 @@ mod pinned_header_tests {
         let activity = activity.expect("activity row is visible at the tail");
         // A compact card shows only the current task. Expand to exercise
         // the viewport growing again as tasks are added to the plan.
-        panel.update(vcx, |panel, _| panel.todos_expanded = true);
+        panel.update(vcx, |panel, cx| {
+            if panel.todo_dock_collapsed() {
+                panel.toggle_todo_dock(cx);
+            }
+        });
         let outputs = [
             r#"[{"content":"Reproduce","status":"in_progress"},{"content":"Fix","status":"pending"}]"#,
             r#"[{"content":"Reproduce","status":"completed"},{"content":"Fix","status":"in_progress"},{"content":"Test","status":"pending"},{"content":"Ship","status":"pending"}]"#,
@@ -742,7 +746,7 @@ mod pinned_header_tests {
             card = height;
         }
         for expanded in [false, true] {
-            let toggle = vcx.debug_bounds("pinned-todo-chevron").unwrap();
+            let toggle = vcx.debug_bounds("pinned-todo-toggle").unwrap();
             vcx.simulate_click(toggle.center(), gpui::Modifiers::default());
             for _ in 0..12 {
                 frame(vcx);
@@ -751,7 +755,7 @@ mod pinned_header_tests {
                 assert!((now_activity.unwrap() - activity).abs() <= 0.5);
             }
             assert_eq!(
-                panel.read_with(vcx, |panel, _| panel.todos_expanded),
+                panel.read_with(vcx, |panel, _| !panel.todo_dock_collapsed()),
                 expanded
             );
         }

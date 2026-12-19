@@ -3,45 +3,12 @@ use super::*;
 use jcode_gpui_components::pinned_todo::{Decorations, PinnedTodo, Task};
 use jcode_sdk::todo::canonical_todo_status;
 
-struct DesktopText<'a> {
-    items: &'a [TodoCardItem],
-    selection: &'a Entity<TextSelection>,
-    window: &'a Window,
-    cx: &'a App,
-}
-
-impl Decorations for DesktopText<'_> {
-    fn text(&self, key: String, text: &str) -> gpui::AnyElement {
-        text_selection::plain(
-            self.selection.clone(),
-            format!("pinned-todo-{key}"),
-            text.to_owned(),
-            self.window,
-            self.cx,
-        )
-    }
-
-    fn marker(&self, index: usize, mark: gpui::Div) -> gpui::AnyElement {
-        let Some(label) = todo_card::todo_confidence_label(&self.items[index]) else {
-            return mark.into_any_element();
-        };
-        mark.id(("pinned-todo-confidence", index))
-            .debug_selector(|| "todo-row-confidence".into())
-            .tooltip(move |_, cx| {
-                cx.new(|_| meter::MeterTooltip(format!("Confidence: {label}")))
-                    .into()
-            })
-            .into_any_element()
-    }
-}
-
 pub(super) fn render(
     payload: &TodoCardPayload,
     expanded: bool,
     body_max: f32,
-    selection: &Entity<TextSelection>,
-    window: &Window,
-    cx: &App,
+    decorations: &impl Decorations,
+    gates: impl IntoIterator<Item = gpui::AnyElement>,
 ) -> gpui::AnyElement {
     let paper = Theme::global().prompt_background(0);
     let tasks: Vec<_> = payload
@@ -52,7 +19,7 @@ pub(super) fn render(
             status: canonical_todo_status(&item.status).unwrap_or("pending"),
             phase: item.stage,
             lane: item.group.as_deref(),
-            owner: item.assigned_to.as_deref().or(item.lane_owner.as_deref()),
+            owner: item.lane_owner.as_deref(),
             auth: item
                 .requires_user_auth
                 .as_ref()
@@ -72,12 +39,7 @@ pub(super) fn render(
         dark: gpui::Hsla::from(paper).l < 0.5,
         font_size: px,
     }
-    .render(&DesktopText {
-        items: &payload.todos,
-        selection,
-        window,
-        cx,
-    });
+    .render(decorations);
     let card = div()
         .id("shared-pinned-todo")
         .debug_selector(|| "pinned-todo-details-paper".into())
@@ -91,8 +53,6 @@ pub(super) fn render(
             el.max_h(px(body_max + 40.)).overflow_y_scroll()
         })
         .child(card)
-        .when(expanded, |el| {
-            el.children(payload.goals.iter().map(todo_card::render_todo_gate_row))
-        });
+        .when(expanded, |el| el.children(gates));
     card.into_any_element()
 }

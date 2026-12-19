@@ -27,6 +27,9 @@ fn replay_processing_and_usage(panel: &mut Panel, cx: &mut Context<Panel>) {
     );
     panel.apply(
         &ApiEvent::TokenUsage {
+            cache_write_ttls: None,
+            pricing: None,
+            prompt_tokens: None,
             session_id: "reconnect-test".into(),
             input: 100,
             output: 20,

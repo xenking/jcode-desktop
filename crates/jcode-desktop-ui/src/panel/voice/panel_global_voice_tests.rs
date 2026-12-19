@@ -42,11 +42,18 @@ fn voice_waiting_for_attach_reports_queued_and_submits_once(cx: &mut gpui::TestA
     let (bridge, commands) = crate::harness::spawn_recording();
     let panel = cx.new(|cx| Panel::new("global-voice".into(), None, None, bridge, cx));
     panel.update(cx, |panel, cx| {
-        panel.prepare_voice_attempt(true);
-        panel.voice.global_capture = true;
-        panel.voice.phase = Phase::Transcribing;
-        let attempt = panel.voice.canceled.clone();
-        panel.finish_global_voice_text(&attempt, "save this".into(), None, true, cx);
+        panel.voice.begin(true, false);
+        panel.voice.set_global(true);
+        panel.voice.set_phase(Phase::Transcribing);
+        let attempt = panel.voice.attempt();
+        panel.finish_global_voice_text(
+            &attempt,
+            "save this".into(),
+            None,
+            true,
+            jcode_base::protocol::TranscriptMode::Send,
+            cx,
+        );
         let pill = panel.global_voice_snapshot(&attempt).unwrap();
         assert_eq!(pill.title, "Queued until connected");
         assert!(commands.try_recv().is_err());

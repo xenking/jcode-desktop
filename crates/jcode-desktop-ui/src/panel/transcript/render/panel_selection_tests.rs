@@ -525,7 +525,7 @@ fn pinned_todos_show_phase_lane_and_assignee(cx: &mut gpui::TestAppContext) {
     });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("pinned-todo-phase-2").is_some());
-    assert!(vcx.debug_bounds("pinned-todo-assignee-0-0").is_some());
+    assert!(vcx.debug_bounds("pinned-todo-assignee-0").is_some());
 }
 
 #[gpui::test]

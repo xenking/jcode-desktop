@@ -1018,12 +1018,13 @@ fn iroh_machine_row_lists_and_opens_sessions_on_that_machine(cx: &mut gpui::Test
         .expect("the iroh row must request that endpoint's sessions");
 
     let id = harness::remote_session_id(&endpoint, "session_remote");
-    workspace.update(vcx, |w, cx| {
-        w.apply(
-            Update::RemoteSessions {
+    vcx.update(|_, cx| {
+        Workspace::dispatch_bridge_batch(
+            &workspace,
+            vec![Update::RemoteSessions {
                 request_id,
                 result: Ok(vec![session(&id)]),
-            },
+            }],
             cx,
         );
     });

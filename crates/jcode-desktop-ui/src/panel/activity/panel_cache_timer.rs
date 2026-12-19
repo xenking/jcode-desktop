@@ -385,6 +385,9 @@ mod tests {
             ));
             panel.apply(
                 &ApiEvent::TokenUsage {
+                    cache_write_ttls: None,
+                    pricing: None,
+                    prompt_tokens: None,
                     session_id: "cache-live".into(),
                     input: 100,
                     output: 10,

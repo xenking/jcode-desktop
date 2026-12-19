@@ -1,6 +1,8 @@
 //! What the sidebar lists: session rows, their order, titles and metadata.
 use super::*;
 
+pub(super) const SIDEBAR_PAST_SEED: usize = 30;
+
 /// Recent closed top-level sessions to recover before the sidebar has its own history.
 pub(super) fn sidebar_past_seed(
     sessions: &[jcode_sdk::SessionInfo],
@@ -21,7 +23,7 @@ pub(super) fn sidebar_past_seed(
     });
     recent
         .into_iter()
-        .take(30)
+        .take(SIDEBAR_PAST_SEED)
         .map(|session| session.session_id.clone())
         .collect()
 }

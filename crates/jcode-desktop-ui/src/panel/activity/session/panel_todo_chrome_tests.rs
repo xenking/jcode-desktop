@@ -371,7 +371,7 @@ fn small_windows_clamp_the_plan_and_keep_the_transcript(cx: &mut gpui::TestAppCo
 }
 
 #[gpui::test]
-fn the_chevron_collapses_to_the_intent_and_progress_line(cx: &mut gpui::TestAppContext) {
+fn the_chevron_collapses_the_task_rows_and_keeps_the_plan_summary(cx: &mut gpui::TestAppContext) {
     let (_panel, vcx) = docked_plan(cx, 900.);
     let open = dock_height(vcx);
     let toggle = vcx
@@ -379,7 +379,7 @@ fn the_chevron_collapses_to_the_intent_and_progress_line(cx: &mut gpui::TestAppC
         .expect("toggle shown");
     vcx.simulate_click(toggle.center(), gpui::Modifiers::none());
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("todo-card-body").is_none());
+    assert!(vcx.debug_bounds("todo-row").is_none());
     assert!(vcx.debug_bounds("pinned-todo-resize").is_none());
     assert!(vcx.debug_bounds("pinned-todo-intention").is_some());
     assert!(vcx.debug_bounds("pinned-todo-count").is_some());
@@ -400,7 +400,7 @@ fn keyboard_collapses_restores_and_resizes_from_the_composer(cx: &mut gpui::Test
     assert!((dock_height(vcx) - (open + 32.)).abs() <= 1.);
     vcx.simulate_keystrokes("ctrl-shift-t");
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("todo-card-body").is_none());
+    assert!(vcx.debug_bounds("todo-row").is_none());
     vcx.simulate_keystrokes("ctrl-shift-t");
     vcx.run_until_parked();
     assert!(

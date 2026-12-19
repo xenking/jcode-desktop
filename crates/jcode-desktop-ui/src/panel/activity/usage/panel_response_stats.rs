@@ -398,6 +398,9 @@ mod tests {
 
     fn usage(input: u64, output: u64, cache: Option<u64>) -> ApiEvent {
         ApiEvent::TokenUsage {
+            cache_write_ttls: None,
+            pricing: None,
+            prompt_tokens: None,
             session_id: "stats".into(),
             input,
             output,

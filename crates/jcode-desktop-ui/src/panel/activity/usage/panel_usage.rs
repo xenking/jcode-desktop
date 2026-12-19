@@ -1320,6 +1320,9 @@ mod tests {
             for output in [0, 4_000] {
                 panel.apply(
                     &ApiEvent::TokenUsage {
+                        cache_write_ttls: None,
+                        pricing: None,
+                        prompt_tokens: None,
                         session_id: session_id.clone(),
                         input: 7_600,
                         output,
@@ -1933,6 +1936,9 @@ mod tests {
                     panel.provider = Some(provider.into());
                     panel.apply(
                         &ApiEvent::TokenUsage {
+                            cache_write_ttls: None,
+                            pricing: None,
+                            prompt_tokens: None,
                             session_id: "usage-session".into(),
                             input,
                             output: 8_000,

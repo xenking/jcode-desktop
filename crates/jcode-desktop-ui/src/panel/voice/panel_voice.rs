@@ -742,8 +742,13 @@ impl Panel {
     /// Send only this utterance, never text or attachments already in the
     /// composer. Sent ASAP like Enter: an active turn is steered.
     fn send_voice_directly(&mut self, text: String, cx: &mut Context<Self>) {
-        self.voice.conclude("Sent to agent");
         self.submit_or_queue(tag::wrap(&text), Vec::new(), false, cx);
+        let decision = if self.queue_waiting_for_connection() {
+            "Queued until connected"
+        } else {
+            "Sent to agent"
+        };
+        self.voice.conclude(decision);
         jcode_voice::timing::mark("ui sent transcript");
         cx.notify();
     }
@@ -808,7 +813,12 @@ impl Panel {
             // Send only this utterance, never text or attachments already in the composer.
             // Send ASAP like Enter: an active turn is steered, not queued behind.
             Route::CodingAgent(text) => {
-                self.submit_or_queue(tag::wrap(&text), Vec::new(), false, cx)
+                self.submit_or_queue(tag::wrap(&text), Vec::new(), false, cx);
+                if self.queue_waiting_for_connection() {
+                    self.voice.set_decision(Some(
+                        "Jev chose: Coding agent · Queued until connected".into(),
+                    ));
+                }
             }
             Route::QuickAction(action, text) => cx.emit(VoiceActionRequested(action, text)),
             Route::Session(session, text) => cx.emit(VoiceSessionRequested(session, text)),
