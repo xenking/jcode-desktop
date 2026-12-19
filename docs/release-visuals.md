@@ -1,10 +1,10 @@
 # Desktop before and after
 
 Compare **two public stable Linux packages** in the same offline GPUI scene.
-Desktop owns the recipes and checksums. The website owns the reviewed images,
-comparison viewer and permanent links. Nothing here signs, builds, tags,
-uploads, announces or deploys a release. This is separate from the
-[in-app theme screenshots](release-orchestration.md#theme-screenshots).
+Desktop owns the recipes and checksums. The checked-in recipes reproduce
+historical upstream screenshots from their exact archived packages. The fork
+does not publish a release gallery, and this workflow is optional. Nothing
+here signs, builds, tags, uploads, announces or deploys a release.
 
 ## Reproduce a pair
 
@@ -99,17 +99,8 @@ byte-for-byte without touching the originals. It never repairs drift.
 ## Review and handoff
 
 Each `$work/review/<after>/<slug>/` contains `before.webp`, `after.webp` and
-`comparison.json`. After review, in a separate website checkout, run the
-local importer with the matching Desktop checkout, for example:
-
-```sh
-python3 tools/changelog/import_native.py desktop "$work/review/v0.8.1/queued-prompts" \
-  --app /path/to/jcode-desktop --reviewed
-```
-
-The permanent URL is `https://jcode.sh/releases#visual-desktop-<after>-<slug>`.
-The website stores the three reviewed files under
-`public/release-visuals/desktop/<after>/<slug>/`. Import is not publication.
+`comparison.json` for local inspection. Keep these files out of the fork's
+release assets and out of the in-app text changelog.
 
 ## Verification boundaries
 
