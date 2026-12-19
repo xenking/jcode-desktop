@@ -267,6 +267,11 @@ impl Bridge {
 
 /// Spawn the bridge. Returns immediately; connection happens on the thread.
 pub fn spawn() -> Bridge {
+    spawn_for_session(None, None)
+}
+
+/// An explicit live handoff belongs to the requested session in this window.
+pub fn spawn_for_session(requested: Option<String>, socket: Option<std::path::PathBuf>) -> Bridge {
     let (update_tx, update_rx) = update_channel();
     let (command_tx, command_rx) = channel::<Command>();
     if screenshot_mode() && controlled_runtime_socket().is_none() {
@@ -279,7 +284,14 @@ pub fn spawn() -> Bridge {
             .name("jcode-bridge".into())
             .spawn({
                 let command_tx = command_tx.clone();
-                move || hub::run(update_tx, command_rx, command_tx)
+                move || {
+                    let resolve_socket = socket.is_none();
+                    let transports = session::SessionTransports::for_launch(requested, socket);
+                    if resolve_socket && let Some((_, path)) = &transports.live {
+                        let _ = update_tx.send(Update::SessionSocket(path.clone()));
+                    }
+                    hub::run(update_tx, command_rx, command_tx, transports);
+                }
             })
             .expect("spawn bridge thread");
     }

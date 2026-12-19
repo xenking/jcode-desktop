@@ -62,6 +62,8 @@ mod labels;
 mod todo_card;
 #[path = "panel/transcript/cards/panel_todo_dock.rs"]
 mod todo_dock;
+#[path = "panel/transcript/cards/panel_todo_shared.rs"]
+mod todo_shared;
 #[path = "panel/transcript/tools/panel_tool_summary.rs"]
 mod tool_summary;
 pub(crate) use crate::accounts::pretty_provider_name;
@@ -620,6 +622,8 @@ pub struct Panel {
     draft_config: DraftConfig,
     speed: speed::SessionSpeed,
     history_loaded: bool,
+    /// Cached history can render before the current attachment has caught up.
+    awaiting_reattach_history: bool,
     history_paging: Option<history_paging::HistoryPaging>,
     /// Prompt text for rail markers whose history is not paged in.
     rail_prompts: jcode_desktop_model::rail_prompts::RailPromptCache,
@@ -1278,6 +1282,7 @@ impl Panel {
             return;
         }
         self.bridge.send(Command::Send {
+            client_id: None,
             session_id: self.session_id.clone(),
             content: prompt.to_string(),
             images: Vec::new(),
@@ -1291,7 +1296,7 @@ impl Panel {
     }
 
     pub(crate) fn history_loaded(&self) -> bool {
-        self.history_loaded
+        self.history_loaded && !self.awaiting_reattach_history
     }
 
     pub fn is_busy(&self) -> bool {
@@ -1894,6 +1899,11 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         self.load_history_body(messages, images, cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_load_empty_history(&mut self, cx: &mut Context<Self>) {
+        self.load_history(Vec::new(), Vec::new(), cx);
     }
 
     pub(super) fn recover_response(&mut self, response: &str) {

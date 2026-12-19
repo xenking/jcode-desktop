@@ -92,6 +92,7 @@ fn payload() -> TodoCardPayload {
             completion_confidence: None,
             stage: None,
             assigned_to: None,
+            ..Default::default()
         }],
         plan: TodoCardPlan::default(),
         goals: vec![],

@@ -1,6 +1,6 @@
 [package]
 name = "jcode-desktop-harness"
-version = "0.8.1"
+version = "0.8.2"
 edition.workspace = true
 license.workspace = true
 description = "Jcode Desktop's harness bridge: SDK sessions, remote and managed-cloud transports, provider accounts, without GPUI"
@@ -23,7 +23,7 @@ test-support = []
 [dependencies]
 jcode-desktop-sys.workspace = true
 jcode-desktop-model.workspace = true
-jcode-sdk = { path = "../../../jcode/crates/jcode-sdk" }
+jcode-sdk = { path = "../../../jcode/crates/jcode-sdk", features = ["local-bridge"] }
 jcode-build-support = { path = "../../../jcode/crates/jcode-build-support" }
 jcode-applet-types = { path = "../../../jcode/crates/jcode-applet-types" }
 jcode-session-types = { path = "../../../jcode/crates/jcode-session-types" }

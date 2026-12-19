@@ -15,7 +15,6 @@ use crate::harness::protocol::{
     AskResponseError, BoundedHistoryPage, Command, SESSION_IMAGE_LIST_KEY, SessionOperation, Update,
 };
 use crate::harness::remote;
-use crate::harness::remote::transport;
 use crate::harness::session::events::{
     ReconnectWait, collect_disconnected_commands, collection_reminder, event_session_id,
     is_daemon_connection_closed, load_skill_catalog, namespace_event, queue_wrong_session_retry,
@@ -25,8 +24,8 @@ use crate::harness::session::events::{
 };
 use crate::harness::session::runtime_info::{publish_runtime_info, saved_session_identity};
 use crate::harness::session::{
-    SessionCommand, WorkerCommand, disconnect, history, next_worker_command, private_route,
-    recovery, route_pins, tab_wait,
+    SessionCommand, SessionTransports, WorkerCommand, disconnect, history, next_worker_command,
+    private_route, recovery, route_pins, tab_wait,
 };
 use crate::harness::updates::UpdateSender;
 
@@ -86,7 +85,7 @@ pub(in crate::harness) fn session_worker(
         commands,
         updates,
         initial_client,
-        transport::RemoteTransports::default(),
+        SessionTransports::default(),
     );
 }
 
@@ -96,7 +95,7 @@ pub(super) fn session_worker_with_transports(
     commands: Receiver<SessionCommand>,
     updates: UpdateSender,
     initial_client: Option<JcodeClient>,
-    transports: transport::RemoteTransports,
+    transports: SessionTransports,
 ) {
     #[cfg(unix)]
     let mut private_route = private_route::PrivateRoute::default();
@@ -106,10 +105,16 @@ pub(super) fn session_worker_with_transports(
     let mut transport_lease = initial_client
         .as_ref()
         .and_then(JcodeClient::shared_ssh_transport);
-    session_worker_with_connector(session_id, commands, updates, initial_client, |address| {
-        match &address.host {
+    let pinned = transports.socket_for(&session_id).is_some();
+    session_worker_loop(
+        session_id,
+        commands,
+        updates,
+        initial_client,
+        pinned,
+        |address| match &address.host {
             Some(host) => {
-                let result = transports.connect(host);
+                let result = transports.remote.connect(host);
                 #[cfg(unix)]
                 {
                     transport_lease = result
@@ -120,14 +125,17 @@ pub(super) fn session_worker_with_transports(
                 result
             }
             None => {
+                if pinned {
+                    return transports.connect_local(&address.session_id, "panel");
+                }
                 #[cfg(unix)]
                 if let Some(client) = private_route.connect(&address.session_id)? {
                     return Ok(client);
                 }
                 connect("panel")
             }
-        }
-    });
+        },
+    );
 }
 
 /// Longest wait between reconnect attempts for a session that keeps failing.
@@ -299,11 +307,30 @@ fn interrupt_queued_prompts(
     }
 }
 
+#[cfg(test)]
 pub(in crate::harness) fn session_worker_with_connector(
     session_id: String,
     commands: Receiver<SessionCommand>,
     updates: UpdateSender,
+    initial_client: Option<JcodeClient>,
+    connector: impl FnMut(&remote::SessionAddress) -> jcode_sdk::Result<JcodeClient>,
+) {
+    session_worker_loop(
+        session_id,
+        commands,
+        updates,
+        initial_client,
+        false,
+        connector,
+    );
+}
+
+pub(in crate::harness) fn session_worker_loop(
+    session_id: String,
+    commands: Receiver<SessionCommand>,
+    updates: UpdateSender,
     mut initial_client: Option<JcodeClient>,
+    pinned: bool,
     mut connector: impl FnMut(&remote::SessionAddress) -> jcode_sdk::Result<JcodeClient>,
 ) {
     let lost = |reason: String| {
@@ -443,7 +470,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                 lost(error.to_string());
                 return;
             }
-            if address.host.is_none() && is_unknown_session(&error) {
+            if !pinned && address.host.is_none() && is_unknown_session(&error) {
                 let unaccepted_files = pending
                     .drain(..)
                     .filter_map(|command| match command {
@@ -543,7 +570,7 @@ pub(in crate::harness) fn session_worker_with_connector(
 
         // A resumed conversation must not wait behind optional task and skill queries.
         let mut history = history::HistoryRecovery::default();
-        history.load(&client, real_id, &session_id, &updates);
+        history.load(&client, &events, real_id, &session_id, pinned, &updates);
         if watch_routing_view {
             route_pins.refresh();
         }
@@ -628,7 +655,7 @@ pub(in crate::harness) fn session_worker_with_connector(
         let mut tab_wait = tab_wait::State::default();
         tab_wait.refresh(&client, real_id, &session_id, &updates);
         loop {
-            loop {
+            while !history.has_buffered() {
                 let command = match next_worker_command(&commands, &mut pending) {
                     WorkerCommand::Command(command) => command,
                     WorkerCommand::Idle => break,
@@ -978,6 +1005,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                     } => {
                         if let Some(reason) = unsupported_attachments(&client, &attachments) {
                             let _ = updates.send(Update::SendFailed {
+                                client_id: None,
                                 session_id: session_id.clone(),
                                 reason,
                             });
@@ -985,6 +1013,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                         }
                         if !client.supports("skill_message_v1") {
                             let _ = updates.send(Update::SendFailed {
+                                client_id: None,
                                 session_id: session_id.clone(),
                                 reason: "This runtime cannot activate skills from Desktop. Update the runtime and reconnect.".into(),
                             });
@@ -992,6 +1021,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                         }
                         if turn_active || !unaccepted_sends.is_empty() {
                             let _ = updates.send(Update::SendFailed {
+                                client_id: None,
                                 session_id: session_id.clone(),
                                 reason: "A skill cannot be activated while a turn is running. Try again after it finishes.".into(),
                             });
@@ -1016,6 +1046,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                                     resume_cache_pause: false,
                                 });
                                 let _ = updates.send(Update::MessageSubmitted {
+                                    steering_id: None,
                                     session_id: session_id.clone(),
                                 });
                                 turn_active = true;
@@ -1023,6 +1054,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                             }
                             Err(error) => {
                                 let _ = updates.send(Update::SendFailed {
+                                    client_id: None,
                                     session_id: session_id.clone(),
                                     reason: error.to_string(),
                                 });
@@ -1030,6 +1062,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                         }
                     }
                     SessionCommand::Send {
+                        client_id,
                         content,
                         images,
                         attachments,
@@ -1038,6 +1071,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                         if let Some(reason) = unsupported_attachments(&client, &attachments) {
                             let _ = updates.send(Update::SendFailed {
                                 session_id: session_id.clone(),
+                                client_id: client_id.clone(),
                                 reason,
                             });
                             continue;
@@ -1056,6 +1090,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                         if resume_cache_pause && steering {
                             let _ = updates.send(Update::SendFailed {
                                 session_id: session_id.clone(),
+                                client_id: client_id.clone(),
                                 reason: "A turn is already running. Try again after it finishes."
                                     .into(),
                             });
@@ -1073,10 +1108,12 @@ pub(in crate::harness) fn session_worker_with_connector(
                             client.queue_prompt(
                                 real_id,
                                 jcode_sdk::api::QueuedPrompt {
-                                    client_id: format!(
-                                        "desktop-steer-{}-{time}-{sequence}",
-                                        std::process::id()
-                                    ),
+                                    client_id: client_id.clone().unwrap_or_else(|| {
+                                        format!(
+                                            "desktop-steer-{}-{time}-{sequence}",
+                                            std::process::id()
+                                        )
+                                    }),
                                     content: content.clone(),
                                     images,
                                     attachments,
@@ -1086,7 +1123,13 @@ pub(in crate::harness) fn session_worker_with_connector(
                                 },
                             )
                         } else if steering {
-                            client.soft_interrupt_with_images(real_id, &content, images, true)
+                            client.soft_interrupt_with_id(
+                                real_id,
+                                &content,
+                                images,
+                                true,
+                                client_id.as_deref(),
+                            )
                         } else {
                             // Collection instructions ride along hidden on every
                             // new turn, read fresh so edits apply immediately.
@@ -1114,6 +1157,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                             // session worker.
                             if is_unknown_session(&error) {
                                 pending.push_front(SessionCommand::Send {
+                                    client_id: client_id.clone(),
                                     content: retry_content,
                                     images: retry_images,
                                     attachments: retry_attachments,
@@ -1133,6 +1177,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                             }
                             let _ = updates.send(Update::SendFailed {
                                 session_id: session_id.clone(),
+                                client_id: client_id.clone(),
                                 reason: error.to_string(),
                             });
                         } else {
@@ -1142,6 +1187,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                             // when a later ordinary send gets rejected.
                             if !steering {
                                 unaccepted_sends.push_back(SessionCommand::Send {
+                                    client_id: client_id.clone(),
                                     content: retry_content,
                                     images: retry_images,
                                     attachments: retry_attachments,
@@ -1150,6 +1196,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                             }
                             let _ = updates.send(Update::MessageSubmitted {
                                 session_id: session_id.clone(),
+                                steering_id: if steering { client_id } else { None },
                             });
                             // Mark active immediately instead of waiting for a
                             // streamed status event, so two rapidly submitted
@@ -1230,7 +1277,7 @@ pub(in crate::harness) fn session_worker_with_connector(
                         let _ = updates.send(Update::SessionConnected {
                             session_id: session_id.clone(),
                         });
-                        history.load(&client, real_id, &session_id, &updates);
+                        history.load(&client, &events, real_id, &session_id, pinned, &updates);
                     }
                     SessionCommand::Cancel => {
                         recovery.supersede();
@@ -1801,7 +1848,8 @@ pub(in crate::harness) fn session_worker_with_connector(
             // A transient turn failure scheduled an automatic continuation.
             // The failed prompt is already in the transcript, so resume the
             // session with a hidden reminder rather than resending it.
-            if !turn_active
+            if !history.has_buffered()
+                && !turn_active
                 && unaccepted_sends.is_empty()
                 && turn_retry.take_due(std::time::Instant::now())
             {
@@ -1840,7 +1888,7 @@ pub(in crate::harness) fn session_worker_with_connector(
             // read with a bounded budget, leaving commands/events live between
             // attempts instead of silently keeping an empty transcript forever.
             if history.due(std::time::Instant::now()) && !client.is_closed() {
-                history.load(&client, real_id, &session_id, &updates);
+                history.load(&client, &events, real_id, &session_id, pinned, &updates);
             }
             if !turn_active
                 && !held_pins.is_empty()
@@ -1867,7 +1915,9 @@ pub(in crate::harness) fn session_worker_with_connector(
                 });
             }
             let event_wait_started = std::time::Instant::now();
-            if let Some(mut event) = events.next_timeout(Duration::from_millis(100)) {
+            if let Some((mut event, covered)) =
+                history.next_event(&events, Duration::from_millis(100))
+            {
                 reported_disconnected_events = false;
                 if recover_async_attachment_mismatch(&event, &mut unaccepted_sends, &mut pending) {
                     lost("session connection changed; reconnecting".into());
@@ -1975,7 +2025,15 @@ pub(in crate::harness) fn session_worker_with_connector(
                 let was_active = turn_active;
                 update_turn_activity(&event, &mut turn_active);
                 processing.set(turn_active);
-                let retry_decision = turn_retry.observe(&event, std::time::Instant::now());
+                let retry_decision = if matches!(&event, ApiEvent::PeerUserMessage { .. })
+                    || matches!(&event, ApiEvent::SoftInterruptInjected {
+                        display_role, content: Some(_), ..
+                    } if jcode_sdk::api::transcript::confirms_input(display_role.as_deref()))
+                {
+                    turn_retry.user_sent()
+                } else {
+                    turn_retry.observe(&event, std::time::Instant::now())
+                };
                 let retry_failure = match &event {
                     ApiEvent::Error { message, .. }
                         if matches!(
@@ -2015,10 +2073,12 @@ pub(in crate::harness) fn session_worker_with_connector(
                 if let ApiEvent::BackgroundTasks { snapshot, .. } = &event {
                     tab_wait.observe_tasks(snapshot, std::time::Instant::now());
                 }
-                let _ = updates.send(Update::Event {
-                    session_id: session_id.clone(),
-                    event: namespace_event(event, &address),
-                });
+                if !covered {
+                    let _ = updates.send(Update::Event {
+                        session_id: session_id.clone(),
+                        event: namespace_event(event, &address),
+                    });
+                }
                 if refresh_usage && let Some((refresh, _)) = &usage_queries {
                     let _ = refresh.try_send(());
                 }

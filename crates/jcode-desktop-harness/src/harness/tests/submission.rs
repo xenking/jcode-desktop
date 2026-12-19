@@ -18,6 +18,7 @@ fn busy_recovery_retains_images_and_never_replays_twice() {
         anchor: None,
     }];
     let mut unaccepted = VecDeque::from([SessionCommand::Send {
+        client_id: None,
         resume_cache_pause: false,
         content: "look at this".into(),
         images: images.clone(),
@@ -35,7 +36,7 @@ fn busy_recovery_retains_images_and_never_replays_twice() {
         &mut pending
     ));
     assert!(
-        matches!(pending.pop_front(), Some(SessionCommand::Send { content, images: actual, attachments: actual_attachments, resume_cache_pause: false })
+        matches!(pending.pop_front(), Some(SessionCommand::Send { content, images: actual, attachments: actual_attachments, resume_cache_pause: false, .. })
         if content == "look at this" && actual == images && actual_attachments == attachments)
     );
     assert!(matches!(pending.pop_front(), Some(SessionCommand::Cancel)));
@@ -44,6 +45,7 @@ fn busy_recovery_retains_images_and_never_replays_twice() {
 #[test]
 fn ordinary_errors_do_not_trigger_busy_recovery() {
     let mut unaccepted = VecDeque::from([SessionCommand::Send {
+        client_id: None,
         resume_cache_pause: false,
         content: "prompt".into(),
         images: vec![],
@@ -294,6 +296,7 @@ mod socket_tests {
         fn send(&self, content: &str, images: Vec<(String, String)>) {
             self.commands
                 .send(SessionCommand::Send {
+                    client_id: None,
                     resume_cache_pause: false,
                     content: content.into(),
                     images,
@@ -578,6 +581,7 @@ mod socket_tests {
         worker
             .commands
             .send(SessionCommand::Send {
+                client_id: None,
                 resume_cache_pause: false,
                 content: "do not send without the attachment".into(),
                 images: vec![],
@@ -604,6 +608,7 @@ mod socket_tests {
         worker
             .commands
             .send(SessionCommand::Send {
+                client_id: None,
                 content: "new instruction".into(),
                 images: images(),
                 attachments: attachments.clone(),
@@ -636,6 +641,7 @@ mod socket_tests {
         worker
             .commands
             .send(SessionCommand::Send {
+                client_id: None,
                 resume_cache_pause: false,
                 content: "review".into(),
                 images: vec![],
@@ -724,6 +730,7 @@ mod socket_tests {
         worker
             .commands
             .send(SessionCommand::Send {
+                client_id: None,
                 resume_cache_pause: false,
                 content: "steer".into(),
                 images: vec![],

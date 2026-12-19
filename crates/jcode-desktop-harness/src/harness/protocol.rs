@@ -2,6 +2,7 @@
 //! `Update`s and what the UI asks for as `Command`s.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use jcode_sdk::{ApiEvent, JcodeClient, SessionInfo};
 
@@ -150,6 +151,8 @@ pub enum Update {
     },
     /// The runtime is up and reachable.
     Connected,
+    /// Preserve an older TUI's resolved endpoint across this window's reloads.
+    SessionSocket(PathBuf),
     /// The initial session list, fetched in the background.
     Sessions {
         sessions: Vec<SessionInfo>,
@@ -237,11 +240,13 @@ pub enum Update {
     /// Sending a message failed before the harness accepted it.
     SendFailed {
         session_id: String,
+        client_id: Option<String>,
         reason: String,
     },
-    /// The runtime accepted a submitted prompt on this session connection.
+    /// A steer is acknowledged synchronously. Ordinary prompts still await MessageAccepted.
     MessageSubmitted {
         session_id: String,
+        steering_id: Option<String>,
     },
     AskAttachment {
         session_id: String,
@@ -447,7 +452,6 @@ pub enum Command {
     },
     RefreshSessions,
     SetCatalogForeground(bool),
-    RefreshSessionsInitial,
     /// Search every stored session's titles and transcripts. Answers with
     /// `Update::SessionSearch` carrying the same `generation`.
     SearchSessions {
@@ -530,6 +534,7 @@ pub enum Command {
     },
     Send {
         session_id: String,
+        client_id: Option<String>,
         content: String,
         images: Vec<(String, String)>,
         attachments: Vec<jcode_sdk::api::Attachment>,

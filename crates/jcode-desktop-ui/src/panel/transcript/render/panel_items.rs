@@ -497,12 +497,19 @@ impl From<jcode_sdk::todo::TodoSnapshot> for TodoCardPayload {
                     group: todo.group,
                     stage: todo.stage,
                     assigned_to: todo.assigned_to,
+                    lane_owner: todo.lane_owner,
+                    requires_user_auth: todo.requires_user_auth.map(|auth| TodoCardAuth {
+                        reason: auth.reason,
+                    }),
+                    waiting_on: todo.waiting_on,
+                    waiting_reason: todo.waiting_reason,
                     blocked_by: todo.blocked_by,
                     confidence: todo.confidence,
                     completion_confidence: todo.completion_confidence,
                 })
                 .collect(),
             plan: TodoCardPlan {
+                title: snapshot.plan.title,
                 user_intention: snapshot.plan.user_intention,
                 understands_user_intent: snapshot.plan.understands_user_intent,
             },
@@ -514,12 +521,14 @@ impl From<jcode_sdk::todo::TodoSnapshot> for TodoCardPayload {
 #[derive(Debug, Clone, Default, PartialEq, Hash, Serialize, Deserialize)]
 pub(super) struct TodoCardPlan {
     #[serde(default)]
+    pub(super) title: Option<String>,
+    #[serde(default)]
     pub(super) user_intention: Option<String>,
     #[serde(default, alias = "alignment_score", alias = "user_intention_alignment")]
     pub(super) understands_user_intent: Option<jcode_base::todo::IntentUnderstanding>,
 }
 
-#[derive(Debug, Clone, PartialEq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Hash, Serialize, Deserialize)]
 pub(super) struct TodoCardItem {
     /// The todo tool prints the title as `name`; saved snapshots store `content`.
     #[serde(alias = "name")]
@@ -537,11 +546,31 @@ pub(super) struct TodoCardItem {
     #[serde(default)]
     pub(super) assigned_to: Option<String>,
     #[serde(default)]
+    pub(super) lane_owner: Option<String>,
+    #[serde(default)]
+    pub(super) requires_user_auth: Option<TodoCardAuth>,
+    #[serde(default, deserialize_with = "deserialize_todo_waiting")]
+    pub(super) waiting_on: Vec<String>,
+    #[serde(default)]
+    pub(super) waiting_reason: Option<String>,
+    #[serde(default)]
     pub(super) blocked_by: Vec<String>,
     #[serde(default)]
     pub(super) confidence: Option<jcode_base::todo::ConfidenceState>,
     #[serde(default)]
     pub(super) completion_confidence: Option<jcode_base::todo::ConfidenceState>,
+}
+
+#[derive(Debug, Clone, PartialEq, Hash, Serialize, Deserialize)]
+pub(super) struct TodoCardAuth {
+    pub(super) reason: String,
+}
+
+fn deserialize_todo_waiting<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<Vec<String>>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 pub(super) fn deserialize_todo_stage<'de, D: serde::Deserializer<'de>>(

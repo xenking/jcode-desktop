@@ -15,33 +15,27 @@ use crate::platform::jcode_home;
 
 pub(in crate::harness) struct SessionRefresh {
     wake: std::sync::mpsc::SyncSender<()>,
-    initial: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl SessionRefresh {
-    pub(in crate::harness) fn spawn(updates: UpdateSender) -> Self {
+    pub(in crate::harness) fn spawn(updates: UpdateSender, startup: Option<Receiver<()>>) -> Self {
         let (wake, requests) = std::sync::mpsc::sync_channel(1);
-        let initial = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let read_initial = initial.clone();
         std::thread::Builder::new()
             .name("jcode-bridge-sessions".into())
             .spawn(move || {
                 let mut previous_todos = CatalogTodos::default();
+                if let Some(ready) = startup {
+                    refresh_session_catalog(&updates, Some(ready), &mut previous_todos);
+                }
                 run_session_refreshes(requests, Duration::from_millis(150), || {
-                    let include_disk_snapshot =
-                        read_initial.swap(false, std::sync::atomic::Ordering::AcqRel);
-                    refresh_session_catalog(&updates, include_disk_snapshot, &mut previous_todos);
+                    refresh_session_catalog(&updates, None, &mut previous_todos);
                 });
             })
             .expect("spawn session list thread");
-        Self { wake, initial }
+        Self { wake }
     }
 
-    pub(in crate::harness) fn request(&self, include_disk_snapshot: bool) {
-        if include_disk_snapshot {
-            self.initial
-                .store(true, std::sync::atomic::Ordering::Release);
-        }
+    pub(in crate::harness) fn request(&self) {
         let _ = self.wake.try_send(());
     }
 }
@@ -64,11 +58,11 @@ pub(super) fn run_session_refreshes(
 
 pub(super) fn refresh_session_catalog(
     updates: &UpdateSender,
-    include_disk_snapshot: bool,
+    startup: Option<Receiver<()>>,
     previous_todos: &mut CatalogTodos,
 ) {
     let home = jcode_home();
-    if include_disk_snapshot {
+    if let Some(ready) = startup {
         let started = std::time::Instant::now();
         let mut sessions = merge_persisted_sessions(Vec::new(), home.as_deref());
         jcode_sdk::enrich_sessions_from_local_swarm_state(&mut sessions);
@@ -79,6 +73,9 @@ pub(super) fn refresh_session_catalog(
             sessions.len()
         );
         publish_session_catalog(updates, home.as_deref(), sessions, previous_todos, None);
+        if ready.recv().is_err() {
+            return;
+        }
     }
     let started = std::time::Instant::now();
     let client = connect("sessions");

@@ -35,6 +35,17 @@
   - `Radius::LG` (8px) for `Popover`, `ContextMenu`, and floating cards.
 - Reserve `Pill` for cases where a pill shape is explicitly desired, keep small inline actions as compact `Button` or `IconButton` controls rather than bare text, and avoid nesting boxes inside boxes.
 
+## Visual release notes
+
+- For a visible Desktop change, identify the `scripts/screenshot.py` offline
+  fixture and write a concrete `CHANGELOG.md` bullet. Keep a release text-only
+  when two comparable native states cannot show the change.
+- After a **public stable** release, follow [Desktop release visuals](docs/release-visuals.md).
+  Pin the verified distribution and add `changelog/visuals/vX.Y.Z/<slug>.json`.
+  Run `python3 scripts/release_visuals/render.py --validate`, render and `--check`
+  both public packages, then review both images before the separate website import.
+  Never substitute a build checkout, draft, live session, or a redrawn UI.
+
 ## Testing
 
 - For visual inspection, run `python3 scripts/screenshot.py target/ui-review.png`.

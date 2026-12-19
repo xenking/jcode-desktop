@@ -237,7 +237,6 @@ impl PrivateRoute {
 mod tests {
     use super::*;
     use crate::harness::protocol::Update;
-    use crate::harness::remote::transport;
     use crate::harness::session::spawn_session_worker;
     use crate::harness::updates::update_channel;
     use std::os::unix::fs::{PermissionsExt, symlink};
@@ -346,7 +345,7 @@ mod tests {
         let worker = spawn_session_worker(
             session_id.clone(),
             &updates,
-            &transport::RemoteTransports::default(),
+            &crate::harness::session::SessionTransports::default(),
         );
         let until = Instant::now() + Duration::from_secs(15);
         let observed = loop {

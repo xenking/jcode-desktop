@@ -1,13 +1,24 @@
 //! What the sidebar lists: session rows, their order, titles and metadata.
 use super::*;
 
-/// Recent top-level sessions to recover for snapshots predating Past persistence.
-pub(super) fn legacy_sidebar_past_seed(sessions: &[jcode_sdk::SessionInfo]) -> Vec<String> {
+/// Recent closed top-level sessions to recover before the sidebar has its own history.
+pub(super) fn sidebar_past_seed(
+    sessions: &[jcode_sdk::SessionInfo],
+    open: &HashSet<&str>,
+) -> Vec<String> {
     let mut recent = sessions
         .iter()
-        .filter(|session| !session.archived && session.parent_session_id.is_none())
+        .filter(|session| {
+            !session.archived
+                && session.parent_session_id.is_none()
+                && !session.user_connected
+                && !open.contains(session.session_id.as_str())
+                && !Panel::is_pending_session_id(&session.session_id)
+        })
         .collect::<Vec<_>>();
-    recent.sort_by_key(|session| std::cmp::Reverse(sidebar_session_recency_ms(session)));
+    recent.sort_by_key(|session| {
+        std::cmp::Reverse((session.saved, sidebar_session_recency_ms(session)))
+    });
     recent
         .into_iter()
         .take(30)

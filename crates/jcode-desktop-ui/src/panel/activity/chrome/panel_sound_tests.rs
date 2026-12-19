@@ -152,6 +152,7 @@ fn actual_prompt_submit_sounds_sent_and_escape_cancels_silently(cx: &mut gpui::T
     panel.update(vcx, |panel, cx| panel.load_history(vec![], vec![], cx));
     vcx.update(|window, cx| {
         Panel::connect_input(&panel, cx);
+        panel.update(cx, Panel::test_load_empty_history);
         panel
             .read(cx)
             .input

@@ -1,6 +1,6 @@
 [package]
 name = "jcode-desktop-ui"
-version = "0.8.1"
+version = "0.8.2"
 edition.workspace = true
 license.workspace = true
 build = "build.rs"
@@ -33,6 +33,7 @@ jcode-base = { path = "../../../jcode/crates/jcode-base", default-features = fal
 jcode-fuzzy = { path = "../../../jcode/crates/jcode-fuzzy" }
 jcode_core = { package = "jcode-core", path = "../../../jcode/crates/jcode-core" }
 jcode-render-core = { path = "../../../jcode/crates/jcode-render-core" }
+jcode-gpui-components = { path = "../../../jcode/crates/jcode-gpui-components" }
 jcode-selfdev-types = { path = "../../../jcode/crates/jcode-selfdev-types" }
 jcode-session-types = { path = "../../../jcode/crates/jcode-session-types" }
 jcode-slash-command = { path = "../../../jcode/crates/jcode-slash-command" }

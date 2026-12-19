@@ -53,6 +53,7 @@ impl Panel {
                         completion_confidence: None,
                         stage: None,
                         assigned_to: None,
+                        ..Default::default()
                     })
                     .collect(),
                 plan: TodoCardPlan::default(),

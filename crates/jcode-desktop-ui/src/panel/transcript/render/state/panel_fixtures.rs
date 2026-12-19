@@ -510,6 +510,7 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
                     completion_confidence: None,
                     stage: None,
                     assigned_to: None,
+                    ..Default::default()
                 })
                 .collect(),
                 plan: TodoCardPlan::default(),
@@ -532,6 +533,7 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
                         completion_confidence: None,
                     stage: None,
                     assigned_to: None,
+                        ..Default::default()
                     })
                     .collect(),
                 plan: TodoCardPlan::default(),
@@ -972,6 +974,7 @@ pub(super) fn demo_item_fixtures() -> Vec<Item> {
                     completion_confidence: Some(jcode_base::todo::ConfidenceState::Verified),
                     stage: None,
                     assigned_to: None,
+                    ..Default::default()
                 },
                 TodoCardItem {
                     content: "Keep the pinned plan compact while the detailed card stays in the transcript".into(),
@@ -982,6 +985,7 @@ pub(super) fn demo_item_fixtures() -> Vec<Item> {
                     completion_confidence: None,
                     stage: None,
                     assigned_to: None,
+                    ..Default::default()
                 },
                 TodoCardItem {
                     content: "Inspect the real offline screenshot".into(),
@@ -992,6 +996,7 @@ pub(super) fn demo_item_fixtures() -> Vec<Item> {
                     completion_confidence: None,
                     stage: None,
                     assigned_to: None,
+                    ..Default::default()
                 },
                 TodoCardItem {
                     content: "Retired task".into(),
@@ -1002,11 +1007,13 @@ pub(super) fn demo_item_fixtures() -> Vec<Item> {
                     completion_confidence: None,
                     stage: None,
                     assigned_to: None,
+                    ..Default::default()
                 },
             ],
             plan: TodoCardPlan {
                 user_intention: Some("See current work without losing transcript space".into()),
                 understands_user_intent: Some(jcode_base::todo::IntentUnderstanding::Clear),
+                ..Default::default()
             },
             goals: vec![jcode_base::todo::TodoGoal {
                 group: Some("Desktop".into()),

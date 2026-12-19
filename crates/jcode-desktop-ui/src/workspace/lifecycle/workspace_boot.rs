@@ -2,6 +2,11 @@
 use super::*;
 
 impl Workspace {
+    pub(super) fn prefetch_persisted_for(&self, session_id: &str) -> bool {
+        jcode_desktop_api::LaunchMode::requested_session(&self.launch.args).as_deref()
+            != Some(session_id)
+    }
+
     pub fn new(
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -19,7 +24,6 @@ impl Workspace {
         super::runtime_updates::install_update_dialog_host::<Self>(cx);
         // Read the account file here so the first frame needs no disk access.
         jcode_account::JcodeAccount::prime();
-        let bridge = harness::spawn();
         let accounts_feed = accounts::spawn();
         // Offline fixtures arrive at once, so the first frame already lists
         // them instead of waiting for the housekeeping tick.
@@ -40,8 +44,13 @@ impl Workspace {
             });
         let performance_enabled = crate::performance::enabled(std::env::args_os());
         let resume_snapshot = snapshot.as_ref().map(|snapshot| snapshot.resume.clone());
-        let single_panel = jcode_desktop_api::LaunchMode::from_args(&launch.args)
-            == jcode_desktop_api::LaunchMode::SinglePanel;
+        let launch_mode = jcode_desktop_api::LaunchMode::from_args(&launch.args);
+        let single_panel = launch_mode == jcode_desktop_api::LaunchMode::SinglePanel;
+        let requested_session = jcode_desktop_api::LaunchMode::requested_session(&launch.args);
+        let bridge = harness::spawn_for_session(
+            requested_session.clone(),
+            jcode_desktop_api::LaunchMode::session_socket(&launch.args),
+        );
         let mut remotes = machines::Machines::from_config();
         if let Some(host) = launch.var("JCODE_DESKTOP_NEW_SESSION_HOST") {
             remotes.default_host = (!host.is_empty()
@@ -360,7 +369,7 @@ impl Workspace {
             worker_meta: HashMap::new(),
             live_swarm_status: Default::default(),
             sidebar_closed_sessions: HashSet::new(),
-            seed_sidebar_past: false,
+            seed_sidebar_past: launch_mode == jcode_desktop_api::LaunchMode::Workspace,
             daemon_running: HashMap::new(),
             pinned_working_dir: crate::config::get().workspace.pinned_working_dir.clone(),
             remotes,
@@ -806,12 +815,14 @@ impl Workspace {
                 workspace.slots[0].panel = PanelItem::Chat(panel);
             }
             if std::env::var("JCODE_DESKTOP_SCREENSHOT_HISTORY").as_deref() == Ok("1") {
+                let mut sessions = workspace.sessions.clone();
                 for index in 0..80 {
                     let mut session = workspace.sessions[0].clone();
                     session.session_id = format!("screenshot-history-{index:02}");
                     session.title = Some(format!("History session {index:02}"));
-                    workspace.sessions.push(session);
+                    sessions.push(session);
                 }
+                workspace.apply(Update::Sessions { sessions }, cx);
             }
             if std::env::var("JCODE_DESKTOP_SCREENSHOT_NOTIFICATION").as_deref() == Ok("1") {
                 workspace.showcase_cue = Some(ShowcaseCue {
@@ -829,7 +840,7 @@ impl Workspace {
                 workspace.sidebar_view = SidebarView::Learn;
                 workspace.tutorial_page = stage - 1;
             }
-        } else {
+        } else if requested_session.is_none() {
             workspace.open_startup_draft(cx);
         }
         workspace.finish_launch(resume_snapshot, recovering_crash, window, cx);

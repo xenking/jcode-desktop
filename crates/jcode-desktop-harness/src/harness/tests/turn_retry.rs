@@ -106,6 +106,7 @@ fn transient_turn_failure_is_continued_automatically_until_the_budget_runs_out()
     commands
         .send(SessionCommand::Send {
             resume_cache_pause: false,
+            client_id: None,
             content: "build it".into(),
             images: vec![],
             attachments: vec![],

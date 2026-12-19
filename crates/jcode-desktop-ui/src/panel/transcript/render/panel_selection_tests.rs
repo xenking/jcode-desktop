@@ -484,6 +484,7 @@ fn pinned_task_selection_copies_without_collapsing_card(cx: &mut gpui::TestAppCo
                 completion_confidence: None,
                 stage: None,
                 assigned_to: None,
+                ..Default::default()
             }],
             plan: TodoCardPlan {
                 user_intention: Some("Copy task text".into()),

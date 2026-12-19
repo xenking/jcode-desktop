@@ -842,6 +842,7 @@ fn every_remote_worker_spawn_path_and_adopted_reconnect_uses_run_pool() {
             session_id: id("watch"),
         },
         Command::Send {
+            client_id: None,
             session_id: id("send"),
             content: "hello".into(),
             images: vec![],

@@ -56,6 +56,13 @@ python3 scripts/release_notes.py desktop-v0.3.4 --limit 1850
 The in-app updates panel numbers each `#### Themes` bullet. Release notes in
 the fork are text only and do not require screenshots.
 
+### Optional offline comparisons
+
+The [release visual fixtures](release-visuals.md) can illustrate changes using
+versioned packages and synthetic data. Validate recipes with
+`python3 scripts/release_visuals/render.py --validate`. The fork does not
+require or upload screenshots during release.
+
 ## What the command owns
 
 1. Validate the explicit version against all four source manifests and consistent

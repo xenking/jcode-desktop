@@ -264,7 +264,7 @@ impl Panel {
         self.status = "idle".into();
         self.input.update(cx, |input, cx| {
             input.set_submission_enabled(true, cx);
-            input.set_pending_session(!self.history_loaded, cx);
+            input.set_pending_session(!self.history_loaded(), cx);
         });
         self.apply_draft_config(cx);
         self.send_queued_prompts(cx);

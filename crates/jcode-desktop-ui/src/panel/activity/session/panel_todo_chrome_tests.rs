@@ -125,6 +125,7 @@ fn item(name: &str, status: &str, group: &str, stage: u32) -> TodoCardItem {
         completion_confidence: None,
         stage: Some(stage),
         assigned_to: Some("session_flamingo_1_a".into()),
+        ..Default::default()
     }
 }
 

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use jcode_sdk::{ConnectOptions, JcodeClient};
 
-use crate::harness::protocol::{Command, Update};
+use crate::harness::protocol::Update;
 use crate::harness::updates::UpdateSender;
 use crate::platform::{jcode_home, screenshot_mode};
 
@@ -26,28 +26,28 @@ pub fn controlled_runtime_socket() -> Option<std::path::PathBuf> {
     (socket.parent() == Some(home.as_path()) && socket.is_absolute()).then_some(socket)
 }
 
+pub(super) fn local_options(client_name: &str) -> ConnectOptions {
+    ConnectOptions {
+        client_name: format!("jcode-desktop-{client_name}/{}", crate::client_version()),
+        ensure_runtime: false,
+        supports_inline_html: client_name == "panel" && crate::supports_inline_html(),
+        supports_user_response: true,
+        supports_applets: true,
+        ..Default::default()
+    }
+}
+
 pub(crate) fn connect(client_name: &str) -> jcode_sdk::Result<JcodeClient> {
-    let supports_inline_html = client_name == "panel" && crate::supports_inline_html();
     if let Some(socket) = controlled_runtime_socket() {
         return JcodeClient::connect(ConnectOptions {
             socket_path: Some(socket),
-            client_name: format!("jcode-desktop-{client_name}/{}", crate::client_version()),
-            ensure_runtime: false,
-            supports_inline_html,
-            supports_user_response: true,
-            supports_applets: true,
-            ..Default::default()
+            ..local_options(client_name)
         });
     }
     let attempt = || -> jcode_sdk::Result<JcodeClient> {
         let client = JcodeClient::connect(ConnectOptions {
             socket_path: Some(generation::local_bridge_socket()?),
-            client_name: format!("jcode-desktop-{client_name}/{}", crate::client_version()),
-            ensure_runtime: false,
-            supports_inline_html,
-            supports_user_response: true,
-            supports_applets: true,
-            ..Default::default()
+            ..local_options(client_name)
         })?;
         generation::verify_local_bridge(client.runtime_identity.as_ref())?;
         generation::verify_capabilities(&client)?;
@@ -170,7 +170,7 @@ pub(super) fn should_detach_on_drop(processing: bool) -> bool {
 
 pub(super) fn start_local_runtime(
     updates: UpdateSender,
-    commands: &Sender<Command>,
+    ready: &Sender<()>,
 ) -> Option<JcodeClient> {
     // A self-dev reload deliberately takes the runtime socket away for a short
     // time. Keep this bridge (and therefore the GPUI/Wayland process) alive
@@ -214,7 +214,7 @@ pub(super) fn start_local_runtime(
     }
     // Neither persisted history scanning nor a busy daemon's list request
     // should delay creating the first interactive session.
-    let _ = commands.send(Command::RefreshSessionsInitial);
+    let _ = ready.send(());
     let _ = updates.send(Update::Connected);
     let client = connect("draft-models").ok()?;
     let initial = client.list_draft_models().ok();

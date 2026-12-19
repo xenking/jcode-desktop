@@ -69,7 +69,9 @@ impl Workspace {
             panel.update(cx, |panel, cx| panel.set_routing_view(Some(view), cx));
         }
         if !Panel::is_pending_session_id(&session_id) {
-            panel.update(cx, |panel, cx| panel.prefetch_persisted_history(cx));
+            if self.prefetch_persisted_for(&session_id) {
+                panel.update(cx, |panel, cx| panel.prefetch_persisted_history(cx));
+            }
             self.bridge.send(Command::Watch { session_id });
         }
         let slot = Slot {

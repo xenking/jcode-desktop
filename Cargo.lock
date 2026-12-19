@@ -4468,7 +4468,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4491,7 +4491,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-accounts-ui"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "gpui",
  "jcode-desktop-harness",
@@ -4504,14 +4504,14 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-api"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "gpui",
 ]
 
 [[package]]
 name = "jcode-desktop-harness"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "async-channel",
  "base64 0.22.1",
@@ -4541,7 +4541,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-model"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4561,7 +4561,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-motion"
-version = "0.8.1"
+version = "0.8.2"
 
 [[package]]
 name = "jcode-desktop-openrig"
@@ -4586,7 +4586,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-ui"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4616,6 +4616,7 @@ dependencies = [
  "jcode-desktop-updater",
  "jcode-desktop-voice",
  "jcode-fuzzy",
+ "jcode-gpui-components",
  "jcode-provider-core",
  "jcode-render-core",
  "jcode-sdk",
@@ -4647,7 +4648,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-ui-core"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "gpui",
  "image",
@@ -4680,7 +4681,7 @@ dependencies = [
 
 [[package]]
 name = "jcode-desktop-voice"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "anyhow",
  "async-io",
@@ -4712,6 +4713,13 @@ dependencies = [
  "serde",
  "tokio",
  "tokio-tungstenite",
+]
+
+[[package]]
+name = "jcode-gpui-components"
+version = "0.1.0"
+dependencies = [
+ "gpui",
 ]
 
 [[package]]
@@ -5013,6 +5021,7 @@ dependencies = [
  "jcode-env",
  "jcode-gateway-types",
  "jcode-harness-api",
+ "jcode-harness-api-server",
  "jcode-provider-metadata",
  "jcode-session-types",
  "jcode-sys",

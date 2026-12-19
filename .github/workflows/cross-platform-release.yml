@@ -402,3 +402,6 @@ jobs:
             --jq "(.tagName == \"$GITHUB_REF_NAME\" and .isDraft == true and .isPrerelease == $PRERELEASE)" | grep -qx true
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --draft=false --prerelease="$PRERELEASE"
+
+
+Tip: use `read` with start_line and limit to inspect file contents.

@@ -505,10 +505,17 @@ impl Workspace {
                 return true;
             }
             Update::Sessions { sessions } => {
-                if self.seed_sidebar_past && !sessions.is_empty() {
-                    self.seed_sidebar_past = false;
-                    self.sidebar_closed_sessions
-                        .extend(legacy_sidebar_past_seed(&sessions));
+                if self.seed_sidebar_past {
+                    let open: HashSet<_> = self
+                        .slots
+                        .iter()
+                        .map(|slot| slot.panel.session_id(cx))
+                        .collect();
+                    let recent = sidebar_past_seed(&sessions, &open);
+                    if !recent.is_empty() {
+                        self.sidebar_closed_sessions.extend(recent);
+                        self.seed_sidebar_past = false;
+                    }
                 }
                 if self.pinned_working_dir.is_none()
                     && let Some(directory) = most_used_working_dir(&sessions)
@@ -557,6 +564,7 @@ impl Workspace {
                             .is_some_and(|id| id.starts_with("startup://draft/help/"))
                         {
                             self.bridge.send(Command::Send {
+                                client_id: None,
                                 session_id,
                                 content: HELP_SESSION_PROMPT.into(),
                                 images: Vec::new(),
@@ -885,7 +893,14 @@ impl Workspace {
                 }
                 return changed;
             }
-            Update::SendFailed { session_id, reason } => {
+            Update::SessionSocket(path) => {
+                let mut arg = std::ffi::OsString::from("--session-socket=");
+                arg.push(path);
+                self.launch.args.push(arg);
+            }
+            Update::SendFailed {
+                session_id, reason, ..
+            } => {
                 for slot in &self.slots {
                     if slot.panel.session_id(cx) == session_id {
                         slot.panel.update_chat(cx, |panel, cx| {
@@ -895,7 +910,20 @@ impl Workspace {
                     }
                 }
             }
-            Update::MessageSubmitted { .. } => {}
+            Update::MessageSubmitted {
+                session_id,
+                steering_id,
+            } => {
+                if let Some(id) = steering_id
+                    && let Some(slot) = self
+                        .slots
+                        .iter()
+                        .find(|slot| slot.panel.session_id(cx) == session_id)
+                {
+                    slot.panel
+                        .update_chat(cx, |panel, cx| panel.note_steer_submitted(&id, cx));
+                }
+            }
             Update::SessionSaved {
                 session_id,
                 saved,

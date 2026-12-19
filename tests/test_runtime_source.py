@@ -15,22 +15,29 @@ SPEC.loader.exec_module(RUNTIME)
 class RuntimeSourceTests(unittest.TestCase):
     def sources(self):
         sources = {'Cargo.toml': '', 'crates/jcode-build-meta/Cargo.toml': ''}
+        # Different Desktop crates request different features of the same SDK.
+        requested = {}
         for path, package, features in RUNTIME.runtime_dependencies(ROOT):
+            requested.setdefault((path, package), set()).update(features)
+        for (path, package), features in requested.items():
             sources[path] = f'[package]\nname = "{package}"\n[features]\n' + ''.join(
-                f'"{feature}" = []\n' for feature in features)
+                f'"{feature}" = []\n' for feature in sorted(features))
         sources.update({
             'crates/jcode-harness-api/src/events/session_info.rs': 'pub user_connected: bool',
             'crates/jcode-harness-api/src/events.rs': (
                 'pub use session_info::SessionInfo;\naccount_label: Option<String>\neffective_budget: Option<usize>\n'
                 'ToolReceipts {\n'
-                'PersistentTurn {\n'
+                'PersistentTurn {\nPeerUserMessage {\nSoftInterruptInjected { content: Option<String> }\n'
             ),
             'crates/jcode-harness-api/src/events/history.rs': (
                 'pub struct HistoryTool {\npub tool: Option<HistoryTool>\n'
+                'pub struct HistoryMessage { pub id: Option<String> }\n'
                 'pub codemode: Option<Box<jcode_session_types::CodemodeSummary>>\n'
                 'pub memory: Option<Box<jcode_session_types::MemoryDisplay>>'
             ),
-            'crates/jcode-sdk/src/client.rs': 'pub supports_inline_html: bool\npub supports_user_response: bool\npub supports_applets: bool\npub fn runtime_command(',
+            'crates/jcode-sdk/src/client.rs': 'pub supports_inline_html: bool\npub supports_user_response: bool\npub supports_applets: bool\npub fn runtime_command(\npub fn history_snapshot(',
+            'crates/jcode-sdk/src/local_bridge.rs': 'pub fn connect_to_daemon(',
+            'crates/jcode-sdk/src/iroh.rs': 'pub fn connect_iroh_with_relays(',
             'crates/jcode-sdk/src/ssh.rs': 'pub supports_inline_html: bool\npub supports_user_response: bool\npub supports_applets: bool',
             'crates/jcode-sdk/src/collections.rs': 'pub fn create_with_id(',
             'crates/jcode-harness-api/src/runtime_commands.rs': 'pub enum RuntimeCommand {',
@@ -43,6 +50,7 @@ class RuntimeSourceTests(unittest.TestCase):
         self.assertIn(('crates/jcode-voice/Cargo.toml', 'jcode-voice', ['voice-capture']), deps)
         self.assertGreater(sum(package == 'jcode-base' for _, package, _ in deps), 1)
         self.assertIn(('crates/jcode-core/Cargo.toml', 'jcode-core', []), deps)
+        self.assertIn(('crates/jcode-sdk/Cargo.toml', 'jcode-sdk', ['local-bridge']), deps)
 
     def test_sibling_runtime_symlink_does_not_hide_manifest_dependencies(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -86,7 +94,7 @@ class RuntimeSourceTests(unittest.TestCase):
         history = 'crates/jcode-harness-api/src/events/history.rs'
         for path, fields in (
             (event, ('account_label: Option<String>', 'effective_budget: Option<usize>', 'ToolReceipts {',
-                     'PersistentTurn {')),
+                     'PersistentTurn {', 'PeerUserMessage {', 'content: Option<String>')),
             (history, ('pub struct HistoryTool', 'pub tool: Option<HistoryTool>',
                        'codemode: Option<Box<jcode_session_types::CodemodeSummary>>',
                        'memory: Option<Box<jcode_session_types::MemoryDisplay>>')),

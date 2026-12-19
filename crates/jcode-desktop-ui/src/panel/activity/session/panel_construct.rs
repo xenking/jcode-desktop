@@ -152,6 +152,7 @@ impl Panel {
                 "Type something…",
                 move |content, images, _window, _app| {
                     send_bridge.send(Command::Send {
+                        client_id: None,
                         session_id: send_session.clone(),
                         content,
                         images,
@@ -692,6 +693,7 @@ impl Panel {
             preview_state: None,
             demo: false,
             history_loaded: false,
+            awaiting_reattach_history: false,
             history_paging: None,
             rail_prompts: Default::default(),
             reconnect_response: None,

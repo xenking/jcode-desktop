@@ -15,29 +15,34 @@ use crate::harness::protocol::{
 };
 use crate::harness::remote;
 use crate::harness::remote::sessions::{create_remote_session, list_remote_sessions};
-use crate::harness::remote::transport;
 use crate::harness::session::oneshot::{
     open_detached_file_reference, read_context_breakdown, set_compaction_threshold,
     set_saved_detached, shake_tools,
 };
 use crate::harness::session::{
-    SessionCommand, ensure_session_worker, send_to_session_worker, spawn_attached_session_worker,
-    spawn_session_worker,
+    SessionCommand, SessionTransports, ensure_session_worker, send_to_session_worker,
+    spawn_attached_session_worker, spawn_session_worker,
 };
 use crate::harness::session::{search, side_questions, spawn_profile};
 use crate::harness::updates::UpdateSender;
 
-pub(super) fn run(updates: UpdateSender, commands: Receiver<Command>, internal: Sender<Command>) {
+pub(super) fn run(
+    updates: UpdateSender,
+    commands: Receiver<Command>,
+    internal: Sender<Command>,
+    transports: SessionTransports,
+) {
     // Local startup must not gate SSH work. In particular a broken/missing
     // local runtime cannot strand restored remote panels or remote creates.
     let (local_lifetime, local_stopped) = channel::<()>();
+    let (ready, wait_for_runtime) = channel();
+    let session_refresh = SessionRefresh::spawn(updates.clone(), Some(wait_for_runtime));
     std::thread::Builder::new()
         .name("jcode-bridge-local-startup".into())
         .spawn({
             let updates = updates.clone();
-            let internal = internal.clone();
             move || {
-                if let Some(_client) = start_local_runtime(updates, &internal)
+                if let Some(_client) = start_local_runtime(updates, &ready)
                     && cfg!(target_os = "macos")
                 {
                     // The rollout daemon checks for a live Desktop peer for up
@@ -49,23 +54,34 @@ pub(super) fn run(updates: UpdateSender, commands: Receiver<Command>, internal: 
         })
         .expect("spawn local startup thread");
     // One pool per bridge run, never a process-global/dylib-lifetime singleton.
-    run_with_transports(
-        updates,
-        commands,
-        internal,
-        transport::RemoteTransports::default(),
-    );
+    run_loop(updates, commands, internal, transports, session_refresh);
     drop(local_lifetime);
 }
 
+#[cfg(test)]
 pub(super) fn run_with_transports(
     updates: UpdateSender,
     commands: Receiver<Command>,
     internal: Sender<Command>,
-    transports: transport::RemoteTransports,
+    transports: impl Into<SessionTransports>,
 ) {
-    let session_refresh = SessionRefresh::spawn(updates.clone());
+    let session_refresh = SessionRefresh::spawn(updates.clone(), None);
+    run_loop(
+        updates,
+        commands,
+        internal,
+        transports.into(),
+        session_refresh,
+    );
+}
 
+fn run_loop(
+    updates: UpdateSender,
+    commands: Receiver<Command>,
+    internal: Sender<Command>,
+    transports: SessionTransports,
+    session_refresh: SessionRefresh,
+) {
     let mut edit_watch = EditWatch::new();
     let mut machine_links = MachineLinks::new(updates.clone());
 
@@ -76,7 +92,7 @@ pub(super) fn run_with_transports(
     loop {
         let now = std::time::Instant::now();
         if edit_watch.poll(now) {
-            session_refresh.request(false);
+            session_refresh.request();
         }
         let command = match match edit_watch.next_check() {
             Some(deadline) => commands.recv_timeout(deadline.saturating_duration_since(now)),
@@ -99,9 +115,9 @@ pub(super) fn run_with_transports(
                         let (transports, host) = (transports.clone(), host.clone());
                         std::sync::Arc::new(move || {
                             if crate::remote_targets::paired_id(&host).is_some() {
-                                transports.connect(&host)
+                                transports.remote.connect(&host)
                             } else {
-                                transports.connect_read_only(&host)
+                                transports.remote.connect_read_only(&host)
                             }
                         })
                     }
@@ -122,8 +138,7 @@ pub(super) fn run_with_transports(
             Command::SetCatalogForeground(focused) => {
                 edit_watch.set_foreground(focused);
             }
-            Command::RefreshSessions => session_refresh.request(false),
-            Command::RefreshSessionsInitial => session_refresh.request(true),
+            Command::RefreshSessions => session_refresh.request(),
             Command::SearchSessions {
                 query,
                 generation,
@@ -133,7 +148,7 @@ pub(super) fn run_with_transports(
                 query,
                 generation,
                 hosts,
-                transports.clone(),
+                transports.remote.clone(),
             ),
             Command::LoadRemoteDraftModels { request_id } => {
                 let transports = transports.clone();
@@ -143,6 +158,7 @@ pub(super) fn run_with_transports(
                         let host = crate::remote_targets::remote_draft_host(&request_id)
                             .ok_or_else(|| "Invalid draft destination".to_owned())?;
                         let (current, routes) = transports
+                            .remote
                             .connect_read_only(host)
                             .and_then(|client| client.list_draft_models())
                             .map_err(|error| error.to_string())?;
@@ -162,6 +178,7 @@ pub(super) fn run_with_transports(
                         .ok_or_else(|| "Invalid draft destination".to_owned())
                         .and_then(|host| {
                             transports
+                                .remote
                                 .connect_read_only(host)
                                 .and_then(|client| client.list_draft_skills(working_dir.as_deref()))
                                 .map_err(|error| error.to_string())
@@ -229,7 +246,8 @@ pub(super) fn run_with_transports(
                 let transports = transports.clone();
                 let updates = updates.clone();
                 std::thread::spawn(move || {
-                    let result = list_remote_sessions(&host, |host| transports.connect(host));
+                    let result =
+                        list_remote_sessions(&host, |host| transports.remote.connect(host));
                     let _ = updates.send(Update::RemoteSessions { request_id, result });
                 });
             }
@@ -242,6 +260,7 @@ pub(super) fn run_with_transports(
                 let updates = updates.clone();
                 std::thread::spawn(move || {
                     let result = transports
+                        .remote
                         .connect(&host)
                         .and_then(|client| client.list_project_directories(&directory))
                         .map_err(|error| error.to_string());
@@ -269,15 +288,17 @@ pub(super) fn run_with_transports(
                             updates,
                             internal,
                             move |host| {
-                                transports.connect_with_progress(host, &mut |message| {
-                                    let _ = progress_updates.send(Update::RemoteStatus {
-                                        host: progress_host.clone(),
-                                        message: message.to_owned(),
-                                        request_id: progress_request.clone(),
-                                        failed: false,
-                                        failure: None,
-                                    });
-                                })
+                                transports
+                                    .remote
+                                    .connect_with_progress(host, &mut |message| {
+                                        let _ = progress_updates.send(Update::RemoteStatus {
+                                            host: progress_host.clone(),
+                                            message: message.to_owned(),
+                                            request_id: progress_request.clone(),
+                                            failed: false,
+                                            failure: None,
+                                        });
+                                    })
                             },
                         );
                     })
@@ -300,6 +321,7 @@ pub(super) fn run_with_transports(
                     &transports,
                 );
                 let _ = worker.send(SessionCommand::Send {
+                    client_id: None,
                     content: prompt,
                     images: vec![],
                     attachments: vec![],
@@ -366,7 +388,7 @@ pub(super) fn run_with_transports(
                     let (transports, target) = (transports.clone(), host.clone());
                     machine_links.attach_accounts(
                         host,
-                        std::sync::Arc::new(move || transports.connect_read_only(&target)),
+                        std::sync::Arc::new(move || transports.remote.connect_read_only(&target)),
                     );
                 }
                 watched_sessions.insert(session_id.clone());
@@ -432,11 +454,13 @@ pub(super) fn run_with_transports(
             }
             Command::Send {
                 session_id,
+                client_id,
                 content,
                 images,
                 attachments,
             } => {
                 let command = SessionCommand::Send {
+                    client_id,
                     content,
                     images,
                     attachments,
@@ -481,6 +505,7 @@ pub(super) fn run_with_transports(
                     }
                 } else {
                     SessionCommand::Send {
+                        client_id: None,
                         content,
                         images,
                         attachments,
@@ -830,8 +855,8 @@ pub(super) fn run_with_transports(
                         let snapshot = persisted_todo_snapshot(&session_id).or_else(|| {
                             let address = remote::SessionAddress::parse(&session_id).ok()?;
                             let client = match &address.host {
-                                Some(host) => transports.connect(host),
-                                None => connect("todo-view"),
+                                Some(host) => transports.remote.connect(host),
+                                None => transports.connect_local(&address.session_id, "todo-view"),
                             }
                             .ok()?;
                             client.todo_state(&address.session_id).ok()
@@ -852,8 +877,8 @@ pub(super) fn run_with_transports(
                         let result = (|| {
                             let address = remote::SessionAddress::parse(&session_id)?;
                             let client = match &address.host {
-                                Some(host) => transports.connect(host),
-                                None => connect("file-list"),
+                                Some(host) => transports.remote.connect(host),
+                                None => transports.connect_local(&address.session_id, "file-list"),
                             }
                             .map_err(|error| error.to_string())?;
                             let attached = client
@@ -902,8 +927,8 @@ pub(super) fn run_with_transports(
                         let result = (|| {
                             let address = remote::SessionAddress::parse(&session_id)?;
                             let client = match &address.host {
-                                Some(host) => transports.connect(host),
-                                None => connect("file-read"),
+                                Some(host) => transports.remote.connect(host),
+                                None => transports.connect_local(&address.session_id, "file-read"),
                             }
                             .map_err(|error| error.to_string())?;
                             let attached = client
@@ -963,7 +988,8 @@ pub(super) fn run_with_transports(
                 let _ = std::thread::Builder::new()
                     .name("jcode-standalone-file-preview".into())
                     .spawn(move || {
-                        let result = open_detached_file_reference(&session_id, path, &transports);
+                        let result =
+                            open_detached_file_reference(&session_id, path, &transports.remote);
                         let _ = reply.try_send(result);
                     });
             }
@@ -984,7 +1010,7 @@ pub(super) fn run_with_transports(
                 let _ = std::thread::Builder::new()
                     .name("jcode-bridge-context".into())
                     .spawn(move || {
-                        let breakdown = read_context_breakdown(target, &transports);
+                        let breakdown = read_context_breakdown(target, &transports.remote);
                         let _ = reply.try_send(breakdown);
                     });
             }
@@ -997,7 +1023,8 @@ pub(super) fn run_with_transports(
                 let _ = std::thread::Builder::new()
                     .name("jcode-bridge-shake-tools".into())
                     .spawn(move || {
-                        let _ = reply.try_send(shake_tools(&session_id, action, &transports));
+                        let _ =
+                            reply.try_send(shake_tools(&session_id, action, &transports.remote));
                     });
             }
             Command::SetCompactionThreshold {
@@ -1012,7 +1039,7 @@ pub(super) fn run_with_transports(
                         let _ = reply.try_send(set_compaction_threshold(
                             &session_id,
                             threshold_tokens,
-                            &transports,
+                            &transports.remote,
                         ));
                     });
             }
@@ -1060,10 +1087,11 @@ pub(super) fn run_with_transports(
             } => {
                 let (updates, transports) = (updates.clone(), transports.clone());
                 std::thread::spawn(move || {
-                    let result =
-                        side_questions::read(&transports, &parent_session_id, |client, parent| {
-                            side_questions::list(client, parent)
-                        });
+                    let result = side_questions::read(
+                        &transports.remote,
+                        &parent_session_id,
+                        |client, parent| side_questions::list(client, parent),
+                    );
                     let _ = updates.send(Update::SideQuestionHistory {
                         parent_session_id,
                         request_id,
@@ -1078,10 +1106,11 @@ pub(super) fn run_with_transports(
             } => {
                 let (updates, transports) = (updates.clone(), transports.clone());
                 std::thread::spawn(move || {
-                    let result =
-                        side_questions::read(&transports, &parent_session_id, |client, parent| {
-                            side_questions::open(client, parent, &session_id)
-                        });
+                    let result = side_questions::read(
+                        &transports.remote,
+                        &parent_session_id,
+                        |client, parent| side_questions::open(client, parent, &session_id),
+                    );
                     let _ = updates.send(Update::SideQuestionOpened {
                         parent_session_id,
                         request_id,
@@ -1117,7 +1146,7 @@ pub(super) fn run_with_transports(
                     (updates.clone(), transports.clone(), internal.clone());
                 std::thread::spawn(move || {
                     let result =
-                        side_questions::read(&transports, &session_id, |client, session| {
+                        side_questions::read(&transports.remote, &session_id, |client, session| {
                             client
                                 .promote_side_question(&session.session_id)
                                 .map_err(|error| error.to_string())

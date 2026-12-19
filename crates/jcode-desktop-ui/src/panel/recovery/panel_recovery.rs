@@ -19,6 +19,11 @@ fn recovery_kind(message: &str) -> FailureKind {
         return FailureKind::CachePause;
     }
     let message = message.to_ascii_lowercase();
+    if jcode_sdk::turn_retry::model_access_check_failed_lowercase(&message)
+        && jcode_sdk::classify_failure(&message, None) == jcode_sdk::FailureKind::Transient
+    {
+        return FailureKind::AccessCheck;
+    }
     if [
         "token refresh failed",
         "refresh token was previously rejected",
@@ -121,6 +126,7 @@ pub(super) fn native_error_message(message: &str) -> String {
         );
     }
     match recovery_kind(message) {
+        FailureKind::AccessCheck => "The provider couldn't verify model access. Your model hasn't changed. Try again shortly.",
         FailureKind::Auth => "Account authentication failed. Log in again or choose another model.",
         FailureKind::Model => "This model is unavailable for the current account. Choose another model.",
         FailureKind::Quota => "The provider's usage or rate limit was reached. Choose another model or log in to a different account.",

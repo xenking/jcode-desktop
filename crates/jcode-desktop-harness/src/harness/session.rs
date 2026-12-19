@@ -16,6 +16,7 @@ pub(super) mod tab_wait;
 pub(super) mod worker;
 
 use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -25,6 +26,58 @@ use crate::harness::protocol::{Command, SessionOperation};
 use crate::harness::remote::transport;
 use crate::harness::session::worker::session_worker_with_transports;
 use crate::harness::updates::UpdateSender;
+
+#[derive(Clone, Default)]
+pub(super) struct SessionTransports {
+    pub(super) remote: transport::RemoteTransports,
+    pub(super) live: Option<(String, PathBuf)>,
+}
+
+impl From<transport::RemoteTransports> for SessionTransports {
+    fn from(remote: transport::RemoteTransports) -> Self {
+        Self { remote, live: None }
+    }
+}
+
+impl SessionTransports {
+    pub(super) fn for_launch(requested: Option<String>, socket: Option<PathBuf>) -> Self {
+        let live = requested
+            .filter(|id| !super::remote::is_remote(id))
+            .and_then(|id| {
+                let socket =
+                    socket.or_else(|| jcode_base::client_focus::socket_for_session(&id))?;
+                Some((id, socket))
+            });
+        Self {
+            live,
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn socket_for(&self, id: &str) -> Option<&Path> {
+        self.live
+            .as_ref()
+            .filter(|(target, _)| target == id)
+            .map(|(_, path)| path.as_path())
+    }
+
+    pub(super) fn connect_local(
+        &self,
+        id: &str,
+        client_name: &str,
+    ) -> jcode_sdk::Result<JcodeClient> {
+        let Some(socket) = self.socket_for(id) else {
+            return super::local_runtime::connect(client_name);
+        };
+        if !socket.has_root() {
+            return Err(jcode_sdk::Error::new(
+                jcode_sdk::ErrorKind::InvalidOption,
+                "Expected an absolute session socket path",
+            ));
+        }
+        JcodeClient::connect_to_daemon(socket, super::local_runtime::local_options(client_name))
+    }
+}
 
 pub(super) enum SessionCommand {
     RefreshRuntime,
@@ -53,6 +106,7 @@ pub(super) enum SessionCommand {
     AckTodoFollowUp(jcode_sdk::todo::TodoEffects),
     AuthChanged(String),
     Send {
+        client_id: Option<String>,
         content: String,
         images: Vec<(String, String)>,
         attachments: Vec<jcode_sdk::api::Attachment>,
@@ -155,7 +209,7 @@ pub(super) fn ensure_session_worker(
     workers: &mut HashMap<String, Sender<SessionCommand>>,
     session_id: String,
     updates: &UpdateSender,
-    transports: &transport::RemoteTransports,
+    transports: &SessionTransports,
 ) -> Sender<SessionCommand> {
     if let Some(worker) = workers.get(&session_id) {
         return worker.clone();
@@ -168,7 +222,7 @@ pub(super) fn ensure_session_worker(
 pub(super) fn spawn_session_worker(
     session_id: String,
     updates: &UpdateSender,
-    transports: &transport::RemoteTransports,
+    transports: &SessionTransports,
 ) -> Sender<SessionCommand> {
     let (tx, rx) = channel::<SessionCommand>();
     let updates = updates.clone();
@@ -184,7 +238,7 @@ pub(super) fn spawn_attached_session_worker(
     session_id: String,
     client: JcodeClient,
     updates: &UpdateSender,
-    transports: &transport::RemoteTransports,
+    transports: &SessionTransports,
 ) -> Sender<SessionCommand> {
     let (tx, rx) = channel::<SessionCommand>();
     let updates = updates.clone();

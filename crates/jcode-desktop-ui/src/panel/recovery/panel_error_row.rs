@@ -90,6 +90,7 @@ pub(crate) enum ErrorAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FailureKind {
     Auth,
+    AccessCheck,
     Model,
     Quota,
     Failover,

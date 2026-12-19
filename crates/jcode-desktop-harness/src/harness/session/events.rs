@@ -317,6 +317,7 @@ pub(super) fn unsupported_attachments(
 pub(in crate::harness) fn queue_wrong_session_retry(
     error: &str,
     pending: &mut VecDeque<SessionCommand>,
+    client_id: Option<String>,
     content: String,
     images: Vec<(String, String)>,
     attachments: Vec<jcode_sdk::api::Attachment>,
@@ -325,6 +326,7 @@ pub(in crate::harness) fn queue_wrong_session_retry(
         return false;
     }
     pending.push_front(SessionCommand::Send {
+        client_id,
         content,
         images,
         attachments,
@@ -393,6 +395,7 @@ pub(in crate::harness) fn update_turn_activity(event: &ApiEvent, turn_active: &m
             *turn_active = true
         }
         ApiEvent::MessageAccepted { .. }
+        | ApiEvent::PeerUserMessage { .. }
         | ApiEvent::TextDelta { .. }
         | ApiEvent::ReasoningDelta { .. }
         | ApiEvent::ToolStart { .. } => *turn_active = true,

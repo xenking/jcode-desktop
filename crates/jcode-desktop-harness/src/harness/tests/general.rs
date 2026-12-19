@@ -211,11 +211,13 @@ fn wrong_session_attachment_is_retried_as_a_transport_failure() {
     assert!(queue_wrong_session_retry(
         mismatch,
         &mut pending,
+        Some("correlation".into()),
         "original prompt".into(),
         images.clone(),
         vec![],
     ));
     let Some(SessionCommand::Send {
+        client_id,
         content,
         images: queued_images,
         ..
@@ -224,11 +226,13 @@ fn wrong_session_attachment_is_retried_as_a_transport_failure() {
         panic!("original send was not queued for retry");
     };
     assert_eq!(content, "original prompt");
+    assert_eq!(client_id.as_deref(), Some("correlation"));
     assert_eq!(queued_images, images);
 
     assert!(!queue_wrong_session_retry(
         "ordinary provider error",
         &mut pending,
+        None,
         "must not retry".into(),
         Vec::new(),
         Vec::new(),
@@ -244,6 +248,7 @@ fn asynchronous_attachment_error_replays_the_unaccepted_prompt() {
     };
     let images = vec![("image/png".into(), "payload".into())];
     let mut unaccepted = VecDeque::from([SessionCommand::Send {
+        client_id: None,
         resume_cache_pause: false,
         content: "hi".into(),
         images: images.clone(),
@@ -410,6 +415,7 @@ fn live_prompt_round_trip() {
     }
 
     bridge.send(Command::Send {
+        client_id: None,
         session_id: session_id.clone(),
         content: "Reply with exactly JCODE_DESKTOP_OK and nothing else.".into(),
         images: Vec::new(),
@@ -426,10 +432,12 @@ fn live_prompt_round_trip() {
             match update {
                 Update::MessageSubmitted {
                     session_id: event_session,
+                    ..
                 } if event_session == session_id => accepted = true,
                 Update::SendFailed {
                     session_id: event_session,
                     reason,
+                    ..
                 } if event_session == session_id => panic!("send failed: {reason}"),
                 _ => {}
             }
@@ -452,6 +460,7 @@ fn sending_without_a_watched_worker_starts_one_and_delivers() {
         &mut workers,
         "new-session".into(),
         SessionCommand::Send {
+            client_id: None,
             resume_cache_pause: false,
             content: "hello".into(),
             images: vec![],
@@ -480,6 +489,7 @@ fn sending_to_a_disconnected_worker_restarts_it_without_losing_the_message() {
         &mut workers,
         "stale-session".into(),
         SessionCommand::Send {
+            client_id: None,
             resume_cache_pause: false,
             content: "do not drop me".into(),
             images: vec![],
@@ -502,6 +512,7 @@ fn sending_to_a_disconnected_worker_restarts_it_without_losing_the_message() {
 fn messages_are_retained_while_the_runtime_is_disconnected() {
     let (tx, rx) = channel();
     tx.send(SessionCommand::Send {
+        client_id: None,
         resume_cache_pause: false,
         content: "hi".into(),
         images: vec![("image/png".into(), "cG5n".into())],

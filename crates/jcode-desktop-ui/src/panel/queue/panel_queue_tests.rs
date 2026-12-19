@@ -439,6 +439,31 @@ fn external_injection_is_idempotent_and_system_injections_are_not_prompts(
 }
 
 #[gpui::test]
+fn tagged_steer_waits_for_its_own_delivery_even_when_a_peer_sends_identical_text(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let panel = cx.new(|cx| Panel::new("queue-test".into(), None, None, bridge, cx));
+    panel.update(cx, |panel, cx| {
+        panel.test_load_empty_history(cx);
+        while commands.try_recv().is_ok() {}
+        panel.status = "running".into();
+        panel.send_prompt_with_skill_files("same text".into(), vec![], vec![], None, false, cx);
+        let Ok(Command::Send { client_id: Some(id), .. }) = commands.try_recv() else {
+            panic!("the local steer must carry a correlation ID");
+        };
+        let received = |id: &str| event(json!({
+            "ev":"soft_interrupt_injected", "content":"same text", "point":"D", "client_ids":[id]
+        }));
+        panel.apply(&received("foreign"), cx);
+        assert_eq!(panel.steered_prompt_count(), 1);
+        panel.apply(&received(&id), cx);
+        assert_eq!(panel.steered_prompt_count(), 0);
+        assert_eq!(panel.items.iter().filter(|item| matches!(item, Item::User(text) if text == "same text")).count(), 2);
+    });
+}
+
+#[gpui::test]
 fn mixed_known_and_external_injection_keeps_all_text(cx: &mut gpui::TestAppContext) {
     let panel = cx.new(|cx| {
         Panel::new(
@@ -491,6 +516,7 @@ fn queued_image_uses_chip_and_opens_preview(cx: &mut gpui::TestAppContext) {
         panel.prompt_queue.waiting_for_connection = true;
         let image = super::image_preview::fixture_image();
         panel.prompt_queue.prompts.push(QueuedPrompt {
+            legacy_steer_id: None,
             content: "Look [#image 1] here".into(),
             active_skill: None,
             images: vec![(image.media_type, image.data)],
@@ -549,6 +575,7 @@ fn remote_and_steered_queue_images_use_same_chip(cx: &mut gpui::TestAppContext) 
         let remote = panel.prompt_queue.remote.pop().unwrap();
         panel.image_preview = None;
         panel.prompt_queue.steered.push(QueuedPrompt {
+            legacy_steer_id: None,
             content: remote.content,
             active_skill: None,
             images: remote.images,
@@ -691,6 +718,7 @@ fn pending_connection_prompts_remain_separate_daemon_turns(cx: &mut gpui::TestAp
         panel.prompt_queue.waiting_for_connection = true;
         panel.prompt_queue.prompts = vec![
             QueuedPrompt {
+                legacy_steer_id: None,
                 content: "one".into(),
                 active_skill: None,
                 images: vec![],
@@ -700,6 +728,7 @@ fn pending_connection_prompts_remain_separate_daemon_turns(cx: &mut gpui::TestAp
                 send_now: false,
             },
             QueuedPrompt {
+                legacy_steer_id: None,
                 content: "two".into(),
                 active_skill: None,
                 images: vec![],

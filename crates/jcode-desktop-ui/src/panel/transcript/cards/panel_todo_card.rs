@@ -464,6 +464,13 @@ pub(super) fn render_todo_card_with_style(
     window: &Window,
     cx: &App,
 ) -> gpui::AnyElement {
+    if let TodoCardStyle::Pinned {
+        body_max,
+        collapsed,
+    } = style
+    {
+        return todo_shared::render(payload, !collapsed, body_max, selection, window, cx);
+    }
     let intention = payload
         .plan
         .user_intention

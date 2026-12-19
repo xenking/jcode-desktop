@@ -156,6 +156,8 @@ pub struct PromptQueue {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct QueuedPrompt {
+    #[serde(skip)]
+    legacy_steer_id: Option<String>,
     content: String,
     images: Vec<(String, String)>,
     #[serde(default)]
@@ -170,6 +172,20 @@ struct QueuedPrompt {
     /// as soon as it can reach the runtime, without promoting the others.
     #[serde(default)]
     send_now: bool,
+}
+
+fn new_queued_prompt_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "desktop-{}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+        NEXT_ID.fetch_add(1, Ordering::Relaxed)
+    )
 }
 
 fn default_follow_up() -> bool {
@@ -858,6 +874,7 @@ impl Panel {
                         .collect()
                 });
             rescued.push(QueuedPrompt {
+                legacy_steer_id: None,
                 content: content.to_string(),
                 images,
                 files,
@@ -955,13 +972,37 @@ impl Panel {
     /// only sees it at its next safe point. Before a turn is acknowledged the
     /// prompt still echoes at once, as it always did.
     fn send_is_steering(&self) -> bool {
-        self.activity_active()
+        self.activity_active() || !self.pending_users.is_empty()
     }
 
     /// Delivered: the steered prompts become ordinary user messages.
-    fn deliver_steered_prompts(&mut self) {
-        for prompt in std::mem::take(&mut self.prompt_queue.steered) {
+    fn deliver_steered_prompts(&mut self, client_ids: &[String], legacy_delivery: bool) {
+        let delivered: Vec<_> = self
+            .prompt_queue
+            .steered
+            .extract_if(.., |prompt| {
+                prompt
+                    .legacy_steer_id
+                    .as_ref()
+                    .map_or(legacy_delivery, |id| {
+                        legacy_delivery || client_ids.contains(id)
+                    })
+            })
+            .collect();
+        for prompt in delivered {
             self.push_user_prompt(prompt.content, prompt.images, Files::wire(&prompt.files));
+        }
+    }
+
+    pub(crate) fn note_steer_submitted(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self
+            .prompt_queue
+            .steered
+            .iter()
+            .any(|p| p.legacy_steer_id.as_deref() == Some(id))
+        {
+            self.status = "running".into();
+            cx.notify();
         }
     }
 
@@ -1182,6 +1223,7 @@ impl Panel {
                 self.send_composer_prompt_with_files(content, images, files, false, cx);
             } else {
                 self.prompt_queue.prompts.push(QueuedPrompt {
+                    legacy_steer_id: None,
                     content,
                     images,
                     files,
@@ -1221,6 +1263,7 @@ impl Panel {
             self.prompt_queue.waiting_for_connection |=
                 self.is_pending_session() || waiting_for_bootstrap;
             self.prompt_queue.prompts.push(QueuedPrompt {
+                legacy_steer_id: None,
                 content,
                 images,
                 files,
@@ -1511,17 +1554,7 @@ impl Panel {
             self.prompt_queue.auto_poke.start(self.items.len());
         }
         self.prepare_prompt(&content);
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-        let id = format!(
-            "desktop-{}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos(),
-            NEXT_ID.fetch_add(1, Ordering::Relaxed)
-        );
+        let id = new_queued_prompt_id();
         let prompt = jcode_sdk::api::QueuedPrompt {
             active_skill: if content.starts_with("/skill:") {
                 None
@@ -1616,6 +1649,8 @@ impl Panel {
             return;
         }
         let steering = self.send_is_steering();
+        let client_id =
+            (steering && !resume_cache_pause && active_skill.is_none()).then(new_queued_prompt_id);
         if resume_cache_pause {
             self.bridge.send(Command::SendAfterCachePause {
                 session_id: self.session_id.clone(),
@@ -1634,6 +1669,7 @@ impl Panel {
             });
         } else {
             self.bridge.send(Command::Send {
+                client_id: client_id.clone(),
                 session_id: self.session_id.clone(),
                 content: content.clone(),
                 images: images.clone(),
@@ -1646,6 +1682,7 @@ impl Panel {
             // Not delivered yet: show it as queued, and let the transcript
             // take it once the model has seen it.
             self.prompt_queue.steered.push(QueuedPrompt {
+                legacy_steer_id: client_id,
                 content,
                 images,
                 files,
@@ -1841,10 +1878,17 @@ impl Panel {
             }
             _ => {}
         }
-        if human_injection && !self.prompt_queue.steered.is_empty() {
+        if human_injection
+            && !self.prompt_queue.steered.is_empty()
+            && let ApiEvent::SoftInterruptInjected {
+                client_ids,
+                content,
+                ..
+            } = event
+        {
             self.flush_reasoning();
             self.flush_streaming();
-            self.deliver_steered_prompts();
+            self.deliver_steered_prompts(client_ids, client_ids.is_empty() && content.is_none());
         }
         if prompt_delivery
             && let ApiEvent::SoftInterruptInjected {
@@ -1983,6 +2027,7 @@ impl Panel {
     /// runtime was still attaching.
     pub(super) fn queue_waiting_for_connection(&self) -> bool {
         self.prompt_queue.waiting_for_connection
+            || self.awaiting_reattach_history
             || self.is_pending_session()
             || self.queue_transport_lost()
     }
@@ -2033,7 +2078,7 @@ impl Panel {
         }
         if self.prompt_queue.paused
             || self.is_pending_session()
-            || !self.history_loaded
+            || !self.history_loaded()
             || self.queue_transport_lost()
         {
             return Vec::new();

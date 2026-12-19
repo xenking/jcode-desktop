@@ -101,6 +101,7 @@ impl Panel {
         self.text_reveal.snap(self.streaming_text.len());
         self.reasoning_reveal.snap(self.streaming_reasoning.len());
         self.history_loaded = snapshot.history_loaded;
+        self.awaiting_reattach_history = true;
         self.status = snapshot.status;
         self.connection_phase = snapshot.connection_phase;
         self.turn_outcome = snapshot.turn_outcome;

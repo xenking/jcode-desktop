@@ -161,13 +161,13 @@ pub(in crate::harness) fn set_saved_detached(
     session_id: String,
     saved: bool,
     updates: UpdateSender,
-    transports: transport::RemoteTransports,
+    transports: super::SessionTransports,
 ) {
     let result = (|| -> Result<(), String> {
         let address = remote::SessionAddress::parse(&session_id)?;
         let client = match &address.host {
-            Some(host) => transports.connect(host),
-            None => connect("pin"),
+            Some(host) => transports.remote.connect(host),
+            None => transports.connect_local(&address.session_id, "pin"),
         }
         .map_err(|error| error.to_string())?;
         let real_id = address.session_id.as_str();

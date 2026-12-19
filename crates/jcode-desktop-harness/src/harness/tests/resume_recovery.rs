@@ -140,6 +140,7 @@ fn work_id() -> String {
 fn send(commands: &Sender<SessionCommand>, content: &str) {
     commands
         .send(SessionCommand::Send {
+            client_id: None,
             content: content.into(),
             images: vec![],
             attachments: vec![],

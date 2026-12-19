@@ -152,6 +152,7 @@ impl Panel {
         if self.is_side_document() {
             return;
         }
+        self.awaiting_reattach_history = false;
         self.note_session_image_ordinal(
             images
                 .iter()

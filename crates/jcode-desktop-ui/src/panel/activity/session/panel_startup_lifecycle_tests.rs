@@ -31,6 +31,7 @@ fn focused_startup_panel(
     });
     vcx.update(|window, cx| {
         Panel::connect_input(&panel, cx);
+        panel.update(cx, Panel::test_load_empty_history);
         let focus = panel.read(cx).input.read(cx).editor_focus();
         window.focus(&focus, cx);
     });

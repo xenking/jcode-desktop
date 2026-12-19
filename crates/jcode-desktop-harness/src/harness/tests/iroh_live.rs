@@ -86,6 +86,7 @@ impl Desktop {
 
     fn turn(&self, expected_id: &str, prompt: &str) {
         self.send(Command::Send {
+            client_id: None,
             session_id: expected_id.into(),
             content: prompt.into(),
             images: Vec::new(),
@@ -102,7 +103,9 @@ impl Desktop {
                 ApiEvent::Error { message, .. } => panic!("remote turn failed: {message}"),
                 _ => None,
             },
-            Update::SendFailed { session_id, reason } if session_id == expected_id => {
+            Update::SendFailed {
+                session_id, reason, ..
+            } if session_id == expected_id => {
                 panic!("remote send failed: {reason}")
             }
             _ => None,

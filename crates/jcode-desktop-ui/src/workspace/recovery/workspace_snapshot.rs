@@ -84,7 +84,7 @@ impl Workspace {
             layout_mode: self.layout_mode,
             recent_accounts: self.recent_accounts.clone(),
             sidebar_closed_sessions: self.sidebar_closed_sessions.clone(),
-            sidebar_past_persisted: true,
+            sidebar_past_persisted: !self.seed_sidebar_past,
             sidebar_view: self.sidebar_view,
             session_catalog: self.session_catalog,
             tutorial_page: self.tutorial_page,
@@ -131,8 +131,9 @@ impl Workspace {
         self.side_panel_snapshots = snapshot.side_panel_snapshots;
         self.layout_mode = snapshot.layout_mode;
         self.recent_accounts = snapshot.recent_accounts;
-        self.seed_sidebar_past =
-            !snapshot.sidebar_past_persisted && snapshot.sidebar_closed_sessions.is_empty();
+        self.seed_sidebar_past = jcode_desktop_api::LaunchMode::from_args(&self.launch.args)
+            == jcode_desktop_api::LaunchMode::Workspace
+            && (!snapshot.sidebar_past_persisted || snapshot.sidebar_closed_sessions.is_empty());
         self.sidebar_closed_sessions = snapshot.sidebar_closed_sessions;
         self.sidebar_view = snapshot.sidebar_view;
         self.session_catalog = snapshot.session_catalog;
@@ -320,9 +321,12 @@ impl Workspace {
             } else if !panel.read(cx).is_default_directory() {
                 Self::wire_session_panel(&panel, cx);
             }
+            let prefetch_persisted = self.prefetch_persisted_for(&panel_state.session_id);
             panel.update(cx, |panel, cx| {
                 panel.restore_snapshot(panel_state, cx);
-                panel.prefetch_persisted_history(cx);
+                if prefetch_persisted {
+                    panel.prefetch_persisted_history(cx);
+                }
                 if let Some(needs_session) = restored_draft {
                     panel.resume_draft_session(needs_session, cx);
                 }

@@ -8,6 +8,8 @@ This is my personal fork of the upstream Jcode Desktop app. I follow upstream an
 - The [dictation backend picker](docs/voice-backends.md) includes Soniox and a SuperWhisper bridge.
 - Native ask and [applet cards](docs/applet-api.md) support interaction directly in the chat.
 - In-app updates use the [xenking release channel](docs/FORK_UPDATES.md).
+- [User and developer guide](docs/desktop-guide.md)
+- [Product vision](PRODUCT.md)
 
 ## Build from source
 

@@ -189,6 +189,7 @@ fn minimap_state_covers_session_lifecycle_and_latest_todo_progress(cx: &mut gpui
                     completion_confidence: None,
                     stage: None,
                     assigned_to: None,
+                    ..Default::default()
                 },
                 TodoCardItem {
                     content: "next".into(),
@@ -199,6 +200,7 @@ fn minimap_state_covers_session_lifecycle_and_latest_todo_progress(cx: &mut gpui
                     completion_confidence: None,
                     stage: None,
                     assigned_to: None,
+                    ..Default::default()
                 },
             ],
             plan: TodoCardPlan::default(),
@@ -217,6 +219,7 @@ fn minimap_state_covers_session_lifecycle_and_latest_todo_progress(cx: &mut gpui
                 completion_confidence: None,
                 stage: None,
                 assigned_to: None,
+                ..Default::default()
             }],
             plan: TodoCardPlan::default(),
             goals: Vec::new(),
@@ -325,6 +328,7 @@ fn minimap_paints_live_state_and_todo_progress_through_the_workspace_surface(
                     completion_confidence: None,
                     stage: None,
                     assigned_to: None,
+                    ..Default::default()
                 },
                 TodoCardItem {
                     content: "remaining".into(),
@@ -335,6 +339,7 @@ fn minimap_paints_live_state_and_todo_progress_through_the_workspace_surface(
                     completion_confidence: None,
                     stage: None,
                     assigned_to: None,
+                    ..Default::default()
                 },
             ],
             plan: TodoCardPlan::default(),
@@ -371,6 +376,7 @@ fn minimap_paints_live_state_and_todo_progress_through_the_workspace_surface(
                 completion_confidence: None,
                 stage: None,
                 assigned_to: None,
+                ..Default::default()
             }],
             plan: TodoCardPlan::default(),
             goals: Vec::new(),

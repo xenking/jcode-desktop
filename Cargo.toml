@@ -41,9 +41,13 @@ jcode-desktop-ui-core = { path = "crates/jcode-desktop-ui-core" }
 jcode-desktop-updater = { path = "crates/jcode-desktop-updater" }
 jcode-desktop-voice = { path = "crates/jcode-desktop-voice" }
 
+[patch.crates-io]
+# Keep shared components and thinking orbs on the host and UI's GPUI instance.
+gpui = { git = "https://github.com/xenking/gpui", rev = "ead6565cdae885e9b3e851db1e6ae262527a6bee" }
+
 [package]
 name = "jcode-desktop"
-version = "0.8.1"
+version = "0.8.2"
 edition.workspace = true
 description = "Jcode Desktop: a spatial, niri-inspired canvas of Jcode sessions"
 license.workspace = true

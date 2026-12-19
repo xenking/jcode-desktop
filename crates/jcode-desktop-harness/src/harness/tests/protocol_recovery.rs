@@ -1,3 +1,5 @@
+use crate::harness::session::{SessionTransports, worker::session_worker_loop};
+
 #[test]
 fn malformed_protocol_frame_stops_worker_without_reconnect_or_prompt_replay() {
     for ui_id in [
@@ -156,7 +158,10 @@ fn unknown_local_session_during_attach_emits_missing_and_stops_immediately() {
     let mut servers = Vec::new();
     session_worker_with_connector(ui_id.clone(), rx, tx, None, |_| {
         attempts += 1;
-        assert_eq!(attempts, 1, "unknown_session must not retry attach in a loop");
+        assert_eq!(
+            attempts, 1,
+            "unknown_session must not retry attach in a loop"
+        );
         let (client, shutdown, server) = unknown_session_server(true, false);
         servers.push((shutdown, server));
         Ok(client)
@@ -165,7 +170,9 @@ fn unknown_local_session_during_attach_emits_missing_and_stops_immediately() {
     let mut missing = false;
     while let Ok(update) = updates.try_recv() {
         match update {
-            Update::SessionMissing { session_id, reason, .. } => {
+            Update::SessionMissing {
+                session_id, reason, ..
+            } => {
                 assert_eq!(session_id, ui_id);
                 assert!(reason.contains("Unknown session"), "reason: {reason}");
                 missing = true;
@@ -214,6 +221,7 @@ fn unknown_session_during_send_verifies_via_attach_and_emits_session_missing() {
     wait_update(&updates, |u| matches!(u, Update::SessionConnected { .. }));
     commands
         .send(SessionCommand::Send {
+            client_id: None,
             resume_cache_pause: false,
             content: "hi".into(),
             images: vec![],
@@ -241,4 +249,57 @@ fn unknown_session_during_send_verifies_via_attach_and_emits_session_missing() {
         }
     }
     assert!(saw_missing, "worker must emit Update::SessionMissing");
+}
+
+#[test]
+fn live_handoff_is_scoped_to_one_window_and_one_local_chat() {
+    let first = SessionTransports::for_launch(Some("same-id".into()), Some("/first.sock".into()));
+    let second = SessionTransports::for_launch(Some("same-id".into()), Some("/second.sock".into()));
+    assert_eq!(
+        first.socket_for("same-id"),
+        Some(std::path::Path::new("/first.sock"))
+    );
+    assert_eq!(
+        second.socket_for("same-id"),
+        Some(std::path::Path::new("/second.sock"))
+    );
+    assert_eq!(first.socket_for("unrelated"), None);
+    let remote = remote::namespace("example", "same-id");
+    assert!(
+        SessionTransports::for_launch(Some(remote), Some("/first.sock".into()))
+            .live
+            .is_none()
+    );
+    let bad = SessionTransports::for_launch(Some("same-id".into()), Some("relative".into()));
+    assert!(
+        matches!(bad.connect_local("same-id", "panel"), Err(error) if error.kind == jcode_sdk::ErrorKind::InvalidOption)
+    );
+}
+
+#[test]
+fn live_handoff_retries_the_same_id_instead_of_replacing_a_missing_session() {
+    let (commands, rx) = channel();
+    let (tx, updates) = update_channel();
+    let worker = std::thread::spawn(move || {
+        let mut servers = Vec::new();
+        session_worker_loop("session_tui".into(), rx, tx, None, true, |address| {
+            assert_eq!(address.session_id, "session_tui");
+            assert!(address.host.is_none());
+            let (client, shutdown, server) = unknown_session_server(servers.is_empty(), false);
+            servers.push((shutdown, server));
+            Ok(client)
+        });
+        assert_eq!(servers.len(), 2);
+        for (shutdown, server) in servers {
+            let _ = shutdown.shutdown(std::net::Shutdown::Both);
+            server.join().unwrap();
+        }
+    });
+    wait_update(&updates, |u| match u {
+        Update::SessionConnected { session_id } => session_id == "session_tui",
+        Update::SessionMissing { .. } => panic!("handoff must never request a replacement"),
+        _ => false,
+    });
+    commands.send(SessionCommand::Stop).unwrap();
+    worker.join().unwrap();
 }
