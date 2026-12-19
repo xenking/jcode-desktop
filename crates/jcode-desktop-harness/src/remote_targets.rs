@@ -75,6 +75,10 @@ pub fn validate_destination(value: &str) -> Result<String, String> {
     })
 }
 
+pub fn is_iroh_destination(value: &str) -> bool {
+    matches!(RemoteTarget::parse(value), Ok(RemoteTarget::Iroh(_)))
+}
+
 /// The destination encoded in an unbound remote draft ID.
 pub fn remote_draft_host(id: &str) -> Option<&str> {
     let (host, request) = id

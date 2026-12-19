@@ -993,6 +993,48 @@ fn revoked_paired_machine_offers_repair_inside_its_row(cx: &mut gpui::TestAppCon
 }
 
 #[gpui::test]
+fn iroh_machine_row_lists_and_opens_sessions_on_that_machine(cx: &mut gpui::TestAppContext) {
+    let endpoint = format!("iroh:{}", "a1".repeat(32));
+    let (bridge, commands) = harness::spawn_recording();
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
+        workspace.bridge = bridge;
+        workspace.remotes = Machines::default();
+        workspace.remotes.hosts.push(endpoint.clone());
+        workspace.show_machines(cx);
+        workspace
+    });
+
+    vcx.run_until_parked();
+    click(vcx, "machine-sessions-1");
+    let request_id = commands
+        .try_iter()
+        .find_map(|command| match command {
+            Command::ListRemoteSessions { host, request_id } if host == endpoint => {
+                Some(request_id)
+            }
+            _ => None,
+        })
+        .expect("the iroh row must request that endpoint's sessions");
+
+    let id = harness::remote_session_id(&endpoint, "session_remote");
+    workspace.update(vcx, |w, cx| {
+        w.apply(
+            Update::RemoteSessions {
+                request_id,
+                result: Ok(vec![session(&id)]),
+            },
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    click(vcx, "cloud-open-session-0");
+    assert!(commands.try_iter().any(|command| matches!(
+        command, Command::Watch { session_id } if session_id == id
+    )));
+}
+
+#[gpui::test]
 fn machines_picker_routes_named_cloud_connect_default_and_session_open(
     cx: &mut gpui::TestAppContext,
 ) {

@@ -1043,9 +1043,11 @@ impl Workspace {
         } else {
             (base_status, theme.TEXT_DIM)
         };
-        let browse_host = host
-            .clone()
-            .filter(|host| machine.is_some() || crate::remote_targets::paired_id(host).is_some());
+        let browse_host = host.clone().filter(|host| {
+            machine.is_some()
+                || crate::remote_targets::paired_id(host).is_some()
+                || crate::remote_targets::is_iroh_destination(host)
+        });
         let expanded = self.remotes.cloud_sessions.as_ref().is_some_and(|list| {
             Some(&list.destination) == browse_host.as_ref()
                 && list.result.as_ref().is_none_or(Result::is_ok)
