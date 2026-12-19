@@ -815,9 +815,8 @@ impl Panel {
             Route::CodingAgent(text) => {
                 self.submit_or_queue(tag::wrap(&text), Vec::new(), false, cx);
                 if self.queue_waiting_for_connection() {
-                    self.voice.set_decision(Some(
-                        "Jev chose: Coding agent · Queued until connected".into(),
-                    ));
+                    self.voice
+                        .settle_with_decision("Jev chose: Coding agent · Queued until connected");
                 }
             }
             Route::QuickAction(action, text) => cx.emit(VoiceActionRequested(action, text)),
