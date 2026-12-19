@@ -1168,6 +1168,7 @@ pub(in crate::harness) fn session_worker_loop(
                             if queue_wrong_session_retry(
                                 &error.to_string(),
                                 &mut pending,
+                                client_id.clone(),
                                 retry_content,
                                 retry_images,
                                 retry_attachments,

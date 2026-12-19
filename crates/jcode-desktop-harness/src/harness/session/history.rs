@@ -127,7 +127,7 @@ fn reconcile(
 ) -> VecDeque<(ApiEvent, bool)> {
     let mut events: Vec<_> = preceding
         .into_iter()
-        .filter(|event| super::event_session_id(event).is_none_or(|id| id == real_id))
+        .filter(|event| super::events::event_session_id(event).is_none_or(|id| id == real_id))
         .map(|event| (event, false))
         .collect();
     let prompts: Vec<_> = events
