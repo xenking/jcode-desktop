@@ -156,7 +156,7 @@ pub struct PromptQueue {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct QueuedPrompt {
-    #[serde(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     legacy_steer_id: Option<String>,
     content: String,
     images: Vec<(String, String)>,
@@ -976,9 +976,12 @@ impl Panel {
     }
 
     /// Delivered: the steered prompts become ordinary user messages.
-    fn deliver_steered_prompts(&mut self, client_ids: &[String], legacy_delivery: bool) {
-        let delivered: Vec<_> = self
-            .prompt_queue
+    fn take_delivered_steers(
+        &mut self,
+        client_ids: &[String],
+        legacy_delivery: bool,
+    ) -> Vec<QueuedPrompt> {
+        self.prompt_queue
             .steered
             .extract_if(.., |prompt| {
                 prompt
@@ -988,10 +991,7 @@ impl Panel {
                         legacy_delivery || client_ids.contains(id)
                     })
             })
-            .collect();
-        for prompt in delivered {
-            self.push_user_prompt(prompt.content, prompt.images, Files::wire(&prompt.files));
-        }
+            .collect()
     }
 
     pub(crate) fn note_steer_submitted(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -1761,10 +1761,16 @@ impl Panel {
                         .chain(&self.prompt_queue.pending_remote)
                         .chain(&self.prompt_queue.uncertain_remote)
                         .any(|prompt| &prompt.client_id == id)
+                    && !self
+                        .prompt_queue
+                        .steered
+                        .iter()
+                        .any(|prompt| prompt.legacy_steer_id.as_ref() == Some(id))
             }),
             _ => false,
         };
         let mut mixed_images = Vec::new();
+        let mut mixed_attachments = Vec::new();
         match event {
             ApiEvent::RolloutAdmission { hold, .. } => {
                 if hold.is_some() {
@@ -1871,6 +1877,7 @@ impl Panel {
                         point == "already_delivered" && self.history_loaded && current > previous;
                     if mixed_delivery {
                         mixed_images.extend(prompt.images);
+                        mixed_attachments.extend(prompt.attachments);
                     } else if !already_in_history {
                         self.push_user_prompt(prompt.content, prompt.images, prompt.attachments);
                     }
@@ -1886,9 +1893,21 @@ impl Panel {
                 ..
             } = event
         {
-            self.flush_reasoning();
-            self.flush_streaming();
-            self.deliver_steered_prompts(client_ids, client_ids.is_empty() && content.is_none());
+            let delivered =
+                self.take_delivered_steers(client_ids, client_ids.is_empty() && content.is_none());
+            if !delivered.is_empty() {
+                self.flush_reasoning();
+                self.flush_streaming();
+            }
+            for prompt in delivered {
+                let attachments = Files::wire(&prompt.files);
+                if mixed_delivery {
+                    mixed_images.extend(prompt.images);
+                    mixed_attachments.extend(attachments);
+                } else {
+                    self.push_user_prompt(prompt.content, prompt.images, attachments);
+                }
+            }
         }
         if prompt_delivery
             && let ApiEvent::SoftInterruptInjected {
@@ -1943,7 +1962,7 @@ impl Panel {
                 } else if !text.trim().is_empty() {
                     self.flush_reasoning();
                     self.flush_streaming();
-                    self.push_user_prompt(text.to_owned(), mixed_images, Vec::new());
+                    self.push_user_prompt(text.to_owned(), mixed_images, mixed_attachments);
                 }
             }
             if self.prompt_queue.delivered_ids.len() > 4096 {
