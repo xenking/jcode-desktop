@@ -37,7 +37,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--binary", type=Path, default=repo / "target/debug/jcode-desktop")
-    parser.add_argument("--composer-picker", choices=("model", "api-keys", "effort", "persistent-bar", "persistent-menu", "persistent-live", "persistent-fallback", "context", "mcp", "accounts", "routing-popover", "routing-warning", "routing-calm", "routing-single"),
+    parser.add_argument("--composer-picker", choices=("model", "api-keys", "effort", "persistent-bar", "persistent-menu", "persistent-live", "persistent-fallback", "context", "mcp", "skill-suggestion", "accounts", "routing-popover", "routing-warning", "routing-calm", "routing-single"),
                         help="capture the offline composer picker on either supported platform")
     parser.add_argument("--search", metavar="QUERY",
                         help="open session search offline, optionally with --machines paired")

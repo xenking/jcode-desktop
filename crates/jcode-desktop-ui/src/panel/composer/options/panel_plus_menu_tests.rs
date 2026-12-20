@@ -372,3 +372,34 @@ fn the_mcp_row_exists_only_once_a_server_is_known(cx: &mut gpui::TestAppContext)
         "nothing to list before the files are read"
     );
 }
+
+#[gpui::test]
+fn mcp_back_click_returns_one_level_at_a_time(cx: &mut gpui::TestAppContext) {
+    let servers = vec![
+        Server::fixture("alpha", true, &["search", "fetch"]),
+        Server::fixture("beta", false, &[]),
+    ];
+    let (panel, vcx) = open_menu(cx, &FOUR, Some(servers));
+    vcx.run_until_parked();
+    let all = values(&panel, vcx);
+    let click_row = |vcx: &mut gpui::VisualTestContext, value: &str| {
+        let index = values(&panel, vcx).iter().position(|s| s == value).unwrap();
+        let selector = Box::leak(format!("slash-command-row-{index}").into_boxed_str());
+        let point = vcx.debug_bounds(selector).unwrap().center();
+        vcx.simulate_mouse_move(point, None, Default::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("context-primary").is_none(), "{value}");
+        if value == "Back" {
+            assert!(vcx.debug_bounds("context-picker-detail").is_none());
+        }
+        vcx.simulate_click(point, Default::default());
+        vcx.run_until_parked();
+    };
+    click_row(vcx, "MCP");
+    click_row(vcx, "alpha");
+    assert!(values(&panel, vcx).iter().any(|s| s == "search"));
+    click_row(vcx, "Back");
+    assert_eq!(values(&panel, vcx), ["Back", "alpha", "beta"]);
+    click_row(vcx, "Back");
+    assert_eq!(values(&panel, vcx), all);
+}

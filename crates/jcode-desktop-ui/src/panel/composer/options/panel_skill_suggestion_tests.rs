@@ -537,3 +537,45 @@ fn hover_reveals_package_description_and_reason(cx: &mut gpui::TestAppContext) {
         assert!(vcx.debug_bounds(selector).is_some(), "{selector}");
     }
 }
+
+#[gpui::test]
+fn long_skill_advice_stays_in_the_window(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _) = open(cx);
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, gpui::size(px(620.), px(410.)));
+    panel.update(vcx, |panel, cx| {
+        panel.skills[0].1 = "Run a review and check requirements before shipping. ".repeat(44);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let skill = vcx.debug_bounds("skill-suggestion-skill").unwrap();
+    vcx.simulate_mouse_move(skill.center(), None, Default::default());
+    vcx.run_until_parked();
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    vcx.run_until_parked();
+    let tip = vcx.debug_bounds("skill-advice-tooltip").unwrap();
+    assert!(tip.top() >= px(0.) && tip.bottom() <= px(410.), "{tip:?}");
+    let description = vcx.debug_bounds("skill-advice-tooltip-row-0").unwrap();
+    let reason = vcx.debug_bounds("skill-advice-tooltip-row-1").unwrap();
+    assert!(description.bottom() < reason.top());
+    assert!(
+        description.size.height > tip.size.height,
+        "{description:?} {tip:?}"
+    );
+    vcx.simulate_mouse_move(tip.center(), None, Default::default());
+    vcx.run_until_parked();
+    vcx.simulate_event(gpui::ScrollEvent {
+        source: gpui::ScrollSource::Pointer,
+        position: tip.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-3000.))),
+        touch_phase: gpui::TouchPhase::Moved,
+        modifiers: Default::default(),
+    });
+    vcx.run_until_parked();
+    let scrolled = vcx.debug_bounds("skill-advice-tooltip-row-1").unwrap();
+    assert!(
+        scrolled.bottom() <= tip.bottom() && scrolled.top() >= tip.top(),
+        "{scrolled:?} {tip:?}"
+    );
+}
