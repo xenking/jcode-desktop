@@ -115,6 +115,11 @@ struct ImagePaintTrace {
 }
 
 impl ImagePaintTrace {
+    fn forget_evicted(&mut self, evicted: &[(u64, ResidentImage)]) {
+        self.entries
+            .retain(|entry| !evicted.iter().any(|(id, _)| *id == entry.key.1));
+    }
+
     fn observe(
         &mut self,
         key: (u64, u64),
@@ -238,16 +243,25 @@ struct ImageResidency {
 }
 
 impl ImageResidency {
-    fn touch(&mut self, image: &Image, decoded: Option<Arc<RenderImage>>, now: std::time::Instant) {
-        let entry = self.entries.entry(image.id).or_insert(ResidentImage {
-            format: image.format,
-            last_used: now,
-            decoded: None,
-        });
+    fn touch(
+        &mut self,
+        image: &Image,
+        decoded: Option<Arc<RenderImage>>,
+        now: std::time::Instant,
+    ) -> bool {
+        let entry = self
+            .entries
+            .entry(image.id)
+            .or_insert_with(|| ResidentImage {
+                format: image.format.clone(),
+                last_used: now,
+                decoded: None,
+            });
         entry.last_used = now;
         if decoded.is_some() {
             entry.decoded = decoded;
         }
+        !std::mem::replace(&mut self.sweeping, true)
     }
 
     /// What one sweep should do: nothing, request a probing refresh, or evict.
@@ -302,10 +316,10 @@ fn sweep_residency(cx: &mut App) {
                 return;
             }
             if cx.has_global::<ImagePaintTraceGlobal>() {
-                let mut trace = cx.global::<ImagePaintTraceGlobal>().0.borrow_mut();
-                trace
-                    .entries
-                    .retain(|entry| !evicted.iter().any(|(id, _)| *id == entry.key.1));
+                cx.global::<ImagePaintTraceGlobal>()
+                    .0
+                    .borrow_mut()
+                    .forget_evicted(&evicted);
             }
             let count = evicted.len();
             for (id, entry) in evicted {
@@ -330,11 +344,11 @@ fn track_residency(image: &Image, decoded: Option<Arc<RenderImage>>, cx: &mut Ap
     if !cx.has_global::<ImageResidencyGlobal>() {
         cx.set_global(ImageResidencyGlobal::default());
     }
-    let start = {
-        let mut residency = cx.global::<ImageResidencyGlobal>().0.borrow_mut();
-        residency.touch(image, decoded, std::time::Instant::now());
-        !std::mem::replace(&mut residency.sweeping, true)
-    };
+    let start = cx.global::<ImageResidencyGlobal>().0.borrow_mut().touch(
+        image,
+        decoded,
+        std::time::Instant::now(),
+    );
     if start {
         cx.spawn(async move |cx| {
             loop {
@@ -401,7 +415,7 @@ mod residency_tests {
 
     fn image(id: u64) -> Image {
         Image {
-            format: gpui::ImageFormat::Png,
+            format: gpui::ImageFormat::PNG,
             bytes: Vec::new(),
             id,
         }
@@ -411,8 +425,8 @@ mod residency_tests {
     fn idle_images_are_evicted_only_after_a_probing_refresh_skips_them() {
         let mut residency = ImageResidency::default();
         let start = Instant::now();
-        residency.touch(&image(1), None, start);
-        residency.touch(&image(2), None, start);
+        assert!(residency.touch(&image(1), None, start));
+        assert!(!residency.touch(&image(2), None, start));
         assert!(matches!(
             residency.sweep(start + Duration::from_secs(30)),
             Sweep::Idle
@@ -430,7 +444,7 @@ mod residency_tests {
     #[gpui::test]
     async fn sweeping_unpainted_images_releases_decoded_assets(cx: &mut gpui::TestAppContext) {
         let image = encoded(
-            gpui::ImageFormat::Png,
+            gpui::ImageFormat::PNG,
             include_bytes!("../../../assets/previews/image-preview.png").to_vec(),
         );
         cx.update(|cx| {
@@ -495,7 +509,7 @@ mod paint_trace_tests {
             vcx.run_until_parked();
         }
         let image = encoded(
-            gpui::ImageFormat::Png,
+            gpui::ImageFormat::PNG,
             include_bytes!("../../../assets/previews/image-preview.png").to_vec(),
         );
         let (view, vcx) = cx.add_window_view(|_, _| ImageProbe(image.clone()));
@@ -527,7 +541,7 @@ mod paint_trace_tests {
                 "real image redraw must report the unexpected reload"
             );
         });
-        let invalid = encoded(gpui::ImageFormat::Png, b"invalid png fixture".to_vec());
+        let invalid = encoded(gpui::ImageFormat::PNG, b"invalid png fixture".to_vec());
         let invalid_key = (view.entity_id().as_u64(), invalid.id);
         view.update(vcx, |view, cx| {
             view.0 = invalid.clone();
@@ -724,15 +738,15 @@ mod tests {
             bytes.into_inner()
         }
         let bytes = png([240, 20, 60, 255]);
-        let attachment = encoded(gpui::ImageFormat::Png, bytes.clone());
-        let transcript = encoded(gpui::ImageFormat::Png, png([10, 220, 90, 255]));
+        let attachment = encoded(gpui::ImageFormat::PNG, bytes.clone());
+        let transcript = encoded(gpui::ImageFormat::PNG, png([10, 220, 90, 255]));
         assert_ne!(attachment.id, transcript.id);
         let first = fetch(cx, &attachment);
         let second = fetch(cx, &transcript);
         assert_ne!(first.id, second.id);
         assert_eq!(&first.as_bytes(0).unwrap()[..4], &[60, 20, 240, 255]);
         assert_eq!(&second.as_bytes(0).unwrap()[..4], &[90, 220, 10, 255]);
-        let restored = encoded(gpui::ImageFormat::Png, bytes);
+        let restored = encoded(gpui::ImageFormat::PNG, bytes);
         let cached = cx.update(|cx| cx.fetch_asset::<DesktopImageDecoder>(&restored));
         assert_eq!(cached.unwrap().unwrap().id, first.id);
     }

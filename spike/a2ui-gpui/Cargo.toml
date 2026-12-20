@@ -6,7 +6,7 @@ edition = "2024"
 [workspace]
 
 [dependencies]
-gpui = { git = "https://github.com/xenking/gpui", rev = "ead6565cdae885e9b3e851db1e6ae262527a6bee", features = ["profiler", "test-support"] }
-gpui_platform = { git = "https://github.com/xenking/gpui", rev = "ead6565cdae885e9b3e851db1e6ae262527a6bee", features = ["font-kit"] }
+gpui = { git = "https://github.com/xenking/gpui", rev = "6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d", features = ["profiler", "test-support"] }
+gpui_platform = { git = "https://github.com/xenking/gpui", rev = "6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d", features = ["font-kit"] }
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

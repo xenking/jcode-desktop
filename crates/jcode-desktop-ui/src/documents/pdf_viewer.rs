@@ -148,7 +148,7 @@ impl PdfViewer {
                 viewer.busy = false;
                 match result {
                     Ok((bytes, ratio)) => {
-                        viewer.image = Some(image_cache::encoded(gpui::ImageFormat::Png, bytes));
+                        viewer.image = Some(image_cache::encoded(gpui::ImageFormat::PNG, bytes));
                         viewer.ratio = ratio;
                         if let Some(offset) = viewer.pending_scroll.take() {
                             viewer.scroll.set_offset(offset);

@@ -368,11 +368,7 @@ impl Workspace {
                             error("desktop_unavailable", "Desktop workspace closed")
                         })?;
                         let panel = workspace.read(cx).control_chat(target, window, cx)?;
-                        Ok(crate::panel::folder_session_title(
-                            &target.session_id,
-                            &panel.read(cx).title,
-                        )
-                        .to_string())
+                        Ok(panel.read(cx).folder_title())
                     });
                     continue;
                 }
@@ -856,7 +852,7 @@ impl Workspace {
                     None => None,
                 };
                 let result = (|| -> anyhow::Result<()> {
-                    let mut image = window.render_to_image()?;
+                    let mut image = crate::snapshot::render(window)?;
                     if let Some(bounds) = bounds {
                         let viewport = window.viewport_size();
                         let sx = image.width() as f32 / f32::from(viewport.width);
