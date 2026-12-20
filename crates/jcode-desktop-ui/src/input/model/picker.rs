@@ -175,7 +175,7 @@ impl PromptInput {
             && first.len() > 1
             && first != "/model"
             && (first != "/effort" || suggestions.is_empty())
-            && (first != trimmed || suggestions.is_empty())
+            && !suggestions.iter().any(|row| row.value == trimmed)
             && let Some(help) = crate::commands::registered_command(first)
                 .map(|command| command.help.to_owned())
                 .or_else(|| {

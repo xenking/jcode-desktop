@@ -59,8 +59,20 @@ fn unknown_leading_slash_is_text(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn unselected_command_prefix_is_text(cx: &mut TestAppContext) {
-    assert_literal(cx, "/compac", false, false);
+fn enter_runs_the_highlighted_prefix_match(cx: &mut TestAppContext) {
+    let (vcx, commands) = composer(cx);
+    vcx.simulate_input("/skil");
+    assert!(vcx.debug_bounds("slash-command-overlay").is_some());
+    vcx.simulate_keystrokes("enter");
+    assert!(matches!(commands.try_recv(), Ok(Command::RuntimeCommand {
+        command: jcode_sdk::api::RuntimeCommand::Skills, args, ..
+    }) if args.is_empty()));
+    assert!(commands.try_recv().is_err());
+}
+
+#[gpui::test]
+fn escape_keeps_a_command_prefix_literal(cx: &mut TestAppContext) {
+    assert_literal(cx, "/compac", false, true);
 }
 
 #[gpui::test]
