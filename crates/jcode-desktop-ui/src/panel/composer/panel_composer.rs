@@ -480,12 +480,6 @@ impl Panel {
             )
         };
         let single_name = (names.len() == 1).then(|| names[0].clone());
-        let states: Vec<_> = names
-            .iter()
-            .map(|name| self.render_mode_state(name, icon_color))
-            .collect();
-        let has_state = states.iter().any(Option::is_some);
-        let mut states = states.into_iter();
         let icons = names.iter().enumerate().map(|(index, name)| {
             let icon = crate::mode_catalog::icon(name, self.mode_catalog.get(name));
             div()
@@ -501,21 +495,9 @@ impl Panel {
                         ))
                 })
         });
-        // Each mode's state follows its icon, and its name when it is the only one.
-        let mut entries: Vec<gpui::AnyElement> = Vec::new();
-        for icon in icons {
-            entries.push(icon.into_any_element());
-            if let Some(name) = &single_name {
-                entries.push(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .child(name.clone())
-                        .into_any_element(),
-                );
-            }
-            entries.extend(states.next().flatten());
-        }
+        let entries = icons.map(IntoElement::into_any_element).chain(
+            single_name.map(|name| div().min_w_0().truncate().child(name).into_any_element()),
+        );
         Some(
             crate::keyboard::popover_trigger(
                 bar_button("panel-mode", open),
@@ -530,7 +512,7 @@ impl Panel {
             ))
             .flex_shrink(3.)
             .min_w(px(TAB_HEIGHT))
-            .max_w(px(if has_state { 280. } else { 160. }))
+            .max_w(px(160.))
             .overflow_hidden()
             .when(names.is_empty(), |el| {
                 // No active mode: a square plus, like the effort trigger.

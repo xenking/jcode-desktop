@@ -1,5 +1,5 @@
 //! Skill advice from the daemon: the suggestion row directly above the
-//! composer, and each pinned mode's state beside its icon in the bar.
+//! composer, and each pinned mode's state in the picker.
 //!
 //! The daemon sends a whole snapshot on every change. Both views read it
 //! from [`crate::skill_advice::SessionAdvice`]; nothing here is per mode.
@@ -166,6 +166,25 @@ impl Panel {
         let theme = Theme::global();
         let skill = suggestion.skill.clone();
         let icon = crate::mode_catalog::icon(&skill, self.mode_catalog.get(&skill));
+        let package = self
+            .mode_catalog
+            .get(&skill)
+            .map(crate::mode_catalog::ModeMetadata::origin)
+            .filter(|origin| *origin != "Skill");
+        let description = self
+            .skills
+            .iter()
+            .find(|(name, _)| name == &skill)
+            .map(|(_, description)| description.clone())
+            .filter(|text| !text.is_empty());
+        let tip = Tooltip::rows(
+            package.map_or_else(|| format!("/{skill}"), |name| format!("/{skill} · {name}")),
+            description
+                .into_iter()
+                .chain([format!("Why suggested — {}", suggestion.reason)]),
+        )
+        .max_width(px(380.))
+        .debug_selector("skill-advice-tooltip");
         let buttons = ACTIONS.iter().zip(&self.skill_suggestion.focus).map(
             |((action, label, tip, shortcut), focus)| {
                 let action = *action;
@@ -175,10 +194,25 @@ impl Panel {
                     (_, Some(key)) => tip.key_hint(key.to_uppercase()),
                     (_, None) => tip,
                 };
-                Button::new(
+                let glyph: &'static [u8] = match action {
+                    SuggestionAction::Run => {
+                        include_bytes!("../../../../../../assets/icons/skill-run.svg")
+                    }
+                    SuggestionAction::Dismiss => {
+                        include_bytes!("../../../../../../assets/icons/close.svg")
+                    }
+                    SuggestionAction::Mute => {
+                        include_bytes!("../../../../../../assets/icons/skill-mute.svg")
+                    }
+                };
+                Button::unlabeled(
                     ElementId::Name(format!("skill-suggestion-{}", label.to_lowercase()).into()),
                     *label,
                 )
+                .icon(glyph)
+                .icon_size(px(14.))
+                .size(px(22.))
+                .px_0()
                 .button_style(if action == SuggestionAction::Run {
                     ButtonStyle::Accent
                 } else {
@@ -221,60 +255,45 @@ impl Panel {
                 .text_size(TextSize::Small.px())
                 .text_color(theme.composer_secondary())
                 .on_key_down(cx.listener(Self::skill_suggestion_key))
-                .child(icon.render(BAR_ICON, icon.tint(theme)))
                 .child(
                     div()
-                        .debug_selector(|| "skill-suggestion-skill".into())
-                        .flex_none()
-                        .text_color(theme.TEXT)
-                        .child(format!("/{skill}")),
-                )
-                .child(
-                    div()
-                        .debug_selector(|| "skill-suggestion-reason".into())
+                        .id("skill-suggestion-info")
                         .flex_1()
                         .min_w_0()
-                        .truncate()
-                        .child(suggestion.reason.clone()),
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .tooltip(tip.builder())
+                        .child(icon.render(BAR_ICON, icon.tint(theme)))
+                        .child(
+                            div()
+                                .debug_selector(|| "skill-suggestion-skill".into())
+                                .max_w(relative(0.55))
+                                .min_w_0()
+                                .truncate()
+                                .text_color(theme.TEXT)
+                                .child(format!("/{skill}")),
+                        )
+                        .children(package.map(|name| {
+                            div()
+                                .debug_selector(|| "skill-suggestion-package".into())
+                                .flex_none()
+                                .px_1()
+                                .rounded(crate::components::styles::Radius::SM)
+                                .bg(theme.TEXT_DIM.opacity(0.10))
+                                .text_size(TextSize::XSmall.px())
+                                .child(name.to_owned())
+                        }))
+                        .child(
+                            div()
+                                .debug_selector(|| "skill-suggestion-reason".into())
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(suggestion.reason.clone()),
+                        ),
                 )
                 .children(buttons)
-                .into_any_element(),
-        )
-    }
-
-    /// A pinned mode's current state for the bar: its icon, then its label.
-    /// `None` when the mode reports no state, so it looks as it always did.
-    pub(super) fn render_mode_state(&self, mode: &str, ink: gpui::Rgba) -> Option<AnyElement> {
-        let state = self.skill_suggestion.mode_state(mode)?;
-        let mark = crate::mode_catalog::state_mark(state.icon.as_deref()).map(|mark| match mark {
-            crate::mode_catalog::StateMark::Glyph(glyph) => div()
-                .debug_selector(move || format!("panel-mode-state-glyph-{}", glyph.name()))
-                .flex_none()
-                .flex()
-                .child(glyph.render(BAR_ICON, ink))
-                .into_any_element(),
-            crate::mode_catalog::StateMark::Text(text) => div()
-                .debug_selector(|| "panel-mode-state-text".into())
-                .flex_none()
-                .child(text)
-                .into_any_element(),
-        });
-        let mode = mode.to_owned();
-        Some(
-            div()
-                .debug_selector(move || format!("panel-mode-state-{mode}"))
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(3.))
-                .children(mark)
-                .child(
-                    div()
-                        .debug_selector(|| "panel-mode-state-label".into())
-                        .min_w_0()
-                        .truncate()
-                        .child(state.label.clone()),
-                )
                 .into_any_element(),
         )
     }

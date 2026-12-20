@@ -10,9 +10,9 @@ impl Panel {
         self.apply(&ApiEvent::RuntimeCommandResult {
             session_id: self.session_id.clone(), command: jcode_sdk::api::RuntimeCommand::Skills,
             data: serde_json::json!({"pinned_skills": ["selfdev", "swarm", "poteto-mode"], "skills": [
-                {"name": "poteto-mode", "description": "Concise development style with deliberate subagents, plain prose, simple code and verified work. Use for requests to work in this style.", "icon": "crown", "mode": true, "source": "user", "path": "/Users/example/.jcode/skills/poteto-mode/SKILL.md"},
-                {"name": "selfdev", "description": "Work on Jcode"},
-                {"name": "swarm", "description": "Coordinate agents"},
+                {"name": "poteto-mode", "description": "Concise development style with deliberate subagents, plain prose, simple code and verified work. Use for requests to work in this style.", "icon": "crown", "package": "Poteto", "mode": true, "source": "user", "path": "/Users/example/.jcode/skills/poteto-mode/SKILL.md"},
+                {"name": "selfdev", "description": "Work on Jcode", "source": "user"},
+                {"name": "swarm", "description": "Coordinate agents", "package": "Poteto", "source": "user"},
                 {"name": "plan", "description": "Generate an implementation plan", "mode": true, "source": "project", "path": "/workspace/.jcode/skills/plan/SKILL.md"},
                 {"name": "debug", "description": "Pinpoint the root cause of an issue", "mode": true},
                 {"name": "multitask", "description": "Orchestrate multiple subagents in parallel", "mode": true},
@@ -59,21 +59,12 @@ impl Panel {
             let registry = jcode_base::skill::SkillRegistry::load_for_working_dir(skill_root);
             registry
                 .map(|registry| {
-                    let mut skills = Vec::new();
-                    let mut catalog = crate::mode_catalog::ModeCatalog::new();
-                    for skill in registry.list() {
-                        skills.push((skill.name.clone(), skill.description.clone()));
-                        catalog.insert(
-                            skill.name.clone(),
-                            crate::mode_catalog::ModeMetadata {
-                                icon: skill.icon.clone(),
-                                mode: Some(skill.is_mode()),
-                                source: Some(skill.source()),
-                                path: Some(skill.path.clone()),
-                            },
-                        );
-                    }
-                    (skills, catalog)
+                    let entries = registry
+                        .list()
+                        .into_iter()
+                        .map(|skill| skill.listing_entry())
+                        .collect::<Vec<_>>();
+                    crate::mode_catalog::skill_listing(&entries)
                 })
                 .unwrap_or_default()
         });
@@ -169,11 +160,7 @@ impl Panel {
             self.effort_notice(format!("Unknown mode: {name}"), cx);
             return;
         } else if toggle.is_some() {
-            if let Some(index) = modes.iter().position(|mode| mode == name) {
-                modes.remove(index);
-            } else {
-                modes.push(name.to_owned());
-            }
+            jcode_base::skill::toggle_session_mode(modes, name);
         } else {
             *modes = vec![name.to_owned()];
         }
@@ -182,11 +169,22 @@ impl Panel {
         cx.notify();
     }
 
+    pub(super) fn picker_catalog(&self) -> crate::mode_catalog::ModeCatalog {
+        let mut catalog = self.mode_catalog.clone();
+        for name in self.mode_names() {
+            if let Some(state) = self.skill_suggestion.mode_state(name) {
+                catalog.entry(name.clone()).or_default().phase =
+                    Some((state.label.clone(), state.icon.clone()));
+            }
+        }
+        catalog
+    }
+
     /// Keep the composer's `/mode` menu current after local or runtime changes.
     /// Deferred: `/mode` results can arrive inside the composer's callbacks.
     pub(super) fn sync_mode_menu(&self, cx: &mut Context<Self>) {
         let modes = self.mode_names().to_vec();
-        let catalog = self.mode_catalog.clone();
+        let catalog = self.picker_catalog();
         let skills = self.skills.clone();
         let input = self.input.clone();
         let search = self
@@ -488,8 +486,8 @@ mod tests {
                     command: RuntimeCommand::Skills,
                     data: serde_json::json!({"pinned_skills": ["selfdev"], "skills": [
                         {"name": "poteto-mode", "description": "Concise style"},
-                        {"name": "selfdev", "description": "Development"},
-                        {"name": "swarm", "description": "Several agents"},
+                        {"name": "selfdev", "description": "Development", "mode": true},
+                        {"name": "swarm", "description": "Several agents", "mode": true},
                         {"name": "ordinary", "description": "Not a mode", "icon": "✎"}
                     ]}),
                     message: String::new(),
@@ -652,7 +650,7 @@ mod tests {
         panel.update(vcx, |panel, cx| {
             panel.skills = vec![
                 ("selfdev".into(), "Fork workflow".into()),
-                ("swarm".into(), "Coordinate workers".into()),
+                ("build-mode".into(), "Coordinate workers".into()),
                 ("verify-jcode".into(), "Drive an isolated instance".into()),
             ];
             panel.pinned_modes = vec!["selfdev".into()];
@@ -672,7 +670,7 @@ mod tests {
             values,
             [
                 "/mode selfdev",
-                "/mode swarm",
+                "/mode build-mode",
                 "Attach…",
                 "/mode verify-jcode"
             ],
@@ -740,7 +738,7 @@ mod tests {
             .debug_bounds("mode-picker-icon-crown-0")
             .expect("poteto has a rendered crown icon, not the frontmatter text");
         let icon = vcx
-            .debug_bounds("mode-picker-icon-selfdev-1")
+            .debug_bounds("mode-picker-icon-selfdev-2")
             .expect("rendered row icon");
         assert_eq!(icon.origin.x, poteto.origin.x);
         assert_eq!(icon.size, poteto.size);
@@ -748,7 +746,7 @@ mod tests {
             let (kind, search) = panel.picker_search.as_ref().expect("menu open");
             assert_eq!(*kind, PickerKind::Context);
             let rows = search.read(cx).command_suggestion_values();
-            assert_eq!(rows, ["/mode poteto-mode", "/mode selfdev", "Attach…"]);
+            assert_eq!(rows, ["/mode poteto-mode", "Attach…", "/mode selfdev"]);
             assert_eq!(
                 search.read(cx).selected_command_value().as_deref(),
                 Some("/mode poteto-mode")

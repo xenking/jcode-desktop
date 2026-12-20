@@ -1688,7 +1688,7 @@ impl Render for PromptInput {
                     .standalone_context()
                     .then(|| suggestions.get(self.command_selection))
                     .flatten()
-                    .and_then(|row| self.render_context_detail(row));
+                    .and_then(|row| self.render_context_detail(row, cx));
                 let search_field = search_hosted
                     .then(|| editor_row.take())
                     .flatten()

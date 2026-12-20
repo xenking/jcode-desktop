@@ -40,11 +40,7 @@ impl Panel {
         match args {
             [off] if off == "off" => modes.clear(),
             [toggle, name] if toggle == "toggle" && self.mode_multiselect => {
-                if let Some(index) = modes.iter().position(|mode| mode == name) {
-                    modes.remove(index);
-                } else {
-                    modes.push(name.clone());
-                }
+                jcode_base::skill::toggle_session_mode(&mut modes, name);
             }
             [toggle, name] if toggle == "toggle" => {
                 modes = if modes.contains(name) {
