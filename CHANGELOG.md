@@ -12,6 +12,7 @@
 
 #### Improvements
 
+- Mermaid diagrams keep labels readable beside color emoji. Use + and − to zoom, drag to pan, or open a diagram full screen and press Esc to return to the chat.
 - The pinned task list shows your goal and progress in a compact view. You can select and copy the goal text.
 
 ## Previous releases

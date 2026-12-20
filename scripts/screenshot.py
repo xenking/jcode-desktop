@@ -488,7 +488,7 @@ def main():
     args.accounts = args.accounts or args.account_budgets
     native_capture = (sys.platform == "darwin" and (args.markdown_file or args.machines or args.accounts or args.composer_picker or args.sidebar_accounts or args.cache_warning or args.paired_update or args.account_menu
                         or args.rig_hud or args.transcript in (
-                        "openrig", "openrig-inspector", "image-ordinals", "image-ordinals-resolved",
+                        "mermaid", "openrig", "openrig-inspector", "image-ordinals", "image-ordinals-resolved",
                         "tool-cards", "tool-cards-details", "memory", "file-mentions", "external-dm", "external-dm-clean",
                         "btw-normal", "btw-clean", "btw-clean-expanded", "todos-swarm", "egress-wait",
                         "errors", "ask-single", "ask-live", "ask-client", "client-decision", "ask-form", "ask-mcp", "ask-mcp-long", "ask-mcp-group",
