@@ -54,6 +54,17 @@ class RuntimePinTests(unittest.TestCase):
         self.assertTrue(AUTO.release_input('scripts/windows-runtime-acceptance.py'))
         self.assertTrue(AUTO.release_input('scripts/windows_screenshots.py'))
 
+    def test_scheduling_policy_alone_cannot_trigger_a_beta(self):
+        files = ['scripts/auto-release.py', 'scripts/post_discord_release.py']
+        base = '100644 blob a\tsrc/main.rs\0'
+        postflight = ''.join(f'100644 blob b\t{name}\0' for name in files)
+        with patch.object(AUTO, 'git', side_effect=[base, base + postflight]):
+            self.assertEqual(AUTO.fingerprint('last-tag'), AUTO.fingerprint('postflight'))
+        for workflow in ('cross-platform-release.yml', 'macos-beta.yml', 'freebsd-release.yml',
+                         'publish-public-release.yml', 'auto-release.yml', 'future-build.yml'):
+            with self.subTest(workflow=workflow):
+                self.assertTrue(AUTO.release_input('.github/workflows/' + workflow))
+
 
 if __name__ == "__main__":
     unittest.main()

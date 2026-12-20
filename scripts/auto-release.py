@@ -34,7 +34,7 @@ INPUT_FILES = (
     "scripts/verify-macos-package.sh", "scripts/verify-release-package.py",
     "scripts/prepare-public-release.py", "scripts/publish-public-release.py",
     "scripts/windows-runtime-acceptance.py", "scripts/windows_screenshots.py", "scripts/windows-ci-desktop.py",
-    "scripts/auto-release.py", "scripts/fast-linker", "scripts/rustc-wrapper",
+    "scripts/fast-linker", "scripts/rustc-wrapper",
     "scripts/rustc-parallel-frontend", "scripts/verify-runtime-source.py",
 )
 QUIET_SECONDS = 30 * 60
@@ -62,6 +62,8 @@ def next_tag(tag):
 
 
 def release_input(path):
+    # The coordinator decides when to build, but is not part of the build.
+    # Keep new workflows fingerprinted by default, including publication gates.
     return path in INPUT_FILES or any(path.startswith(root + "/") for root in INPUT_ROOTS)
 
 
