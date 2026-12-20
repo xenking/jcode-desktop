@@ -39,6 +39,8 @@ def main():
     parser.add_argument("--binary", type=Path, default=repo / "target/debug/jcode-desktop")
     parser.add_argument("--composer-picker", choices=("model", "api-keys", "effort", "persistent-bar", "persistent-menu", "persistent-live", "persistent-fallback", "context", "accounts", "routing-popover", "routing-warning", "routing-calm", "routing-single"),
                         help="capture the offline composer picker on either supported platform")
+    parser.add_argument("--search", metavar="QUERY",
+                        help="open session search offline, optionally with --machines paired")
     parser.add_argument("--cache-warning", action="store_true",
                         help="show a 1-hour Claude cache with 12 minutes left and a 98%% hit rate")
     parser.add_argument("--no-build", action="store_true")
@@ -486,7 +488,7 @@ def main():
     if args.markdown_file and not args.markdown_file.is_file():
         parser.error("--markdown-file must be a readable file")
     args.accounts = args.accounts or args.account_budgets
-    native_capture = (sys.platform == "darwin" and (args.markdown_file or args.machines or args.accounts or args.composer_picker or args.sidebar_accounts or args.cache_warning or args.paired_update or args.account_menu
+    native_capture = (sys.platform == "darwin" and (args.search is not None or args.markdown_file or args.machines or args.accounts or args.composer_picker or args.sidebar_accounts or args.cache_warning or args.paired_update or args.account_menu
                         or args.rig_hud or args.transcript in (
                         "openrig", "openrig-inspector", "image-ordinals", "image-ordinals-resolved",
                         "tool-cards", "tool-cards-details", "memory", "file-mentions", "external-dm", "external-dm-clean",
@@ -597,6 +599,8 @@ def main():
             env["JCODE_DESKTOP_SCREENSHOT_CLOUD_STARTUP"] = args.cloud_startup
         if args.cloud_picker:
             env["JCODE_DESKTOP_SCREENSHOT_CLOUD_PICKER"] = "1"
+        if args.search is not None:
+            env["JCODE_DESKTOP_SCREENSHOT_SEARCH"] = args.search
         if args.machines:
             env["JCODE_DESKTOP_SCREENSHOT_MACHINES"] = args.machines
         if args.account_sign_in or args.account_sign_in_interact:

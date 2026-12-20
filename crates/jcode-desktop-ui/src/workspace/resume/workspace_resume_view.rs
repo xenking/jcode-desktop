@@ -3,7 +3,7 @@
 //! It sits above the resume state it reads: the logic never calls into it,
 //! and it reaches back for rows, selection and preview.
 use super::resume::*;
-use super::screens::Filter;
+use super::screens::{Filter, SearchScope};
 use super::*;
 use crate::components::Tooltip;
 use crate::global_search::{self, PickRow};
@@ -75,6 +75,14 @@ impl Workspace {
         let focus = state.focus.clone();
         let preview_focus = state.preview_focus.clone();
         let filter = state.filter;
+        let scope = state.scope.clone();
+        let show_devices = !self.remotes.paired.is_empty()
+            || scope != SearchScope::Local
+            || self
+                .sessions
+                .iter()
+                .any(|s| session_source(&s.session_id).is_some())
+            || open_activity.keys().any(|id| session_source(id).is_some());
         let hits: Vec<Option<global_search::SearchHit>> = list_rows
             .iter()
             .map(|row| row.hit().and_then(|hit| state.daemon.message(hit).cloned()))
@@ -153,7 +161,7 @@ impl Workspace {
                 );
                 continue;
             }
-            let Some(session) = matches.iter().find(|s| s.session_id == row.session_id()) else {
+            let Some(session) = matches.get(session_index) else {
                 continue;
             };
             let source = session_source(&session.session_id);
@@ -626,6 +634,8 @@ impl Workspace {
                     .items_center()
                     .gap_x_3()
                     .gap_y_1()
+                    .when(show_devices, |el|
+                        el.child(self.search_device_controls(&scope, cx)))
                     .child(self.session_catalog_controls(cx))
                     .child(
                         div()
@@ -662,6 +672,46 @@ impl Workspace {
                     "↑ ↓ Select   Enter Open   Tab Preview   Esc Back   Ctrl+1/2/3/4 Filters",
                 ),
             ))
+    }
+
+    fn search_device_controls(&self, current: &SearchScope, cx: &Context<Self>) -> gpui::Div {
+        let theme = Theme::global();
+        let devices = std::iter::once((SearchScope::Local, "Local".to_owned()))
+            .chain(
+                self.remotes
+                    .paired
+                    .iter()
+                    .map(|device| (SearchScope::Paired(device.host()), device.label.clone())),
+            )
+            .chain(std::iter::once((
+                SearchScope::All,
+                "All devices".to_owned(),
+            )));
+        div()
+            .flex()
+            .min_w_0()
+            .flex_wrap()
+            .gap_1()
+            .children(devices.enumerate().map(|(index, (scope, label))| {
+                crate::keyboard::button(div().id(("resume-device", index)))
+                    .debug_selector(move || format!("resume-device-{index}"))
+                    .aria_label(format!("Search {label}"))
+                    .cursor_pointer()
+                    .px_2()
+                    .py(px(2.))
+                    .rounded(crate::components::styles::Radius::SM)
+                    .text_size(px(12.))
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .when(&scope == current, |el| {
+                        el.bg(theme.TOOL_BG).text_color(theme.ACCENT)
+                    })
+                    .hover(|el| el.bg(theme.TOOL_BG))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.set_search_scope(scope.clone(), cx)),
+                    )
+                    .child(label)
+            }))
     }
 }
 

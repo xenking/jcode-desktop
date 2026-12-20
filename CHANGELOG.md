@@ -12,6 +12,7 @@
 
 #### Improvements
 
+- Resume searches the current workspace’s device. Switch between Local, a paired machine and All devices without retyping your query. Reopening Resume or switching devices no longer leaves the search waiting on a discarded reply.
 - The pinned task list shows your goal and progress in a compact view. You can select and copy the goal text.
 
 ## Previous releases

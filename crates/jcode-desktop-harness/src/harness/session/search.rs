@@ -5,10 +5,8 @@
 //! attachment, and a slow first query (a cold backfill over every stored
 //! session) must not stall the turn traffic of a session the user is watching.
 //!
-//! The query goes to this machine and to every connected paired machine the UI
-//! names. A remote hit carries the namespaced id of its machine, so two
-//! machines that hold the same session id stay two rows and each opens on its
-//! own machine.
+//! Only selected devices receive the query. Namespace remote hits so
+//! sessions with the same id on two devices open on the right machine.
 
 use crate::harness::local_runtime::connect;
 use crate::harness::protocol::Update;
@@ -16,7 +14,6 @@ use crate::harness::remote::remote_session_id;
 use crate::harness::updates::UpdateSender;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 /// The daemon sections result cap. Titles and messages are each capped at this,
@@ -25,9 +22,7 @@ use std::time::Duration;
 pub const SEARCH_LIMIT: u32 = 50;
 
 /// How long a slow machine may hold back the answer of the others.
-const REMOTE_DEADLINE: Duration = Duration::from_secs(4);
-
-static GENERATION: AtomicU64 = AtomicU64::new(0);
+const SEARCH_DEADLINE: Duration = Duration::from_secs(4);
 
 type SearchResult = Result<jcode_sdk::SessionSearchResults, String>;
 /// Search one source: `None` is this machine, `Some` a paired host.
@@ -42,7 +37,7 @@ pub(crate) fn spawn_search(
     updates: UpdateSender,
     query: String,
     generation: u64,
-    hosts: Vec<String>,
+    sources: Vec<Option<String>>,
     remote: super::super::remote::transport::RemoteTransports,
 ) {
     let searcher: Searcher = Arc::new(move |host, query| {
@@ -54,95 +49,62 @@ pub(crate) fn spawn_search(
             .and_then(|client| client.search_sessions(query, Some(SEARCH_LIMIT)))
             .map_err(|error| error.to_string())
     });
-    spawn_search_with(updates, query, generation, hosts, searcher, REMOTE_DEADLINE);
-}
-
-fn spawn_search_with(
-    updates: UpdateSender,
-    query: String,
-    generation: u64,
-    hosts: Vec<String>,
-    searcher: Searcher,
-    deadline: Duration,
-) {
-    let newest = GENERATION.fetch_max(generation, Ordering::AcqRel);
-    if generation < newest {
-        return;
-    }
-    std::thread::Builder::new()
+    // Generations belong to the requesting picker. Searches in other
+    // windows or a reopened picker must never suppress its reply.
+    let on_error = updates.clone();
+    let failed_query = query.clone();
+    if let Err(error) = std::thread::Builder::new()
         .name("jcode-bridge-search".into())
         .spawn(move || {
             let started = std::time::Instant::now();
-            let result = search_sources(&query, &hosts, &searcher, deadline);
-            // A newer query may have been sent while this one ran; its answer
-            // is the one the user is waiting for.
-            if GENERATION.load(Ordering::Acquire) > generation {
-                return;
-            }
-            let elapsed_ms = started.elapsed().as_secs_f64() * 1_000.0;
+            let result = search_sources(&query, &sources, &searcher, SEARCH_DEADLINE);
             let _ = updates.send(Update::SessionSearch {
                 query,
                 generation,
                 result,
-                elapsed_ms,
+                elapsed_ms: started.elapsed().as_secs_f64() * 1_000.0,
             });
         })
-        .expect("spawn search thread");
+    {
+        let _ = on_error.send(Update::SessionSearch {
+            query: failed_query,
+            generation,
+            result: Err(error.to_string()),
+            elapsed_ms: 0.,
+        });
+    }
 }
 
-/// Query this machine and each host in parallel and merge what answers
-/// within `deadline`.
+/// Apply one deadline to the whole fan-out, including the local daemon.
 fn search_sources(
     query: &str,
-    hosts: &[String],
+    sources: &[Option<String>],
     searcher: &Searcher,
     deadline: Duration,
 ) -> SearchResult {
+    let until = std::time::Instant::now() + deadline;
     let (tx, rx) = std::sync::mpsc::channel();
-    for host in hosts {
-        let (tx, host, query, searcher) = (
-            tx.clone(),
-            host.clone(),
-            query.to_owned(),
-            Arc::clone(searcher),
-        );
+    for (index, host) in sources.iter().cloned().enumerate() {
+        let (tx, query, searcher) = (tx.clone(), query.to_owned(), Arc::clone(searcher));
         let _ = std::thread::Builder::new()
-            .name("jcode-bridge-search-remote".into())
+            .name("jcode-bridge-search-device".into())
             .spawn(move || {
-                let result = searcher(Some(&host), &query);
-                let _ = tx.send((host, result));
+                let result = searcher(host.as_deref(), &query);
+                let _ = tx.send((index, result));
             });
     }
     drop(tx);
-    let local = searcher(None, query);
-    let until = std::time::Instant::now() + deadline;
-    let mut remotes = Vec::new();
-    while remotes.len() < hosts.len() {
-        match rx.recv_timeout(until.saturating_duration_since(std::time::Instant::now())) {
-            Ok(answer) => remotes.push(answer),
-            Err(_) => break,
-        }
+    let mut answers = Vec::new();
+    while let Ok(answer) =
+        rx.recv_timeout(until.saturating_duration_since(std::time::Instant::now()))
+    {
+        answers.push(answer);
     }
-    // Keep the UI's machine order, not the order of the replies.
-    remotes.sort_by_key(|(host, _)| hosts.iter().position(|known| known == host));
-    merge_sources(query, local, remotes)
-}
-
-/// One result list from every source. A machine that fails is left out; the
-/// search fails only when no source answered.
-fn merge_sources(
-    query: &str,
-    local: SearchResult,
-    remotes: Vec<(String, SearchResult)>,
-) -> SearchResult {
+    answers.sort_by_key(|(index, _)| *index);
     let mut merged: Option<jcode_sdk::SessionSearchResults> = None;
     let mut first_error = None;
-    let answers = std::iter::once((None, local)).chain(
-        remotes
-            .into_iter()
-            .map(|(host, result)| (Some(host), result)),
-    );
-    for (host, result) in answers {
+    for (index, result) in answers {
+        let host = &sources[index];
         let mut results = match result {
             Ok(results) => results,
             Err(error) => {
@@ -150,7 +112,7 @@ fn merge_sources(
                 continue;
             }
         };
-        if let Some(host) = &host {
+        if let Some(host) = host {
             for hit in results.titles.iter_mut().chain(results.messages.iter_mut()) {
                 hit.session_id = remote_session_id(host, &hit.session_id);
             }
@@ -168,7 +130,7 @@ fn merge_sources(
             }
         }
     }
-    merged.ok_or_else(|| first_error.unwrap_or_else(|| "search failed".into()))
+    merged.ok_or_else(|| first_error.unwrap_or_else(|| "search timed out. Try again".into()))
 }
 
 #[cfg(test)]
@@ -210,7 +172,7 @@ mod tests {
         });
         let merged = search_sources(
             "deploy",
-            &[HOME.into(), WORK.into()],
+            &[None, Some(HOME.into()), Some(WORK.into())],
             &searcher,
             Duration::from_secs(5),
         )
@@ -237,12 +199,23 @@ mod tests {
             None => Err("local down".into()),
             Some(_) => Ok(results(&["session_r"])),
         });
-        let merged =
-            search_sources("deploy", &[WORK.into()], &searcher, Duration::from_secs(5)).unwrap();
+        let merged = search_sources(
+            "deploy",
+            &[None, Some(WORK.into())],
+            &searcher,
+            Duration::from_secs(5),
+        )
+        .unwrap();
         assert_eq!(merged.titles.len(), 1);
         let none: Searcher = Arc::new(|_, _| Err("down".into()));
         assert_eq!(
-            search_sources("deploy", &[WORK.into()], &none, Duration::from_secs(5)).unwrap_err(),
+            search_sources(
+                "deploy",
+                &[None, Some(WORK.into())],
+                &none,
+                Duration::from_secs(5)
+            )
+            .unwrap_err(),
             "down"
         );
     }
@@ -258,12 +231,47 @@ mod tests {
         let started = std::time::Instant::now();
         let merged = search_sources(
             "deploy",
-            &[WORK.into()],
+            &[None, Some(WORK.into())],
             &searcher,
             Duration::from_millis(100),
         )
         .unwrap();
         assert!(started.elapsed() < Duration::from_secs(2));
         assert_eq!(merged.titles.len(), 1);
+    }
+
+    #[test]
+    fn remote_only_search_does_not_send_the_query_locally() {
+        let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = calls.clone();
+        let searcher: Searcher = Arc::new(move |host, _| {
+            seen.lock().unwrap().push(host.map(str::to_owned));
+            Ok(results(&["s"]))
+        });
+        let answer = search_sources(
+            "youtube",
+            &[Some(WORK.into())],
+            &searcher,
+            Duration::from_secs(3),
+        )
+        .unwrap();
+        assert_eq!(*calls.lock().unwrap(), [Some(WORK.to_owned())]);
+        assert_eq!(answer.titles[0].session_id, remote_session_id(WORK, "s"));
+    }
+
+    #[test]
+    fn slow_local_search_returns_remote_hits_or_a_timeout() {
+        let searcher: Searcher = Arc::new(|host, _| {
+            if host.is_none() {
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            Ok(results(&["s"]))
+        });
+        let deadline = Duration::from_millis(100);
+        let answer =
+            search_sources("youtube", &[None, Some(WORK.into())], &searcher, deadline).unwrap();
+        assert_eq!(answer.titles.len(), 1);
+        assert_eq!(answer.titles[0].session_id, remote_session_id(WORK, "s"));
+        assert!(search_sources("youtube", &[None], &searcher, deadline).is_err());
     }
 }

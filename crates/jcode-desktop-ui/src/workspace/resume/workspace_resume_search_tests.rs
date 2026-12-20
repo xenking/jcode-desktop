@@ -463,3 +463,100 @@ fn message_hits_list_under_their_session_and_open_marked(cx: &mut gpui::TestAppC
         "the opened session marks the query"
     );
 }
+
+#[gpui::test]
+fn device_switch_reissues_query_and_filters_catalog_and_late_replies(
+    cx: &mut gpui::TestAppContext,
+) {
+    cx.update(crate::bind_workspace_keys);
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let work =
+        jcode_desktop_harness::paired::Destination::new("https://work.example", "Work", "/work")
+            .unwrap();
+    let host = work.host();
+    let work_id = crate::harness::remote_session_id(&host, "session_local");
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut w = Workspace::for_test(learning::Coach::new(), cx);
+        w.set_test_bridge(bridge);
+        w.push_test_panel("chat", cx);
+        w.remotes.paired = vec![work];
+        w.sessions = vec![
+            tests::session_info("session_local", Some("youtube")),
+            tests::session_info(&work_id, Some("youtube")),
+        ];
+        w
+    });
+    let next_search = |vcx: &mut gpui::VisualTestContext| {
+        vcx.executor()
+            .advance_clock(crate::global_search::DEBOUNCE + std::time::Duration::from_millis(10));
+        vcx.run_until_parked();
+        commands
+            .try_iter()
+            .find_map(|request| match request {
+                Command::SearchSessions {
+                    query,
+                    generation,
+                    sources,
+                } if query == "youtube" => Some((generation, sources)),
+                _ => None,
+            })
+            .expect("device query")
+    };
+    vcx.run_until_parked();
+    open_search(&workspace, vcx);
+    vcx.simulate_input("youtube");
+    let (local, targets) = next_search(vcx);
+    assert_eq!(targets, [None]);
+    workspace.read_with(vcx, |w, cx| {
+        let matches = w.resume_matches(cx);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].session_id, "session_local");
+    });
+    let work_tab = vcx.debug_bounds("resume-device-1").unwrap();
+    vcx.simulate_click(work_tab.center(), gpui::Modifiers::default());
+    let (remote, targets) = next_search(vcx);
+    assert_eq!(targets, [Some(host.clone())]);
+    workspace.update(vcx, |w, cx| {
+        w.apply_session_search(
+            "youtube".into(),
+            local,
+            Err("old local reply".into()),
+            1.,
+            cx,
+        );
+        assert!(w.resume.as_ref().unwrap().daemon.pending());
+        w.apply_session_search("youtube".into(), remote, Ok(Default::default()), 2., cx);
+        assert!(!w.resume.as_ref().unwrap().daemon.pending());
+        let matches = w.resume_matches(cx);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].session_id, work_id);
+        w.remotes
+            .machine_status
+            .insert(host.clone(), machines::MachineStatus::Connected);
+    });
+    let all_tab = vcx.debug_bounds("resume-device-2").unwrap();
+    vcx.simulate_click(all_tab.center(), gpui::Modifiers::default());
+    let (_, targets) = next_search(vcx);
+    assert_eq!(targets, [None, Some(host)]);
+    workspace.read_with(vcx, |w, cx| {
+        let matches = w.resume_matches(cx);
+        assert_eq!(matches.len(), 2);
+        assert_eq!(matches[0].session_id, "session_local");
+        assert_eq!(matches[1].session_id, work_id);
+    });
+}
+
+#[gpui::test]
+fn pasted_session_id_never_waits_for_a_search(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::bind_workspace_keys);
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut w = Workspace::for_test(learning::Coach::new(), cx);
+        w.push_test_panel("chat", cx);
+        w
+    });
+    open_search(&workspace, vcx);
+    vcx.simulate_input("jcode --resume session_example");
+    workspace.read_with(vcx, |w, _| {
+        assert!(!w.resume.as_ref().unwrap().daemon.pending())
+    });
+}

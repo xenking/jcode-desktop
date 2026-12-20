@@ -6,7 +6,7 @@
 //! asks the daemon's full-text index for matching messages. Message hits are
 //! listed under their session, the preview scrolls to the selected hit with
 //! the query marked, and opening a hit lands the session on that message.
-use super::screens::{Filter, Snapshot, State};
+use super::screens::{Filter, SearchScope, Snapshot, State};
 use super::*;
 use crate::global_search::{self, Effect, PickRow};
 use crate::panel::PreviewScroll;
@@ -206,6 +206,7 @@ impl Workspace {
                 query: state.query.clone(),
                 selected: state.selected.clone(),
                 filter: state.filter,
+                scope: state.scope.clone(),
                 start_on_close: state.start_on_close,
             },
         }
@@ -225,6 +226,7 @@ impl Workspace {
                 query,
                 selected,
                 filter,
+                scope,
                 start_on_close,
             }) => {
                 self.open_resume(&OpenResume, window, cx);
@@ -235,6 +237,7 @@ impl Workspace {
                 state.query = query.clone();
                 state.selected = selected;
                 state.filter = filter;
+                state.scope = scope;
                 state.start_on_close = start_on_close;
                 self.resume_query_changed(&query, cx);
             }
@@ -356,8 +359,14 @@ impl Workspace {
             .into_iter()
             .map(|(id, _)| id)
             .collect();
+        let mut sessions = self.resume_sessions(cx);
+        sessions.retain(|session| match &state.scope {
+            SearchScope::All => true,
+            SearchScope::Local => session_source(&session.session_id).is_none(),
+            SearchScope::Paired(host) => session_source(&session.session_id).as_ref() == Some(host),
+        });
         let matches = filtered_sessions(
-            self.resume_sessions(cx),
+            sessions,
             &state.query,
             state.filter,
             &self.resume_working(cx),
@@ -373,17 +382,49 @@ impl Workspace {
         group_by_source(matches, &order)
     }
 
-    /// Paired machines that answer, in sidebar order: each is searched with
-    /// this machine and its hits are listed under its own name.
-    pub(super) fn search_hosts(&self) -> Vec<String> {
-        self.remotes
-            .paired
-            .iter()
-            .map(jcode_desktop_harness::paired::Destination::host)
-            .filter(|host| {
-                self.remotes.machine_status.get(host) == Some(&machines::MachineStatus::Connected)
-            })
-            .collect()
+    pub(super) fn set_search_scope(&mut self, scope: SearchScope, cx: &mut Context<Self>) {
+        let Some(state) = &mut self.resume else {
+            return;
+        };
+        if state.scope == scope {
+            return;
+        }
+        state.scope = scope;
+        state.daemon = global_search::Search::new();
+        state.selected = None;
+        state.selected_hit = None;
+        state.preview_revealed = None;
+        state.scroll.scroll_to_item(0);
+        let query = state.query.clone();
+        self.resume_query_changed(&query, cx);
+        cx.notify();
+    }
+
+    fn search_sources(&self, scope: &SearchScope) -> Vec<Option<String>> {
+        match scope {
+            SearchScope::Local => vec![None],
+            SearchScope::Paired(host) => self
+                .remotes
+                .paired
+                .iter()
+                .find(|device| device.host() == *host)
+                .map(|device| Some(device.host()))
+                .into_iter()
+                .collect(),
+            SearchScope::All => std::iter::once(None)
+                .chain(
+                    self.remotes
+                        .paired
+                        .iter()
+                        .map(jcode_desktop_harness::paired::Destination::host)
+                        .filter(|host| {
+                            self.remotes.machine_status.get(host)
+                                == Some(&machines::MachineStatus::Connected)
+                        })
+                        .map(Some),
+                )
+                .collect(),
+        }
     }
 
     /// Every list row: each matching session, then its message hits.
@@ -417,6 +458,12 @@ impl Workspace {
         let Some(state) = self.resume.as_mut() else {
             return;
         };
+        // A pasted ID is opened directly, so it must not leave a pending search.
+        let query = if pasted_session_id(query).is_some() {
+            ""
+        } else {
+            query
+        };
         let generation = match state.daemon.set_query(query) {
             Effect::Cleared => {
                 if state.daemon.status() == global_search::Status::Idle {
@@ -426,11 +473,6 @@ impl Workspace {
             }
             Effect::Debounce(generation) => generation,
         };
-        // A pasted session ID opens directly; it is not a conversation query.
-        if pasted_session_id(query).is_some() {
-            state._debounce = None;
-            return;
-        }
         // Each keystroke replaces the pending timer, so only the last one sends.
         state._debounce = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -444,12 +486,23 @@ impl Workspace {
                     return;
                 }
                 let query = state.daemon.query().to_string();
+                let scope = state.scope.clone();
                 cx.notify();
-                let hosts = this.search_hosts();
+                let sources = this.search_sources(&scope);
+                if sources.is_empty() {
+                    this.apply_session_search(
+                        query,
+                        generation,
+                        Err("Device is no longer paired".into()),
+                        0.,
+                        cx,
+                    );
+                    return;
+                }
                 this.bridge.send(Command::SearchSessions {
                     query,
                     generation,
-                    hosts,
+                    sources,
                 });
             });
         }));
@@ -621,6 +674,17 @@ impl Workspace {
             query: String::new(),
             selected: None,
             filter: Filter::All,
+            scope: self
+                .row_host(self.active_row)
+                .filter(|host| {
+                    self.remotes
+                        .paired
+                        .iter()
+                        .any(|device| device.host() == *host)
+                })
+                .map_or(SearchScope::Local, |host| {
+                    SearchScope::Paired(host.to_owned())
+                }),
             scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
             preview_focus: cx.focus_handle(),
@@ -719,11 +783,13 @@ impl Workspace {
         let selected = self.resume.as_ref().and_then(|s| s.selected.as_deref());
         // A pasted session ID (or `jcode --resume <id>`) opens directly, even
         // when that session is outside the loaded catalog.
-        if let Some(id) = self
-            .resume
-            .as_ref()
-            .and_then(|s| pasted_session_id(&s.query))
-        {
+        if let Some(id) = self.resume.as_ref().and_then(|state| {
+            let id = pasted_session_id(&state.query)?;
+            Some(match &state.scope {
+                SearchScope::Paired(host) => crate::harness::remote_session_id(host, &id),
+                _ => id,
+            })
+        }) {
             if let Some(session) = matches.iter().find(|s| s.session_id == id).cloned() {
                 self.resume = None;
                 self.resume_session(session, window, cx);
