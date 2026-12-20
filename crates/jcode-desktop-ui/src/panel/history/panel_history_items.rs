@@ -488,9 +488,7 @@ mod context_feed_tests {
     }
 
     #[gpui::test]
-    fn context_feed_tool_attachment_is_visible_only_in_full_history(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn context_feed_tool_attachment_is_visible_only_in_full_history(cx: &mut gpui::TestAppContext) {
         let (panel, vcx) = cx.add_window_view(|_, cx| {
             let mut panel = Panel::new("s".into(), None, None, crate::harness::spawn_inert(), cx);
             panel.set_clean_chat(Some(true), cx);
