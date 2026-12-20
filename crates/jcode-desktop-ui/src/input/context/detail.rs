@@ -48,12 +48,16 @@ impl PromptInput {
                     "Applies when a session starts in this project. Existing connections stay open.",
                 )
             }
+            Action::McpRun(mcp_servers::Operation::Lookup(uri)) => {
+                kind = "MCP skill";
+                (None, None, uri.as_str())
+            }
             Action::McpRun(_) => {
                 kind = "MCP";
                 (
                     None,
                     None,
-                    "Connect to this server to read its current tools and skills.",
+                    "Connect to list tools and skills. To find an unlisted skill, paste its SKILL.md URI into search.",
                 )
             }
             Action::McpTool(_) => {
@@ -168,6 +172,7 @@ impl PromptInput {
             Action::McpTool(_) => "Copy name",
             Action::McpRun(mcp_servers::Operation::SetEnabled(true)) => "Enable",
             Action::McpRun(mcp_servers::Operation::SetEnabled(false)) => "Disable",
+            Action::McpRun(mcp_servers::Operation::Lookup(_)) => "Find skill",
             Action::McpRun(_) => "Refresh",
             Action::McpSkill(uri) => {
                 if server.is_some_and(|s| {

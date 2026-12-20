@@ -141,7 +141,8 @@ impl PromptInput {
     fn mcp_rows(&self, query: &str) -> Vec<CommandSuggestion> {
         let picker = self.context_picker.as_ref().expect("picker open");
         let servers = picker.mcp.as_deref().unwrap_or_default();
-        let query = query.trim().to_lowercase();
+        let raw = query.trim();
+        let query = raw.to_lowercase();
         let matches = |text: &str| text.to_lowercase().contains(&query);
         let mut rows = vec![row("Back".into(), String::new(), None, Action::McpBack)];
         let Some(server) = picker.selected_server() else {
@@ -188,11 +189,25 @@ impl PromptInput {
                 Action::McpRun(mcp_servers::Operation::SetEnabled(!server.enabled)),
             ));
         }
+        // A server may publish an incomplete list. Look up an opaque URI
+        // only on the selected server, and only on an explicit action.
+        if server.enabled
+            && raw.contains(':')
+            && raw.ends_with("/SKILL.md")
+            && !server.skills.iter().any(|skill| skill.uri() == raw)
+        {
+            rows.push(row(
+                "Find skill by URI".into(),
+                name.clone(),
+                None,
+                Action::McpRun(mcp_servers::Operation::Lookup(raw.to_owned())),
+            ));
+        }
         let mut header = Some("Skills");
         for skill in server
             .skills
             .iter()
-            .filter(|s| matches(s.name()) || matches(s.description()))
+            .filter(|s| matches(s.name()) || matches(s.description()) || matches(s.uri()))
         {
             rows.push(row(
                 skill.name().to_owned(),

@@ -334,6 +334,14 @@ fn the_mcp_row_opens_the_configured_servers_and_escape_comes_back(cx: &mut gpui:
             .is_some()
     );
     assert!(vcx.debug_bounds("picker-help-3").is_none());
+    panel.update(vcx, |panel, cx| {
+        let (_, search) = panel.picker_search.as_ref().unwrap();
+        search.update(cx, |search, cx| {
+            search.set_content("skill://team/docs/SKILL.md".into(), cx)
+        });
+    });
+    vcx.run_until_parked();
+    assert_eq!(values(&panel, vcx), ["Back", "Find skill by URI"]);
     vcx.simulate_keystrokes("escape");
     vcx.run_until_parked();
     assert_eq!(values(&panel, vcx), ["Back", "alpha", "beta"]);

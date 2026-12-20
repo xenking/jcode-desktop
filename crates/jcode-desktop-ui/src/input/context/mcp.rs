@@ -39,6 +39,7 @@ pub(crate) struct Server {
 pub(super) enum Operation {
     SetEnabled(bool),
     Refresh,
+    Lookup(String),
     Preview(String),
 }
 
@@ -165,6 +166,17 @@ impl Server {
                     .await
                     .context("Tools refreshed. Skills could not be listed.")?
                     .into();
+            }
+            Operation::Lookup(uri) => {
+                let skill = handle
+                    .get_skill(&uri)
+                    .await
+                    .context("Cannot find this skill on this server.")?;
+                let mut skills = self.skills.to_vec();
+                skills.retain(|entry| entry.uri() != uri);
+                skills.push(skill);
+                self.skills = skills.into();
+                self.preview = None;
             }
             Operation::Preview(uri) => {
                 let skill = self
