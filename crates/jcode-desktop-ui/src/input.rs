@@ -412,6 +412,9 @@ impl PromptInput {
                             DraftContext::File { path, .. } => {
                                 path_text(std::slice::from_ref(path))
                             }
+                            DraftContext::McpSkill { server, name, .. } => {
+                                format!("[MCP: {server}/{name}]")
+                            }
                             DraftContext::Skill(name) => {
                                 kind = SubmissionKind::Skill(name.clone());
                                 String::new()

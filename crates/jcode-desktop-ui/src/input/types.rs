@@ -13,8 +13,17 @@ pub(super) enum Action {
     /// Open the MCP submenu, and its way back.
     Mcp,
     McpBack,
-    /// A configured MCP server. Listed for reference; choosing it does nothing.
     McpServer(String),
+    McpTool(String),
+    McpSkill(String),
+    McpRun(mcp_servers::Operation),
+    McpNotice,
+    IncludeMcpSkill {
+        server: String,
+        name: String,
+        uri: String,
+        contents: String,
+    },
 }
 
 /// A file or skill the draft references through a chip.
@@ -25,6 +34,12 @@ pub(super) enum DraftContext {
         contents: Option<String>,
     },
     Skill(String),
+    McpSkill {
+        server: String,
+        name: String,
+        uri: String,
+        contents: String,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

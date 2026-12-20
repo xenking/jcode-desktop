@@ -1,19 +1,47 @@
-//! The MCP submenu of the `+` picker: the servers jcode is configured to run,
-//! read from the same files the runtime reads, with the tools each one
-//! offered the last time it connected.
-use jcode_base::mcp::{McpConfig, McpSchemaCache, McpServerConfig};
-use std::path::Path;
+//! The context picker reads cached MCP catalogs without starting servers.
+//! A live refresh or a skill preview requires an explicit user action.
+use anyhow::{Context, Result, ensure};
+use jcode_base::mcp::{
+    McpClient, McpConfig, McpSchemaCache, McpSkill, McpToolDef, fingerprint_config,
+};
+use std::{path::Path, sync::Arc, time::Duration};
 
-/// One configured server as the picker lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Server {
-    pub(crate) name: String,
-    pub(crate) summary: String,
+pub(crate) struct Tool {
+    pub name: String,
+    pub description: String,
 }
 
-/// Servers from `~/.jcode/mcp.json`, the Claude Code files and the project's
-/// own files, plus the tool names the runtime cached. Blocking file reads:
-/// call off the UI thread.
+fn tool_rows(tools: &[McpToolDef]) -> Arc<[Tool]> {
+    tools
+        .iter()
+        .map(|tool| Tool {
+            name: tool.name.clone(),
+            description: tool.description.clone().unwrap_or_default(),
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Server {
+    pub name: String,
+    pub enabled: bool,
+    pub transport: String,
+    pub tools: Arc<[Tool]>,
+    pub skills: Arc<[McpSkill]>,
+    pub preview: Option<(String, Arc<str>)>,
+    pub refreshed: bool,
+    pub notice: Option<String>,
+    fingerprint: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Operation {
+    SetEnabled(bool),
+    Refresh,
+    Preview(String),
+}
+
 pub(crate) fn load(project: Option<&Path>) -> Vec<Server> {
     servers(&McpConfig::load_for_dir(project), &McpSchemaCache::load())
 }
@@ -22,34 +50,142 @@ fn servers(config: &McpConfig, cache: &McpSchemaCache) -> Vec<Server> {
     let mut servers: Vec<_> = config
         .servers
         .iter()
-        .map(|(name, server)| Server {
+        .map(|(name, cfg)| Server {
             name: name.clone(),
-            summary: summary(name, server, cache),
+            enabled: cfg.is_enabled(),
+            transport: cfg
+                .remote_transport()
+                .map_or("Local", |kind| kind.label())
+                .to_owned(),
+            tools: tool_rows(cache.tools_for(name, cfg).unwrap_or_default()),
+            fingerprint: fingerprint_config(cfg),
+            ..Server::default()
         })
         .collect();
-    servers.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    servers.sort_by_key(|server| server.name.to_lowercase());
     servers
 }
 
-/// "3 tools: search, fetch, read" when the runtime has seen the server's
-/// tools, otherwise where the server runs. A disabled server says so.
-fn summary(name: &str, server: &McpServerConfig, cache: &McpSchemaCache) -> String {
-    let mut parts = Vec::new();
-    if !server.is_enabled() {
-        parts.push("disabled".to_owned());
-    }
-    match cache.tools_for(name, server) {
-        Some(tools) if !tools.is_empty() => {
-            let names: Vec<_> = tools.iter().map(|tool| tool.name.as_str()).collect();
-            let noun = if names.len() == 1 { "tool" } else { "tools" };
-            parts.push(format!("{} {noun}: {}", names.len(), names.join(", ")));
+pub(super) fn overview(servers: &[Server]) -> String {
+    servers
+        .iter()
+        .map(|server| format!("{}  ·  {}", server.name, server.summary()))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+impl Server {
+    pub(crate) fn fixture(name: &str, enabled: bool, tools: &[&str]) -> Self {
+        Self {
+            name: name.to_owned(),
+            enabled,
+            transport: "Local".into(),
+            tools: tools
+                .iter()
+                .map(|tool| Tool {
+                    name: (*tool).into(),
+                    description: format!("Look up documents with {tool}."),
+                })
+                .collect(),
+            ..Self::default()
         }
-        _ => parts.push(server.remote_transport().map_or_else(
-            || "local server".to_owned(),
-            |kind| format!("{} server", kind.label()),
-        )),
     }
-    parts.join(" · ")
+
+    pub(super) fn summary(&self) -> String {
+        let status = if self.enabled { "Enabled" } else { "Disabled" };
+        let mut info = format!("{status} · {}", self.transport);
+        if self.refreshed || !self.tools.is_empty() {
+            info.push_str(&format!(" · {} tools", self.tools.len()));
+        }
+        if !self.skills.is_empty() {
+            info.push_str(&format!(" · {} skills", self.skills.len()));
+        }
+        info
+    }
+
+    pub(super) fn perform(mut self, project: Option<&Path>, operation: Operation) -> Self {
+        self.notice = None;
+        if let Err(err) = self.run(project, operation) {
+            // Underlying connection errors may contain environment or URL details.
+            self.notice = Some(err.to_string());
+        }
+        self
+    }
+
+    fn run(&mut self, project: Option<&Path>, operation: Operation) -> Result<()> {
+        ensure!(!self.fingerprint.is_empty(), "Offline preview");
+        if let Operation::SetEnabled(enabled) = operation {
+            McpConfig::set_server_enabled(project, &self.name, &self.fingerprint, enabled)
+                .context("Cannot change startup settings. Reopen the picker and retry.")?;
+            self.enabled = enabled;
+            self.preview = None;
+            self.notice = Some("Saved for new sessions in this project.".into());
+            return Ok(());
+        }
+        let current = McpConfig::load_for_dir(project);
+        let cfg = current
+            .servers
+            .get(&self.name)
+            .context("Server no longer configured")?;
+        ensure!(
+            cfg.is_enabled() && self.enabled && fingerprint_config(cfg) == self.fingerprint,
+            "Server settings changed. Reopen the picker."
+        );
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .context("Cannot start MCP client")?
+            .block_on(async {
+                tokio::time::timeout(Duration::from_secs(20), async {
+                    let mut client = McpClient::connect_in_dir(self.name.clone(), cfg, project)
+                        .await
+                        .context("Connection failed. Check server settings and authentication.")?;
+                    if operation == Operation::Refresh {
+                        McpSchemaCache::sync_server(&self.name, cfg, &client.tools());
+                    }
+                    let result = self.read(&client, operation).await;
+                    client.shutdown().await;
+                    result
+                })
+                .await
+                .context("Server timed out. Retry refresh.")?
+            })
+    }
+
+    async fn read(&mut self, client: &McpClient, operation: Operation) -> Result<()> {
+        let handle = client.handle();
+        match operation {
+            Operation::Refresh => {
+                self.tools = tool_rows(&client.tools());
+                self.preview = None;
+                self.skills = Arc::default();
+                self.refreshed = true;
+                self.skills = handle
+                    .list_skills()
+                    .await
+                    .context("Tools refreshed. Skills could not be listed.")?
+                    .into();
+            }
+            Operation::Preview(uri) => {
+                let skill = self
+                    .skills
+                    .iter()
+                    .find(|s| s.uri() == uri && s.server() == self.name)
+                    .context("Skill unavailable. Refresh the list.")?;
+                let text = handle
+                    .read_skill(skill)
+                    .await
+                    .context("Could not verify this skill. Refresh the list and try again.")?;
+                ensure!(
+                    text.len() <= 64 * 1024 && !text.contains('\0'),
+                    "Choose a text skill up to 64 KiB, the draft context limit."
+                );
+                self.preview = Some((uri, text.into()));
+            }
+            Operation::SetEnabled(_) => unreachable!("handled without connecting"),
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -81,15 +217,15 @@ mod tests {
         .expect("cache parses");
         let listed: Vec<_> = servers(&config, &cache)
             .into_iter()
-            .map(|server| (server.name, server.summary))
+            .map(|server| (server.name.clone(), server.summary()))
             .collect();
         assert_eq!(
             listed,
             [
-                ("alpha".into(), "2 tools: search, fetch".into()),
-                ("off".into(), "disabled · local server".into()),
-                ("remote".into(), "http server".into()),
-                ("Zed".into(), "local server".into()),
+                ("alpha".into(), "Enabled · Local · 2 tools".into()),
+                ("off".into(), "Disabled · Local".into()),
+                ("remote".into(), "Enabled · http".into()),
+                ("Zed".into(), "Enabled · Local".into()),
             ]
         );
     }
@@ -102,6 +238,6 @@ mod tests {
             "servers": {"alpha": {"fingerprint": "an-older-config", "tools": [{"name": "search", "inputSchema": {}}]}}
         }))
         .expect("cache parses");
-        assert_eq!(servers(&config, &cache)[0].summary, "local server");
+        assert_eq!(servers(&config, &cache)[0].summary(), "Enabled · Local");
     }
 }

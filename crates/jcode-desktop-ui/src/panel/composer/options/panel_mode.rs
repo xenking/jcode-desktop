@@ -23,14 +23,8 @@ impl Panel {
             ]}), message: String::new(),
         }, cx);
         self.mcp_servers = Some(vec![
-            crate::input::mcp_servers::Server {
-                name: "docs".into(),
-                summary: "3 tools: search, fetch, read".into(),
-            },
-            crate::input::mcp_servers::Server {
-                name: "tracker".into(),
-                summary: "disabled · local server".into(),
-            },
+            crate::input::mcp_servers::Server::fixture("docs", true, &["search", "fetch", "read"]),
+            crate::input::mcp_servers::Server::fixture("tracker", false, &[]),
         ]);
     }
 
@@ -118,7 +112,7 @@ impl Panel {
     /// A remote session runs its servers elsewhere, so this machine's files
     /// say nothing about them.
     pub(in crate::panel) fn load_mcp_servers(&mut self, cx: &mut Context<Self>) {
-        if crate::harness::is_remote_session(&self.session_id) {
+        if self.is_remote_draft() || crate::harness::is_remote_session(&self.session_id) {
             self.mcp_servers = Some(Vec::new());
             return;
         }
@@ -129,12 +123,19 @@ impl Panel {
         let root = self
             .composer_context_root()
             .map(std::path::Path::to_path_buf);
+        let requested = root.clone();
         let servers = cx
             .background_executor()
             .spawn(async move { crate::input::mcp_servers::load(root.as_deref()) });
         cx.spawn(async move |panel, cx| {
             let servers = servers.await;
             let _ = panel.update(cx, |panel, cx| {
+                if panel.composer_context_root() != requested.as_deref()
+                    || panel.is_remote_draft()
+                    || crate::harness::is_remote_session(&panel.session_id)
+                {
+                    return;
+                }
                 panel.mcp_servers = Some(servers.clone());
                 if let Some((PickerKind::Context, search)) = &panel.picker_search {
                     search.update(cx, |input, cx| input.set_mcp_servers(Some(servers), cx));

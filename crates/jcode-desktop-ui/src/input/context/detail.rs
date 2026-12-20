@@ -6,7 +6,7 @@ use std::path::Path;
 
 struct PickerDetail<'a> {
     name: &'a str,
-    description: &'a str,
+    description: String,
     kind: &'static str,
     source: Option<SkillSource>,
     path: Option<&'a Path>,
@@ -21,20 +21,71 @@ impl PromptInput {
             let mode = crate::mode_catalog::is_mode(name, metadata);
             return Some(PickerDetail {
                 name,
-                description: &row.help,
+                description: row.help.clone(),
                 kind: if mode { "Mode" } else { "Skill" },
                 source: metadata.and_then(|item| item.source),
                 path: metadata.and_then(|item| item.path.as_deref()),
                 active: Some(self.current_modes.contains(name)),
             });
         }
+        let server = self.mcp_selected();
+        let mut kind = "Context";
         let (source, path, description) = match action {
             Action::File(path) => (
                 Some(SkillSource::Project),
                 Some(path.as_path()),
                 "Reference this file in the next message.",
             ),
-            Action::McpServer(_) => (None, None, row.help.as_str()),
+            Action::McpServer(_) => {
+                kind = "MCP server";
+                (None, None, row.help.as_str())
+            }
+            Action::McpRun(mcp_servers::Operation::SetEnabled(_)) => {
+                kind = "MCP";
+                (
+                    None,
+                    None,
+                    "Applies when a session starts in this project. Existing connections stay open.",
+                )
+            }
+            Action::McpRun(_) => {
+                kind = "MCP";
+                (
+                    None,
+                    None,
+                    "Connect to this server to read its current tools and skills.",
+                )
+            }
+            Action::McpTool(_) => {
+                kind = "MCP tool";
+                (None, None, row.help.as_str())
+            }
+            Action::McpSkill(uri) => {
+                let server = server?;
+                let skill = server.skills.iter().find(|s| s.uri() == uri)?;
+                let description = if skill.is_dynamic() {
+                    format!(
+                        "{}\n\nThis dynamic skill has no verifiable resource manifest.",
+                        row.help
+                    )
+                } else if let Some((_, text)) =
+                    server.preview.as_ref().filter(|(key, _)| key == uri)
+                {
+                    format!("{}\n\n{}", row.help, text)
+                } else {
+                    row.help.clone()
+                };
+                return Some(PickerDetail {
+                    name: &row.value,
+                    description,
+                    kind: "MCP skill",
+                    source: None,
+                    path: None,
+                    active: None,
+                });
+            }
+            Action::McpNotice => return None,
+            Action::IncludeMcpSkill { .. } => return None,
             Action::Attach => (
                 Some(SkillSource::Bundled),
                 None,
@@ -45,22 +96,28 @@ impl PromptInput {
                 None,
                 "Find files in this session's working directory.",
             ),
-            Action::Mcp => (
-                Some(SkillSource::Bundled),
-                None,
-                "Browse configured Model Context Protocol servers.",
-            ),
-            Action::McpBack => (
-                Some(SkillSource::Bundled),
-                None,
-                "Return to skills and context.",
-            ),
+            Action::Mcp => {
+                kind = "Servers";
+                (None, None, row.help.as_str())
+            }
+            Action::McpBack => {
+                kind = "MCP";
+                (
+                    None,
+                    None,
+                    if server.is_some() {
+                        "Return to servers."
+                    } else {
+                        "Return to skills and context."
+                    },
+                )
+            }
             Action::Skill(_) => return None,
         };
         Some(PickerDetail {
             name: &row.value,
-            description,
-            kind: "Context",
+            description: description.to_owned(),
+            kind,
             source,
             path,
             active: None,
@@ -86,7 +143,9 @@ impl PromptInput {
                 .text_size(TextSize::XSmall.px())
                 .child(text)
         };
-        let metadata = self.mode_catalog.get(detail.name);
+        let metadata = detail
+            .active
+            .and_then(|_| self.mode_catalog.get(detail.name));
         let package = metadata.and_then(|item| item.package.clone());
         let action = row.context_action.clone()?;
         let pinned = detail.active == Some(true);
@@ -97,18 +156,40 @@ impl PromptInput {
                 .current_modes
                 .iter()
                 .any(|name| jcode_base::skill::is_workflow_mode(name));
-        let primary = match action {
+        let server = self.mcp_selected();
+        let pending = matches!(action, Action::McpRun(_) | Action::McpSkill(_)) && self.mcp_busy();
+        let primary = match &action {
+            _ if pending => "Loading…",
             Action::Skill(_) if pinned => "Unpin",
             Action::Skill(_) if switch => "Switch mode",
             Action::Skill(_) if mode => "Activate",
             Action::Skill(_) => "Use once",
             Action::McpBack => "Back",
+            Action::McpTool(_) => "Copy name",
+            Action::McpRun(mcp_servers::Operation::SetEnabled(true)) => "Enable",
+            Action::McpRun(mcp_servers::Operation::SetEnabled(false)) => "Disable",
+            Action::McpRun(_) => "Refresh",
+            Action::McpSkill(uri) => {
+                if server.is_some_and(|s| {
+                    !s.enabled || s.skills.iter().any(|v| v.uri() == uri && v.is_dynamic())
+                }) {
+                    ""
+                } else if server
+                    .and_then(|s| s.preview.as_ref())
+                    .is_some_and(|(key, _)| key == uri)
+                {
+                    "Use once"
+                } else {
+                    "Preview"
+                }
+            }
             Action::Attach | Action::File(_) => "Attach",
             _ => "Browse",
         };
         let button = |id: &'static str, title, alternate| {
             let action = action.clone();
             Button::new(id, title)
+                .disabled(pending)
                 .button_style(if alternate {
                     crate::components::ButtonStyle::Ghost
                 } else {
@@ -124,6 +205,7 @@ impl PromptInput {
             Some(SkillSource::User) => "User",
             Some(SkillSource::Project) => "Project",
             Some(SkillSource::Bundled) => "Bundled",
+            None if detail.active.is_none() => server.map_or("MCP", |s| s.name.as_str()),
             None => "Unknown source",
         };
         let selector = format!("context-picker-detail-name:{}", detail.name);
@@ -164,8 +246,10 @@ impl PromptInput {
                                 .flex()
                                 .flex_wrap()
                                 .gap_1()
-                                .child(label(detail.kind, theme.TEXT_DIM))
-                                .child(label(source, theme.TEXT_DIM))
+                                .child(label(detail.kind.to_owned(), theme.TEXT_DIM))
+                                .when(source != detail.kind, |el| {
+                                    el.child(label(source.to_owned(), theme.TEXT_DIM))
+                                })
                                 .children(package.map(|name| {
                                     div()
                                         .text_size(TextSize::XSmall.px())
@@ -182,9 +266,9 @@ impl PromptInput {
                                             }
                                         })
                                         .child(if active {
-                                            label("Active", theme.OK)
+                                            label("Active".to_owned(), theme.OK)
                                         } else {
-                                            label("Not active", theme.TEXT_DIM)
+                                            label("Not active".to_owned(), theme.TEXT_DIM)
                                         })
                                 })),
                         )
@@ -194,7 +278,9 @@ impl PromptInput {
                                 .flex()
                                 .flex_wrap()
                                 .gap_1()
-                                .child(button("context-primary", primary, false))
+                                .when(!primary.is_empty(), |el| {
+                                    el.child(button("context-primary", primary, false))
+                                })
                                 .when(detail.active.is_some(), |el| {
                                     el.child(button(
                                         "context-alternate",
@@ -204,6 +290,20 @@ impl PromptInput {
                                 }),
                         )
                         .when(has_body, |card| card.child(Divider::horizontal()))
+                        .when_some(
+                            match &action {
+                                Action::McpSkill(uri) => Some(uri.clone()),
+                                _ => None,
+                            },
+                            |card, uri| {
+                                card.child(
+                                    div()
+                                        .text_size(TextSize::XSmall.px())
+                                        .text_color(theme.TEXT_FAINT)
+                                        .child(uri),
+                                )
+                            },
+                        )
                         .when(!detail.description.is_empty(), |card| {
                             card.child(
                                 div()
@@ -211,7 +311,7 @@ impl PromptInput {
                                     .text_size(TextSize::Small.px())
                                     .line_height(px(18.))
                                     .text_color(theme.TEXT_DIM)
-                                    .child(detail.description.to_owned()),
+                                    .child(detail.description),
                             )
                         })
                         .children(detail.path.map(|path| {
