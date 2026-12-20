@@ -133,12 +133,11 @@ unsafe extern "C-unwind" fn terminal_create(
 }
 
 fn spawn_terminal(working_dir: Option<&str>) -> anyhow::Result<TerminalResource> {
-    let shell = default_shell();
-    let is_fish = shell.ends_with("/fish") || shell == "fish";
-    let mut command = CommandBuilder::new(shell);
-    if is_fish {
-        command.arg("--interactive");
-    }
+    spawn_terminal_command(terminal_command(working_dir))
+}
+
+fn terminal_command(working_dir: Option<&str>) -> CommandBuilder {
+    let mut command = CommandBuilder::new_default_prog();
     command.env("TERM", "xterm-256color");
     command.env("TERM_PROGRAM", "jcode-desktop");
     command.env("COLORTERM", "truecolor");
@@ -146,7 +145,7 @@ fn spawn_terminal(working_dir: Option<&str>) -> anyhow::Result<TerminalResource>
         command.cwd(dir);
     }
 
-    spawn_terminal_command(command)
+    command
 }
 
 fn spawn_terminal_command(command: CommandBuilder) -> anyhow::Result<TerminalResource> {
@@ -330,15 +329,6 @@ unsafe extern "C-unwind" fn terminal_release(context: *mut c_void, id: u64) {
     if remove && let Some(mut resource) = terminals.resources.remove(&id) {
         let _ = resource.killer.kill();
     }
-}
-
-fn default_shell() -> String {
-    for candidate in ["/usr/bin/fish", "/bin/fish", "/bin/bash", "/bin/sh"] {
-        if std::path::Path::new(candidate).exists() {
-            return candidate.into();
-        }
-    }
-    std::env::var("SHELL").unwrap_or_else(|_| "sh".into())
 }
 
 #[cfg(test)]
@@ -569,6 +559,16 @@ mod tests {
         assert_eq!(written, HOST_OK);
         // SAFETY: the context is this test's live host state, and null pointers are passed only with zero lengths.
         unsafe { (api.terminal_release)(api.context, id) };
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn embedded_terminal_honors_login_shell_and_project_directory() {
+        let mut command = terminal_command(Some("/tmp"));
+        command.env("SHELL", "/bin/sh");
+        assert!(command.is_default_prog());
+        assert_eq!(command.get_shell(), "/bin/sh");
+        assert_eq!(command.get_cwd().unwrap(), "/tmp");
     }
 
     #[test]

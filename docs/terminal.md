@@ -1,9 +1,22 @@
 # Embedded terminal
 
-Jcode Desktop uses the owned [Handterm](https://github.com/1jehuang/handterm)
+Jcode Desktop uses the owned [Handterm](https://github.com/xenking/handterm)
 `handterm-common` crate, pinned to a Git revision in Cargo.toml and Cargo.lock.
 Do not copy or fork the terminal engine into Desktop. Fix parsing, protocols,
 image storage, keyboard encoding, and core performance in Handterm first.
+
+## Shell selection
+
+The host opens each new terminal in the selected project directory through
+`portable-pty`. On Unix it starts a login shell using an executable `$SHELL`,
+then the account shell and finally `/bin/sh`. For example, a Mac configured
+with `/bin/zsh` reads the zsh login files even when Bash or Fish is installed.
+Windows uses the default command processor. Existing PTYs keep their shell.
+
+The host owns shell selection. Handterm handles escape sequences and terminal
+state, and GPUI paints the result. When startup prints a missing file from
+a shell profile, check the active shell with `echo "$0"` and guard optional
+profile sources with a file existence check.
 
 ## Ownership and data flow
 
@@ -14,7 +27,7 @@ GPUI canvas <- styled cells and image placements <- Handterm <- host output
 
 - `src/host/resources.rs` owns native PTYs, reader/waiter threads, process
   lifecycle, resizing, and a bounded 4 MiB raw-output replay buffer.
-- `crates/jcode-desktop-ui/src/terminal.rs` connects the host to Handterm,
+- `crates/jcode-desktop-ui/src/terminal/mod.rs` connects the host to Handterm,
   handles panel input, selection, clipboard gestures, focus, and scrolling.
 - `terminal_keys.rs` adapts GPUI keystrokes to the shared keyboard encoder.
   Printable text uses GPUI's IME path. Shell Control keys remain available,
@@ -109,9 +122,9 @@ new host to enable accurate color queries, after saving any terminal work.
 ## Verification
 
 ```
-cargo test -p jcode-desktop-ui --lib terminal:: -- --test-threads=1
-cargo test -p jcode-desktop --bin jcode-desktop host::resources::tests -- --test-threads=1
-cargo build -p jcode-desktop
+justrust test -p jcode-desktop-ui --lib terminal:: -- --test-threads=1
+justrust test -p jcode-desktop --bin jcode-desktop host::resources::tests -- --test-threads=1
+justrust build -p jcode-desktop
 python3 scripts/terminal_acceptance.py target/terminal-handterm --require-debug-state
 python3 scripts/terminal_acceptance.py target/terminal-light --theme neutral-light --require-debug-state
 python3 scripts/screenshot.py target/ui-review.png --no-build
