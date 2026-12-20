@@ -242,6 +242,43 @@ impl Workspace {
         }));
     }
 
+    pub(super) fn step_strip_camera(&mut self, row: usize, viewport_w: f32, now: Instant) -> bool {
+        let travel = (self.camera_target[row] - self.camera_x[row]).abs();
+        if self.camera_snap_pending[row]
+            || (self.camera_started[row].is_some() && travel > viewport_w + GAP)
+        {
+            self.camera_snap_pending[row] = false;
+            self.camera_started[row] = None;
+            self.camera_touch_pan[row] = false;
+            self.camera_from[row] = self.camera_target[row];
+        }
+        let camera_duration = if self.camera_touch_pan[row] {
+            TOUCH_PAN_DURATION
+        } else {
+            transition::policy(Transition::Focus).duration
+        };
+        match self.camera_started[row] {
+            Some(started) => {
+                let elapsed = now.saturating_duration_since(started);
+                if elapsed >= camera_duration {
+                    self.camera_x[row] = self.camera_target[row];
+                    self.camera_started[row] = None;
+                    self.camera_touch_pan[row] = false;
+                } else {
+                    self.camera_x[row] = smoothed_camera_position(
+                        self.camera_from[row],
+                        self.camera_target[row],
+                        elapsed,
+                        camera_duration,
+                    );
+                    return true;
+                }
+            }
+            None => self.camera_x[row] = self.camera_target[row],
+        }
+        false
+    }
+
     pub(super) fn render_strip(
         &mut self,
         row: usize,
@@ -255,35 +292,8 @@ impl Workspace {
         if row == self.active_row && self.camera_dirty[row] {
             self.resolve_camera_target(viewport_w);
         }
-        if self.camera_snap_pending[row] {
-            self.camera_snap_pending[row] = false;
-            self.camera_started[row] = None;
-            self.camera_touch_pan[row] = false;
-            self.camera_from[row] = self.camera_target[row];
-        }
-        let camera_duration = if self.camera_touch_pan[row] {
-            TOUCH_PAN_DURATION
-        } else {
-            transition::policy(Transition::Focus).duration
-        };
-        match self.camera_started[row] {
-            Some(started) => {
-                let elapsed = started.elapsed();
-                if elapsed >= camera_duration {
-                    self.camera_x[row] = self.camera_target[row];
-                    self.camera_started[row] = None;
-                    self.camera_touch_pan[row] = false;
-                } else {
-                    self.camera_x[row] = smoothed_camera_position(
-                        self.camera_from[row],
-                        self.camera_target[row],
-                        elapsed,
-                        camera_duration,
-                    );
-                    window.request_animation_frame();
-                }
-            }
-            None => self.camera_x[row] = self.camera_target[row],
+        if self.step_strip_camera(row, viewport_w, Instant::now()) {
+            window.request_animation_frame();
         }
 
         let panel_h = (viewport_h - STRIP_PADDING_TOP - STRIP_PADDING_Y).max(1.0);
@@ -339,7 +349,12 @@ impl Workspace {
         for (index, width, order_offset, close_progress) in panels {
             let slot = &self.slots[index];
             let focused = index == self.active;
-            let content_width = px((width - if folders { 0. } else { 12. }).max(1.));
+            let inset = if folders { 0. } else { 6. };
+            let content_width = px((width - 2. * inset).max(1.));
+            let left = panel_left + order_offset + inset;
+            panel_left += width + GAP;
+            let visible =
+                focused || strip_panel_visible(left, content_width.into(), camera_x, viewport_w);
             let metadata = self.panel_metadata(slot, cx);
             let openrig = metadata.openrig;
             let pending = metadata.pending;
@@ -348,7 +363,8 @@ impl Workspace {
             let needs_surface_update = metadata.surface_focused != focused
                 || (focused && metadata.finished_unseen)
                 || (metadata.terminal && slot.panel.surface().needs_update(focused, cx));
-            if openrig
+            if visible
+                && openrig
                 && slot
                     .panel
                     .read_chat(cx)
@@ -363,22 +379,20 @@ impl Workspace {
             if needs_surface_update {
                 slot.panel.surface().set_focused(focused, cx);
             }
-            let surface_hitboxes = panel_hitboxes.clone();
-            let left = panel_left + order_offset;
-            let top = FOLDER_CONTENT_INSET.min(panel_h / 2.0);
-            panel_left += width + GAP;
             // Skip panels entirely outside the viewport. Every camera frame
             // moves each panel's bounds, which defeats view retention, so an
             // off-screen panel would otherwise be rebuilt, laid out and
             // prepainted on every animation frame only to be clipped. The
             // focused panel always stays mounted so keyboard focus survives.
-            if !focused && !strip_panel_visible(left, width, camera_x, viewport_w) {
+            if !visible {
                 continue;
             }
+            let surface_hitboxes = panel_hitboxes.clone();
+            let top = FOLDER_CONTENT_INSET.min(panel_h / 2.0);
             let surface = div()
                 .id(("panel", index))
                 .absolute()
-                .left(px(left + if folders { 0. } else { 6. }))
+                .left(px(left))
                 .top(px(top))
                 .opacity(close_progress)
                 // Tagged so a render test can click the real panel element
@@ -431,8 +445,9 @@ impl Workspace {
                 )
                 .on_mouse_up(
                     gpui::MouseButton::Left,
-                    cx.listener(move |this, _event, _window, cx| {
-                        if !this.live_tabs.tab_pointer_press {
+                    cx.listener(move |this, _event, window, cx| {
+                        if !this.live_tabs.tab_pointer_press && this.focus_handle.is_focused(window)
+                        {
                             this.clicked_to_focus(index, cx);
                             this.set_active(index, cx);
                         }
@@ -749,8 +764,10 @@ impl Workspace {
         self.camera_target[row] = next;
         if smooth {
             self.camera_from[row] = self.camera_x[row];
-            self.camera_started[row] = Some(Instant::now());
-            self.camera_touch_pan[row] = true;
+            if !self.camera_touch_pan[row] || self.camera_started[row].is_none() {
+                self.camera_started[row] = Some(Instant::now());
+                self.camera_touch_pan[row] = true;
+            }
         } else {
             self.camera_x[row] = next;
             self.camera_from[row] = next;
