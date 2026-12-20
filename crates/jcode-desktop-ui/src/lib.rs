@@ -652,6 +652,7 @@ unsafe extern "C-unwind" fn activate(
                         }
                     }
                     let needs_layout_pass = std::env::var_os("JCODE_DESKTOP_SCREENSHOT_MARKDOWN_FILE").is_some()
+                        || std::env::var_os("JCODE_DESKTOP_SCREENSHOT_SEARCH").is_some()
                         || matches!(
                             std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref(),
                             Ok("btw-normal" | "btw-clean-expanded" | "mermaid")

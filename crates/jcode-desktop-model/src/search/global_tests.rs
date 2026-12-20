@@ -346,3 +346,20 @@ fn term_ranges_mark_every_case_insensitive_occurrence() {
     let ranges = term_ranges("rollout", &query_terms("roll rollout"));
     assert_eq!(ranges, vec![0..7]);
 }
+
+#[test]
+fn reopening_a_picker_rejects_the_previous_pickers_reply() {
+    let mut first = Search::new();
+    let Effect::Debounce(old) = first.set_query("youtube") else {
+        panic!()
+    };
+    assert!(first.mark_sent(old));
+    let mut reopened = Search::new();
+    let Effect::Debounce(current) = reopened.set_query("youtube") else {
+        panic!()
+    };
+    assert!(reopened.mark_sent(current));
+    assert!(!reopened.apply_error(old, "late reply".into()));
+    assert!(reopened.apply_results(current, results(vec![], vec![]), 1.));
+    assert!(!reopened.pending());
+}

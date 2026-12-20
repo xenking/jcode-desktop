@@ -852,9 +852,14 @@ mod tests {
                 "after this machine's own"
             );
         });
-        // The picker and its search reach every session the machine listed, the capped-out ones too.
+        // The machine's picker and search reach every session it listed, the capped-out ones too.
         workspace.update_in(vcx, |w, window, cx| {
+            w.active_row = w.space_first_row(&host).unwrap();
             w.open_resume(&OpenResume, window, cx);
+            assert_eq!(
+                w.resume.as_ref().unwrap().scope,
+                screens::SearchScope::Paired(host)
+            );
             assert_eq!(
                 w.resume_matches(cx)
                     .iter()

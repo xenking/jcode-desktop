@@ -14,6 +14,14 @@ pub(super) enum Filter {
     Crashed,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+pub(super) enum SearchScope {
+    #[default]
+    Local,
+    Paired(String),
+    All,
+}
+
 /// Legacy is only a decode fallback. Every new snapshot explicitly records
 /// Closed or Open so --resume cannot reopen a deliberately dismissed picker.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -26,6 +34,8 @@ pub(super) enum Snapshot {
         query: String,
         selected: Option<String>,
         filter: Filter,
+        #[serde(default)]
+        scope: SearchScope,
         start_on_close: bool,
     },
 }
@@ -35,6 +45,7 @@ pub(super) struct State {
     pub(super) query: String,
     pub(super) selected: Option<String>,
     pub(super) filter: Filter,
+    pub(super) scope: SearchScope,
     pub(super) scroll: ScrollHandle,
     pub(super) focus: FocusHandle,
     pub(super) preview_focus: FocusHandle,

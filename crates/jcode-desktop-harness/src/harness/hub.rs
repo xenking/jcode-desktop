@@ -142,12 +142,12 @@ fn run_loop(
             Command::SearchSessions {
                 query,
                 generation,
-                hosts,
+                sources,
             } => search::spawn_search(
                 updates.clone(),
                 query,
                 generation,
-                hosts,
+                sources,
                 transports.remote.clone(),
             ),
             Command::LoadRemoteDraftModels { request_id } => {

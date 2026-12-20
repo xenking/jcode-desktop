@@ -107,6 +107,7 @@ impl Workspace {
                 if let screens::Snapshot::Open {
                     search,
                     selected,
+                    scope,
                     start_on_close,
                     ..
                 } = self.resume_snapshot(cx)
@@ -120,6 +121,7 @@ impl Workspace {
                             search,
                             query,
                             selected,
+                            scope,
                             filter: if active {
                                 screens::Filter::Active
                             } else {

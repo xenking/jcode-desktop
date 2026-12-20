@@ -14,7 +14,11 @@
 //!   and windowed around the first match, and the window is recomputed with the
 //!   highlight offsets so the emphasis stays on the words it belongs to.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+
+// A picker can be closed and reopened while its old reply is in flight.
+static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 
 /// How long typing must settle before a query goes to the daemon.
 pub const DEBOUNCE: Duration = Duration::from_millis(150);
@@ -226,7 +230,7 @@ impl Search {
             return Effect::Cleared;
         }
         self.query = query.to_string();
-        self.generation += 1;
+        self.generation = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
         self.error = None;
         if query_terms(query).is_empty() {
             self.status = Status::Idle;
