@@ -6,6 +6,14 @@ impl DraftContext {
     pub(super) fn prompt_text(&self) -> Option<String> {
         match self {
             Self::Skill(_) => None,
+            Self::McpSkill {
+                server,
+                name,
+                uri,
+                contents,
+            } => Some(format!(
+                "Use the attached MCP skill {name} from {server} ({uri}) for this message.\n\n{contents}\n\n"
+            )),
             Self::File { path, contents } => {
                 let reference = path_text(std::slice::from_ref(path));
                 Some(match contents {
@@ -28,6 +36,15 @@ pub(super) struct Picker {
     mcp: Option<Vec<mcp_servers::Server>>,
     /// The MCP submenu replaces the list while it is open.
     mcp_open: bool,
+    mcp_server: Option<String>,
+    mcp_pending: std::collections::HashSet<String>,
+}
+
+impl Picker {
+    fn selected_server(&self) -> Option<&mcp_servers::Server> {
+        let name = self.mcp_server.as_ref()?;
+        self.mcp.as_ref()?.iter().find(|s| &s.name == name)
+    }
 }
 
 #[derive(Clone)]
@@ -81,6 +98,10 @@ impl PromptInput {
             && picker.root.as_deref() != root
         {
             picker.root = root.map(Path::to_path_buf);
+            picker.mcp = None;
+            picker.mcp_open = false;
+            picker.mcp_server = None;
+            picker.mcp_pending.clear();
             picker.index = None;
             picker.indexing = None;
             picker.open = false;
@@ -117,58 +138,193 @@ impl PromptInput {
         }
     }
 
-    /// The submenu: a way back, then one row per server with its tools.
     fn mcp_rows(&self, query: &str) -> Vec<CommandSuggestion> {
-        let servers = self
-            .context_picker
-            .as_ref()
-            .and_then(|picker| picker.mcp.as_ref());
-        let query = query.trim().to_lowercase();
+        let picker = self.context_picker.as_ref().expect("picker open");
+        let servers = picker.mcp.as_deref().unwrap_or_default();
+        let raw = query.trim();
+        let query = raw.to_lowercase();
+        let matches = |text: &str| text.to_lowercase().contains(&query);
         let mut rows = vec![row("Back".into(), String::new(), None, Action::McpBack)];
-        let listed: Vec<_> = servers
-            .into_iter()
-            .flatten()
-            .filter(|server| server.name.to_lowercase().contains(&query))
-            .map(|server| {
-                row(
+        let Some(server) = picker.selected_server() else {
+            for server in servers.iter().filter(|s| matches(&s.name)) {
+                rows.push(row(
                     server.name.clone(),
-                    server.summary.clone(),
+                    server.summary(),
                     None,
                     Action::McpServer(server.name.clone()),
-                )
-            })
-            .collect();
-        if listed.is_empty() {
-            let note = if servers.is_some_and(|servers| !servers.is_empty()) {
-                "No MCP server matches"
-            } else {
-                "No MCP servers configured"
-            };
+                ));
+            }
+            if rows.len() == 1 {
+                rows.push(row(
+                    "No MCP servers found".into(),
+                    String::new(),
+                    None,
+                    Action::McpNotice,
+                ));
+            }
+            return rows;
+        };
+        let name = &server.name;
+        rows[0].help = name.clone();
+        if picker.mcp_pending.contains(name) {
+            rows[0].help = format!("{name} · Loading…");
+        }
+        if let Some(notice) = &server.notice {
+            rows.push(row(notice.clone(), String::new(), None, Action::McpNotice));
+        }
+        if query.is_empty() {
+            if server.enabled {
+                rows.push(row(
+                    "Refresh tools and skills".into(),
+                    "Connect".into(),
+                    None,
+                    Action::McpRun(mcp_servers::Operation::Refresh),
+                ));
+            }
+            let label = if server.enabled { "Disable" } else { "Enable" };
             rows.push(row(
-                note.into(),
-                String::new(),
+                format!("{label} for new sessions"),
+                "This project".into(),
                 None,
-                Action::McpServer(String::new()),
+                Action::McpRun(mcp_servers::Operation::SetEnabled(!server.enabled)),
             ));
         }
-        rows.extend(listed);
+        // A server may publish an incomplete list. Look up an opaque URI
+        // only on the selected server, and only on an explicit action.
+        if server.enabled
+            && raw.contains(':')
+            && raw.ends_with("/SKILL.md")
+            && !server.skills.iter().any(|skill| skill.uri() == raw)
+        {
+            rows.push(row(
+                "Find skill by URI".into(),
+                name.clone(),
+                None,
+                Action::McpRun(mcp_servers::Operation::Lookup(raw.to_owned())),
+            ));
+        }
+        let mut header = Some("Skills");
+        for skill in server
+            .skills
+            .iter()
+            .filter(|s| matches(s.name()) || matches(s.description()) || matches(s.uri()))
+        {
+            rows.push(row(
+                skill.name().to_owned(),
+                skill.description().to_owned(),
+                header.take(),
+                Action::McpSkill(skill.uri().to_owned()),
+            ));
+        }
+        let mut header = Some(if server.refreshed {
+            "Tools"
+        } else {
+            "Cached tools"
+        });
+        for tool in server
+            .tools
+            .iter()
+            .filter(|t| matches(&t.name) || matches(&t.description))
+        {
+            rows.push(row(
+                tool.name.clone(),
+                tool.description.clone(),
+                header.take(),
+                Action::McpTool(tool.name.clone()),
+            ));
+        }
+        if rows.len() == 1 {
+            rows.push(row(
+                "No matching tools or skills".into(),
+                String::new(),
+                None,
+                Action::McpNotice,
+            ));
+        }
         rows
     }
 
-    /// Open or leave the MCP submenu. False when it was already so.
-    pub(super) fn set_mcp_open(&mut self, open: bool, cx: &mut Context<Self>) -> bool {
-        let Some(picker) = self.context_picker.as_mut().filter(|p| p.mcp_open != open) else {
+    pub(super) fn mcp_selected(&self) -> Option<&mcp_servers::Server> {
+        self.context_picker.as_ref()?.selected_server()
+    }
+
+    pub(super) fn mcp_busy(&self) -> bool {
+        self.mcp_selected().is_some_and(|s| {
+            self.context_picker
+                .as_ref()
+                .is_some_and(|p| p.mcp_pending.contains(&s.name))
+        })
+    }
+
+    pub(crate) fn show_mcp_fixture(&mut self, cx: &mut Context<Self>) {
+        self.open_mcp(Some("docs".into()), cx);
+        self.command_selection = 3;
+    }
+
+    fn mcp_run(&mut self, operation: mcp_servers::Operation, cx: &mut Context<Self>) {
+        let Some(picker) = self.context_picker.as_mut() else {
+            return;
+        };
+        let Some(server) = picker.selected_server().cloned() else {
+            return;
+        };
+        if !picker.mcp_pending.insert(server.name.clone()) {
+            return;
+        }
+        let root = picker.root.clone();
+        let requested = root.clone();
+        self.suggestions_revision += 1;
+        cx.notify();
+        let work = cx
+            .background_executor()
+            .spawn(async move { server.perform(root.as_deref(), operation) });
+        cx.spawn(async move |input, cx| {
+            let updated = work.await;
+            let _ = input.update(cx, |input, cx| {
+                let Some(picker) = input.context_picker.as_mut() else {
+                    return;
+                };
+                if picker.root != requested || !picker.mcp_pending.remove(&updated.name) {
+                    return;
+                }
+                if let Some(old) = picker
+                    .mcp
+                    .iter_mut()
+                    .flatten()
+                    .find(|s| s.name == updated.name)
+                {
+                    *old = updated;
+                }
+                input.suggestions_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn open_mcp(&mut self, name: Option<String>, cx: &mut Context<Self>) -> bool {
+        let Some(picker) = self.context_picker.as_mut() else {
             return false;
         };
-        picker.mcp_open = open;
+        picker.mcp_open = true;
+        picker.mcp_server = name;
         self.suggestions_revision += 1;
         self.set_content(String::new(), cx);
         true
     }
 
-    /// Esc and ← inside the submenu step back to the list.
     pub(super) fn leave_mcp(&mut self, cx: &mut Context<Self>) -> bool {
-        self.set_mcp_open(false, cx)
+        let Some(picker) = self
+            .context_picker
+            .as_mut()
+            .filter(|picker| picker.mcp_open)
+        else {
+            return false;
+        };
+        picker.mcp_open = picker.mcp_server.take().is_some();
+        self.suggestions_revision += 1;
+        self.set_content(String::new(), cx);
+        true
     }
 
     pub(super) fn standalone_context(&self) -> bool {
@@ -282,7 +438,12 @@ impl PromptInput {
                 .is_some_and(|servers| !servers.is_empty())
                 && "mcp servers".contains(&query)
             {
-                tools.push(row("MCP".into(), String::new(), None, Action::Mcp));
+                tools.push(row(
+                    "MCP".into(),
+                    mcp_servers::overview(picker.mcp.as_deref().unwrap_or_default()),
+                    None,
+                    Action::Mcp,
+                ));
             }
             // Groups carry no titles: modes, then tools, then the long skill
             // list, each after a separator.
@@ -337,14 +498,53 @@ impl PromptInput {
                 return;
             }
             Action::Mcp => {
-                self.set_mcp_open(true, cx);
+                self.open_mcp(None, cx);
                 return;
             }
             Action::McpBack => {
-                self.set_mcp_open(false, cx);
+                self.leave_mcp(cx);
                 return;
             }
-            Action::McpServer(_) => return,
+            Action::McpServer(name) => {
+                self.open_mcp(Some(name), cx);
+                return;
+            }
+            Action::McpRun(operation) => {
+                self.mcp_run(operation, cx);
+                return;
+            }
+            Action::McpTool(name) => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(name));
+                self.set_transient_notice("Tool name copied".into(), cx);
+                return;
+            }
+            Action::McpNotice => return,
+            Action::McpSkill(uri) => {
+                if self.mcp_busy() {
+                    return;
+                }
+                let Some(server) = self.mcp_selected().filter(|s| s.enabled) else {
+                    return;
+                };
+                let Some(skill) = server
+                    .skills
+                    .iter()
+                    .find(|s| s.uri() == uri && !s.is_dynamic())
+                else {
+                    return;
+                };
+                let Some((_, contents)) = server.preview.as_ref().filter(|(key, _)| *key == uri)
+                else {
+                    self.mcp_run(mcp_servers::Operation::Preview(uri), cx);
+                    return;
+                };
+                Action::IncludeMcpSkill {
+                    server: server.name.clone(),
+                    name: skill.name().to_owned(),
+                    uri,
+                    contents: contents.to_string(),
+                }
+            }
             // A mode pins; any other skill becomes a chip for the next message.
             // Alt takes the other one.
             Action::Skill(name)
@@ -409,7 +609,32 @@ impl PromptInput {
                 };
                 self.insert_context(DraftContext::File { path, contents }, range, window, cx);
             }
-            Action::Browse | Action::Mcp | Action::McpBack | Action::McpServer(_) => {
+            Action::IncludeMcpSkill {
+                server,
+                name,
+                uri,
+                contents,
+            } => {
+                self.insert_context(
+                    DraftContext::McpSkill {
+                        server,
+                        name,
+                        uri,
+                        contents,
+                    },
+                    None,
+                    window,
+                    cx,
+                );
+            }
+            Action::Browse
+            | Action::Mcp
+            | Action::McpBack
+            | Action::McpServer(_)
+            | Action::McpRun(_)
+            | Action::McpSkill(_)
+            | Action::McpTool(_)
+            | Action::McpNotice => {
                 unreachable!("these stay in the picker")
             }
         }
@@ -424,6 +649,7 @@ impl PromptInput {
     ) {
         let name = match &context {
             DraftContext::Skill(name) => format!("Skill: {name}"),
+            DraftContext::McpSkill { server, name, .. } => format!("MCP: {server}/{name}"),
             DraftContext::File { path, contents } => {
                 let name = path
                     .file_name()

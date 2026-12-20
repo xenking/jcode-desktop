@@ -27,13 +27,6 @@ fn open_menu<'a>(
     (panel, vcx)
 }
 
-fn server(name: &str, summary: &str) -> Server {
-    Server {
-        name: name.into(),
-        summary: summary.into(),
-    }
-}
-
 fn values(panel: &Entity<Panel>, vcx: &mut gpui::VisualTestContext) -> Vec<String> {
     panel.read_with(vcx, |panel, cx| {
         let (_, search) = panel.picker_search.as_ref().expect("menu open");
@@ -185,7 +178,7 @@ fn three_modes_toggle_in_one_visit_without_losing_search_or_selection(
 
 #[gpui::test]
 fn every_mode_row_has_its_own_icon_and_the_groups_have_no_titles(cx: &mut gpui::TestAppContext) {
-    let (panel, vcx) = open_menu(cx, &FOUR, Some(vec![server("alpha", "local server")]));
+    let (panel, vcx) = open_menu(cx, &FOUR, Some(vec![Server::fixture("alpha", true, &[])]));
     vcx.run_until_parked();
     let rows = values(&panel, vcx);
     for (mode, icon) in [
@@ -252,7 +245,11 @@ fn the_menu_is_exactly_as_tall_as_its_rows_from_the_first_frame(cx: &mut gpui::T
             .iter()
             .map(|(n, h)| (n.as_str(), h.as_str()))
             .collect();
-        let (panel, vcx) = open_menu(cx, &borrowed, Some(vec![server("alpha", "local server")]));
+        let (panel, vcx) = open_menu(
+            cx,
+            &borrowed,
+            Some(vec![Server::fixture("alpha", true, &[])]),
+        );
         let count = values(&panel, vcx).len();
         let mut frames = Vec::new();
         for _ in 0..3 {
@@ -285,8 +282,8 @@ fn the_menu_is_exactly_as_tall_as_its_rows_from_the_first_frame(cx: &mut gpui::T
 #[gpui::test]
 fn the_mcp_row_opens_the_configured_servers_and_escape_comes_back(cx: &mut gpui::TestAppContext) {
     let servers = vec![
-        server("alpha", "2 tools: search, fetch"),
-        server("beta", "disabled · local server"),
+        Server::fixture("alpha", true, &["search", "fetch"]),
+        Server::fixture("beta", false, &[]),
     ];
     let (panel, vcx) = open_menu(cx, &FOUR, Some(servers));
     vcx.run_until_parked();
@@ -314,6 +311,46 @@ fn the_mcp_row_opens_the_configured_servers_and_escape_comes_back(cx: &mut gpui:
         "tools shown beside the server"
     );
 
+    let alpha = vcx.debug_bounds("slash-command-row-1").unwrap();
+    vcx.simulate_click(alpha.center(), Default::default());
+    vcx.run_until_parked();
+    assert_eq!(
+        values(&panel, vcx),
+        [
+            "Back",
+            "Refresh tools and skills",
+            "Disable for new sessions",
+            "search",
+            "fetch"
+        ]
+    );
+    let tool = vcx
+        .debug_bounds("slash-command-row-3")
+        .expect("cached tool");
+    vcx.simulate_mouse_move(tool.center(), None, Default::default());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("context-picker-detail-name:search")
+            .is_some()
+    );
+    assert!(vcx.debug_bounds("picker-help-3").is_none());
+    panel.update(vcx, |panel, cx| {
+        let (_, search) = panel.picker_search.as_ref().unwrap();
+        search.update(cx, |search, cx| {
+            search.set_content("skill://team/docs/SKILL.md".into(), cx)
+        });
+    });
+    vcx.run_until_parked();
+    assert_eq!(values(&panel, vcx), ["Back", "Find skill by URI"]);
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert_eq!(values(&panel, vcx), ["Back", "alpha", "beta"]);
+    let beta = vcx.debug_bounds("slash-command-row-2").unwrap();
+    vcx.simulate_click(beta.center(), Default::default());
+    vcx.run_until_parked();
+    assert_eq!(values(&panel, vcx), ["Back", "Enable for new sessions"]);
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
     vcx.simulate_keystrokes("escape");
     vcx.run_until_parked();
     assert_eq!(

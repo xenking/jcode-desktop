@@ -89,7 +89,7 @@ impl Panel {
                 }
                 return;
             }
-            Ok("context") => {
+            Ok(fixture @ ("context" | "mcp")) => {
                 if self.working_dir.is_none() {
                     self.working_dir = std::env::current_dir()
                         .ok()
@@ -97,6 +97,11 @@ impl Panel {
                 }
                 self.seed_mode_picker_fixture(cx);
                 self.open_picker_search(PickerKind::Context, cx);
+                if fixture == "mcp"
+                    && let Some((_, search)) = &self.picker_search
+                {
+                    search.update(cx, |input, cx| input.show_mcp_fixture(cx));
+                }
                 return;
             }
             Ok(

@@ -67,7 +67,14 @@ pub(super) fn row_paint(
 
 /// Choosing it replaces the rows under the pointer.
 fn changes_the_list(action: &Action) -> bool {
-    matches!(action, Action::Mcp | Action::McpBack)
+    matches!(
+        action,
+        Action::Mcp
+            | Action::McpBack
+            | Action::McpServer(_)
+            | Action::McpRun(_)
+            | Action::McpSkill(_)
+    )
 }
 
 /// The list a picker popup scrolls. It lays out far past its own height on the
@@ -809,11 +816,15 @@ impl PromptInput {
 
     /// → on the MCP row opens it, as Enter does.
     pub(super) fn enter_selected_mcp(&mut self, cx: &mut Context<Self>) -> bool {
-        let on_mcp = self
+        match self
             .command_suggestions()
             .get(self.command_selection)
-            .is_some_and(|row| row.context_action == Some(Action::Mcp));
-        on_mcp && self.set_mcp_open(true, cx)
+            .and_then(|r| r.context_action.clone())
+        {
+            Some(Action::Mcp) => self.open_mcp(None, cx),
+            Some(Action::McpServer(name)) => self.open_mcp(Some(name), cx),
+            _ => false,
+        }
     }
 
     /// Hover changes selection, not the catalog. Retain rows across repaints and
@@ -871,7 +882,16 @@ impl PromptInput {
             .get()
             .map_or(window.viewport_size().width, |bounds| bounds.size.width);
         let compact = row_width < px(430.);
-        let skill_row = matches!(suggestion.context_action, Some(Action::Skill(_)));
+        let skill_row = matches!(
+            suggestion.context_action,
+            Some(
+                Action::Skill(_)
+                    | Action::Mcp
+                    | Action::McpTool(_)
+                    | Action::McpSkill(_)
+                    | Action::McpNotice
+            )
+        );
         let grid_help = (!skill_row)
             .then(|| grid_description(&suggestion))
             .flatten();
@@ -888,7 +908,10 @@ impl PromptInput {
         let lean = grid || mode.is_some() || suggestion.context_action.is_some();
         let theme = Theme::global();
         let (fill, ink) = row_paint(lean, selected, mode.is_some(), theme);
-        let opens_submenu = suggestion.context_action == Some(Action::Mcp);
+        let opens_submenu = matches!(
+            suggestion.context_action,
+            Some(Action::Mcp | Action::McpServer(_))
+        );
         let list_change = suggestion.context_action.clone().filter(changes_the_list);
         let draft_target = crate::fixture_control_targets::draft_session()
             .then(|| {
@@ -912,7 +935,11 @@ impl PromptInput {
                 Action::File(_) => Some(crate::mode_catalog::ModeIcon::Document),
                 Action::Browse => Some(crate::mode_catalog::ModeIcon::Search),
                 Action::Attach => Some(crate::mode_catalog::ModeIcon::Paperclip),
-                Action::Mcp | Action::McpServer(_) => Some(crate::mode_catalog::ModeIcon::Plug),
+                Action::Mcp | Action::McpServer(_) | Action::McpRun(_) | Action::McpTool(_) => {
+                    Some(crate::mode_catalog::ModeIcon::Plug)
+                }
+                Action::McpSkill(_) => Some(crate::mode_catalog::ModeIcon::Document),
+                Action::McpNotice | Action::IncludeMcpSkill { .. } => None,
                 Action::McpBack => Some(crate::mode_catalog::ModeIcon::ChevronLeft),
                 Action::Skill(_) => None,
             });
