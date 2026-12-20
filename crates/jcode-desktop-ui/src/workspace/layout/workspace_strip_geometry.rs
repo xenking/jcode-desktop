@@ -124,7 +124,7 @@ pub(super) fn toggle_maximize(width: f32, restore: Option<f32>) -> (f32, Option<
 /// overlaps the viewport when the strip is scrolled to `camera_x`.
 pub(super) fn strip_panel_visible(left: f32, width: f32, camera_x: f32, viewport: f32) -> bool {
     let start = left - camera_x;
-    start < viewport && start + width > 0.0
+    (start + width).min(viewport) - start.max(0.) > (2. * STRUT).ceil()
 }
 
 /// niri `center-focused-column "never"`: scroll the least amount that brings

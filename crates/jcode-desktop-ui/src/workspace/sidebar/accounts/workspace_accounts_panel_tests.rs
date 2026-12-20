@@ -154,7 +154,7 @@ fn context_file_chip_opens_the_markdown_preview(cx: &mut gpui::TestAppContext) {
     workspace.read_with(vcx, |w, cx| {
         assert_eq!(w.slots.len(), 2);
         let id = format!("file://{}", report.display());
-        assert!(w.slots.iter().any(|slot| slot.panel.session_id(cx) == id));
+        assert_eq!(w.slots[w.active].panel.session_id(cx), id);
     });
     assert!(vcx.debug_bounds("markdown-file-preview").is_some());
 }

@@ -528,3 +528,132 @@ fn model_picker_open_profile(cx: &mut gpui::TestAppContext) {
         );
     }
 }
+
+#[gpui::test]
+fn distant_focus_and_fast_pans_skip_intermediate_transcripts(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
+        workspace.show_sidebar = false;
+        for index in 0..10 {
+            workspace.push_test_panel(&format!("skip-{index}"), cx);
+            workspace.slots[index].panel.update(cx, |panel, cx| {
+                panel.items.extend((0..128).map(|row| {
+                    crate::panel::Item::Assistant(format!(
+                        "Panel {index}, message {row}. **Status** reviewed and ready to test."
+                    ))
+                }));
+                cx.notify();
+            });
+        }
+        workspace
+    });
+    let panels: Vec<_> = (0..10)
+        .map(|i| workspace.read_with(vcx, |w, _| w.test_panel(i).unwrap()))
+        .collect();
+    vcx.run_until_parked();
+    let mut intermediate = 0;
+    for touch in [false, true] {
+        let before: Vec<_> = panels.iter().map(count).collect();
+        let mut frames = Vec::new();
+        let started = Instant::now();
+        workspace.update_in(vcx, |w, window, cx| {
+            if touch {
+                let viewport = f32::from(window.viewport_size().width);
+                w.pan_strip(0, viewport * 6., viewport * 5., viewport, true, window, cx);
+                cx.notify();
+            } else {
+                w.set_active(9, cx);
+            }
+        });
+        vcx.run_until_parked();
+        frames.push(started.elapsed().as_micros());
+        for step in 1..=8 {
+            if !workspace.read_with(vcx, |w, _| w.camera_started[0].is_some()) {
+                break;
+            }
+            let started = Instant::now();
+            workspace.update(vcx, |w, cx| {
+                let duration = if touch {
+                    TOUCH_PAN_DURATION
+                } else {
+                    transition::policy(Transition::Focus).duration
+                };
+                w.camera_started[0] = Some(Instant::now() - duration * step / 8);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            frames.push(started.elapsed().as_micros());
+        }
+        let draws: Vec<_> = panels
+            .iter()
+            .zip(before)
+            .map(|(p, b)| count(p) - b)
+            .collect();
+        eprintln!("camera touch={touch} draws={draws:?} frames_us={frames:?}");
+        intermediate += draws[2..8].iter().sum::<usize>();
+        assert!(
+            vcx.debug_bounds(if touch { "panel-0" } else { "panel-9" })
+                .is_some()
+        );
+    }
+    assert_eq!(intermediate, 0);
+}
+
+#[gpui::test]
+fn fresh_trackpad_events_do_not_postpone_a_pan_in_progress(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
+        workspace.show_sidebar = false;
+        for name in ["left", "middle", "right", "end"] {
+            workspace.push_test_panel(name, cx);
+        }
+        workspace
+    });
+    vcx.run_until_parked();
+    workspace.update_in(vcx, |w, window, cx| {
+        let viewport = f32::from(window.viewport_size().width);
+        w.pan_strip(0, -60., viewport * 2., viewport, true, window, cx);
+        let start = Instant::now() - TOUCH_PAN_DURATION / 2;
+        w.camera_started[0] = Some(start);
+        w.pan_strip(0, -60., viewport * 2., viewport, true, window, cx);
+        assert_eq!(w.camera_started[0], Some(start));
+        assert!(w.camera_touch_pan[0]);
+        assert!(w.step_strip_camera(0, viewport, start + TOUCH_PAN_DURATION / 2));
+        assert!(w.camera_x[0] > 50. && w.camera_x[0] < w.camera_target[0]);
+        assert!(!w.step_strip_camera(0, viewport, start + TOUCH_PAN_DURATION));
+        assert_eq!(w.camera_x[0], w.camera_target[0]);
+    });
+}
+
+#[gpui::test]
+fn adjacent_keyboard_focus_glides_by_one_panel(cx: &mut gpui::TestAppContext) {
+    let (workspace, vcx) = cx.add_window_view(|_, cx| {
+        let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
+        workspace.show_sidebar = false;
+        for name in ["left", "middle", "right", "end"] {
+            workspace.push_test_panel(name, cx);
+        }
+        workspace
+    });
+    vcx.simulate_resize(gpui::size(px(1600.), px(850.)));
+    vcx.run_until_parked();
+    workspace.update_in(vcx, |w, window, cx| {
+        let viewport = f32::from(window.viewport_size().width);
+        w.focus_right(&FocusRight, window, cx);
+        w.focus_right(&FocusRight, window, cx);
+        w.resolve_camera_target(viewport);
+        assert_eq!(w.active, 2);
+        let duration = transition::policy(Transition::Focus).duration;
+        let start = w.camera_started[0].unwrap();
+        let initial = w.camera_x[0];
+        let target = w.camera_target[0];
+        assert!(w.step_strip_camera(0, viewport, start + duration / 2));
+        assert!(initial < w.camera_x[0] && w.camera_x[0] < target);
+        assert!(!w.step_strip_camera(0, viewport, start + duration));
+        assert_eq!(w.camera_x[0], target);
+        w.focus_left(&FocusLeft, window, cx);
+        assert_eq!(w.active, 1);
+        let input = w.test_panel(1).unwrap().read(cx).input_focus_handle(cx);
+        assert!(input.is_focused(window));
+    });
+}

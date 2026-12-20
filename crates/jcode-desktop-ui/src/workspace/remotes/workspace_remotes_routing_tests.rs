@@ -791,6 +791,7 @@ fn paired_machine_creates_sessions_in_multiple_remote_projects(cx: &mut gpui::Te
     let (workspace, vcx, commands) = paired_workspace(cx);
     for path in ["/work/one", "/work/two"] {
         workspace.update(vcx, |w, cx| {
+            w.show_machines(cx);
             w.remotes.path_inputs[WORK_HOST]
                 .update(cx, |input, cx| input.set_content(path.into(), cx));
         });
