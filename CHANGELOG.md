@@ -16,6 +16,7 @@
 
 #### Improvements
 
+- Open absolute file paths from local replies, including names with spaces outside the project. Use the folder icon in a local viewer to reveal the file in Finder or the system file manager.
 - Browse MCP servers, inspect individual tools, and enable or disable startup per project. Refresh a server to preview and attach verified MCP skills to a single message.
 
 - Suggested skills show their package and compact run, dismiss and mute icons. Hover to read the description and full reason for the suggestion.

@@ -252,18 +252,37 @@ impl Panel {
                     )
                     .child(
                         div()
-                            .debug_selector(|| "side-document-source".into())
+                            .flex()
+                            .items_center()
+                            .gap_1()
                             .min_w_0()
-                            .truncate()
-                            .text_size(px(11.))
-                            .text_color(Theme::global().TEXT_DIM)
-                            .child(text_selection::plain(
-                                document.selection.clone(),
-                                "document-source",
-                                source,
-                                window,
-                                cx,
-                            )),
+                            .child(
+                                div()
+                                    .debug_selector(|| "side-document-source".into())
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(11.))
+                                    .text_color(Theme::global().TEXT_DIM)
+                                    .child(text_selection::plain(
+                                        document.selection.clone(),
+                                        "document-source",
+                                        source,
+                                        window,
+                                        cx,
+                                    )),
+                            )
+                            .when(
+                                std::path::Path::new(&page.file_path).is_absolute()
+                                    && !crate::harness::is_remote_session(
+                                        &document.snapshot.owner_session_id,
+                                    ),
+                                |row| {
+                                    row.child(crate::components::IconButton::reveal_file(
+                                        std::path::Path::new(&page.file_path),
+                                    ))
+                                },
+                            ),
                     ),
             )
             .child(if let Some(pdf) = &document.pdf {
@@ -353,6 +372,7 @@ mod tests {
                 Panel::new_side_document("owner", &pdf, crate::harness::spawn_inert(), cx)
             });
         vcx.run_until_parked();
+        assert!(vcx.debug_bounds("reveal-local-file").is_some());
         assert!(
             vcx.debug_bounds("pdf-page-image").is_some(),
             "actual PDF image must be laid out"
@@ -515,6 +535,7 @@ mod tests {
             "side-document",
             "side-document-title",
             "side-document-source",
+            "reveal-local-file",
             "side-document-contents",
             "selectable-text-0-0",
             "selectable-text-0-1",

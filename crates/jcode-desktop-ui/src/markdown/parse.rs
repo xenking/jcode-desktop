@@ -516,17 +516,26 @@ pub(super) fn inline_file_mentions(inline: &Inline) -> Vec<(Range<usize>, &str)>
         }
     }
     let mut offset = 0;
+    let mut consumed = 0;
     for token in inline.plain.split_inclusive(char::is_whitespace) {
+        if offset < consumed {
+            offset += token.len();
+            continue;
+        }
         let right =
             token.trim_end_matches(|c: char| c.is_whitespace() || ".,;:!?)]}>\"'”’»".contains(c));
         let candidate = right.trim_start_matches(|c| "([{<\"'“‘«".contains(c));
-        let range = offset + right.len() - candidate.len()..offset + right.len();
+        let start = offset + right.len() - candidate.len();
+        let candidate =
+            markdown_file::absolute_file_prefix(&inline.plain[start..]).unwrap_or(candidate);
+        let range = start..start + candidate.len();
         offset += token.len();
         if candidate.contains(['.', '/', '\\'])
             && markdown_file::is_file_mention(candidate)
             && !linked(&range)
             && !inline.code_ranges.iter().any(|r| overlaps(r, &range))
         {
+            consumed = range.end;
             mentions.push((range, candidate));
         }
     }

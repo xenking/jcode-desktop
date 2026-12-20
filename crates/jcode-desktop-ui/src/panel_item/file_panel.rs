@@ -619,6 +619,14 @@ impl Render for FilePanel {
                                 .child(badge),
                         )
                     })
+                    .when(
+                        self.remote.as_ref().is_none_or(|source| {
+                            !crate::harness::is_remote_session(&source.session_id)
+                        }),
+                        |header| {
+                            header.child(crate::components::IconButton::reveal_file(&self.path))
+                        },
+                    )
                     .when(self.markdown.is_some() && self.remote.is_none(), |header| {
                         header.child(
                             div()
