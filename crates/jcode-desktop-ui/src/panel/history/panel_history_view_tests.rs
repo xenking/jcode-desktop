@@ -155,3 +155,37 @@ fn clean_chat_skips_only_tool_attachments(cx: &mut gpui::TestAppContext) {
         assert_eq!(indices(panel), [0, 1, 2]);
     });
 }
+
+#[gpui::test]
+fn clean_switch_during_live_reply_anchors_before_a_hidden_tool(cx: &mut gpui::TestAppContext) {
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let panel = cx.new(|cx| Panel::new("live-switch".into(), None, None, bridge, cx));
+    panel.update(cx, |panel, cx| {
+        panel.set_clean_chat(Some(false), cx);
+        let prompt = json!({"id":"u","role":"user","content":"prompt"});
+        let preface = json!({"id":"a","role":"assistant","content":"Checking."});
+        let tool = json!({"id":"t","role":"tool","content":"result","tool":{"name":"read","id":"t","input":{}}});
+        let raw = page(json!([prompt, preface, tool]), Some("raw-earlier"), 10);
+        panel.load_history_view(raw, Some(false), cx);
+        panel.items.push(Item::Assistant("Finished.".into()));
+        panel.set_clean_chat(Some(true), cx);
+        panel.sync_history_view();
+        assert_eq!(panel.history_view_loading(), Some("Loading conversation…"));
+        let live = json!({"id":"live","role":"assistant","content":"Finished."});
+        let clean = page(json!([prompt,preface,live]), Some("clean:earlier"), 10);
+        panel.receive_history_page(Ok(clean), true, cx);
+        assert!(panel.history_view_loading().is_none());
+        assert_eq!(panel.items.len(),3);
+        assert!(matches!(&panel.items[2],Item::Assistant(text) if text=="Finished."));
+        let paging = panel.history_paging.as_ref().unwrap();
+        assert!(paging.clean());
+        assert_eq!(paging.cursor.as_deref(),Some("clean:earlier"));
+    });
+    assert_eq!(
+        commands
+            .try_iter()
+            .filter(|command| matches!(command, Command::GetHistoryPage { .. }))
+            .count(),
+        1
+    );
+}
