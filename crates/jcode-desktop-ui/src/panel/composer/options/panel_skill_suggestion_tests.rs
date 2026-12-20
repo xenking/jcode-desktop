@@ -510,3 +510,30 @@ fn the_skills_reply_carries_the_snapshot(cx: &mut gpui::TestAppContext) {
     pin(&panel, vcx, &["flow-mode"]);
     assert!(vcx.debug_bounds("panel-mode-state-flow-mode").is_some());
 }
+
+#[gpui::test]
+fn hover_reveals_package_description_and_reason(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, _) = open(cx);
+    panel.update(vcx, |panel, cx| {
+        panel
+            .mode_catalog
+            .entry("review-helper".into())
+            .or_default()
+            .package = Some("Poteto".into());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let package = vcx.debug_bounds("skill-suggestion-package").unwrap();
+    vcx.simulate_mouse_move(package.center(), None, Default::default());
+    vcx.run_until_parked();
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    vcx.run_until_parked();
+    for selector in [
+        "skill-advice-tooltip-title",
+        "skill-advice-tooltip-row-0",
+        "skill-advice-tooltip-row-1",
+    ] {
+        assert!(vcx.debug_bounds(selector).is_some(), "{selector}");
+    }
+}

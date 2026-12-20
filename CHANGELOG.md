@@ -12,6 +12,8 @@
 
 #### Improvements
 
+- Suggested skills show their package and compact run, dismiss and mute icons. Hover to read the description and full reason for the suggestion.
+
 - The prompt cache card keeps session and request totals visible, hides missing readings and shows misses, expiry and rewrites only when relevant.
 
 - The skills picker shows full names, package badges and live mode phases. Its detail pane follows the available space and lets you use a skill once or pin it. Switching between EGM, Matt and Poteto keeps independent pins.
