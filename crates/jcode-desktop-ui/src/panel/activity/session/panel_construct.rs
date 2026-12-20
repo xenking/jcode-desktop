@@ -777,6 +777,13 @@ impl Panel {
                 Some("active-work") => panel.seed_active_work_fixture(2, cx),
                 Some("active-work-overflow") => panel.seed_active_work_fixture(8, cx),
                 Some("tool-rows") => panel.seed_tool_row_clocks(cx),
+                Some("rail") => {
+                    panel.model = Some("gpt-5".into());
+                    panel.provider = Some("openai".into());
+                    if let Some(now) = response_stats::now_ms() {
+                        panel.user_times.insert(2, now - 8 * 86_400_000);
+                    }
+                }
                 _ => {}
             }
         }
