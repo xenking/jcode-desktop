@@ -122,6 +122,14 @@ impl CacheTelemetry {
         self.usage.reported_count()
     }
 
+    fn request_note(&self) -> Option<&'static str> {
+        if self.last_unreported() {
+            Some(INTERRUPTED_NO_USAGE)
+        } else {
+            self.last_rewrite
+        }
+    }
+
     fn keepalive_text(&self) -> Option<String> {
         keepalive_label(&self.keepalive)
     }
@@ -437,13 +445,7 @@ impl Panel {
 
 pub(in crate::panel) struct CacheTooltip {
     pub(in crate::panel) view: Live<CacheView>,
-    pub(in crate::panel) pill: Live<PillReading>,
-}
-
-/// What the footer pill says about the cache right now.
-pub(in crate::panel) struct PillReading {
-    pub(in crate::panel) caption: &'static str,
-    pub(in crate::panel) facts: Option<CacheFacts>,
+    pub(in crate::panel) pill: Live<Option<CacheFacts>>,
 }
 
 impl Render for CacheTooltip {
@@ -461,11 +463,12 @@ impl Render for CacheTooltip {
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join(" · ");
-        let pill = self.pill.get(cx);
+        let retention = self.pill.get(cx).unwrap_or(view.facts);
+        let has_last = telemetry.last_tokens().is_some() || telemetry.request_note().is_some();
         let theme = Theme::global();
         meter::meter_card(theme)
             .debug_selector(|| "panel-cache-tooltip".into())
-            .w(px(312.))
+            .w(px(336.))
             .child(
                 div()
                     .truncate()
@@ -477,40 +480,42 @@ impl Render for CacheTooltip {
                 meter::meter_detail(format!("This request ran on {route}").into(), theme)
                     .debug_selector(|| "panel-cache-previous-route".into())
             }))
-            .children(pill.as_ref().map(|pill| {
-                meter::meter_detail(pill.caption.into(), theme)
-                    .debug_selector(|| "panel-cache-footer-metric".into())
-            }))
-            .child(telemetry.render_session_usage(theme))
-            .child(usage_row(
-                "last-request",
-                "This request",
-                if telemetry.last_unreported() {
-                    None
-                } else {
-                    telemetry.last_tokens()
+            .when(telemetry.has_session_usage(), |card| {
+                card.child(telemetry.render_session_usage(theme))
+            })
+            .when(
+                !telemetry.has_session_usage() && !has_last && retention.is_none(),
+                |card| {
+                    card.child(
+                        meter::meter_detail("Waiting for usage".into(), theme)
+                            .debug_selector(|| "panel-cache-waiting".into()),
+                    )
                 },
-                usize::from(telemetry.has_requests()),
-                if telemetry.last_unreported() {
-                    Some(INTERRUPTED_NO_USAGE)
-                } else {
-                    telemetry.last_rewrite
-                },
-                theme,
-            ))
-            .child(retention_row(
-                pill.map_or(view.facts, |pill| pill.facts),
-                theme,
-            ))
+            )
+            .when(has_last, |card| {
+                card.child(usage_row(
+                    "last-request",
+                    "This request",
+                    if telemetry.last_unreported() {
+                        None
+                    } else {
+                        telemetry.last_tokens()
+                    },
+                    telemetry.request_note(),
+                    theme,
+                ))
+            })
+            .when(retention.is_some(), |card| {
+                card.child(retention_row(retention, theme))
+            })
             .children(telemetry.keepalive_text().map(|text| {
                 meter::meter_detail(text.into(), theme)
                     .debug_selector(|| "panel-cache-keepalive".into())
             }))
-            .child(telemetry.render_misses(theme))
-            .child(meter::meter_detail(
-                "Session totals are from the server. Misses are observed live.".into(),
-                theme,
-            ))
+            .when(
+                telemetry.misses.count > 0 || telemetry.misses.rewrites > 0,
+                |card| card.child(telemetry.render_misses(theme)),
+            )
     }
 }
 
@@ -560,28 +565,43 @@ fn session_percent(totals: Option<&jcode_sdk::UsageTotals>) -> Option<f32> {
     Some((totals?.cache_hit_ratio? * 100.0) as f32)
 }
 
+fn rate_label(pct: f32) -> String {
+    if (99.5..100.).contains(&pct) {
+        format!("{pct:.1}% cached")
+    } else {
+        format!("{pct:.0}% cached")
+    }
+}
+
 fn session_usage_row(totals: Option<&jcode_sdk::UsageTotals>, theme: &Palette) -> gpui::Div {
     let pct = session_percent(totals);
-    let value = pct.map_or_else(|| NOT_REPORTED.into(), |pct| format!("{pct:.0}% cached"));
+    let value = pct.map_or_else(|| NOT_REPORTED.into(), rate_label);
     let detail = totals.map(|totals| {
         let written =
             (totals.cache_write_reported_requests > 0).then_some(totals.cache_write_tokens);
-        let units = if totals.requests == 1 {
-            "request"
-        } else {
-            "requests"
-        };
-        format!(
-            "{} read · {} written · {} fresh · {} {units}",
+        let mut detail = format!(
+            "{} read · {} fresh",
             amount(Some(totals.cache_read_tokens)),
-            amount(written),
-            amount(Some(totals.input_tokens)),
-            totals.requests,
-        )
+            amount(Some(totals.input_tokens))
+        );
+        if written.is_some() {
+            detail.push_str(&format!(" · {} written", amount(written)));
+        }
+        detail
     });
     meter::meter_row(
         meter_ids("session", &value),
-        "Session".into(),
+        totals.map_or_else(
+            || "Session".into(),
+            |totals| {
+                let noun = if totals.requests == 1 {
+                    "request"
+                } else {
+                    "requests"
+                };
+                format!("Session · {} {noun}", totals.requests).into()
+            },
+        ),
         value,
         pct.map(|pct| (pct, cache_color(pct, theme))),
         detail,
@@ -593,7 +613,6 @@ fn usage_row(
     id: &str,
     name: &str,
     tokens: Option<Tokens>,
-    count: usize,
     rewrite: Option<&'static str>,
     theme: &Palette,
 ) -> gpui::Div {
@@ -601,16 +620,15 @@ fn usage_row(
     // An expected rewrite is no 0% to alarm over: say what it was, in a neutral tone.
     let value = match rewrite {
         Some(phrase) => phrase.into(),
-        None => pct.map_or_else(|| NOT_REPORTED.into(), |pct| format!("{pct:.0}% cached")),
+        None => pct.map_or_else(|| NOT_REPORTED.into(), rate_label),
     };
     let details = tokens.map(|tokens| {
         let (remainder, label) = tokens.remainder();
         format!(
-            "{} read · {} written · {} {label} · {count} {}",
+            "{} read · {} written · {} {label}",
             amount(tokens.read),
             amount(tokens.written),
             amount(remainder),
-            if count == 1 { "request" } else { "requests" },
         )
     });
     meter::meter_row(
@@ -919,11 +937,13 @@ mod tests {
             "panel-cache-last-request-value-not reported",
         ] {
             assert!(
-                vcx.debug_bounds(selector).is_some(),
+                vcx.debug_bounds(selector).is_none(),
                 "restored usage is not request telemetry: {selector}"
             );
         }
         assert!(vcx.debug_bounds("panel-cache-session-bar").is_none());
+        assert!(vcx.debug_bounds("panel-cache-footer-metric").is_none());
+        assert!(vcx.debug_bounds("panel-cache-retention-bar").is_some());
 
         panel.update(vcx, |panel, cx| panel.apply_cache_card_fixture(false, cx));
         panel.update(vcx, |panel, cx| {
@@ -940,7 +960,6 @@ mod tests {
         vcx.run_until_parked();
         for selector in [
             "panel-cache-tooltip",
-            "panel-cache-footer-metric",
             "panel-cache-session-value-98% cached",
             "panel-cache-session-bar",
             "panel-cache-last-request-value-83% cached",
@@ -1008,7 +1027,7 @@ mod tests {
                 "panel-cache-last-request-value-90% cached"
             };
             assert!(
-                vcx.debug_bounds(request_reading).is_some(),
+                vcx.debug_bounds(request_reading).is_some() != reopened,
                 "{request_reading}"
             );
         }
@@ -1319,4 +1338,10 @@ mod tests {
             "the rewrite is not listed as a miss"
         );
     }
+}
+
+#[test]
+fn distinguish_nearly_all_from_a_full_hit() {
+    assert_eq!(rate_label(99.78), "99.8% cached");
+    assert_eq!(rate_label(100.), "100% cached");
 }

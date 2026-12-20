@@ -206,7 +206,6 @@ pub enum CacheLevel {
 pub struct CacheReading {
     pub level: CacheLevel,
     pub text: Option<String>,
-    pub caption: &'static str,
     pub cold: bool,
 }
 
@@ -215,16 +214,14 @@ impl CacheReading {
         Self {
             level: CacheLevel::Quiet,
             text: None,
-            caption: "Footer: icon only while the cache is warm and hitting well",
             cold: false,
         }
     }
 
-    pub fn rate(level: CacheLevel, rate: f32, caption: &'static str) -> Self {
+    pub fn rate(level: CacheLevel, rate: f32) -> Self {
         Self {
             level,
             text: Some(format!("{rate:.0}%")),
-            caption,
             cold: false,
         }
     }
@@ -240,7 +237,6 @@ impl CacheStatus {
                 return CacheReading {
                     level: CacheLevel::Alarm,
                     text: Some(label(0)),
-                    caption: "Footer: cache expired, the next prompt writes it again",
                     cold: true,
                 };
             }
@@ -248,24 +244,18 @@ impl CacheStatus {
                 return CacheReading {
                     level: CacheLevel::Warn,
                     text: Some(label(facts.remaining_secs)),
-                    caption: "Footer: time left before cache expiry",
                     cold: false,
                 };
             }
         }
-        const RATE: &str = "Footer: % of last prompt read from cache";
         match self.hit_rate {
-            Some(rate) if self.rewritten => CacheReading::rate(
-                CacheLevel::Rewritten,
-                rate,
-                "Footer: % read before the latest rewrite",
-            ),
+            Some(rate) if self.rewritten => CacheReading::rate(CacheLevel::Rewritten, rate),
             Some(_) if self.warming => CacheReading::quiet(),
             Some(rate) if rate.round() < POOR_HIT_RATE => {
-                CacheReading::rate(CacheLevel::Alarm, rate, RATE)
+                CacheReading::rate(CacheLevel::Alarm, rate)
             }
             Some(rate) if rate.round() < FAIR_HIT_RATE => {
-                CacheReading::rate(CacheLevel::Warn, rate, RATE)
+                CacheReading::rate(CacheLevel::Warn, rate)
             }
             _ => CacheReading::quiet(),
         }

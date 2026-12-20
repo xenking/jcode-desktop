@@ -243,10 +243,6 @@ impl CachePill {
         }
     }
 
-    pub(super) fn caption(&self, now: Instant) -> &'static str {
-        self.live(now).reading().caption
-    }
-
     pub(super) fn retention(&self, now: Instant) -> Option<CacheFacts> {
         self.live(now).retention
     }
@@ -280,10 +276,7 @@ impl Render for CachePill {
         let source = self.source.clone();
         let card_reading = Live::of(&cx.entity(), |pill: &CachePill, cx| {
             let now = cx.background_executor().now();
-            card::PillReading {
-                caption: pill.caption(now),
-                facts: pill.retention(now),
-            }
+            pill.retention(now)
         });
         use crate::swarm_glyph::Icon;
         let icon = if reading.cold {
