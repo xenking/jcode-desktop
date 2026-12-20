@@ -641,7 +641,9 @@ impl Panel {
                 .as_deref()
                 .filter(|_| crate::harness::screenshot_mode())
             {
-                Some("external-dm-clean" | "btw-clean" | "btw-clean-expanded") => Some(true),
+                Some("clean-chat" | "external-dm-clean" | "btw-clean" | "btw-clean-expanded") => {
+                    Some(true)
+                }
                 Some("btw-normal") => Some(false),
                 Some("external-dm") => Some(false),
                 _ => None,
@@ -700,6 +702,7 @@ impl Panel {
             disconnected_output: None,
             restored_transcript: false,
             provisional_items: 0,
+            provisional_prompt_offset: 0,
             provisional_task: None,
             awaiting_persisted: false,
             draft_session: DraftSession::Requested,

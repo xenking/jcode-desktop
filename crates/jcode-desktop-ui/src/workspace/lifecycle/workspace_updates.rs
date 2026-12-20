@@ -675,10 +675,15 @@ impl Workspace {
                         .update_chat(cx, |panel, cx| panel.load_older_history(result, cx));
                 }
             }
-            Update::BoundedHistory { session_id, page } => {
+            Update::BoundedHistory {
+                session_id,
+                page,
+                clean_chat,
+            } => {
                 if let Some(slot) = self.history_recipient(&session_id, cx) {
-                    slot.panel
-                        .update_chat(cx, |panel, cx| panel.load_bounded_history(page, cx));
+                    slot.panel.update_chat(cx, |panel, cx| {
+                        panel.load_history_view(page, clean_chat, cx)
+                    });
                 }
             }
             Update::RewoundHistory {
@@ -692,10 +697,15 @@ impl Workspace {
                     });
                 }
             }
-            Update::BoundedHistoryPage { session_id, result } => {
+            Update::BoundedHistoryPage {
+                session_id,
+                result,
+                clean_chat,
+            } => {
                 if let Some(slot) = self.history_recipient(&session_id, cx) {
-                    slot.panel
-                        .update_chat(cx, |panel, cx| panel.load_bounded_history_page(result, cx));
+                    slot.panel.update_chat(cx, |panel, cx| {
+                        panel.receive_history_page(result, clean_chat, cx)
+                    });
                 }
             }
             Update::HistoryImage {

@@ -1,38 +1,9 @@
-use super::{Panel, TranscriptImage, items::UserPrompt};
+use super::{Panel, items::UserPrompt};
 use crate::components::{Button, ButtonStyle, Tooltip};
 use crate::theme::Theme;
 use gpui::{AnyElement, Context, div, prelude::*, px};
 
 impl Panel {
-    pub(super) fn render_tool_attachment(
-        &self,
-        index: usize,
-        image: &TranscriptImage,
-        redacted: bool,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let label = if redacted {
-            "Image from tool".into()
-        } else {
-            format!("Tool attachment · {}", image.display_label("Image"))
-        };
-        let button = Button::new(("tool-attachment", index), super::condense(&label, 64))
-            .button_style(ButtonStyle::Subtle)
-            .debug_selector("transcript-tool-attachment");
-        let button = if redacted {
-            button
-        } else {
-            let image = image.clone();
-            button.tooltip(Tooltip::text(label)).on_click(cx.listener(
-                move |panel, _, window, cx| {
-                    panel.open_image_preview(image.clone(), window, cx);
-                    cx.stop_propagation();
-                },
-            ))
-        };
-        div().flex().child(button).into_any_element()
-    }
-
     pub(super) fn with_file_attachments(
         &self,
         index: usize,

@@ -265,7 +265,7 @@ fn rewind_centers_messages_and_crosses_history_pages(cx: &mut gpui::TestAppConte
     vcx.simulate_keystrokes("left");
     assert!(commands.try_iter().any(|command| matches!(
         command,
-        Command::GetHistoryPage { session_id, before: Some(before) }
+        Command::GetHistoryPage { session_id, before: Some(before),.. }
             if session_id == "rewind" && before == "older"
     )));
     panel.update(vcx, |panel, cx| {

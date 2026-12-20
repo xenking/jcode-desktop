@@ -1,5 +1,6 @@
 //! Lazy expansion of the daemon's compacted transcript window.
 use super::*;
+use crate::harness::BoundedHistoryPage;
 
 /// Rewind is a mode of walking history: it selects an earlier prompt and
 /// pages older history in when the target lies beyond the loaded window.
@@ -27,6 +28,8 @@ pub(super) struct HistoryPaging {
     #[serde(default)]
     bounded: bool,
     #[serde(default)]
+    view: Option<HistoryView>,
+    #[serde(default)]
     cursor: Option<String>,
     #[serde(default)]
     prompt_offset: Option<usize>,
@@ -40,7 +43,191 @@ pub(super) struct HistoryPaging {
     rail_jump: Option<usize>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+enum Transition {
+    #[default]
+    Ready,
+    Loading(Option<String>),
+    Failed(&'static str),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct HistoryView {
+    clean: bool,
+    persisted: usize,
+    boundary: Option<String>,
+    #[serde(skip)]
+    transition: Transition,
+    #[serde(skip)]
+    deferred_bookmarks: Vec<usize>,
+}
+
+impl HistoryView {
+    fn new(clean: bool, messages: &[jcode_sdk::HistoryMessage]) -> Self {
+        Self {
+            clean,
+            persisted: 0,
+            boundary: messages.iter().rev().find_map(|m| m.id.clone()),
+            transition: Transition::Ready,
+            deferred_bookmarks: Vec::new(),
+        }
+    }
+
+    fn start(&mut self, clean: bool, has_cursor: bool, live: bool) -> bool {
+        if self.clean == clean {
+            self.transition = Transition::Ready;
+            return false;
+        }
+        if self.transition != Transition::Ready
+            || (!self.clean && !has_cursor)
+            || (live && self.persisted == 0 && self.boundary.is_none() && !has_cursor)
+        {
+            return false;
+        }
+        self.transition = Transition::Loading(None);
+        true
+    }
+
+    fn notice(&self) -> Option<&'static str> {
+        match self.transition {
+            Transition::Ready => None,
+            Transition::Failed(reason) => Some(reason),
+            Transition::Loading(_) if self.clean => Some("Loading full transcript…"),
+            Transition::Loading(_) => Some("Loading conversation…"),
+        }
+    }
+
+    fn finish(
+        &mut self,
+        result: Result<BoundedHistoryPage, String>,
+        wanted: bool,
+        item_count: usize,
+    ) -> Option<(BoundedHistoryPage, usize, Vec<usize>)> {
+        let Transition::Loading(previous) = std::mem::take(&mut self.transition) else {
+            return None;
+        };
+        if !wanted {
+            return None;
+        }
+        let Ok(mut page) = result else {
+            self.transition =
+                Transition::Failed("Could not load transcript. Switch views to retry.");
+            return None;
+        };
+        let persisted = self.persisted.min(item_count);
+        if persisted < item_count && !self.keep_persisted(&mut page) {
+            self.transition =
+                if self.boundary.is_some() && page.before.is_some() && page.before != previous {
+                    Transition::Loading(page.before)
+                } else {
+                    Transition::Failed("Transcript changed. Switch views to retry.")
+                };
+            return None;
+        }
+        Some((
+            page,
+            persisted,
+            std::mem::take(&mut self.deferred_bookmarks),
+        ))
+    }
+
+    fn has_pending_bookmarks(&self) -> bool {
+        !self.deferred_bookmarks.is_empty()
+    }
+
+    fn restore_bookmarks(
+        &mut self,
+        incoming: Vec<usize>,
+        rail: &crate::message_rail::RailIndex,
+        bookmarks: &mut crate::message_rail::TurnBookmarks,
+    ) {
+        self.deferred_bookmarks.extend(incoming);
+        self.deferred_bookmarks.retain(|ordinal| {
+            if let Some(turn) = rail.turn(*ordinal) {
+                if !bookmarks.contains(turn.item()) {
+                    bookmarks.toggle(turn.item());
+                }
+                false
+            } else {
+                *ordinal < rail.unloaded()
+            }
+        });
+    }
+
+    fn loading(&self) -> bool {
+        matches!(self.transition, Transition::Loading(_))
+    }
+
+    fn continuation(&self) -> Option<String> {
+        match &self.transition {
+            Transition::Loading(before) => before.clone(),
+            _ => None,
+        }
+    }
+
+    fn reconnect(&mut self) {
+        self.transition = Transition::Ready;
+    }
+
+    fn prepend(&mut self, count: usize) {
+        self.persisted += count;
+    }
+
+    fn keep_persisted(&self, page: &mut BoundedHistoryPage) -> bool {
+        let Some(end) = self
+            .boundary
+            .as_ref()
+            .and_then(|id| page.messages.iter().position(|m| m.id.as_ref() == Some(id)))
+        else {
+            return false;
+        };
+        page.messages.truncate(end + 1);
+        let prompts = page.messages.iter().filter(|m| m.role == "user").count();
+        page.images.retain(|image| match &image.anchor {
+            Some(jcode_sdk::RenderedImageAnchor::UserPrompt { ordinal }) => *ordinal < prompts,
+            Some(jcode_sdk::RenderedImageAnchor::ToolCall { id }) => page
+                .messages
+                .iter()
+                .any(|m| m.tool.as_ref().is_some_and(|tool| tool.id == *id)),
+            None => image
+                .history_message_index
+                .is_some_and(|index| index <= end + 1),
+        });
+        true
+    }
+}
+
 impl HistoryPaging {
+    fn clean(&self) -> bool {
+        self.view.as_ref().is_some_and(|view| view.clean)
+    }
+
+    fn reconnected(&mut self, clean: Option<bool>) {
+        if let Some(view) = self.view.as_mut() {
+            view.reconnect();
+            if clean.is_none() {
+                if view.clean {
+                    self.cursor = None;
+                }
+                self.view = None;
+            }
+        }
+    }
+
+    pub(super) fn record_loaded(&mut self, items: &[Item]) {
+        if let Some(view) = &mut self.view {
+            view.prepend(items.len());
+        } else if !self.bounded {
+            self.set_anchor(items);
+        }
+    }
+
+    fn prepending(&mut self, count: usize) {
+        if let Some(view) = &mut self.view {
+            view.prepend(count);
+        }
+    }
+
     pub(super) fn from_history(messages: &[jcode_sdk::HistoryMessage]) -> Option<Self> {
         // Older daemons expose this metadata as a system row. It is not a user
         // prompt and must not itself become a divider in the transcript.
@@ -58,6 +245,7 @@ impl HistoryPaging {
             remaining,
             anchor: Vec::new(),
             bounded: false,
+            view: None,
             cursor: None,
             prompt_offset: marker
                 .content
@@ -89,6 +277,25 @@ impl HistoryPaging {
         } else {
             self.remaining > 0 && !self.anchor.is_empty()
         }
+    }
+
+    fn next_request(&mut self, session_id: &str) -> Option<Command> {
+        if self.in_flight || !self.has_older() {
+            return None;
+        }
+        self.in_flight = true;
+        Some(if self.bounded {
+            Command::GetHistoryPage {
+                clean_chat: self.clean(),
+                session_id: session_id.to_owned(),
+                before: self.cursor.clone(),
+            }
+        } else {
+            Command::GetCompactedHistory {
+                session_id: session_id.to_owned(),
+                visible_messages: self.visible.saturating_add(PAGE_SIZE),
+            }
+        })
     }
 
     fn prefix_len(&self, items: &[Item]) -> Option<usize> {
@@ -136,30 +343,149 @@ fn anchors_match(left: &Item, right: &Item) -> bool {
 }
 
 impl Panel {
-    pub(super) fn request_older_history(&mut self) {
-        let Some(paging) = &mut self.history_paging else {
+    pub(super) fn resume_history_view(&mut self, cx: &mut Context<Self>) {
+        if self
+            .history_paging
+            .as_ref()
+            .is_some_and(|paging| !paging.in_flight && paging.rail_jump.is_some())
+        {
+            self.continue_rail_jump(cx);
+        }
+    }
+
+    pub(super) fn history_view_loading(&self) -> Option<&'static str> {
+        let paging = self.history_paging.as_ref()?;
+        if let Some(notice) = paging.view.as_ref().and_then(HistoryView::notice) {
+            Some(notice)
+        } else if paging.in_flight && self.items.is_empty() {
+            Some("Loading earlier messages…")
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn sync_history_view(&mut self) {
+        let clean = self.clean_chat_enabled();
+        let Some(paging) = self.history_paging.as_mut() else {
             return;
         };
-        if paging.bounded {
-            if !paging.in_flight
-                && let Some(before) = paging.cursor.clone()
-            {
+        let Some(view) = paging.view.as_mut() else {
+            return;
+        };
+        if paging.in_flight
+            || self.rewind_selection.is_some()
+            || !view.start(clean, paging.cursor.is_some(), !self.items.is_empty())
+        {
+            return;
+        }
+        paging.in_flight = true;
+        self.bridge.send(Command::GetHistoryPage {
+            session_id: self.session_id.clone(),
+            before: None,
+            clean_chat: clean,
+        });
+    }
+
+    pub(crate) fn receive_history_page(
+        &mut self,
+        result: Result<BoundedHistoryPage, String>,
+        clean: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let current_clean = self.clean_chat_enabled();
+        let Some(paging) = self.history_paging.as_mut() else {
+            return;
+        };
+        if !paging.in_flight {
+            return;
+        }
+        if paging.clean() == clean {
+            self.load_bounded_history_page(result, cx);
+            self.sync_history_view();
+            return;
+        }
+        let Some(view) = paging.view.as_mut().filter(|view| view.loading()) else {
+            return;
+        };
+        paging.in_flight = false;
+        let Some((page, persisted, mut bookmarks)) =
+            view.finish(result, current_clean == clean, self.items.len())
+        else {
+            if let Some(before) = view.continuation() {
                 paging.in_flight = true;
                 self.bridge.send(Command::GetHistoryPage {
                     session_id: self.session_id.clone(),
                     before: Some(before),
+                    clean_chat: clean,
                 });
             }
+            cx.notify();
+            return;
+        };
+        let rows = self.transcript_render_rows();
+        let rail = self.rail_index(&rows);
+        bookmarks.extend(
+            rail.loaded()
+                .iter()
+                .enumerate()
+                .filter_map(|(ordinal, turn)| {
+                    self.rail_bookmarks
+                        .contains(turn.item())
+                        .then_some(rail.unloaded() + ordinal)
+                }),
+        );
+        let active = (!self.stick_to_bottom)
+            .then(|| rail.active(self.transcript_list.logical_scroll_top().item_ix, false))
+            .flatten();
+        self.rail_bookmarks.clear();
+        self.items.drain(..persisted);
+        self.shift_user_times(0, persisted);
+        for index in &mut self.pending_users {
+            *index = index.saturating_sub(persisted);
+        }
+        self.accepted_users = std::mem::take(&mut self.accepted_users)
+            .into_iter()
+            .filter_map(|(index, time)| Some((index.checked_sub(persisted)?, time)))
+            .collect();
+        self.history_loaded = false;
+        self.history_paging = None;
+        self.transcript_derived = None;
+        self.clear_pinned_prompt();
+        self.load_history_view(page, Some(clean), cx);
+        if let Some(paging) = self.history_paging.as_mut() {
+            paging.rail_jump = active;
+        }
+        self.restore_history_bookmarks(bookmarks);
+        cx.notify();
+    }
+
+    fn restore_history_bookmarks(&mut self, incoming: Vec<usize>) {
+        if incoming.is_empty()
+            && !self
+                .history_paging
+                .as_ref()
+                .and_then(|paging| paging.view.as_ref())
+                .is_some_and(HistoryView::has_pending_bookmarks)
+        {
             return;
         }
-        if paging.in_flight || paging.remaining == 0 || paging.anchor.is_empty() {
-            return;
+        let rail = self.rail_index(&self.transcript_render_rows());
+        if let Some(view) = self
+            .history_paging
+            .as_mut()
+            .and_then(|paging| paging.view.as_mut())
+        {
+            view.restore_bookmarks(incoming, &rail, &mut self.rail_bookmarks);
         }
-        paging.in_flight = true;
-        self.bridge.send(Command::GetCompactedHistory {
-            session_id: self.session_id.clone(),
-            visible_messages: paging.visible.saturating_add(PAGE_SIZE),
-        });
+    }
+
+    pub(super) fn request_older_history(&mut self) {
+        let Some(paging) = &mut self.history_paging else {
+            return;
+        };
+        if let Some(command) = paging.next_request(&self.session_id) {
+            self.bridge.send(command);
+        }
     }
 
     pub(crate) fn load_older_history(
@@ -242,7 +568,16 @@ impl Panel {
 
     pub(crate) fn load_bounded_history(
         &mut self,
-        page: crate::harness::BoundedHistoryPage,
+        page: BoundedHistoryPage,
+        cx: &mut Context<Self>,
+    ) {
+        self.load_history_view(page, None, cx);
+    }
+
+    pub(crate) fn load_history_view(
+        &mut self,
+        page: BoundedHistoryPage,
+        clean_chat: Option<bool>,
         cx: &mut Context<Self>,
     ) {
         // A reconnect supplies only the newest tail. Already loaded older rows
@@ -256,14 +591,16 @@ impl Panel {
             .prompt_offset
             .or_else(|| page.before.is_none().then_some(0));
         let has_older_pages = page.before.is_some();
-        self.load_history(page.messages, page.images, cx);
-        if has_older_pages {
+        if has_older_pages && !self.clean_chat_enabled() {
             self.request_session_image_gallery();
         }
         if let Some(mut previous) = previous.filter(|paging| paging.bounded) {
+            self.load_history(page.messages, page.images, cx);
+            previous.reconnected(clean_chat);
             previous.in_flight = false;
             previous.recovery = None;
             self.history_paging = Some(previous);
+            self.sync_history_view();
             return;
         }
         // A fresh window: ordinals below its prompt offset are only markers.
@@ -274,17 +611,32 @@ impl Panel {
             remaining: 0,
             anchor: Vec::new(),
             bounded: true,
+            view: clean_chat.map(|clean| HistoryView::new(clean, &page.messages)),
             cursor: page.before,
             prompt_offset,
             in_flight: false,
             recovery: None,
             rail_jump: None,
         });
+        self.load_history(page.messages, page.images, cx);
+        self.sync_history_view();
+        if has_older_pages
+            && self.clean_chat_enabled()
+            && self
+                .items
+                .iter()
+                .filter(|item| clean_chat::conversation_item(item))
+                .take(3)
+                .count()
+                < 3
+        {
+            self.request_older_history();
+        }
     }
 
     pub(crate) fn load_bounded_history_page(
         &mut self,
-        result: Result<crate::harness::BoundedHistoryPage, String>,
+        result: Result<BoundedHistoryPage, String>,
         cx: &mut Context<Self>,
     ) {
         let Some(paging) = &mut self.history_paging else {
@@ -305,6 +657,7 @@ impl Panel {
                         paging.recovery = Some(HistoryRecovery::default());
                         paging.in_flight = true;
                         self.bridge.send(Command::GetHistoryPage {
+                            clean_chat: paging.clean(),
                             session_id: self.session_id.clone(),
                             before: None,
                         });
@@ -359,6 +712,7 @@ impl Panel {
                 paging.recovery = Some(recovery);
                 paging.in_flight = true;
                 self.bridge.send(Command::GetHistoryPage {
+                    clean_chat: paging.clean(),
                     session_id: self.session_id.clone(),
                     before: Some(before),
                 });
@@ -381,7 +735,17 @@ impl Panel {
             }
             return;
         }
+        let progressed = paging.cursor.is_some() && paging.cursor != previous_cursor;
+        let before = self
+            .clean_chat_enabled()
+            .then(|| self.transcript_derived(cx).rows.len());
         self.prepend_history_items(items, times, cx);
+        if progressed
+            && before
+                .is_some_and(|previous| self.transcript_derived(cx).rows.len() <= previous.max(2))
+        {
+            self.request_older_history();
+        }
     }
 
     fn prepend_history_items(
@@ -406,7 +770,10 @@ impl Panel {
                 *ordinal += added_prompts;
             }
         }
-        let old_rows = self.transcript_render_rows().len();
+        if let Some(paging) = &mut self.history_paging {
+            paging.prepending(prefix_len);
+        }
+        let old_rows = self.transcript_derived(cx).rows.len();
         self.shift_user_times(prefix_len, 0);
         self.user_times
             .extend(new_times.into_iter().filter(|(i, _)| *i < prefix_len));
@@ -433,7 +800,7 @@ impl Panel {
         expanded.append(&mut self.items);
         *self.items = expanded;
         self.transcript_measurements.invalidate();
-        let new_rows = self.transcript_render_rows().len();
+        let new_rows = self.transcript_derived(cx).rows.len();
         let added_rows = new_rows.saturating_sub(old_rows);
         self.shift_rewind_selection(prefix_len, added_rows);
         // Inserting into ListState, rather than appending the count during
@@ -442,10 +809,15 @@ impl Panel {
             self.transcript_list.splice(0..0, added_rows);
             self.transcript_row_count += added_rows;
         }
+        self.restore_history_bookmarks(Vec::new());
         self.continue_rail_jump(cx);
         cx.notify();
     }
 }
+
+#[cfg(test)]
+#[path = "panel_history_view_tests.rs"]
+mod view_tests;
 
 #[cfg(test)]
 mod tests {

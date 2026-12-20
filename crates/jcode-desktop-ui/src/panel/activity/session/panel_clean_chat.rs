@@ -6,8 +6,8 @@ pub(super) fn conversation_item(item: &Item) -> bool {
         Item::User(prompt) => classify::is_pinnable_prompt(item) || !prompt.files().is_empty(),
         Item::Assistant(text) | Item::AssistantOutput { text, .. } => !text.trim().is_empty(),
         Item::Image(image) => match &image.source {
-            jcode_sdk::RenderedImageSource::UserInput
-            | jcode_sdk::RenderedImageSource::ToolResult { .. } => true,
+            jcode_sdk::RenderedImageSource::UserInput => true,
+            jcode_sdk::RenderedImageSource::ToolResult { .. } => false,
             jcode_sdk::RenderedImageSource::Other { role } => role == "assistant",
         },
         Item::Applet(_) => true,
@@ -291,6 +291,7 @@ pub(super) fn screenshot_fixture() -> Vec<Item> {
         {"role": "user", "content": "Check the import again and give me the results."},
         {"role": "assistant", "content": format!("{reasoning}The import is running. I will compare the row counts before and after the retry, then check that the output is consistent.")},
         {"role": "tool", "content": "Internal tool output", "tool": {"id": "audit", "name": "read", "input": {}}},
+        {"role": "tool", "content": "Ask withdrawn.", "tool": {"id": "closed", "name": "ask", "input": {"action":"withdraw"}}},
         {"role": "assistant", "response_stats": {"output_tokens": 64}, "content": "The import passed. Every source record appears once, and the second run produced the same output.\n\nNo records were dropped. The exported report matches the source totals."}
     ])).expect("valid clean chat history fixture");
     crate::panel::history_items::build(history, vec![]).0
@@ -331,7 +332,7 @@ impl Panel {
             .unwrap_or(display.clean_chat_default)
     }
 
-    pub(super) fn clean_chat_enabled(&self) -> bool {
+    pub(crate) fn clean_chat_enabled(&self) -> bool {
         self.clean_chat_with_display(&crate::config::display())
     }
 
@@ -698,7 +699,7 @@ mod tests {
             row("open", "Waiting for you"),
             row("update", "Question updated"),
             row("list", "Pending questions checked"),
-            row("list", "Pending questions checked"),
+            row("withdraw", "Ask withdrawn."),
             row(
                 "wait",
                 "User answers:\n1. Corrected question? -> B (comment: my note)",

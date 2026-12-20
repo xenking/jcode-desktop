@@ -25,6 +25,18 @@ pub(crate) fn load(id: &str) -> Result<History, String> {
     load_path(&path)
 }
 
+pub(crate) fn load_clean(id: &str) -> Result<History, String> {
+    if !is_local_session_id(id) {
+        return Err("Not a local session.".into());
+    }
+    let path = jcode_base::session::session_path(id)
+        .map_err(|_| "Conversation storage unavailable.".to_owned())?;
+    let session = jcode_base::session::Session::load_from_path(&path)
+        .map_err(|_| "Conversation preview unavailable.".to_owned())?;
+    let (messages, images, _) = jcode_base::session::render_clean_history(&session);
+    Ok(convert(messages, images))
+}
+
 pub(crate) fn load_path(path: &std::path::Path) -> Result<History, String> {
     let session = jcode_base::session::Session::load_from_path(path)
         .map_err(|_| "Conversation preview unavailable. Resume to load this session.".to_owned())?;
@@ -35,10 +47,17 @@ pub(crate) fn load_path(path: &std::path::Path) -> Result<History, String> {
 /// wire shape the harness API delivers to a resumed chat panel.
 pub(crate) fn render(session: &jcode_base::session::Session) -> History {
     let (messages, images) = jcode_base::session::render_messages_and_images(session);
+    convert(messages, images)
+}
+
+fn convert(
+    messages: Vec<jcode_base::session::RenderedMessage>,
+    images: Vec<jcode_base::session::RenderedImage>,
+) -> History {
     let messages = messages
         .into_iter()
-        .map(|message| jcode_sdk::HistoryMessage {
-            id: None,
+        .map(|mut message| jcode_sdk::HistoryMessage {
+            id: message.id,
             memory: None,
             attachments: message.attachments,
             timestamp_ms: message.timestamp_ms,
@@ -46,6 +65,11 @@ pub(crate) fn render(session: &jcode_base::session::Session) -> History {
                 .response_stats
                 .and_then(|stats| serde_json::to_value(stats).ok())
                 .and_then(|stats| serde_json::from_value(stats).ok()),
+            ask: if message.role == "tool" {
+                None
+            } else {
+                message.ask.take()
+            },
             tool: (message.role == "tool")
                 .then_some(message.tool_data)
                 .flatten()
@@ -63,7 +87,6 @@ pub(crate) fn render(session: &jcode_base::session::Session) -> History {
             author: message.author,
             role: message.role,
             content: message.content,
-            ask: None,
         })
         .collect();
     let images = images

@@ -357,6 +357,7 @@ mod tests {
                 Ok(Update::BoundedHistory {
                     session_id: id,
                     page,
+                    ..
                 }) if id == session_id => {
                     break serde_json::to_string(&page.messages)
                         .unwrap()

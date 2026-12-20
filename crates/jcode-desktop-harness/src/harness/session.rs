@@ -86,7 +86,10 @@ pub(super) enum SessionCommand {
         reply: async_channel::Sender<crate::harness::protocol::ContextInspection>,
     },
     GetCompactedHistory(usize),
-    GetHistoryPage(Option<String>),
+    GetHistoryPage {
+        before: Option<String>,
+        clean_chat: bool,
+    },
     GetHistoryImage(String),
     GetPromptPreviews {
         generation: u64,
@@ -210,11 +213,12 @@ pub(super) fn ensure_session_worker(
     session_id: String,
     updates: &UpdateSender,
     transports: &SessionTransports,
+    clean_chat: bool,
 ) -> Sender<SessionCommand> {
     if let Some(worker) = workers.get(&session_id) {
         return worker.clone();
     }
-    let tx = spawn_session_worker(session_id.clone(), updates, transports);
+    let tx = spawn_session_worker_with_view(session_id.clone(), updates, transports, clean_chat);
     workers.insert(session_id, tx.clone());
     tx
 }
@@ -224,12 +228,23 @@ pub(super) fn spawn_session_worker(
     updates: &UpdateSender,
     transports: &SessionTransports,
 ) -> Sender<SessionCommand> {
+    spawn_session_worker_with_view(session_id, updates, transports, false)
+}
+
+fn spawn_session_worker_with_view(
+    session_id: String,
+    updates: &UpdateSender,
+    transports: &SessionTransports,
+    clean_chat: bool,
+) -> Sender<SessionCommand> {
     let (tx, rx) = channel::<SessionCommand>();
     let updates = updates.clone();
     let transports = transports.clone();
     std::thread::Builder::new()
         .name(format!("jcode-session-{session_id}"))
-        .spawn(move || session_worker_with_transports(session_id, rx, updates, None, transports))
+        .spawn(move || {
+            session_worker_with_transports(session_id, rx, updates, None, transports, clean_chat)
+        })
         .expect("spawn session worker");
     tx
 }
@@ -246,7 +261,7 @@ pub(super) fn spawn_attached_session_worker(
     std::thread::Builder::new()
         .name(format!("jcode-session-{session_id}"))
         .spawn(move || {
-            session_worker_with_transports(session_id, rx, updates, Some(client), transports)
+            session_worker_with_transports(session_id, rx, updates, Some(client), transports, false)
         })
         .expect("spawn attached session worker");
     tx

@@ -2,6 +2,14 @@
 use super::*;
 
 impl Workspace {
+    pub(super) fn watch_history(&self, session_id: String, clean: bool) {
+        self.bridge.send(if clean {
+            Command::WatchClean { session_id }
+        } else {
+            Command::Watch { session_id }
+        });
+    }
+
     pub(super) fn wire_session_panel(panel: &Entity<Panel>, cx: &mut Context<Self>) {
         Panel::connect_input(panel, cx);
         if !cfg!(test) {
@@ -72,7 +80,7 @@ impl Workspace {
             if self.prefetch_persisted_for(&session_id) {
                 panel.update(cx, |panel, cx| panel.prefetch_persisted_history(cx));
             }
-            self.bridge.send(Command::Watch { session_id });
+            self.watch_history(session_id, panel.read(cx).clean_chat_enabled());
         }
         let slot = Slot {
             panel: PanelItem::Chat(panel),
@@ -308,7 +316,13 @@ impl Workspace {
             self.slots[index].close_progress.set(1.0, Instant::now());
             let session_id = self.slots[index].panel.session_id(cx).to_owned();
             if !Panel::is_pending_session_id(&session_id) {
-                self.bridge.send(Command::Watch { session_id });
+                self.watch_history(
+                    session_id,
+                    self.slots[index]
+                        .panel
+                        .read_chat(cx)
+                        .is_some_and(Panel::clean_chat_enabled),
+                );
             }
         }
         self.set_active(index, cx);

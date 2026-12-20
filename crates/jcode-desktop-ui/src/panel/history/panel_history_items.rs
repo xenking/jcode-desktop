@@ -488,8 +488,8 @@ mod context_feed_tests {
     }
 
     #[gpui::test]
-    fn context_feed_tool_attachment_is_a_single_clickable_image(cx: &mut gpui::TestAppContext) {
-        let (_, vcx) = cx.add_window_view(|_, cx| {
+    fn context_feed_tool_attachment_is_visible_only_in_full_history(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx) = cx.add_window_view(|_, cx| {
             let mut panel = Panel::new("s".into(), None, None, crate::harness::spawn_inert(), cx);
             panel.set_clean_chat(Some(true), cx);
             let image = jcode_sdk::RenderedImage {
@@ -513,13 +513,10 @@ mod context_feed_tests {
             panel
         });
         vcx.run_until_parked();
-        let chip = vcx
-            .debug_bounds("transcript-tool-attachment")
-            .expect("visible tool attachment");
-        assert!(vcx.debug_bounds("image-preview-full").is_none());
-        vcx.simulate_click(chip.center(), Default::default());
+        assert!(vcx.debug_bounds("transcript-image").is_none());
+        panel.update(vcx, |panel, cx| panel.set_clean_chat(Some(false), cx));
         vcx.run_until_parked();
-        assert!(vcx.debug_bounds("image-preview-full").is_some());
+        assert!(vcx.debug_bounds("transcript-image").is_some());
     }
 }
 
