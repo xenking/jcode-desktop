@@ -600,6 +600,7 @@ fn a_local_image_file_is_shown_not_refused_as_binary(cx: &mut gpui::TestAppConte
         cx.add_window_view(|_, cx| crate::panel_item::file_panel::FilePanel::new(path.clone(), cx));
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("file-image").is_some());
+    assert!(vcx.debug_bounds("reveal-local-file").is_some());
     assert!(vcx.debug_bounds("code-editor-text").is_none());
 }
 

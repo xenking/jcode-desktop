@@ -66,6 +66,58 @@ pub(super) struct TranscriptFileLinks {
     queue: Rc<Queue>,
 }
 
+fn local_file(reference: &str) -> Option<FileReferenceResolution> {
+    let (path, line) = markdown_file::split_line(reference);
+    let file = Path::new(path);
+    if !file.is_absolute() || !jcode_desktop_model::fs_probe::is_file(file) {
+        return None;
+    }
+    let kind = if jcode_desktop_model::prompt_media::image_media_type(file).is_some() {
+        FileReferenceKind::Image
+    } else {
+        FileReferenceKind::Text
+    };
+    Some(FileReferenceResolution::Found {
+        path: path.to_owned(),
+        kind,
+        line,
+    })
+}
+
+impl Queue {
+    async fn resolve_local_files(&self, pending: Vec<String>, cx: &gpui::AsyncApp) -> Vec<String> {
+        if crate::harness::is_remote_session(&self.session_id)
+            || !pending.iter().any(|key| Path::new(key).is_absolute())
+        {
+            return pending;
+        }
+        let (local, rest) = cx
+            .background_executor()
+            .spawn(async move {
+                jcode_desktop_model::fs_probe::off_main(|| {
+                    let mut local = Vec::new();
+                    let mut rest = Vec::new();
+                    for key in pending {
+                        if let Some(answer) = local_file(&key) {
+                            local.push((key, answer));
+                        } else {
+                            rest.push(key);
+                        }
+                    }
+                    (local, rest)
+                })
+            })
+            .await;
+        if !local.is_empty() {
+            for (key, answer) in local {
+                self.answers.borrow_mut().fill(key, Ok(answer));
+            }
+            cx.update(App::refresh_windows);
+        }
+        rest
+    }
+}
+
 impl TranscriptFileLinks {
     pub(super) fn new(
         session_id: String,
@@ -96,7 +148,9 @@ impl TranscriptFileLinks {
     }
 
     fn lookup(&self, reference: &str, cx: &App) -> Option<Answer> {
-        if reference.len() > 4096 {
+        if reference.len() > 4096
+            || self.base.as_os_str().is_empty() && !Path::new(reference).is_absolute()
+        {
             return None;
         }
         let answer = self.queue.answers.borrow_mut().get(reference).cloned();
@@ -111,6 +165,7 @@ impl TranscriptFileLinks {
                         queue.flushing.set(false);
                         break;
                     }
+                    let pending = queue.resolve_local_files(pending, cx).await;
                     let mut changed = false;
                     for batch in pending.chunks(MAX_FILE_REFERENCES) {
                         let epoch = queue.connection_epoch.get();
@@ -192,8 +247,8 @@ impl TranscriptFileLinks {
         // A local session opens its own files in the native panel, which can edit
         // them. Only a remote host, or a kind the viewer cannot read, goes through
         // the host preview.
-        let on_host =
-            crate::harness::is_remote_session(&self.session_id) || kind != FileReferenceKind::Text;
+        let on_host = crate::harness::is_remote_session(&self.session_id)
+            || kind == FileReferenceKind::Directory;
         window.dispatch_action(
             Box::new(OpenDocumentFile {
                 path: PathBuf::from(path),

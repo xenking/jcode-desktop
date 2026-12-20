@@ -27,6 +27,28 @@ impl IconButton {
         Self { button }
     }
 
+    pub fn reveal_file(path: &std::path::Path) -> Self {
+        let label = if cfg!(target_os = "macos") {
+            "Reveal in Finder"
+        } else if cfg!(target_os = "windows") {
+            "Show in File Explorer"
+        } else {
+            "Show in file manager"
+        };
+        let path = path.to_owned();
+        Self::new("reveal-local-file", label)
+            .icon(
+                include_bytes!("../../../../assets/icons/files/folder-open.svg"),
+                15.,
+            )
+            .tooltip(Tooltip::text(label))
+            .flex_none()
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                cx.reveal_path(&path);
+            })
+    }
+
     pub fn button_style(mut self, style: ButtonStyle) -> Self {
         self.button = self.button.button_style(style);
         self

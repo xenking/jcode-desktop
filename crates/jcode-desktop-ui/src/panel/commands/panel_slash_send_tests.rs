@@ -103,13 +103,15 @@ fn context_opens_the_native_breakdown(cx: &mut TestAppContext) {
 #[gpui::test]
 fn screenshot_from_composer_exports_after_submission(cx: &mut TestAppContext) {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("panel.json");
+    let path = directory.path().join("Application Support/panel.json");
     let (vcx, commands) = composer(cx);
     vcx.simulate_input(&format!("/screenshot {}", path.display()));
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
     let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(saved["panel"]["session_id"], "literal-slash");
+    let link = Box::leak(format!("markdown-link:{}", path.display()).into_boxed_str());
+    assert!(vcx.debug_bounds(link).is_some());
     assert!(commands.try_recv().is_err());
 }
 

@@ -43,12 +43,58 @@ pub fn resolve(base_dir: &Path, destination: &str) -> Option<LinkTarget> {
     resolve_local(base_dir, destination, is_drive_path(destination))
 }
 
-/// Syntactic filter only. The session host, not the renderer, checks the path.
-pub fn is_file_mention(mention: &str) -> bool {
-    let path = mention
+pub fn split_line(mention: &str) -> (&str, Option<usize>) {
+    mention
         .rsplit_once(':')
-        .filter(|(_, line)| !line.is_empty() && line.bytes().all(|b| b.is_ascii_digit()))
-        .map_or(mention, |(path, _)| path);
+        .and_then(|(path, line)| {
+            line.parse()
+                .ok()
+                .filter(|line| *line > 0)
+                .map(|line| (path, Some(line)))
+        })
+        .unwrap_or((mention, None))
+}
+
+pub fn absolute_file_prefix(text: &str) -> Option<&str> {
+    if !(text.starts_with('/') || is_drive_path(text)) {
+        return None;
+    }
+    let mut end = 0;
+    for part in text.split_inclusive(char::is_whitespace) {
+        if part.contains(['\n', '\r']) && part.trim().is_empty() {
+            break;
+        }
+        if end == 0 && part.starts_with('/') && !part[1..].contains('/') {
+            return None;
+        }
+        if end > 0 && (part.starts_with('/') || is_drive_path(part)) {
+            break;
+        }
+        end += part.len();
+        let prefix = text[..end].trim_end();
+        let candidate = prefix.trim_end_matches(|c| ".,;:!?)]}>\"'”’»".contains(c));
+        if candidate.len() > 4096 || candidate.contains("://") {
+            break;
+        }
+        let (path, _) = split_line(candidate);
+        if Path::new(path)
+            .extension()
+            .is_some_and(|ext| !ext.is_empty())
+        {
+            return Some(candidate);
+        }
+        if candidate.len() != prefix.len()
+            || part.contains(['\n', '\r'])
+            || candidate.ends_with('/')
+        {
+            break;
+        }
+    }
+    None
+}
+
+pub fn is_file_mention(mention: &str) -> bool {
+    let (path, _) = split_line(mention);
     let file = Path::new(path);
     let has_separator = path.contains(['/', '\\']);
     file.file_name().is_some()
@@ -151,6 +197,23 @@ mod tests {
             resolve(base, "C:\\docs\\file.md"),
             local("C:\\docs\\file.md", None)
         );
+    }
+
+    #[test]
+    fn absolute_file_paths_in_prose_can_contain_spaces() {
+        let capture =
+            "/Users/example/Library/Application Support/Jcode/captures/desktop-debug.json";
+        assert_eq!(
+            absolute_file_prefix(&format!("{capture}. Next")),
+            Some(capture)
+        );
+        assert_eq!(
+            absolute_file_prefix("/tmp/one.txt:12 and /tmp/two.txt"),
+            Some("/tmp/one.txt:12")
+        );
+        assert_eq!(absolute_file_prefix("/tmp/one /tmp/two.md"), None);
+        assert_eq!(absolute_file_prefix("/tmp/one, another.md"), None);
+        assert_eq!(absolute_file_prefix("/context readme.md"), None);
     }
 
     #[test]

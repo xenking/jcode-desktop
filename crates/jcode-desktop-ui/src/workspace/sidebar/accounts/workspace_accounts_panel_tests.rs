@@ -287,6 +287,68 @@ fn transcript_file_mentions_open_native_previews(cx: &mut gpui::TestAppContext) 
             );
         });
         assert!(vcx.debug_bounds(preview).is_some(), "{preview}");
+        assert!(vcx.debug_bounds("reveal-local-file").is_some(), "{preview}");
+    }
+}
+
+#[gpui::test]
+fn absolute_capture_outside_the_project_opens_only_from_its_local_session(
+    cx: &mut gpui::TestAppContext,
+) {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let project = root.join("project");
+    let capture =
+        root.join("Application Support/Jcode/captures/desktop-debug-1797773981769491000.json");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::create_dir_all(capture.parent().unwrap()).unwrap();
+    std::fs::write(&capture, r#"{"version":1}"#).unwrap();
+    let selector = Box::leak(format!("markdown-link:{}", capture.display()).into_boxed_str());
+    cx.update(crate::bind_workspace_keys);
+    for (session, message) in [
+        (
+            "ssh://work/remote",
+            format!("Saved to `{}`", capture.display()),
+        ),
+        ("local", format!("Saved to `{}`", capture.display())),
+        ("local", format!("Saved to {}.", capture.display())),
+    ] {
+        let (bridge, host) = harness::spawn_file_host(&project);
+        let (workspace, vcx) = cx.add_window_view(|_, cx| {
+            let mut w = Workspace::for_test(learning::Coach::new(), cx);
+            w.set_test_bridge(bridge.clone());
+            w.push_test_panel(session, cx);
+            w
+        });
+        vcx.update(|_, cx| cx.set_reduce_motion(true));
+        vcx.simulate_resize(gpui::size(px(1200.), px(800.)));
+        let source = workspace.read_with(vcx, |w, _| w.slots[0].panel.clone());
+        source.update(vcx, |panel, cx| {
+            panel.working_dir = Some(project.display().to_string());
+            panel.items.push(crate::panel::Item::Assistant(message));
+            cx.notify();
+        });
+        settle(vcx, &host);
+        if session != "local" {
+            assert!(vcx.debug_bounds(selector).is_none());
+            continue;
+        }
+        let bounds = vcx
+            .debug_bounds(selector)
+            .expect("full capture path is linked");
+        vcx.simulate_click(
+            gpui::point(bounds.left() + px(126.), bounds.top() + px(8.)),
+            Default::default(),
+        );
+        settle(vcx, &host);
+        workspace.read_with(vcx, |w, cx| {
+            assert_eq!(
+                w.slots[w.active].panel.session_id(cx),
+                format!("file://{}", capture.display())
+            );
+        });
+        assert!(vcx.debug_bounds("code-editor-text").is_some());
+        assert!(vcx.debug_bounds("reveal-local-file").is_some());
     }
 }
 
@@ -341,6 +403,7 @@ fn remote_session_file_mentions_open_host_previews(cx: &mut gpui::TestAppContext
             assert!(id.starts_with("remote-file://"), "{id}");
             assert_eq!(id.contains("\"line\":12"), line.is_some(), "{id}");
         });
+        assert!(vcx.debug_bounds("reveal-local-file").is_none());
         assert!(vcx.debug_bounds("markdown-file-preview").is_some());
     }
 }
