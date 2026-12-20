@@ -725,6 +725,12 @@ impl PromptInput {
             }
             let suggestions = self.command_suggestions();
             let embedded = self.embedded_command_token();
+            // The first visible row is already selected. Embedded slash tokens
+            // still need an explicit choice so ordinary prose stays literal.
+            let leading_menu = !queued
+                && raw_content
+                    .strip_prefix('/')
+                    .is_some_and(|query| !query.starts_with(char::is_whitespace));
             let picker_command = raw_content.starts_with('/')
                 && !raw_content.contains(['\n', '\r'])
                 && matches!(
@@ -735,6 +741,7 @@ impl PromptInput {
                 && (self.picker_prefix.is_some()
                     || ((!queued || embedded.is_none())
                         && self.command_selection_explicit.as_ref() == Some(&row.value))
+                    || leading_menu
                     || row.value == content
                     || picker_command)
             {
