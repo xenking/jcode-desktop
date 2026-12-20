@@ -74,7 +74,6 @@ impl RailPromptCache {
     pub fn preload(&mut self, unloaded: usize) -> Vec<RailPromptRequest> {
         self.preload_end = self.preload_end.max(unloaded);
         let mut ready = Vec::new();
-        // Leave the session worker free for user input between batches.
         while self.pending.len() < 3 && self.next_window < self.preload_end {
             let ordinal = self.next_window;
             self.next_window = ordinal.saturating_add(WINDOW);
@@ -143,7 +142,6 @@ mod tests {
     #[test]
     fn preload_covers_first_middle_and_last_unloaded_markers_in_bounded_windows() {
         let mut cache = RailPromptCache::default();
-        // 1000 owner turns, the newest 40 paged in.
         let mut windows = cache.preload(960);
         assert_eq!(windows.len(), 3);
         assert!(windows.iter().all(|request| request.limit == WINDOW));

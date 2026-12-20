@@ -65,7 +65,6 @@ def check(binary, *, block):
                 assert report.stat().st_mode & 0o777 == 0o600, "report is not private"
                 text = report.read_text(errors="replace")
                 main = text.split("com.apple.main-thread", 1)[1]
-                # Frame records start with '+'; the next real thread is a plain count.
                 main = re.split(r"\n    \d+ Thread_", main, maxsplit=1)[0]
                 assert "block_main_for_test" in main, main[:2000]
                 wait_for(proc, lambda: len(list(reports.glob("*.txt"))) == 8, 2)

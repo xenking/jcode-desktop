@@ -20,7 +20,6 @@ pub(crate) fn bind_keys(cx: &mut gpui::App) {
         gpui::KeyBinding::new(TODO_PANEL_TOGGLE_CHORD, ToggleTodoPanel, Some("ChatPanel")),
         gpui::KeyBinding::new(TODO_PANEL_GROW_CHORD, GrowTodoPanel, Some("ChatPanel")),
         gpui::KeyBinding::new(TODO_PANEL_SHRINK_CHORD, ShrinkTodoPanel, Some("ChatPanel")),
-        // Falls through to typing when no suggestion shows.
         gpui::KeyBinding::new(
             super::skill_suggestion::FOCUS_CHORD,
             FocusSkillSuggestion,
@@ -295,7 +294,6 @@ mod tests {
                 .count()
         };
 
-        // Idle: Alt+B stays a composer word motion.
         vcx.simulate_input("hello world");
         vcx.simulate_keystrokes("alt-b");
         vcx.run_until_parked();

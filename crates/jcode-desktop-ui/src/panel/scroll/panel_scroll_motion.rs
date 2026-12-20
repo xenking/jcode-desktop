@@ -9,10 +9,7 @@ pub(super) struct WheelGlide {
 }
 
 impl WheelGlide {
-    // About 95% of the travel in 255 ms: responsive without a long, slippery tail.
     const DECAY_SECONDS: f32 = 0.085;
-    // Smooth event bursts over a few frames without fighting native touchpad
-    // inertia. 95% of each delta is delivered within 75 ms.
     const PRECISE_DECAY_SECONDS: f32 = 0.025;
     pub(super) const SETTLE: f32 = 0.1;
 
@@ -34,7 +31,6 @@ impl WheelGlide {
         if !pixels.is_finite() || pixels == 0.0 {
             return;
         }
-        // A reversal is a brake, not a fight against queued travel.
         if self.precise != precise || self.remaining.signum() != pixels.signum() {
             self.remaining = 0.0;
         }

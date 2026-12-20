@@ -35,8 +35,6 @@ impl Workspace {
                 self.bridge.clone(),
                 cx,
             );
-            // Use the panel's actual input handle for every existing focus path,
-            // including live tabs, overview, navigation diagnostics and reload.
             panel.replace_input(search, cx);
             panel
         });

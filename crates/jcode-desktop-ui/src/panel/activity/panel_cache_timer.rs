@@ -173,8 +173,6 @@ impl Panel {
         // The fixture panel is narrow; the location would push the status
         // marks out of the row, and it is not what this review is about.
         self.working_dir = None;
-        // The coordinator is parked on its running workers, so the swarm
-        // pill shows the wait mark beside the live count.
         let running: Vec<String> = self
             .swarm_workers
             .iter()
@@ -286,12 +284,8 @@ impl Render for CachePill {
         };
         let ink = ink(reading.level, theme);
         let level = level_key(reading.level);
-        // Cold is said by the red snowflake alone; only a countdown or a
-        // poor hit rate carries a figure.
         let text = reading.text.filter(|_| !reading.cold);
         let has_text = text.is_some();
-        // A bare bar mark, no pill: square while it is the icon alone, and
-        // only as wide as its figure otherwise.
         div()
             .id("panel-cache")
             .debug_selector(|| "panel-cache".into())

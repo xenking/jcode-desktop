@@ -127,8 +127,6 @@ fn typing_pauses_do_not_repaint_the_panel_while_the_caret_is_solid(cx: &mut gpui
         "solid caret repainted the panel {} times between keystrokes",
         count(&panel) - before
     );
-    // Breathing still animates afterwards, in the composer alone: the panel
-    // around it is drawn from the last frame.
     let input = panel.read_with(vcx, |panel, _| panel.input.clone());
     let before = count(&panel);
     let input_before = count_id(input.entity_id());
@@ -242,7 +240,6 @@ fn panel_rebuilds_reuse_transcript_derived_data_until_items_change(cx: &mut gpui
     };
     let before = rows(vcx);
     assert!(before.is_some());
-    // Panel rebuilt without a transcript change: rows are reused, not rebuilt.
     for _ in 0..5 {
         panel.update(vcx, |_, cx| cx.notify());
         vcx.run_until_parked();
@@ -326,7 +323,6 @@ fn large_transcript_stream_keeps_one_live_row_and_reuses_settled_cache(
         );
     });
     vcx.run_until_parked();
-    // Settling keeps one rendered reply and its timestamp in the stored transcript.
     panel.read_with(vcx, |p, _| {
         assert_eq!(p.items.len(), 4_802);
         assert!(
@@ -341,8 +337,6 @@ fn large_transcript_stream_keeps_one_live_row_and_reuses_settled_cache(
         );
         assert_eq!(p.test_transcript_row_count(), 4_801);
     });
-    // The current derived row set must follow replacement. Release of every
-    // old allocation is a separate memory-instrumented check.
     panel.update(vcx, |panel, cx| {
         panel.items.clear();
         panel

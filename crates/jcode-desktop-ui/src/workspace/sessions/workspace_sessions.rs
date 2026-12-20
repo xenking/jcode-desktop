@@ -112,8 +112,6 @@ impl Workspace {
         self.slots[insert_at]
             .animated_width
             .set(width_fraction, Instant::now());
-        // The lone panel that had the whole viewport steps back to the default
-        // width now that it has company, leaving two equal halves.
         let live_indices = self
             .row_indices(row)
             .filter(|&index| !self.slots[index].closing)
@@ -132,7 +130,6 @@ impl Workspace {
                 slot.restore_fraction = None;
             }
         }
-        // Inserting shifts every later index, including the focused one.
         if self.active >= insert_at {
             self.active += 1;
         }
@@ -243,9 +240,6 @@ impl Workspace {
         let home = fixtures.join("microbe_home");
         let mut sessions = harness::merge_persisted_sessions(Vec::new(), Some(&home));
         jcode_sdk::enrich_sessions_from_swarm_state(&mut sessions, home.join("state/swarm"));
-        // The rows read each worker's record; the fixture homes already hold
-        // trimmed copies of them, so read those rather than the real home. The
-        // usage fixture keeps full token records for the workers it covers.
         let ids = jcode_sdk::worker_ids(&sessions);
         let mut meta = jcode_sdk::worker_meta_for(&home, &ids);
         meta.extend(jcode_sdk::worker_meta_for(

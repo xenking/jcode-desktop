@@ -88,8 +88,6 @@ impl Ticker {
         if self.tick_pending.replace(true) {
             return;
         }
-        // One pending tick per render: a ticker that stops being drawn
-        // (scrolled away, clipped, finished) stops ticking on its own.
         let pending = self.tick_pending.clone();
         let id = cx.entity_id();
         let weak = cx.entity().downgrade();

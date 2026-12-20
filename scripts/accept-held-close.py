@@ -98,7 +98,6 @@ def main():
                 ui.words(image, (0, 48, 264, 110), 'header'), 'Default directory'))
             ui.click(bounds)
             wait(lambda s: any(p['session'] == 'settings://default-directory' for p in live(s)), 'picker opened')
-            # Close from the right so picker removal encounters a fading neighbor.
             native('key', '--clearmodifiers', 'super+End')
             time.sleep(.4)
         elif args.start != 'middle':

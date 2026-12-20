@@ -555,7 +555,6 @@ pub(super) fn file_recency_ms(entry: &std::fs::DirEntry) -> u128 {
 }
 
 pub(super) fn side_question_visibility(home: &Path) -> HashMap<String, bool> {
-    // The marker overrides the immutable hidden flag on promoted transcripts.
     let dir = home
         .join("state")
         .join(jcode_session_types::SIDE_QUESTION_VISIBILITY_DIR);
@@ -690,10 +689,6 @@ pub fn merge_persisted_sessions(
             if archived.contains(id) || visibility.get(id) == Some(&true) {
                 continue;
             }
-            // A transcript is rewritten whenever the session receives new
-            // activity, so its modification time represents the user's latest
-            // interaction. The timestamp embedded in the id is only a fallback
-            // for stores where file metadata is unavailable.
             let modified = file_recency_ms(&entry);
             let recency = if modified == 0 {
                 session_recency_ms(id).unwrap_or_default()

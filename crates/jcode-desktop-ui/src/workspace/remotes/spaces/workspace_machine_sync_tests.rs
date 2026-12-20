@@ -184,7 +184,6 @@ fn a_draft_typed_here_is_written_to_the_machines_daemon(cx: &mut gpui::TestAppCo
     w.update(vcx, |w, cx| w.push_test_panel("session_fox_1_aa", cx));
     link(vcx, &w, None, LinkStatus::Connected);
     state(vcx, &w, None, snapshot(0, vec![]));
-    // An empty machine is seeded with what is open here.
     let seed = writes(&commands);
     assert_eq!(seed.len(), 1);
     let (_, expected_rev, changes) = &seed[0];
@@ -207,7 +206,6 @@ fn a_draft_typed_here_is_written_to_the_machines_daemon(cx: &mut gpui::TestAppCo
     );
     assert!(put_value(&typed[0].2, "layout").is_none());
 
-    // Nothing changed since: nothing is written, however often it is compared.
     applied(vcx, &w, None, &typed[0], 2);
     tick(vcx, &w);
     tick(vcx, &w);
@@ -242,7 +240,6 @@ fn another_desktops_draft_appears_in_the_panel_without_echoing_back(cx: &mut gpu
         writes(&commands).is_empty(),
         "showing it is not a change to write back"
     );
-    // The other Desktop sent the prompt: its draft is gone here too.
     state(
         vcx,
         &w,
@@ -262,7 +259,6 @@ fn the_composer_being_typed_in_keeps_its_draft_over_another_desktops(
     state(vcx, &w, None, snapshot(0, vec![]));
     applied(vcx, &w, None, &writes(&commands)[0], 1);
     set_draft(vcx, &w, 0, "mine, typing now");
-    // The user is in this composer when the other Desktop's draft arrives.
     w.update(vcx, |w, _| {
         w.machine_sync
             .typing
@@ -354,7 +350,6 @@ fn a_fresh_desktop_restores_a_paired_machines_panels_layout_and_drafts_from_its_
         writes(&commands).is_empty(),
         "restoring changes nothing on the daemon"
     );
-    // And none of it was written to this machine's own state.
     assert!(
         w.read_with(vcx, |w, _| w.machine_state_applied(None))
             .is_none()
@@ -381,7 +376,6 @@ fn a_panel_another_desktop_closed_closes_here_and_a_moved_one_moves(cx: &mut gpu
             ],
         ),
     );
-    // The other Desktop moves A to workspace 3 and puts B first... and closes B.
     state(
         vcx,
         &w,
@@ -466,12 +460,10 @@ fn focus_comes_back_to_the_last_panel_only_inside_the_space_the_user_is_in(
             ),
         ]
     };
-    // The user is on this machine's workspaces: the other machine's focus waits.
     link(vcx, &w, Some(WORK), LinkStatus::Connected);
     state(vcx, &w, Some(WORK), snapshot(3, entries()));
     assert_eq!(w.read_with(vcx, |w, _| w.active_row), 0);
 
-    // In a space of its own, the user lands where they left off.
     let (w, vcx, _commands) = new_workspace(cx, true);
     w.update(vcx, |w, _| w.select_row(ROWS_PER_SPACE, 0));
     link(vcx, &w, Some(WORK), LinkStatus::Connected);
@@ -508,7 +500,6 @@ fn what_was_typed_while_the_machine_was_lost_is_written_after_it_comes_back(
         "nothing is sent while the machine is lost"
     );
 
-    // It returns having changed the other panel's draft meanwhile.
     link(vcx, &w, None, LinkStatus::Connected);
     state(
         vcx,
@@ -560,7 +551,6 @@ fn a_machine_that_needs_an_update_says_so_and_nothing_is_written_there(
         Some(machines::MachineStatus::NeedsUpdate)
     );
     assert!(writes(&commands).is_empty());
-    // This machine's own panels carry on as before.
     assert_eq!(w.read_with(vcx, |w, _| w.slots.len()), 1);
 }
 
@@ -572,7 +562,6 @@ fn this_machine_with_an_old_jcode_says_so_even_with_nothing_paired(cx: &mut gpui
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("space-section-0").is_some());
     assert!(vcx.debug_bounds("space-status-0").is_some());
-    // Connected and lost say nothing here: only an update is the owner's to do.
     link(vcx, &w, None, LinkStatus::Connected);
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("space-section-0").is_none());
@@ -609,8 +598,6 @@ fn machines_attach_only_when_needed(cx: &mut gpui::TestAppContext) {
         "in its space, it attaches"
     );
 }
-
-// ---- what a Desktop wrote last time meets what the daemon holds now ----
 
 fn scratch(name: &str) -> std::path::PathBuf {
     let dir =
@@ -673,7 +660,6 @@ fn a_draft_edited_by_a_build_without_sync_is_written_to_the_daemon_not_replaced(
 ) {
     let path = scratch("rollback");
     let held = synced_once(cx, &path, "seed text");
-    // The older Desktop edited the cached draft; the daemon still holds the seed.
     let (w, vcx, commands) = relaunched(cx, &path, "text typed under the older Desktop");
     link(vcx, &w, None, LinkStatus::Connected);
     state(vcx, &w, None, snapshot(1, held));
@@ -691,7 +677,6 @@ fn a_draft_typed_while_the_machine_was_down_is_written_when_it_returns(
     cx: &mut gpui::TestAppContext,
 ) {
     let (w, vcx, commands) = new_workspace(cx, true);
-    // A session of the paired machine, in that machine's space.
     let routed = crate::harness::remote_session_id(WORK, "session_fox_1_aa");
     w.update(vcx, |w, cx| w.push_test_panel(&routed, cx));
     set_draft(vcx, &w, 0, "older, known to the machine");
@@ -913,8 +898,6 @@ fn a_daemon_that_refuses_the_compose_directory_is_written_without_it(
     );
 }
 
-// ---- local state that was lost is never mistaken for the user's removals ----
-
 /// Every deletion among the writes queued so far.
 fn deleted(commands: &Receiver<Command>) -> Vec<String> {
     writes(commands)
@@ -957,7 +940,6 @@ fn a_snapshot_with_fewer_panels_than_the_record_gets_the_missing_ones_back(
     cx: &mut gpui::TestAppContext,
 ) {
     let path = scratch("truncated");
-    // Two panels synced; the snapshot that survives parses but holds one.
     let (w, vcx, commands) = new_workspace(cx, false);
     keep(vcx, &w, &path);
     w.update(vcx, |w, cx| {
@@ -1000,7 +982,6 @@ fn a_panel_the_user_closes_is_deleted_from_the_daemon_and_stays_closed_after_a_r
     tick(vcx, &w);
     let held = entries_of(&seed[0].2, 1);
 
-    // The user closes one while the machine is unreachable, then the Desktop restarts.
     link(vcx, &w, None, LinkStatus::Lost);
     w.update(vcx, |w, _| {
         w.slots.remove(1);
@@ -1097,8 +1078,6 @@ fn own_unacknowledged_write_never_comes_back_over_newer_local_edits(cx: &mut gpu
     tick(vcx, &w);
     let typed = writes(&commands);
     assert_eq!(typed.len(), 1);
-    // The message is sent and the composer cleared before the slow paired
-    // link acknowledges the draft write, while the daemon already echoes it.
     set_draft(vcx, &w, 0, "");
     state(vcx, &w, None, changed(2, entries_of(&typed[0].2, 2)));
     tick(vcx, &w);
@@ -1121,7 +1100,6 @@ fn own_unacknowledged_write_never_comes_back_over_newer_local_edits(cx: &mut gpu
 }
 
 fn dismiss_gone(vcx: &mut gpui::VisualTestContext, w: &Entity<Workspace>) {
-    // The first frame starts the close and the next removes the faded panel.
     for _ in 0..2 {
         w.update_in(vcx, |w, window, cx| {
             w.remove_finished_closing_panels(Instant::now() + Duration::from_secs(2), window, cx)
@@ -1150,7 +1128,6 @@ fn a_session_another_desktop_closed_can_be_opened_here_again(cx: &mut gpui::Test
     let seed = writes(&commands);
     applied(vcx, &w, None, &seed[0], 1);
 
-    // Another Desktop closes the fox panel; it closes here too.
     let closed = seed[0]
         .2
         .iter()
@@ -1311,7 +1288,6 @@ fn a_panel_another_desktop_closed_is_not_written_back_before_this_window_paints(
         .filter(|c| c.key.ends_with("session_fox_1_aa"))
         .map(|c| entry(&c.key, 2, None))
         .collect();
-    // Everything below happens between two frames: no render runs.
     w.update_in(vcx, |w, window, cx| {
         w.apply(
             Update::MachineState {

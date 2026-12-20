@@ -170,7 +170,6 @@ def main():
             assert preference()["default_remote_host"] == "workstation"
             local_row = next(w for w in words if w["text"] == "computer" and w["x"] >= 275)
             click_word(words, "Connect", after=local_row["y"])
-            # Leave the caret clear of the final glyph for exact OCR matching.
             command("xdotool", "type", "--clearmodifiers", "--delay", "50", "Local draft remains editable  ")
             words = capture("explicit-local-draft", lambda words: any(w["text"] == "editable" and w["x"] >= 275 for w in words))
             assert any(w["text"] == "editable" and w["x"] >= 275 for w in words), words
@@ -195,7 +194,7 @@ def main():
             capture("after-enter")
             assert "builder@lab" in preference()["remote_hosts"], preference()
             words = capture("custom-host")
-            click_word(words, "Set")  # This computer is the first row.
+            click_word(words, "Set")
             wait_default("")
             capture("local-default")
             report = {"native_picker": "passed", "standalone_panel_preserves_sidebar": "passed", "repeated_open_reuses_panel": "passed", "remote_default_persisted": "passed", "remote_default_restored_after_restart": "passed", "remote_new_panel_progress": "passed", "explicit_local_draft_focus_and_typing": "passed", "typed_host_enter": "passed", "local_default_restored": "passed", "runtime": "offline fixture, no SSH or model calls", "config": preference()}

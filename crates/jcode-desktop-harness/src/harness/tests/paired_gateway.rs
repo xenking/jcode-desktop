@@ -136,7 +136,6 @@ fn paired_gateways_report_why_they_fail_and_recover_on_retry() {
             "DNS failure must not wait out the connect deadline"
         );
 
-        // The fixture comes back on the same address. Retry connects.
         let back = TcpListener::bind(down_address).expect("rebind the fixture's port");
         gateway_on(back, GOOD_TOKEN);
         assert!(

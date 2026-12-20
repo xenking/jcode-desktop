@@ -276,7 +276,6 @@ fn local_draft_is_immediately_editable_and_attaches_without_replacing_editor(
         commands.try_recv().is_err(),
         "typing must not send while initializing"
     );
-    // More than the measured 1.8s backend delay passes with the editor mounted.
     vcx.executor().advance_clock(Duration::from_secs(2));
     workspace.update(vcx, |w, cx| {
         w.apply(
@@ -585,8 +584,6 @@ fn pending_editor_accepts_input_during_motion_and_settles_visible_from_full_widt
             });
             vcx.run_until_parked();
             for selector in ["panel-1", "panel-2", "panel-3"] {
-                // The editor mounts and accepts input before its entrance
-                // finishes, without waiting for a backend creation reply.
                 vcx.simulate_keystrokes("super-n");
                 vcx.run_until_parked();
                 request(&workspace, vcx, &commands);
@@ -913,7 +910,6 @@ fn draft_model_effort_and_speed_reach_the_runtime_before_the_first_prompt(
     );
     click_draft_control(vcx, "model-row-speed-gpt-5.6-sol-Fast-off");
     assert!(vcx.debug_bounds("speed-mode-Fast").is_some());
-    // `/effort` still changes the selected model's level without reverting speed.
     vcx.simulate_keystrokes("cmd-a backspace");
     vcx.simulate_input("/effort high");
     vcx.simulate_keystrokes("enter");

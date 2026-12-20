@@ -75,8 +75,6 @@ mod tests {
             )),
             "FPS · idle"
         );
-        // Even after ten seconds idle, three actual 120 Hz animation frames
-        // should report 120 FPS, not their count divided by ten seconds.
         let intervals = [8_333_333; 3];
         assert_eq!(
             counter.label(now + Duration::from_secs(10), || snapshot(&intervals)),

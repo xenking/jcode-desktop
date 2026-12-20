@@ -25,7 +25,6 @@ def surface(image):
     if len(candidates) < 2 or candidates[-1]-candidates[0] < 500:
         return None
     left, right = candidates[0]+1, candidates[-1]
-    # The fixture's left padding is constant, including after a CSS change.
     top = 0
     for color, run in groupby(image.getpixel((left+17, y)) for y in range(image.height)):
         height = len(list(run))
@@ -61,7 +60,6 @@ def verify(output, env, root):
                 return image
         raise RuntimeError('Native HTML interaction failed: ' + suffix + ' (' + str(path) + ')')
 
-    # No toolbar by default. Right-click exposes controls without reloading.
     subprocess.run(['xdotool', 'mousemove', str(left+80), str(top+80), 'click', '3',
                     'mousemove', '100', '100'], env=env, cwd=root, check=True, timeout=10)
     before = capture('-controls', lambda image: surface(image) is not None and surface(image)[1] > top+30)
@@ -76,7 +74,6 @@ def verify(output, env, root):
     if clipboard != specimen:
         raise RuntimeError('Copy did not put the exact HTML source on the private clipboard')
 
-    # Choosing a pairing visibly updates status and its selection border.
     click(right-65, top+216)
     status_box = (left+20, top+145, right-20, top+175)
     chosen = capture('-chosen', lambda image: changed(before, image, status_box) > 150)
@@ -89,7 +86,6 @@ def verify(output, env, root):
     keyed = capture('-keyboard', lambda image: changed(selected, image, text_box) > 100)
     selected = keyed
 
-    # The HTML Reset button restores the original sample text size.
     click(left+310, top+111)
     capture('-reset', lambda image: changed(chosen, image, text_box) < 100)
     click(left+210, top+111)
@@ -115,7 +111,6 @@ def verify(output, env, root):
     click(right-255, top-20)
     capture('-css-closed', lambda image: changed(selected, image, text_box) < 100)
 
-    # Expand and collapse the *native* card, not the HTML inside it.
     click(right-91, top-20)
     expanded = capture('-expanded', lambda image: surface(image) is not None and surface(image)[3]-surface(image)[1] >= 690)
     expanded_box = surface(expanded)
@@ -123,7 +118,6 @@ def verify(output, env, root):
     collapsed = capture('-collapsed', lambda image: surface(image) is not None and 410 <= surface(image)[3]-surface(image)[1] <= 430)
     left, top, right, bottom = surface(collapsed)
 
-    # Pausing preserves the frame. Retry starts the original 17px document again.
     click(right-34, top-20)
     header = (right-60, top-32, right, top-2)
     paused = capture('-paused', lambda image: changed(collapsed, image, header) > 15)
@@ -154,7 +148,6 @@ def verify(output, env, root):
     if changed(settled, escaped.crop((0, surface(escaped)[1]-top, escaped.width, escaped.height)), (left, top, right, bottom)) > 100:
         raise RuntimeError('Escape did not release browser scroll focus')
 
-    # Reopen the controls and view the native source after testing Escape.
     subprocess.run(['xdotool', 'mousemove', str(left+80), str(top+80), 'click', '3',
                     'mousemove', '100', '100'], env=env, cwd=root, check=True, timeout=10)
     capture('-reopened', lambda image: surface(image) == (left, top, right, bottom))

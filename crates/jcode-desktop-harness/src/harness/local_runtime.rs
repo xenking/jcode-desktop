@@ -212,8 +212,6 @@ pub(super) fn start_local_runtime(
             }
         }
     }
-    // Neither persisted history scanning nor a busy daemon's list request
-    // should delay creating the first interactive session.
     let _ = ready.send(());
     let _ = updates.send(Update::Connected);
     let client = connect("draft-models").ok()?;

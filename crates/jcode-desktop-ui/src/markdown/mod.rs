@@ -685,11 +685,8 @@ fn block_fades(blocks: &[Block], fade: StreamFade) -> Vec<StreamFade> {
         match block_prose_len(block) {
             Some(len) => {
                 fades[index] = fade.with_bytes(remaining.min(len));
-                // Markers and the blank line between blocks.
                 remaining = remaining.saturating_sub(len + 2);
             }
-            // Code, tables, and diagrams keep full contrast and end the
-            // fading run: anything above them was released earlier.
             None => break,
         }
     }
@@ -924,10 +921,6 @@ fn styled_inline_layout(
         underlay,
         cx,
     );
-    // The selectable leaf already establishes a relative containing block.
-    // Only an avatar needs another one for its absolutely positioned overlay.
-    // Ordinary paragraphs, list items and table cells avoid a redundant div's
-    // style refinement, layout node, prepaint and paint on every frame.
     let element = if avatar || image_overlay.is_some() {
         div()
             .relative()
@@ -1126,8 +1119,6 @@ fn collect_selection_segments(
             Block::Reasoning(text) => {
                 collect_selection_segments(text, &key, true, prompt, segments);
             }
-            // Quotes currently render individual nonempty inline lines, not a
-            // recursive markdown document. Preserve that exact leaf structure.
             Block::Quote(lines) => {
                 for (line_index, line) in lines
                     .iter()
@@ -1154,8 +1145,6 @@ fn collect_selection_segments(
                     }
                 }
             }
-            // Highlighting preserves code's text. Avoid syntax highlighting and
-            // media rendering here, so offscreen extraction stays inexpensive.
             Block::Code { body, .. }
             | Block::HtmlPreview(body)
             | Block::Mermaid(body)
@@ -1457,7 +1446,6 @@ fn render_blocks(
     };
 
     for (block_index, block) in blocks.iter().enumerate() {
-        // Only prose leaves fade. Table cells and code keep full contrast.
         LEAF_FADE.set(fades.get(block_index).copied().unwrap_or_default());
         let text_key = || -> SharedString { format!("{key_prefix}-{block_index}").into() };
         let is_list = matches!(block, Block::Bullet { .. } | Block::Numbered { .. });
@@ -1487,8 +1475,6 @@ fn render_blocks(
                 None => child,
             }
         };
-        // Structured non-inline blocks get a separate mark, never an overlay
-        // on code, table cells, diagrams, or media.
         let inline_avatar = matches!(
             &block,
             Block::Heading(..)
@@ -1737,11 +1723,7 @@ fn render_blocks(
                 .bg(Theme::global().PANEL_BORDER)
                 .into_any_element(),
         };
-        // Code, tables, and diagrams do not consume the fade. Never leak it.
         LEAF_FADE.set(StreamFade::default());
-        // Blank-line block breaks need visibly more room than a wrapped line,
-        // while consecutive list items stay tight. A uniform flex gap made
-        // paragraphs read as one run of text.
         if block_index > 0 {
             let space = if tight {
                 px(2.0)

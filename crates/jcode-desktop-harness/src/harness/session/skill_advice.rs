@@ -229,7 +229,6 @@ mod tests {
             "the old state is gone"
         );
         assert_eq!(advice.mode_state("other-mode").unwrap().label, "Planning");
-        // The `skill_suggestion` reply carries the snapshot as `data` itself.
         assert!(advice.observe(&reply(
             RuntimeCommand::SkillSuggestion,
             json!({"suggestion": null, "mode_states": [], "muted": true, "changed": true}),
@@ -278,7 +277,6 @@ mod tests {
             );
             assert!(advice.suggestion().is_none(), "{action:?} hides the row");
             assert_eq!(advice.answer(action), None, "{action:?} answers once");
-            // A snapshot sent before the daemon saw the action stays hidden.
             advice.observe(&full());
             assert!(advice.suggestion().is_none(), "{action:?} stays hidden");
             // The next suggestion has a new id and shows.
@@ -304,10 +302,8 @@ mod tests {
             None
         );
         assert_eq!(accepted_id(RuntimeCommand::Mode, &args), None);
-        // "Session is busy": the same suggestion shows again for a retry.
         advice.refused("sug-3");
         assert_eq!(advice.suggestion().unwrap().id, "sug-3");
-        // A stale id: `changed: false`, no `started`. The row stays hidden.
         advice.answer(SuggestionAction::Run);
         assert!(advice.observe(&reply(
             RuntimeCommand::SkillSuggestion,

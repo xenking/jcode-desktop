@@ -69,8 +69,6 @@ impl Workspace {
             return;
         }
         let row = self.slots[source_index].row;
-        // Reuse the source conversation's review column, including when it has
-        // been moved, rather than opening a new column for every file click.
         let index = if let Some(index) = self
             .slots
             .iter()

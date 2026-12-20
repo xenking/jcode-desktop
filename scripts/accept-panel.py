@@ -96,7 +96,6 @@ def tool_payload(result):
     snapshot = result.get("metadata")
     assert isinstance(snapshot, dict) and isinstance(snapshot.get("pages", []), list), result
     payload = {"panels": snapshot.get("pages", []), "snapshot": snapshot}
-    # Only the header carries routing identity. Never parse user document text.
     lines = result["output"].splitlines()
     if lines and lines[0].startswith("panel_id: "):
         assert len(lines) >= 2 and lines[1].startswith("identity: "), result
@@ -274,7 +273,6 @@ def main():
         return tool_payload(value)
 
     def capture(label, phrases=(), text_check=None, absent=()):
-        # OCR checks actual glyphs after presentation, not just retained state.
         path = root / f"{label}.png"
         def rendered():
             subprocess.run(["import", "-window", "root", "png:" + str(path)],
@@ -346,7 +344,6 @@ def main():
         capture("first-spawn-without-focus")
         check_listing(tool("close", panel_id=background_id), [])
         verify("close-first-background", [session], session)
-        # Omit action and focus to exercise spawn defaults, not just explicit flags.
         first_id, first = spawn_identity(tool(title="Acceptance notes", content=DOCUMENT), session, [background_identity])
         verify("spawn-markdown", [session, first], first)
         capture("spawn-markdown", ("Native document acceptance", "Structured Markdown"))

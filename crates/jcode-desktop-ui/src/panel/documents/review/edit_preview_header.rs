@@ -82,8 +82,6 @@ impl TimedPreview {
             .rounded_full()
             .cursor_pointer()
             .hover(|style| style.bg(theme.ACCENT_DIM))
-            // The counts own their click. Never toggle the inline preview or
-            // let the workspace mouse-up handler refocus the source panel.
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -272,8 +270,6 @@ mod tests {
                 error: None,
             })
         });
-        // Exercise the real component at narrow and wide panel sizes, in every
-        // state that changes the metadata row's controls or status.
         for width in [360., 420., 1120.] {
             vcx.simulate_resize(gpui::size(px(width), px(600.)));
             for state in 0..4 {

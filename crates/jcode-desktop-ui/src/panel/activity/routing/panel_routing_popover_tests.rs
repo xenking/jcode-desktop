@@ -148,7 +148,6 @@ fn open_with<'a>(
     let handle = vcx.update(|window, _| window.window_handle());
     vcx.simulate_window_resize(handle, gpui::size(px(width), px(height)));
     panel.update(vcx, |panel, cx| panel.set_routing_view(Some(view), cx));
-    // The first decision is where the session starts; the second one moves it.
     for (account, reason) in [
         ("claude:claude-otter", "start"),
         ("claude:claude-fox", reason),

@@ -276,7 +276,6 @@ def run_sample(root, index, args, binary, jcode, driver):
         else:
             raise TimeoutError(f'No rendered focused panel/window: {root}')
         (root / 'first-navigation.json').write_text(json.dumps(first_state, indent=2) + '\n')
-        # Evidence work is deliberately outside all startup timing endpoints.
         if args.verify_input:
             command(['xdotool', 'windowactivate', '--sync', window_id])
             key('Escape')
@@ -298,7 +297,6 @@ def run_sample(root, index, args, binary, jcode, driver):
                     raise AssertionError('Native clipboard text differs: ' + repr(copied))
                 sample['input_proof'] = 'clipboard'
             else:
-                # Rendering and OCR overhead are NOT input-to-frame latency.
                 def typed_pixels():
                     command(['import', '-window', 'root', str(root / 'native-input.png')])
                     text = command(['tesseract', str(root / 'native-input.png'), 'stdout',

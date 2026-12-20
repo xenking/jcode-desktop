@@ -54,7 +54,6 @@ def selection(image, bounds):
     assert last - first >= 28, ("Selected row is clipped", first, last)
     assert first > top + 2 and last < bottom - 2, "Selection must stay on screen"
     assert image.getpixel((left + 9, (first + last) // 2)) == TEXT
-    # The reserved trailing 14px marker is separate from description text.
     marker = (right - 40, first + 2, right - 22, last - 1)
     dark = [(x, y) for y in range(marker[1], marker[3])
             for x in range(marker[0], marker[2])
@@ -81,7 +80,6 @@ def scrollbar(image, bounds, present=True):
     assert 4 <= (right - 1) - max(xs) <= 5, ("Thumb must be inset right+4", right, max(xs))
     assert max(ys) - min(ys) >= 24, "Thumb is too short"
     x = (min(xs) + max(xs)) // 2
-    # Track is a low-alpha TEXT fill on HEADER_BG, not an invisible gutter.
     track = [image.getpixel((x, y)) for y in range(top + 8, bottom - 8)
              if y < min(ys) - 3 or y > max(ys) + 3]
     assert track and sum(all(2 <= c - b <= 6 for c, b in zip(color, HEADER_BG))
@@ -146,7 +144,6 @@ def verify(output, env, root):
         stage = "open-selection-colors-checkmark-scrollbar"
         path, image, (bounds, first, thumb) = frame(stage, menu)
         phrase_bounds(ocr(image, bounds, stage), "/help")
-        # Away from text and rounded corners, unselected rows retain HEADER_BG.
         unselected = [y for y in range(first[3] + 8, bounds[3] - 8)
                       if image.getpixel((bounds[0] + 9, y)) == HEADER_BG]
         assert len(unselected) >= 30, "Unselected background is not HEADER_BG"
@@ -174,8 +171,6 @@ def verify(output, env, root):
         _, _, wheel_thumb = frame(stage, wheel)
         report["checks"][stage] = {"before": thumb, "after": wheel_thumb}
 
-        # Reset through real composer input, then discover the end by clamped
-        # Down navigation. No hardcoded command names, counts or source parsing.
         native("key", "ctrl+a", "BackSpace")
         type_text("/")
         stage = "keyboard-reset"

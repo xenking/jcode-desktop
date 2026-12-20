@@ -72,7 +72,6 @@ fn managed_cloud_changed_parity_fingerprint_invalidates_live_master() {
     cloud.publish(Arc::downgrade(&owner), false);
     cloud.select_account(Some(&account), 10);
     assert!(cloud.reserve(Weak::upgrade).is_none());
-    // Existing clients remain alive even when defaults change.
     assert_eq!(*owner, 1);
 }
 
@@ -337,7 +336,7 @@ fn concurrent_reservations_shard_before_default_sshd_channel_limit() {
             std::thread::spawn(move || {
                 let (owner, generation) =
                     acquire(&mut pool.lock().unwrap(), target("alpha", 1), index);
-                barrier.wait(); // keep all 24 leases simultaneously live
+                barrier.wait();
                 (owner, generation)
             })
         })

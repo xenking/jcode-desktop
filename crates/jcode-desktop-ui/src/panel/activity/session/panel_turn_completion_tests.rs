@@ -310,7 +310,6 @@ fn stale_lost_status_clears_once_the_stream_resumes(cx: &mut gpui::TestAppContex
     panel.update(vcx, |panel, cx| {
         panel.connection_lost("harness API stream ended", cx);
         assert!(panel.status_line().starts_with("lost:"));
-        // Any session event after the outage proves the stream is back.
         panel.apply(
             &ApiEvent::ConnectionPhase {
                 session_id: panel.session_id.clone(),

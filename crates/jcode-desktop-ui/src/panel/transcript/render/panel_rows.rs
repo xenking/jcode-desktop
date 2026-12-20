@@ -107,7 +107,6 @@ impl Panel {
         if rows.is_empty() && self.applet_rows.is_empty() {
             return;
         }
-        // Any card change (mount, patch, close) can change row heights.
         self.transcript_measurements.invalidate();
         self.applet_rows = rows;
         self.applet_rows_version = self.applet_rows_version.wrapping_add(1);
@@ -165,7 +164,6 @@ impl Panel {
             state.finish()
         };
         let expansions = {
-            // Order-independent: the set is small and unordered.
             let mut sum = 0u64;
             for entry in &self.expanded_regions {
                 let mut state = std::collections::hash_map::DefaultHasher::new();
@@ -238,9 +236,6 @@ impl Panel {
             {
                 self.prune_row_state();
             }
-            // Live text and disclosure changes rebuild rows, not settled todo
-            // state. Do not rescan history, clone the payload or format its
-            // fingerprint for every streaming chunk.
             let (latest_todo, tail_headers) = self
                 .transcript_derived
                 .as_ref()
@@ -424,8 +419,6 @@ impl Panel {
             if matches!(item, Item::AssistantOutput { text, .. } if text.trim().is_empty()) {
                 continue;
             }
-            // A cached transcript from before the history merge fix can still
-            // contain detached copies appended after an unrelated tool row.
             if index >= user_attachments_end
                 && matches!(item, Item::Image(image)
                     if matches!(image.source, jcode_sdk::RenderedImageSource::UserInput)
@@ -886,9 +879,6 @@ impl Panel {
             Item::SideQuestion(question) => {
                 self.render_inline_side_question(index, question, window, cx)
             }
-            // Thinking is secondary transcript text, not a separate card. Keep
-            // the same presentation while streaming, settled, and restored.
-            // Never truncate it: there is deliberately no disclosure control.
             Item::Reasoning(text) => div()
                 .debug_selector(|| "reasoning-inline".into())
                 .font_family(Theme::global().FONT_AI)
@@ -925,7 +915,6 @@ impl Panel {
                 let key = expandable::Key::task(task_id);
                 let expanded = self.expanded_regions.contains(&key);
                 let background = background_task::header(summary, *done, detail.as_deref());
-                // One ellipsis budget, with the title ahead of progress text.
                 let mut header = label.clone();
                 let summary_start = header.len();
                 if !background.summary.is_empty() {
@@ -1173,8 +1162,6 @@ impl Panel {
                     window.request_animation_frame();
                 }
                 let is_codemode = classify::is_codemode(name);
-                // Inner calls arrive while the call runs and after it moved to
-                // the background, so the group is drawn from its first call on.
                 if !self.clean_chat_with_display(display)
                     && codemode_card::captures_receipts(name)
                     && let Some(summary) = self.codemode_summaries.get(call_id)

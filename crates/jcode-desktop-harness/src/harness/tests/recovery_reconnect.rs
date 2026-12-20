@@ -34,7 +34,6 @@ fn interrupted_remote_session_recovers_again_after_transport_replacement() {
             } if session_id == &ui_id && target == &ui_id)
         });
         if attempt == 0 {
-            // No TurnDone: the old worker activity flag is still true here.
             server.disconnect();
             wait_update(&updates, |update| {
                 matches!(update, Update::SessionLost { .. })

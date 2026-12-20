@@ -159,8 +159,6 @@ fn resumed_transcript_keeps_cards_clear_of_the_composer_footer(cx: &mut gpui::Te
         let handle = vcx.update(|window, _| window.window_handle());
         vcx.simulate_window_resize(handle, gpui::size(px(width), px(height)));
         vcx.run_until_parked();
-        // The composer floats over the transcript and is measured after
-        // paint. Let the list settle on that padding.
         panel.update(vcx, |_, cx| cx.notify());
         vcx.run_until_parked();
         let viewport = panel.read_with(vcx, |panel, _| panel.transcript_list.viewport_bounds());
@@ -194,7 +192,6 @@ fn startup_committed_layout_round_trips_reload_and_empty_history_loading_frame(
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
     let committed = vcx.debug_bounds("prompt-input").unwrap();
-    // Submitting keeps the editor size while moving it to the footer.
     assert_eq!(committed.size, fresh.size);
     assert!(committed.top() > fresh.top());
     vcx.simulate_input("Unsent followup survives reload");
@@ -246,8 +243,6 @@ fn startup_resize_and_repeated_notifications_preserve_settled_geometry(
     vcx.simulate_input("Keep the input stable while the answer grows");
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
-    // Response sizes around the pinned-prompt threshold exercise the feedback
-    // loop which previously alternated list height and pin visibility forever.
     for (width, height, paragraphs) in [
         (800., 600., 8),
         (800., 600., 10),
@@ -294,8 +289,6 @@ fn startup_each_native_submission_paints_the_newest_row(cx: &mut gpui::TestAppCo
             "Growth message {index:02}. {}",
             "Keep the composer steady until the conversation needs more room. ".repeat(3)
         );
-        // One commit per prompt: this test is about submission and paint,
-        // not keystrokes, and per-character typing made it the slowest test.
         crate::test_input::commit_text(vcx, &text);
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();

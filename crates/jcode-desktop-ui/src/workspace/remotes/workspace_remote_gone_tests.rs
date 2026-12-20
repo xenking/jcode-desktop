@@ -223,7 +223,6 @@ fn a_session_its_machine_lost_leaves_the_list_with_one_clear_message(
             w.status
         );
         assert!(!w.status.contains(ID), "{}", w.status);
-        // A repeat (a second panel worker, a late retry) adds nothing.
         w.apply(
             Update::SessionGone {
                 session_id: SESSION.into(),
@@ -297,7 +296,6 @@ fn an_empty_model_picker_always_explains_itself(cx: &mut gpui::TestAppContext) {
         message.contains("Loading") && message.contains("WORK"),
         "{message}"
     );
-    // The catalog request failed: the error text, not an empty list.
     panel.update(vcx, |panel, cx| {
         panel.set_models_error("request timed out".into(), cx)
     });
@@ -307,9 +305,6 @@ fn an_empty_model_picker_always_explains_itself(cx: &mut gpui::TestAppContext) {
         message.contains("request timed out") && message.contains("WORK"),
         "{message}"
     );
-    // The runtime answered with identity but no routes (a catalog too big for
-    // a live push arrives stripped of them): that says nothing about its
-    // models, so the failure stands.
     panel.update(vcx, |panel, cx| {
         panel.apply_event(&runtime_info(Vec::new()), cx)
     });
@@ -339,14 +334,12 @@ fn an_empty_model_picker_always_explains_itself(cx: &mut gpui::TestAppContext) {
     for hidden in ["recovery-connect-account", "recovery-copy-login"] {
         assert!(vcx.debug_bounds(hidden).is_none(), "{hidden}");
     }
-    // The lost session: the connection, not the accounts, is the cause.
     panel.update(vcx, |panel, cx| {
         panel.connection_lost("The gateway did not answer in time", cx)
     });
     let (cause, message) = say(vcx, &panel);
     assert!(matches!(cause, EmptyModels::Lost(_)));
     assert!(message.contains("Not connected to WORK"), "{message}");
-    // Opened, the picker still shows that message; nothing to refresh or log in to while down.
     panel.update(vcx, |panel, cx| panel.open_recovery_models(cx));
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("recovery-model-message").is_some());

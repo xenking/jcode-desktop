@@ -464,8 +464,6 @@ impl Panel {
                     if let Ok(event) = serde_json::from_value::<ApiEvent>(runtime) {
                         panel.apply(&event, cx);
                     }
-                    // A moved session opens on the panel's Why; an idle one just
-                    // shows the icon the panel hangs off.
                     let decisions = if alert {
                         vec![
                             ("claude:claude-otter", "priority 2"),
@@ -604,7 +602,6 @@ impl Panel {
                     cx,
                 )
             }),
-            // The completed-plan fixture shows a turn that finished unseen.
             finished_unseen: crate::harness::screenshot_mode()
                 && fixture.as_deref() == Some("todos-completed"),
             sidebar_spinner: cx.new(|cx| {

@@ -143,8 +143,6 @@ impl Spinner {
         self.morph_started = Some(self.elapsed);
         self.activity = activity;
         self.resolved = activity.preset();
-        // Keep the retained frame and the existing paint lease. Changing
-        // activity invalidates geometry but never starts a hidden timer.
         self.geometry_dirty = true;
         cx.notify();
     }
@@ -184,8 +182,6 @@ impl Spinner {
 
     fn finish_lease(&mut self, now: Instant) {
         if let Some(started) = self.lease_started.take() {
-            // Actual monotonic time, not +TICK or a frame index. Idle/reduced
-            // intervals have no lease and cannot age or jump the animation.
             let delta = now.saturating_duration_since(started);
             self.elapsed += delta;
             // Freeze the destination pose throughout a morph. Depth-sorted
@@ -315,11 +311,6 @@ impl Render for Spinner {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _render_scope = crate::render_stats::scope("Spinner");
         let mut label = None;
-        // Sidebar marks already observe activity changes. Once initialized,
-        // do not read the full panel during render: that makes the retained
-        // sidebar depend on every text delta, even when activity is unchanged.
-        // The first draw still samples the owner for restored/fixture panels
-        // which have not emitted a notification yet.
         if (!self.sidebar_mark || self.reduced_motion.is_none())
             && let Some(readings) = self.readings.clone()
             && let Some(activity) = readings.activity.get(cx)
@@ -357,7 +348,6 @@ impl Render for Spinner {
                                 spinner.prepare(reduce_motion);
                                 let theme = Theme::global();
                                 let r_min = spinner.resolved.opts.r_min.unwrap_or(0.3);
-                                // Every selected preset is dot-only, including tool activity.
                                 debug_assert!(spinner.frame.lines.is_empty());
                                 window.paint_layer(|window| {
                                     for dot in &spinner.frame.dots {
@@ -763,7 +753,6 @@ mod tests {
             assert!(spinner.tick.is_none());
             spinner.prepare(false);
         });
-        // No paint means no new timer, even after a long hidden interval.
         cx.executor().advance_clock(Duration::from_secs(5));
         cx.run_until_parked();
         spinner.read_with(cx, |spinner, _| assert!(!spinner.geometry_dirty));

@@ -326,7 +326,6 @@ fn report(name: &str, frames: &[Frame]) {
 fn navigation_frame_profile(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = loaded_workspace(cx);
     let step = Duration::from_millis(8);
-    // Warm caches both ways before measuring.
     for key in ["super-l", "super-l", "super-h", "super-h"] {
         pan_frames(&workspace, vcx, key, step);
     }

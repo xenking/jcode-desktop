@@ -133,7 +133,6 @@ pub(super) enum Preview {
 #[derive(Default)]
 pub(super) struct VoiceState {
     phase: Phase,
-    // Attempt ownership persists through final transcription, even after key release.
     hold_capture: bool,
     // Unfocused capture driven by the global hold. It routes through Jev like a
     // focused hold, but its status and Jev's decision are mirrored in the OS pill.
@@ -146,7 +145,6 @@ pub(super) struct VoiceState {
     /// Set when this attempt is over. Tasks hold a clone to notice.
     canceled: Arc<AtomicBool>,
     started: Option<Instant>,
-    // Audio length at stop, so final transcription latency is not billed as audio.
     audio: Option<Duration>,
     error: Option<Failure>,
     task: Option<Task<()>>,
@@ -216,7 +214,6 @@ impl Drop for VoiceState {
     }
 }
 
-// What the panel asks.
 impl VoiceState {
     pub(super) fn phase(&self) -> Phase {
         self.phase
@@ -349,13 +346,11 @@ impl VoiceState {
     }
 }
 
-// A new attempt, and what ends it.
 impl VoiceState {
     /// Drop everything about the last attempt, keeping the routing wiring.
     /// Ending paths log explicitly. Only an unlogged drop reports itself.
     pub(super) fn reset(&mut self) {
         self.phase = Phase::Idle;
-        // Session configuration belongs to the panel, not an individual capture.
         let sessions = self.sessions.take();
         let navigation = self.navigation.take();
         let actions = self.actions.take();
@@ -650,7 +645,6 @@ impl VoiceState {
     }
 }
 
-// Routing a finished utterance through Jev.
 impl VoiceState {
     /// Install the sessions Jev may open and the subscriptions that carry its
     /// choices to the workspace. They belong to the panel, not one attempt.

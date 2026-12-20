@@ -85,7 +85,6 @@ impl Workspace {
             return;
         }
         if self.map_gesture.update(event.delta, self.overview) {
-            // Use the same focus and animation path as the keyboard shortcut.
             self.toggle_overview(&ToggleOverview, window, cx);
         }
         window.prevent_default();
@@ -98,8 +97,6 @@ impl Workspace {
             .map(|row| self.row_indices(row).count() + usize::from(row == self.active_row))
             .max()
             .unwrap_or(1);
-        // Leave enough room to bring every row/column to the leading edge,
-        // without letting the entire map disappear off screen.
         let min_x = -((columns.saturating_sub(1)) as f32 * 316.0);
         let min_y = -((self.row_count().saturating_sub(1)) as f32 * 206.0);
         self.map_gesture.pan.0 =

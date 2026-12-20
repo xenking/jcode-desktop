@@ -372,7 +372,6 @@ mod tests {
                 );
             }
         }
-        // A credits login without a readable balance says so and shows no bars.
         assert!(vcx.debug_bounds("account-claude-login-2-credits").is_some());
         assert!(vcx.debug_bounds("account-claude-login-2-limit-0").is_none());
         let row = vcx.debug_bounds("account-claude").unwrap();
@@ -455,7 +454,6 @@ mod tests {
         });
         vcx.run_until_parked();
 
-        // The aggregate is not a third login: two blocks, no anonymous one.
         assert!(vcx.debug_bounds("account-opencode-go-login-0").is_some());
         assert!(vcx.debug_bounds("account-opencode-go-login-1").is_some());
         assert!(vcx.debug_bounds("account-opencode-go-login-2").is_none());
@@ -483,7 +481,6 @@ mod tests {
                 .is_none()
             );
         }
-        // Only the key the runtime serves from is marked.
         assert!(
             vcx.debug_bounds("account-opencode-go-login-0-in-use")
                 .is_some()

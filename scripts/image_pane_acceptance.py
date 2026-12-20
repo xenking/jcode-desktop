@@ -42,8 +42,6 @@ def verify(output, env, root):
         print("Image pane check passed: " + name, flush=True)
 
     def words(image, label):
-        # phrase_bounds permits punctuation between words, but punctuation-only
-        # fragments elsewhere on the row must not expand a button click box.
         return [word for word in ui.words(image, (0, 0, image.width, image.height), label, psm=11)
                 if normalized(word["text"])]
 

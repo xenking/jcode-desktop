@@ -216,7 +216,6 @@ impl Snapshot {
             "set -u\numask 077\nd=\"${JCODE_HOME:-$HOME/.jcode}\"\nc=\"${XDG_CONFIG_HOME:-$HOME/.config}/jcode\"\nmkdir -p \"$d\" \"$c\"\n",
         );
         for (provider, payload) in &self.oauth {
-            // Import refuses an existing store, so a cloud login is never replaced.
             script.push_str(&format!(
                 "printf '%s' '{}' | base64 -d | \"$JCODE_BIN\" --no-update auth import --provider {} --stdin --json >/dev/null 2>&1 || true\n",
                 b64(payload),

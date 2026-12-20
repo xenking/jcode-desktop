@@ -49,7 +49,6 @@ def focused_edges(image):
               # Foreground popup shadows slightly darken the composer border.
               if all(expected - 14 <= actual <= expected
                      for actual, expected in zip(image.getpixel((x, y))[:3], (135, 121, 107)))]
-        # Ignore isolated sidebar/vertical-border pixels on the same scanline.
         runs = [[x for _, x in group] for _, group in
                 itertools.groupby(enumerate(xs), key=lambda item: item[1] - item[0])]
         run = max(runs, key=len, default=[])
@@ -71,8 +70,6 @@ def picker_regions(image):
     assert len(edges) == 4, f"Expected suggestion and composer borders, found {edges}"
     first_top, first_bottom, second_top, second_bottom = edges
     assert 0 < second_top[0] - first_bottom[0] <= 8, ("Popup must adjoin input", edges)
-    # Straight border runs stop where corners begin, and the composer's radius
-    # is larger than the popup's, so allow that inset on each end.
     assert abs(first_top[1] - second_top[1]) <= 12, ("Suggestions must align with input", edges)
     assert abs(first_top[2] - second_top[2]) <= 12, ("Suggestions must match input width", edges)
     # The popup has HEADER_BG just inside its top border, before the first row.
@@ -149,7 +146,6 @@ def normalize_menu_ocr(crop):
 
 
 def verify(output, env, root):
-    # Refuse direct use against a user's live desktop, even if invoked manually.
     assert env.get("JCODE_DESKTOP_SCREENSHOT") == "1", "Offline fixture required"
     assert env.get("JCODE_DESKTOP_SCREENSHOT_MODELS") == "1", "Model fixture required"
     assert env.get("XDG_RUNTIME_DIR") == str(root / "runtime"), "Private runtime required"
@@ -307,7 +303,6 @@ def verify(output, env, root):
         type_text(" " + FILTER + " ")
         def filtered(image, query=FILTER):
             bounds, words = picker(image, stage, FILTER_ROUTE)
-            # The query remains in the real composer below the suggestions.
             query_words = ocr(image, picker_regions(image)[1], stage + "-query")
             phrase_bounds(query_words, query)
             assert normalized(LAST_ROUTE) not in normalized(" ".join(word["text"] for word in words)), "Filtering kept unrelated routes"

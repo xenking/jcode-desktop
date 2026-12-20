@@ -113,7 +113,6 @@ impl Workspace {
                 if this.show_sidebar {
                     this.compact_sidebar_open = !this.compact_sidebar_open;
                 } else {
-                    // Restores a sidebar hidden with Ctrl+B or its hide button.
                     this.show_sidebar = true;
                     this.compact_sidebar_open = true;
                 }
@@ -394,7 +393,6 @@ mod tests {
         vcx.simulate_window_resize(handle, gpui::size(px(800.), px(600.)));
         vcx.run_until_parked();
 
-        // Reveal both a responsive-hidden sidebar and an explicitly hidden one.
         for preference in [true, false] {
             workspace.update(vcx, |w, cx| {
                 w.show_sidebar = preference;
@@ -438,8 +436,6 @@ mod tests {
             });
         }
 
-        // Growing while the drawer is open restores the column and clears
-        // overlay state before the next shrink.
         vcx.simulate_keystrokes("super-b");
         vcx.run_until_parked();
         vcx.simulate_window_resize(handle, gpui::size(px(1600.), px(900.)));
@@ -687,8 +683,6 @@ mod tests {
             let toggle = vcx.debug_bounds("compact-sidebar-toggle").unwrap();
             vcx.simulate_click(toggle.center(), gpui::Modifiers::default());
             vcx.run_until_parked();
-            // Settle deterministically without a wall-clock sleep. The first
-            // frame still exercises the real entrance geometry.
             workspace.update(vcx, |w, cx| {
                 w.compact_sidebar_motion
                     .update(true, Instant::now(), std::time::Duration::ZERO);
@@ -721,8 +715,6 @@ mod tests {
                 );
             });
         }
-        // Explicitly hiding the sidebar remains respected across resizing,
-        // with the menu pill left as the mouse path to bring it back.
         workspace.update(vcx, |w, cx| {
             w.show_sidebar = false;
             cx.notify();
@@ -751,7 +743,6 @@ mod tests {
         let canvas_before = vcx.debug_bounds("workspace-canvas").unwrap();
         assert!(vcx.debug_bounds("hover-sidebar-column").is_none());
 
-        // Moving into the left hover trigger zone reveals the sidebar column and pushes the canvas.
         vcx.simulate_mouse_move(
             gpui::point(px(6.0), px(300.0)),
             None,
@@ -773,7 +764,6 @@ mod tests {
         assert_eq!(canvas_open, canvas_before);
         assert!(sidebar_bounds.right() > canvas_open.left());
 
-        // Moving within the revealed sidebar keeps it open.
         vcx.simulate_mouse_move(
             gpui::point(px(120.0), px(300.0)),
             None,

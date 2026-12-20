@@ -225,7 +225,6 @@ mod tests {
                 .actions(FailureKind::Other, CURRENT)
                 .contains(&ErrorAction::Retry)
         );
-        // Sending the same request again is refused the same way.
         let refused = ErrorRow::runtime(
             ErrorCode::Internal,
             "The projected request to claude-opus-5-5 still needs ~154K tokens (target <150K); refusing to send it",
@@ -251,7 +250,6 @@ mod tests {
             paused.actions(FailureKind::Other, CURRENT)[0],
             ErrorAction::Retry
         );
-        // An older failure, or one with queued prompts waiting, is not retried.
         assert!(
             !paused
                 .actions(FailureKind::Other, ErrorContext::default())

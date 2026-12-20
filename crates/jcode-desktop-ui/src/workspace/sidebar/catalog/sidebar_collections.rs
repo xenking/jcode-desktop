@@ -367,7 +367,6 @@ impl Workspace {
         if let Err(error) = result {
             eprintln!("collections fixture failed: {error:#}");
         }
-        // Visual review of the row menu without synthetic input.
         if std::env::var("JCODE_DESKTOP_SCREENSHOT_COLLECTIONS").as_deref() == Ok("menu") {
             self.collection_menu.show("collections-fixture-lint");
         }
@@ -597,7 +596,6 @@ impl Workspace {
         self.pending_collection_drafts.push((String::new(), id));
         self.focus_pending = true;
         self.open_local_draft(directory, cx);
-        // `open_local_draft` mounted the newest draft as the active panel.
         let draft = self
             .slots
             .get(self.active)

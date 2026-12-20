@@ -4,7 +4,6 @@ use super::*;
 #[gpui::test]
 fn navigation_without_mounted_focus(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
-        // Hot reload installs the keymap again. Each key must still move once.
         for _ in 0..3 {
             crate::bind_workspace_keys(cx);
         }
@@ -39,7 +38,6 @@ fn navigation_without_mounted_focus(cx: &mut gpui::TestAppContext) {
                     window.focus(&detached, cx);
                 }
             });
-            // No settling frame between focus loss and the first keypress.
             vcx.simulate_keystrokes(chord);
             vcx.run_until_parked();
             vcx.update(|window, cx| {

@@ -20,7 +20,6 @@ from model_picker_acceptance import phrase_bounds
 LEAD = "screenshot-fixture"
 WORKERS = ("API reviewer", "Sidebar implementation", "Test runner")
 WORKER = "swarm-fixture-0"
-# Removed by the compact redesign: the text strip and its expansion controls.
 GONE = ("Show all", "Show fewer", "Open lead", "Waiting for", "reported",
         "Swarm", "need attention")
 
@@ -97,7 +96,6 @@ def verify(output, env, root):
         assert_sessions(navigation(root), [LEAD], LEAD)
         passed("workers render as compact rows nested under the coordinator, with no text strip or expansion controls")
 
-        # A worker row opens that worker's chat.
         stage = "worker-click"
         _, worker_row = frame(stage, locate_worker)
         ui.click(worker_row)
@@ -108,7 +106,6 @@ def verify(output, env, root):
         assert len(focused) == 1 and focused[0]["session"] == WORKER, state
         passed("clicking a nested worker row opens that worker's chat")
 
-        # The lead row still focuses its own panel, and its title stays one line.
         stage = "lead-click"
         ui.click(title)
         state = navigation(root)

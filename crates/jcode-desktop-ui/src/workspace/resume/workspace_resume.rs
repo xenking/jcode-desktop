@@ -458,7 +458,6 @@ impl Workspace {
         let Some(state) = self.resume.as_mut() else {
             return;
         };
-        // A pasted ID is opened directly, so it must not leave a pending search.
         let query = if pasted_session_id(query).is_some() {
             ""
         } else {
@@ -473,7 +472,6 @@ impl Workspace {
             }
             Effect::Debounce(generation) => generation,
         };
-        // Each keystroke replaces the pending timer, so only the last one sends.
         state._debounce = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(global_search::DEBOUNCE)
@@ -781,8 +779,6 @@ impl Workspace {
     pub(super) fn resume_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let matches = self.resume_matches(cx);
         let selected = self.resume.as_ref().and_then(|s| s.selected.as_deref());
-        // A pasted session ID (or `jcode --resume <id>`) opens directly, even
-        // when that session is outside the loaded catalog.
         if let Some(id) = self.resume.as_ref().and_then(|state| {
             let id = pasted_session_id(&state.query)?;
             Some(match &state.scope {
@@ -1107,8 +1103,6 @@ pub(super) fn convert_results(results: jcode_sdk::SessionSearchResults) -> globa
 
 pub(super) fn convert_hit(hit: jcode_sdk::SessionSearchHit) -> global_search::SearchHit {
     use global_search::{Highlight, Role};
-    // One visual line per hit, with the highlight offsets recomputed for the
-    // windowed text the row actually draws.
     let highlights: Vec<Highlight> = hit
         .highlights
         .into_iter()
@@ -1262,8 +1256,6 @@ pub(super) fn load_preview_history(id: &str) -> Result<PreviewHistory, String> {
             Vec::new(),
         ));
     }
-    // A paired machine's session reads one bounded page over a short-lived,
-    // unattached connection. Other remote IDs never preview.
     if id.starts_with("paired://") {
         return harness::preview_paired_history(id);
     }

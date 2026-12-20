@@ -470,7 +470,6 @@ fn markdown_file_preview_opens_chat_report_and_follows_relative_links(
         });
         settle(vcx, &host);
     };
-    // A verified link is queried by its visible label, not by its destination.
     click_link(vcx, "markdown-link:Open report");
     workspace.read_with(vcx, |w, cx| {
         assert_eq!(

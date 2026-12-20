@@ -21,7 +21,6 @@ fn run_launcher(script: &Path) -> Result<(), String> {
         .output()
         .map_err(|error| format!("Could not start fresh-profile Desktop: {error}"))?;
     if !output.status.success() {
-        // Avoid surfacing arbitrary environment/account data from child output.
         return Err(format!(
             "Fresh-profile Desktop launcher failed ({}).",
             output.status
@@ -42,7 +41,6 @@ fn validate_response(stdout: &[u8]) -> Result<(), String> {
 impl Workspace {
     pub(super) fn launch_onboarding(&mut self, cx: &mut Context<Self>) {
         let script = launcher_path();
-        // Unit/visual tests record the exact production route, never launch a process.
         #[cfg(test)]
         {
             self.onboarding_launch.requests.push(script);

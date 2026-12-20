@@ -10,7 +10,7 @@ const SAMPLE_INTERVAL: Duration = Duration::from_secs(5);
 #[allow(dead_code)]
 const HIGH_CPU_PERCENT: f64 = 50.0;
 /// Routine memory samples, so long-running leaks leave a growth history.
-const MEMORY_LOG_EVERY: u32 = 120; // 120 * 5s = 10 minutes
+const MEMORY_LOG_EVERY: u32 = 120;
 const MIB: u64 = 1024 * 1024;
 /// Warn when RSS (or larger macOS footprint) crosses this level, then per doubling.
 const HIGH_RSS_BYTES: u64 = 1024 * MIB;
@@ -86,8 +86,6 @@ fn redirect_stderr(path: &Path) -> io::Result<()> {
         if SetStdHandle(STD_ERROR_HANDLE, handle as _) == 0 {
             return Err(io::Error::last_os_error());
         }
-        // stdout carries nothing useful for a windowed app, but stray
-        // println! output is better in the log than silently dropped.
         SetStdHandle(STD_OUTPUT_HANDLE, handle as _);
     }
     Ok(())
@@ -184,8 +182,6 @@ fn spawn_cpu_monitor() {
                     * 100.0;
                 if cpu >= HIGH_CPU_PERCENT {
                     high_windows += 1;
-                    // Log immediately, then every 30 seconds while the problem
-                    // persists. This is enough evidence without flooding disk.
                     if high_windows == 1 || high_windows % 6 == 0 {
                         eprintln!(
                             "{} lag warning: process CPU {:.1}% for {}s (pid={})",
@@ -212,8 +208,6 @@ fn spawn_cpu_monitor() {
 #[cfg(target_os = "linux")]
 fn read_process_ticks() -> Option<u64> {
     let stat = fs::read_to_string("/proc/self/stat").ok()?;
-    // The command name is parenthesized and may contain spaces. Fields after
-    // the final ')' begin with field 3; utime/stime are fields 14 and 15.
     let fields = stat
         .rsplit_once(')')?
         .1
@@ -224,9 +218,6 @@ fn read_process_ticks() -> Option<u64> {
 
 #[cfg(target_os = "macos")]
 fn spawn_cpu_monitor() {
-    // Keep memory sampling independent of the UI event loop, including when
-    // the main thread is stalled under memory pressure. No subprocesses or
-    // retained sample history, and failure to start diagnostics is nonfatal.
     if let Err(error) = std::thread::Builder::new()
         .name("jcode-memory-monitor".into())
         .spawn(|| {
@@ -469,14 +460,12 @@ mod tests {
             ..MemoryMonitor::default()
         };
         monitor.ticks = 1;
-        // Startup allocation establishes the baseline without warnings.
         assert!(monitor.observe(sample(300)).is_empty());
         monitor.ticks = STARTUP_TICKS + 1;
         assert!(monitor.observe(sample(310)).is_empty());
         let lines = monitor.observe(sample(1100));
         assert!(lines.iter().any(|l| l.contains("above 1024MiB")));
         assert!(lines.iter().any(|l| l.contains("grew 800MiB")));
-        // No repeated threshold warning until the next doubling.
         assert!(monitor.observe(sample(1200)).is_empty());
         assert!(
             monitor
@@ -527,7 +516,6 @@ mod tests {
             monitor.observe(sample).is_empty(),
             "unchanged sample is quiet"
         );
-        // Also retain the RSS warning if resident pages exceed footprint.
         let larger_rss = MemorySample::from_macos_usage(Ok((2200 * MIB, 1500 * MIB))).unwrap();
         assert!(
             monitor

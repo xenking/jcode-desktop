@@ -887,7 +887,6 @@ impl Panel {
             .rounded_xl()
             .bg(theme.QUOTE_BG)
             .anchor_scroll(Some(self.queue_edit_anchor.clone()))
-            // Files dropped on the row attach to this message, not the composer.
             .drag_over::<gpui::ExternalPaths>(|style, _, _, _| style.bg(Theme::global().SELECTION))
             .on_drop(move |paths: &gpui::ExternalPaths, window, cx| {
                 let paths = paths.paths().to_vec();

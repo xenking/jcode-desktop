@@ -49,7 +49,6 @@ PY
       break
     fi
     [[ "$status" != 0 ]] || break
-    # Interrupted commands are not retried, regardless of their output.
     if [[ "$decision" != transient || "$attempt" -ge 5 || "$status" -ge 128 ]]; then break; fi
     cat "$output" >&2
     echo "Apple network failure (exit $status), retry $((attempt + 1))/5 in ${delay}s: $*" >&2

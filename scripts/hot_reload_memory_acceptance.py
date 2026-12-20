@@ -216,8 +216,6 @@ def run_mode(mode, pair, root, args):
                 wait_for(lambda: activation_count() == 1 and len(mappings()) == 1, "initial plugin activation")
             elif mappings():
                 raise RuntimeError("Linked control unexpectedly loaded a plugin")
-            # Never press Escape: it stops the streaming workload. The beta
-            # toast dismisses itself without changing response state.
             time.sleep(.5)
             if args.draft_check:
                 # Screenshot fixture starts with the composer focused. Do not

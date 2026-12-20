@@ -427,8 +427,6 @@ impl Element for PositionedChips {
             if start.y != end.y {
                 continue;
             }
-            // Leave a little breathing room even when the marker touches text
-            // or another marker in the stored message.
             let width = (end.x - start.x - px(2.)).max(px(1.));
             start.x += px(1.);
             #[cfg(test)]

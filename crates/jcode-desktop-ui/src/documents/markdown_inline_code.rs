@@ -5,8 +5,6 @@ use gpui::{Bounds, Pixels, TextAlign, TextLayout, Window, point, px, size};
 
 use crate::theme::Theme;
 
-// A small visual inset leaves breathing room without inserting characters into
-// selectable/copyable code or changing the paragraph's native wrap positions.
 const HORIZONTAL_PADDING: f32 = 3.0;
 
 pub(super) fn paint(

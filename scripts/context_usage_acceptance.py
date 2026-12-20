@@ -222,7 +222,7 @@ class ContextUsage(VERIFY.Instance):
                 break
             assert time.monotonic() < deadline, before_overlay
             time.sleep(.05)
-        time.sleep(.3)  # Let the native wheel animation settle before taking the baseline.
+        time.sleep(.3)
         before_overlay = geometry()
         assert before_overlay["draft"] == draft and before_overlay["scroll"]["offset_y"] < 0, before_overlay
         frames["before_overlay"] = self.screenshot("before-overlay.png")
@@ -260,8 +260,6 @@ class ContextUsage(VERIFY.Instance):
         self.selected(first)
         _, returned = self.capture_text("return-arrival.png")
         if "context usage" not in returned.lower():
-            # When both sessions stayed mounted, clicking the other session's
-            # meter was outside the first panel and dismissed its breakdown.
             click("panel-context-meter")
         frames["return"] = self.runtime_wait(lambda: panel("return.png", 0), "native first-session breakdown after return")
         assert expected == [self.context_usage(session) for session in (first, second)]

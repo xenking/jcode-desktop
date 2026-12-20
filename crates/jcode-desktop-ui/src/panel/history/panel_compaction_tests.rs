@@ -335,7 +335,6 @@ fn a_running_divider_is_replaced_by_the_completed_one(cx: &mut gpui::TestAppCont
 
     panel.update(vcx, |panel, cx| {
         panel.show_compaction_running("compacting… · reactive · 476000 tokens");
-        // A second start (another trigger) updates the same row.
         panel.show_compaction_running("compacting… · idle_precompact · 476000 tokens");
         panel.finish_compaction_divider(DIVIDER_BODY);
         cx.notify();

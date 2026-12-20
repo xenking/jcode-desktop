@@ -92,8 +92,7 @@ def verify(h):
     h.native('type', '--clearmodifiers', '--delay', '1', '--', command)
     h.native('key', '--clearmodifiers', 'Return')
     h.wait(lambda: h.proof(), 'CLI worker did not reach PTY')
-    time.sleep(4)  # Let Desktop's shortcut tooltip expire before evidence capture.
-    # Poll actual screenshots: do not accept echoed command text as CLI proof.
+    time.sleep(4)
     deadline = time.monotonic() + 30
     while True:
         path = h.capture('session-picker')
@@ -106,7 +105,6 @@ def verify(h):
     h.report['metadata_contrast'] = metadata_contrast(path)
     h.report['footer_contrast'] = metadata_contrast(path, (301, 944, 720, 959), 'footer')
     h.report['pty'] = h.proof()
-    # Arrow navigation changes the preview without resuming or opening a session.
     h.native('key', '--clearmodifiers', 'Down', 'Down')
     time.sleep(.6)
     selected = h.capture('session-picker-selected')

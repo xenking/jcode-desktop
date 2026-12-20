@@ -42,7 +42,6 @@ impl SoundEvents {
                 }
                 self.live_turn = true;
                 self.error_reported = false;
-                // Sent belongs to the local submit action, not its remote ack.
                 None
             }
             ApiEvent::TurnDone { .. } => {
@@ -68,7 +67,6 @@ impl SoundEvents {
                 None
             }
             ApiEvent::Attached { .. } | ApiEvent::SessionForked { .. } => {
-                // A newly attached session is not an observed live turn.
                 self.live_turn = false;
                 self.cancelled = false;
                 self.error_reported = false;

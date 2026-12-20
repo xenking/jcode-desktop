@@ -24,7 +24,6 @@ fn setup(
     let (workspace, vcx) = cx.add_window_view(|_, cx| {
         let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
         workspace.set_test_bridge(bridge);
-        // Keep these tests independent of the user's selected layout and motion.
         workspace.layout_mode = crate::config::LayoutMode::Normal;
         workspace.hints_progress = AnimatedValue::new(0.0, Duration::ZERO);
         workspace.push_test_panel("source-session", cx);
@@ -295,8 +294,6 @@ fn check_existing_service_panel(
     session_id: &str,
 ) {
     let (workspace, vcx, commands) = setup(cx);
-    // Deliberately use a bare panel, not new_gmail/new_todoist. This exercises
-    // the existing-panel action branch without creating a service client.
     workspace.update(vcx, |w, cx| w.push_test_panel(session_id, cx));
     let service = workspace.read_with(vcx, |w, _| w.slots[2].panel.clone());
     for composer in [false, true] {

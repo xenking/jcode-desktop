@@ -300,7 +300,6 @@ impl Render for PanelWindow {
                 panel.set_openrig_width(width, cx);
             }
         });
-        // A terminal owns Escape and its own close, so it never dismisses here.
         let dismissible = self.item.profile().terminal().is_none();
         div()
             .debug_selector(|| "panel-window-root".into())
@@ -506,8 +505,6 @@ mod tests {
                 .unwrap()
         });
         let (bridge, commands) = harness::spawn_recording();
-        // Real hot reload replaces the root and all chat entities. Keep the old
-        // source alive deliberately, proving the stable ID wins over its weak ref.
         let replacement = vcx.update(|window, cx| {
             let root = window.replace_root(cx, |_, cx| {
                 let mut w = Workspace::for_test(learning::Coach::new(), cx);

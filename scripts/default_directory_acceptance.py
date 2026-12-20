@@ -122,7 +122,6 @@ def click_sidebar_text(output, env, root, phrase, label):
     ui = NativeUI(output, env, root)
 
     def locate(image):
-        # The first live row can start above y=140 in the compact project header.
         words = ui.words(image, (8, 80, 220, image.height - 20), label)
         try:
             return phrase_bounds(words, phrase)
@@ -191,13 +190,11 @@ def verify(output, env, root):
     def closed(image):
         assert not any(panel["session"] == DEFAULT_DIRECTORY_SESSION
                        for panel in panels(navigation())), "Utility slot stayed open"
-        # The launcher remains visible after the utility slot is removed.
         directory_button(image, stage + "-sidebar")
         words = ui.words(image, (276, 48, image.width - 12, image.height - 16), stage + "-closed")
         assert "defaultdirectory" not in normalized(" ".join(w["text"] for w in words)), "Picker stayed rendered"
 
     def open_picker(label):
-        # Dismiss the path tooltip before reading or re-clicking the launcher.
         ui.native("mousemove", 800, 400)
         bounds = ui.wait_frame(label + "-button", lambda image: directory_button(image, label + "-button"))
         ui.click(bounds)
@@ -211,7 +208,6 @@ def verify(output, env, root):
         return ui.wait_frame(label, opened)
 
     def type_path(text):
-        # Opening focuses the input. Use actual native editing, not app state.
         ui.native("key", "--clearmodifiers", "ctrl+a")
         ui.native("type", "--clearmodifiers", "--delay", "15", text)
 
@@ -240,7 +236,6 @@ def verify(output, env, root):
                 lines = (root / "state").read_text().splitlines()
                 return json.loads(next(line.split("=", 1)[1] for line in lines if line.startswith("navigation=")))
             except (FileNotFoundError, StopIteration, json.JSONDecodeError):
-                # The opt-in state file is rewritten during painting.
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(.05)
@@ -256,8 +251,6 @@ def verify(output, env, root):
     def assert_query(query, label):
         def visible(image):
             words = picker_words(image, label)
-            # Only search below the actual home/computer controls and above the
-            # list. A matching directory row must not impersonate the input.
             computer = phrase_bounds(words, "computer")
             state = navigation()
             bounds = panel_bounds(state, default_panel(state), image.size)
@@ -272,18 +265,13 @@ def verify(output, env, root):
         before = navigation()
         chat = next(panel for panel in panels(before) if panel["focused"])
         original_ids = {panel["id"] for panel in panels(before)}
-        # Keep chat and the new half-width utility visible together. This is a
-        # real workspace width shortcut, not fixture state mutation.
         ui.native("key", "--clearmodifiers", "super+2")
         open_picker("inline-open")
         picker = default_panel(navigation())
         assert {panel["id"] for panel in panels(navigation())} == original_ids | {picker["id"]}
-        # A trailing space separates the native caret from the last word for OCR.
         type_path("picker editing retained ")
         assert_query("picker editing retained", "picker-editing")
         focus_key("super+Left", chat["id"], "chat-focused-left")
-        # Do not submit any prompt. Actual composer editing proves that focus
-        # moved beyond the navigation diagnostic to a usable chat input.
         ui.native("type", "--clearmodifiers", "chat editing retained ")
 
         def chat_editing(image):
@@ -363,7 +351,6 @@ def verify(output, env, root):
 
         stage = "frequent-row-saves-immediately"
         words = open_picker("frequent-open")
-        # The path label is in the list, below the search field, not the header.
         home = phrase_bounds(words, "computer")
         row_words = [word for word in words if word["y"] > home[3] + 55]
         matches = [word for word in row_words
@@ -399,8 +386,6 @@ def verify(output, env, root):
                 ui.wait_frame(label + "-cancelled", closed)
                 report["checks"][stage] = True
             except AssertionError as error:
-                # Keep the regression as a hard failure, but use the visible
-                # cancel control to collect evidence for the remaining cases.
                 report["checks"][stage] = False
                 report["failures"].append({"step": stage, "error": str(error)})
                 words = picker_words(ui.capture(label + "-escape-failed"), label + "-escape-failed")
@@ -426,7 +411,6 @@ def verify(output, env, root):
         assert added[0]["session"].startswith("startup://draft/"), added
         assert before_ids.issubset({panel["id"] for row in state["rows"] for panel in row["panels"]}), "New draft replaced an existing panel"
         ui.artifact("draft-navigation.json").write_text(json.dumps(state, indent=2) + "\n")
-        # Maximize the focused new panel so its complete path is visible for OCR.
         if added[0]["width"] < .99:
             ui.native("key", "--clearmodifiers", "super+f")
 

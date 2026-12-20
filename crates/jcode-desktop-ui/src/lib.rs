@@ -161,7 +161,7 @@ pub(crate) use jcode_desktop_ui_core::{
 };
 // Popup navigation actions, shared with the components that handle them.
 use jcode_desktop_ui_core::components::menu;
-// Feature leaves with no Panel/Workspace involvement, in their own crates.
+
 pub use jcode_desktop_accounts_ui::login_input;
 #[cfg(target_os = "linux")]
 pub(crate) use jcode_desktop_voice::global_voice_input;
@@ -590,8 +590,6 @@ unsafe extern "C-unwind" fn activate(
             if fixture {
                 updates::paired_screenshot_fixture(window, cx);
             }
-            // `JCODE_DESKTOP_SCREENSHOT_SEARCH=<query>`: the screenshot harness
-            // needs the results screen populated without a keyboard or a daemon.
             if fixture && let Ok(query) = std::env::var("JCODE_DESKTOP_SCREENSHOT_SEARCH") {
                 workspace.search_sessions_for(&query, window, cx);
             }

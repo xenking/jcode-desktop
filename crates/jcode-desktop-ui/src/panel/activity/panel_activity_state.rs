@@ -14,12 +14,10 @@ impl Panel {
         if matches!(event, ApiEvent::ConnectionPhase { phase, .. } if phase.is_empty())
             && is_retry_phase(&self.connection_phase)
         {
-            // Cancelled or exhausted: the failure is final after all.
             self.set_auto_retry(turn::AutoRetry::None);
             self.finish_response();
         }
         if matches!(event, ApiEvent::ConnectionPhase { phase, .. } if is_retry_phase(phase)) {
-            // "Response stopped" beside a retry countdown is a contradiction.
             self.set_auto_retry(turn::AutoRetry::Pending);
         }
         if matches!(event, ApiEvent::Error { .. }) {
@@ -440,7 +438,6 @@ mod tests {
                 panel.apply(&event(terminal), cx);
                 assert!(!panel.activity_active());
                 assert_eq!(panel.status_line(), "Ready");
-                // Late tool completions do not restart a settled turn.
                 panel.apply(
                     &event(
                         json!({"ev":"tool_done", "call_id":"late", "name":"read", "output":"ok"}),

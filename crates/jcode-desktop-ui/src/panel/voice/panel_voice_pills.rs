@@ -49,8 +49,6 @@ impl Panel {
         let pills = action_pills(trace, waiting, self.voice.error().is_some());
         let hidden = pills.len().saturating_sub(COMPACT_ROWS);
         let decision = self.voice.decision().map(str::to_owned);
-        // Rows mirror prompt cards: an outside circular number badge beside a
-        // tight tinted paper chip. Rank tints follow the prompt rainbow fade.
         let row = |index: usize, pill: ActionPill| {
             let selector = format!("voice-action-{}", pill.id);
             let background = theme.prompt_background(index);
@@ -325,7 +323,6 @@ mod tests {
                         let pills = vcx.debug_bounds("voice-action-ranking").unwrap();
                         assert!(pills.size.height <= px(RANKING_MAX_HEIGHT));
                         assert!(vcx.debug_bounds("voice-costs").is_some());
-                        // Compact: only the top ranks render, the rest live in Details.
                         assert!(vcx.debug_bounds("voice-action-rank-1").is_some());
                         assert!(vcx.debug_bounds("voice-action-rank-4").is_none());
                         assert!(card.size.height <= px(140.), "{card:?}");

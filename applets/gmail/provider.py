@@ -36,7 +36,6 @@ REFRESH_SECONDS = 300
 LIST_LIMIT = 30
 NOT_SIGNED_IN = "Gmail is not connected. Run `jcode login google` in a terminal, then press Refresh."
 
-# Inbox sections: id -> (label, Gmail search query).
 SECTIONS = {
     "inbox": ("Inbox", "in:inbox"),
     "unread": ("Unread", "in:inbox is:unread"),
@@ -262,10 +261,6 @@ def create_reply_draft(detail: dict, text_body: str) -> None:
     api("POST", "drafts", body={"message": {"raw": raw, "threadId": detail["thread"]}})
 
 
-# ---------------------------------------------------------------------------
-# View building
-# ---------------------------------------------------------------------------
-
 
 def text(value: str, style: str = "body", tone: str = "default", max_lines: int | None = None) -> dict:
     node = {"type": "text", "text": value, "style": style, "tone": tone}
@@ -342,8 +337,6 @@ class App:
         self.detail_error: str | None = None
         self.confirm_trash: str | None = None
         self.lock = threading.RLock()
-
-    # -- rendering ----------------------------------------------------------
 
     def mount(self) -> None:
         with self.lock:
@@ -459,8 +452,6 @@ class App:
         return (f"Help me with this email from {d['from']} with subject \"{d['subject']}\" "
                 f"(Gmail message id {d['id']}, thread {d['thread']}). Read it with the gmail tool, "
                 "summarize what it asks of me, and draft a reply. Do not send anything without asking me.")
-
-    # -- background work ------------------------------------------------------
 
     def spawn(self, fn, *args) -> None:
         threading.Thread(target=fn, args=args, daemon=True).start()
@@ -606,8 +597,6 @@ class App:
                 send({"type": "busy", "instance": instance, "busy": False})
 
         self.spawn(run)
-
-    # -- host messages --------------------------------------------------------
 
     def handle(self, message: dict) -> None:
         kind = message.get("type")

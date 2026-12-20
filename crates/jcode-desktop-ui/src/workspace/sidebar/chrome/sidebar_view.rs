@@ -129,7 +129,6 @@ impl Workspace {
         fullscreen: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        // Start packaged release checks even while Settings is closed.
         updates::ensure_release_check();
         let fit = self.sidebar_row_fit.at_width(if self.compact_sidebar_open {
             SIDEBAR_WIDTH
@@ -199,9 +198,6 @@ impl Workspace {
                 (panel.session_id.clone(), panel.title.to_string())
             })
             .collect::<HashMap<_, _>>();
-        // Live panels are authoritative, including sessions still waiting for
-        // creation/catalog acknowledgement. Never wait for a server refresh to
-        // make a newly opened neighbor reachable in the sidebar.
         let mut catalog = self.sessions.clone();
         let mut known = catalog
             .iter()
@@ -339,8 +335,6 @@ impl Workspace {
                     .unwrap_or((usize::MAX, usize::MAX)),
             )
         });
-        // Long-running coordinators own dozens of workers. Show the live ones
-        // and the latest few finished, fold the rest into "+N finished".
         let mut folded_workers: HashMap<String, usize> = HashMap::new();
         for (root, workers) in nested_workers.iter_mut() {
             let (shown, hidden) = sidebar_swarm::visible(workers);
@@ -354,8 +348,6 @@ impl Workspace {
                 folded_workers.insert(root.clone(), hidden);
             }
         }
-        // Fading local panels stay mounted, but must not reappear as history
-        // or stale globally connected rows before their close completes.
         let closing_sessions = self
             .slots
             .iter()
@@ -371,8 +363,6 @@ impl Workspace {
                     && (!closing_sessions.contains(id) || roots_of_kept_workers.contains(id))
             })
             .collect::<Vec<_>>();
-        // Activity order survives within each connection. Owner questions
-        // form a single group across all connections.
         grouped.sort_by_key(|session| {
             if attention.contains(&session.session_id) {
                 (false, 0)
@@ -405,7 +395,6 @@ impl Workspace {
                 .flatten()
                 .map(|c| (c.id.clone(), c.name.clone()));
             let (project, subdirectory) = match collection {
-                // Inside a collection, the session's folder is a detail line.
                 Some((id, name)) => (
                     sidebar_projects::Project {
                         key: sidebar_collections::key(&id),
@@ -453,8 +442,6 @@ impl Workspace {
             {
                 project_checkouts[index].push(checkout.clone());
             }
-            // Inside a linked worktree the path relative to the main checkout
-            // is noise. The checkout header already names the branch.
             let subdirectory = match &checkout {
                 Some(checkout) if checkout.linked => session
                     .working_dir
@@ -495,8 +482,6 @@ impl Workspace {
             };
             rows.sort_by_key(rank);
         }
-        // Branch rows appear once a project spans several checkouts. A single
-        // checkout shows its branch on the project header instead.
         let checkout_rows = project_checkouts
             .iter()
             .map(|checkouts| checkouts.len() > 1 || checkouts.iter().any(|c| c.linked))
@@ -531,8 +516,6 @@ impl Workspace {
             .zip(&members)
             .enumerate()
             .map(|(index, ((project, live, _), rows))| {
-                // A collection the user built stays open unless they fold it, and so does
-                // a paired machine's work: its sessions are the reason its heading is there.
                 let default = sidebar_collections::id_from_key(&project.key).is_none()
                     && any_live
                     && *live == 0
@@ -554,7 +537,6 @@ impl Workspace {
             let mut previous_checkout: Option<Option<String>> = None;
             for (position, mut row) in rows.into_iter().enumerate() {
                 if collapsed && position > 0 {
-                    // One representative keeps the header a real list row.
                     break;
                 }
                 if position == 0
@@ -578,8 +560,6 @@ impl Workspace {
                 ordered_sessions.push(row);
             }
         }
-        // A machine with nothing listed still needs its workspaces reachable.
-        // Those ahead of the first listed machine lead the list; the rest trail it.
         let first_listed = machines_listed.iter().next().copied();
         let (machines_above, machines_below): (Vec<usize>, Vec<usize>) =
             (0..=self.space_hosts.len())
@@ -690,7 +670,6 @@ impl Workspace {
         if let Some(form) = self.render_collection_form(cx) {
             list = list.child(form);
         }
-        // Collections with no chats yet have no row to carry a header.
         let empty_collections = self
             .collections
             .all()
@@ -909,8 +888,6 @@ impl Workspace {
                             #[cfg(test)]
                             tests::SIDEBAR_TITLE_RENDERS.with(|count| count.set(count.get() + 1));
                             let directory = row.subdirectory.clone();
-                            // Todo progress leads the details line: live from an
-                            // open panel, otherwise from the persisted snapshot.
                             let todo_progress = open_todos
                                 .get(&session.session_id)
                                 .copied()
@@ -945,10 +922,6 @@ impl Workspace {
                                     route.provider.as_deref(), route.model.as_deref(), 10.0, Theme::global().TEXT_FAINT,
                                 )
                             });
-                            // An open panel owns its richer live mark. Otherwise
-                            // show the daemon's view, so sessions running in the
-                            // background (other clients, swarm workers, closed
-                            // panels) still spin in the sidebar.
                             let activity = match open_marks.get(&session.session_id) {
                                 Some(mark) => mark.clone(),
                                 None => this.daemon_running_mark(&session.session_id),
@@ -1012,8 +985,6 @@ impl Workspace {
                                         }
                                     }))
                                     .group("sidebar-session-row")
-                                    // Secondary-click target for the "Edit spawn
-                                    // grant" menu entry in fixture journeys.
                                     .children(crate::fixture_control_targets::marker(
                                         {
                                             let id = grant_row_id.clone();
@@ -1070,7 +1041,6 @@ impl Workspace {
                                     .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(move |this, event, window, cx| {
                                         this.finish_sidebar_gesture(&release_out_id, false, event, window, cx);
                                     }))
-                                    // Right-click opens the collection menu.
                                     .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, _, window, cx| {
                                         window.prevent_default();
                                         cx.stop_propagation();
@@ -1107,7 +1077,6 @@ impl Workspace {
                                                     })
                                                     .text_size(px(12.0))
                                                     .line_height(px(density::TITLE_HEIGHT))
-                                                    // Past sessions stay listed but read dimmer than live ones.
                                                     .when(!live, |el| el.text_color(Theme::global().TEXT_DIM));
                                                 // A working session's title breathes in step
                                                 // with running tool rows. The pulse is its own
@@ -1142,7 +1111,6 @@ impl Workspace {
                                             // swaps any spinner for the pin and close actions, so the
                                             // title can use the full width the rest of the time.
                                             .when(hovered || (pinned && !working), |row| row
-                                                // Pinning is /save: pinned sessions sort to the top.
                                                 .child(
                                                     div()
                                                         .id(("sidebar-pin", sidebar_index))
@@ -1173,7 +1141,6 @@ impl Workspace {
                                                             this.set_session_pinned(&pin_id, !pinned, cx);
                                                         })),
                                                 )
-                                                // Last child: the hover close sits at the row's far right.
                                                 .when(is_open && hovered, |row| row.child(
                                                     div().id(("sidebar-close", sidebar_index))
                                                         .debug_selector(move || format!("sidebar-close-{sidebar_index}"))
@@ -1186,7 +1153,6 @@ impl Workspace {
                                                         }))
                                                 ))
                                             )
-                                            // Last child: the spinner sits at the row's far right.
                                             .when_some(activity.filter(|_| !hovered), |row, spinner| {
                                                 row.child(
                                                     div()

@@ -74,17 +74,14 @@ fn tab_glows_done_until_seen_and_clears_on_a_new_turn(cx: &mut gpui::TestAppCont
     let mode = |vcx: &mut gpui::VisualTestContext| {
         panel.read_with(vcx, |panel, _| panel.tab_ring().map(|ring| ring.mode))
     };
-    // Panel 1 sits beside the selected panel, out of view.
     panel.update(vcx, |panel, cx| panel.apply(&status("running"), cx));
     assert_eq!(mode(vcx), Some(TabMode::Working));
     panel.update(vcx, |panel, cx| panel.apply(&status("idle"), cx));
     assert_eq!(mode(vcx), Some(TabMode::Done), "finished out of view");
-    // A new turn replaces the glow with the working fill.
     panel.update(vcx, |panel, cx| panel.apply(&status("running"), cx));
     assert_eq!(mode(vcx), Some(TabMode::Working));
     panel.update(vcx, |panel, cx| panel.apply(&status("idle"), cx));
     assert_eq!(mode(vcx), Some(TabMode::Done));
-    // Viewing the session reads it.
     panel.update(vcx, |panel, cx| panel.set_surface_focused(true, cx));
     assert_eq!(mode(vcx), None);
     // A turn that finishes while watched never glows.
@@ -549,8 +546,6 @@ fn restored_alternating_history_still_overflows_and_scrolls(cx: &mut gpui::TestA
     vcx.simulate_event(gpui::ScrollEvent {
         source: gpui::ScrollSource::Pointer,
         position: transcript.center(),
-        // Physical mouse wheels arrive as non-precise line deltas, unlike
-        // the precise pixel delta used by a touchpad.
         delta: gpui::ScrollDelta::Lines(gpui::point(0.0, 3.0)),
         modifiers: gpui::Modifiers::default(),
         touch_phase: gpui::TouchPhase::Moved,
@@ -644,7 +639,6 @@ fn a_script_without_an_intent_is_titled_by_its_first_statement() {
         tool_row_summary("exec", r#"{"intent":"Check pig","code":"return 1"}"#),
         "Check pig"
     );
-    // Arguments still streaming in: no half-written JSON in the title.
     assert_eq!(tool_row_summary("exec", r#"{"code":"return aw"#), "");
     // The provider's marker is not an argument a person reads.
     let detail = tool_detail("exec", raw, "");
@@ -1000,7 +994,6 @@ fn reasoning_after_streamed_text_starts_a_new_block_below_it(cx: &mut gpui::Test
         ] {
             panel.apply(&event, cx);
         }
-        // While live, the new thought paints after the text, not above it.
         let rows = panel.transcript_render_rows();
         let kinds: Vec<_> = rows
             .iter()
@@ -1077,7 +1070,6 @@ fn auth_method_is_read_from_the_current_models_route() {
         auth_method_for_model(Some("claude-fable-5"), &routes).as_deref(),
         Some("api key")
     );
-    // Unknown model or no model: nothing to claim.
     assert_eq!(auth_method_for_model(Some("other"), &routes), None);
     assert_eq!(auth_method_for_model(None, &routes), None);
 }
@@ -1447,8 +1439,6 @@ fn scrolling_up_releases_follow_mode_and_the_chip_restores_it(cx: &mut gpui::Tes
         cx.notify();
     });
     vcx.run_until_parked();
-    // Scroll metrics are produced during layout. Repaint once with those
-    // measured metrics, as the running app does on its next frame.
     panel.update(vcx, |_panel, cx| cx.notify());
     vcx.run_until_parked();
     assert!(
@@ -1465,9 +1455,6 @@ fn scrolling_up_releases_follow_mode_and_the_chip_restores_it(cx: &mut gpui::Tes
     assert_eq!(scrollbar_before.size.width, px(3.0));
     assert!(scrollbar_before.size.height >= px(28.0));
 
-    // A real discrete upward wheel event over the transcript. Unlike a
-    // touchpad pixel delta, it must be captured and animated rather than
-    // moving the list by the full notch distance in this dispatch.
     let transcript = vcx.debug_bounds("transcript").expect("transcript painted");
     let offset_before = panel.read_with(vcx, |panel, _| panel.test_scroll_offset_y());
     vcx.simulate_event(gpui::ScrollEvent {
@@ -1535,7 +1522,6 @@ fn scrolling_up_releases_follow_mode_and_the_chip_restores_it(cx: &mut gpui::Tes
         "streaming must not move a detached viewport"
     );
 
-    // Clicking the chip re-engages following and removes the chip.
     vcx.simulate_click(chip.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     assert!(
@@ -1675,7 +1661,6 @@ fn a_setting_row_is_shown_once_whichever_of_its_history_and_live_notice_arrives_
         )
     });
     panel.update(vcx, |panel, cx| {
-        // History first (attach), then the notice that was still in flight.
         panel.load_history(setting_history(&[failover]), vec![], cx);
         panel.apply(&live, cx);
         assert_eq!(notices(panel), [failover]);
@@ -1690,7 +1675,6 @@ fn a_setting_row_is_shown_once_whichever_of_its_history_and_live_notice_arrives_
         )
     });
     panel.update(vcx, |panel, cx| {
-        // The notice first, then the first history reply that already holds it.
         panel.apply(&live, cx);
         panel.load_history(setting_history(&[failover]), vec![], cx);
         assert_eq!(notices(panel), [failover]);

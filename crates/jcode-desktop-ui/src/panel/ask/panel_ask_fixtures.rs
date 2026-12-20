@@ -76,8 +76,6 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
                 option("Roll back", "Return staging to the previous build"),
             ],
         )],
-        // A swarm worker's ask reaches this session as an ordinary ask whose
-        // question names the worker by the label its coordinator spawned it with.
         "ask-worker" => vec![question(
             "Database",
             "Worker \"schema migration\": Which database should the new web service use?",
@@ -103,13 +101,11 @@ pub(in crate::panel) fn questions(fixture: &str) -> Option<Vec<Value>> {
                 "choices": ["not_now", "deny", "allow_for_session"]
             }
         })],
-        // An approval for sending a long Markdown message.
         "ask-mcp-long" => vec![approval(json!({
             "dryRun": true,
             "ref": "@vladislav.tishchenko",
             "text": "## Review summary\n\nThree findings:\n\n- **Blocker:** The missing sort key can duplicate rows.\n- The migration needs a rollback.\n- The tests do not cover ties.\n\nSee the [review thread](https://example.com/review).",
         }))],
-        // An ask an attached client (a review hub) opened, not the agent.
         "ask-client" => vec![question(
             "Merge",
             "The batch at https://example.test/archives/fixture/p1754 is approved. Merge through the merge chain?",

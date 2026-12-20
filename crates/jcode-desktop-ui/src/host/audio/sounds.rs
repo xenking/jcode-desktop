@@ -28,7 +28,6 @@ pub enum Cue {
 
 const SAMPLE_RATE: u32 = 24_000;
 const COOLDOWN: Duration = Duration::from_millis(400);
-// Reserve time for termination/reaping within the three-second playback budget.
 const PLAYBACK_BUDGET: Duration = Duration::from_millis(2_800);
 
 struct Sounds {
@@ -167,8 +166,6 @@ fn request(cue: Cue, cx: &mut App) {
     let permit = PlaybackPermit(state.busy.clone());
     let cancel_epoch = state.cancel_epoch.clone();
     let epoch = cancel_epoch.load(Ordering::Acquire);
-    // The host deliberately retains UI dylibs until process exit (reload.rs).
-    // The permit is captured before spawn so cancellation also releases the gate.
     cx.background_executor()
         .spawn(async move {
             let _permit = permit;
@@ -179,7 +176,6 @@ fn request(cue: Cue, cx: &mut App) {
 
 fn service_pending(cx: &mut App) {
     cx.spawn(async move |cx| {
-        // One foreground waiter per app, no thread and no unbounded backlog.
         let deadline = Instant::now() + Duration::from_secs(4);
         loop {
             cx.background_executor()
@@ -374,14 +370,14 @@ fn play_blocking(cue: Cue, cancel_epoch: &AtomicU64, epoch: u64) {
                     if status.success() {
                         return;
                     }
-                    break; // Failed backend: try next installed player.
+                    break;
                 }
                 Ok(None) if Instant::now() < deadline && !cancelled() => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 _ => {
                     let _ = child.kill();
-                    let _ = child.wait(); // Reap before releasing the private WAV.
+                    let _ = child.wait();
                     return; // A hung player must not multiply the timeout.
                 }
             }
@@ -583,7 +579,6 @@ mod tests {
         drop(PlaybackPermit(busy.clone()));
         assert!(!busy.load(Ordering::Acquire));
         assert!(muted());
-        // Returns before file creation or launching any process.
         play_blocking(Cue::Complete, &AtomicU64::new(0), 0);
     }
 }

@@ -536,7 +536,6 @@ class Instance:
             if time.monotonic() > deadline:
                 raise RuntimeError("journey did not reach its observable postcondition")
             time.sleep(.05)
-        # Allow a production frame after the semantic action before capturing it.
         time.sleep(.2)
         last = self.screenshot(f"{name}-after.png")
         if first["sha256"] == last["sha256"]:
@@ -1358,8 +1357,6 @@ class Instance:
                  "live_reply_time": wake_reply_footer(live), "restored_reply_time": wake_reply_footer(restored),
                  "screenshots": [live_frame, restored_frame],
                  "scope": "hidden native UI, private daemon and bridge restarted, Desktop restarted"}
-        # The live footer is stamped on arrival, the restored one from the stored
-        # message, so they agree to the displayed second, not the millisecond.
         proof["passed"] = (proof["live_wakes"] == proof["restored_wakes"]
                            and proof["live_reply_time"][1] == proof["restored_reply_time"][1])
         save(self.run / "wake-restore-proof.json", proof)
@@ -2052,8 +2049,6 @@ def launch(args):
     control = scratch / "control"
     env = environment(scratch / "profile", control)
     try:
-        # Keep the process and doctor tied to the same bytes if a later build
-        # replaces the mutable target executable while this run is alive.
         binary = Path(shutil.copy2(binary, scratch / "jcode-desktop"))
         version = subprocess.check_output([str(binary), "--version"], env=env, text=True, timeout=10).strip()
     except BaseException:

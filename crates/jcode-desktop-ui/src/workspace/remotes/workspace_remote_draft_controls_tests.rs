@@ -200,8 +200,6 @@ fn work_draft_keeps_its_controls_while_its_session_starts(cx: &mut gpui::TestApp
         vcx,
         skills_request,
     } = work_draft(cx);
-    // Sending the first prompt asks WORK for the session. Until it attaches,
-    // which takes a network round trip, the draft still owns these choices.
     panel.update(vcx, |panel, cx| panel.request_deferred_session(cx));
     vcx.run_until_parked();
     assert!(

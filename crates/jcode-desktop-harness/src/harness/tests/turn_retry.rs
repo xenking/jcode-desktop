@@ -125,8 +125,6 @@ fn transient_turn_failure_is_continued_automatically_until_the_budget_runs_out()
             })
         });
         assert!(retry_phase(&phase).is_some());
-        // The prompt is already in the transcript: the retry continues the
-        // session with a hidden reminder instead of resending "build it".
         assert!(
             matches!(server.next(), ApiRequest::SendMessage { content, system_reminder: Some(reminder), .. }
                 if content.is_empty() && reminder == jcode_sdk::turn_retry::CONTINUATION_REMINDER),
@@ -135,7 +133,6 @@ fn transient_turn_failure_is_continued_automatically_until_the_budget_runs_out()
         wait_accepted(&updates);
     }
 
-    // Budget exhausted: the error stays for the user and nothing is resent.
     fail_turn(&server, "stream error: connection reset by peer");
     let deadline = Instant::now() + Duration::from_secs(4);
     loop {
@@ -180,7 +177,6 @@ fn permanent_failures_and_cancellation_never_retry() {
         "credential failures are not retried"
     );
 
-    // A scheduled retry is dropped when the user presses Stop before it fires.
     fail_turn(&server, "503 Service Unavailable");
     wait_update(&updates, |update| {
         retry_phase(update).is_some_and(|phase| phase.starts_with("retrying in"))

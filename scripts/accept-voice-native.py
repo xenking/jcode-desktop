@@ -272,8 +272,6 @@ def main():
                         time.sleep(0.01)
 
                 threading.Thread(target=audio_budget_guard, daemon=True).start()
-                # This image is captured before the timed CLI Stop. OCR can
-                # finish later without extending capture or delaying Stop.
                 time.sleep(5.6)
                 partial_capture_at = time.monotonic()
                 partial = image_text("live")
@@ -321,7 +319,6 @@ def main():
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=5)
-        # Never stop draining while native capture might still be active.
         if pump is not None:
             pump.close()
 

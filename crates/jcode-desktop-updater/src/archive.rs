@@ -157,8 +157,6 @@ pub fn extract_tar(
     let mut total = 0u64;
     for entry in archive.entries().context("Reading desktop archive")? {
         let mut entry = entry?;
-        // Compare the raw bytes: Path components normalize './', but no
-        // alternate spelling, traversal, absolute path, or nested file is allowed.
         let raw = entry.path_bytes().into_owned();
         if raw == archive_root.as_bytes() || raw == format!("{archive_root}/").as_bytes() {
             ensure!(
@@ -384,7 +382,7 @@ pub(crate) mod tests {
             ("release/jcode", tar::EntryType::Link),
             ("release/jcode", tar::EntryType::Fifo),
             ("release/jcode", tar::EntryType::Directory),
-            ("release/jcode", tar::EntryType::Regular), // Missing the other files.
+            ("release/jcode", tar::EntryType::Regular),
         ] {
             let dir = tempfile::tempdir().unwrap();
             assert!(

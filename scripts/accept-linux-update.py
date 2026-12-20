@@ -123,7 +123,6 @@ def main():
         """Click the on-screen word OCR finds, so the test presses the real control."""
         image = root / "click.png"
         run(["import", "-window", "root", "png:" + str(image)])
-        # Upscale for the tiny 9px pill text.
         big = root / "click-big.png"
         run(["convert", str(image), "-resize", "300%", str(big)], timeout=60)
         tsv = run(["tesseract", str(big), "stdout", "tsv"], timeout=60)
@@ -189,8 +188,6 @@ def main():
         old_pids = desktop_pids()
         evidence["old_processes"] = old_pids
 
-        # Click the pill's Restart action, which runs the same install as the
-        # update chip. The pill is the top-left status pill of the workspace.
         run(["xdotool", "search", "--sync", "--onlyvisible", "--class", "^jcode-desktop$", "windowactivate", "--sync"])
         click_text("Restart")
 
@@ -212,8 +209,6 @@ def main():
             version = subprocess.check_output([exe.removesuffix(" (deleted)"), "--version"], env=env, text=True)
             assert version.split()[2].removeprefix("v") == expect, f"restarted process {pid} runs {version.strip()}"
         assert "Restart" not in text.split("FPS")[0], "the restarted app still offers the update"
-        # This isolated profile starts with the sidebar closed. The 9px
-        # version now follows the 36px menu button, not the old sidebar inset.
         pill = root / "pill.png"
         # Depending on font rasterization Tesseract can miss a dot or read
         # zero as eight. Resample the same frame, never rewrite its digits.

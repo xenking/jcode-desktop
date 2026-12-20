@@ -21,8 +21,6 @@ fn compact_amount(value: f64) -> String {
 }
 
 pub(super) fn compact_credit(credits: &Credits) -> Option<String> {
-    // One computation with the accounts meter: the monthly cap's remaining
-    // room, never a prepaid balance that sits beside the cap.
     let left = credits.cap_remaining()?;
     let limit = credits.limit?;
     let prefix = match credits.unit? {

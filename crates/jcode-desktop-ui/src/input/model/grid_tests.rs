@@ -112,7 +112,6 @@ fn selecting_a_name_and_description_row_lightens_it_and_keeps_its_ink() {
         fill.a > idle_fill.a && fill.a < 0.2,
         "a faint wash, not a solid bar: {fill:?}"
     );
-    // Rows that still invert (models, efforts) are untouched.
     assert_eq!(row_paint(false, true, false, theme), (theme.TEXT, theme.BG));
 }
 

@@ -212,7 +212,6 @@ impl Credits {
     pub fn reset_label(&self) -> Option<String> {
         let at = self.resets_at.as_deref()?;
         let left = jcode_base::usage::format_reset_time(at);
-        // An unparsable timestamp comes back unchanged. It is not a countdown.
         Some(match left.as_str() {
             "now" => "resets now".to_owned(),
             left if left == at => return None,
@@ -1232,7 +1231,6 @@ fn fixture_expiry(days: u64) -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs())
         + days * 86_400;
-    // Civil date from days since the epoch (Howard Hinnant's algorithm).
     let z = (secs / 86_400) as i64 + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -2094,7 +2092,6 @@ mod tests {
         assert_eq!(credential_id("openai", Some("api key")), "openai-api");
         assert_eq!(credential_id("openai", Some("oauth")), "openai");
         assert_eq!(credential_id("openrouter", None), "openrouter");
-        // The daemon reports display names, not canonical ids.
         assert_eq!(credential_id("Claude", Some("oauth")), "claude");
         assert_eq!(credential_id("Anthropic", Some("oauth")), "claude");
         assert_eq!(credential_id("Claude", Some("api key")), "anthropic-api");

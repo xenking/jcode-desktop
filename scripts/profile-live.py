@@ -139,8 +139,6 @@ def analyze(output):
         key = f"{sample.get('pid', 'unknown')}/{sample.get('window', 'unknown')}/{sample.get('sampler_id', 'legacy')}"
         groups.setdefault(key, []).append(sample)
     summary['cadence_by_sampler'] = {key: cadence_summary(samples) for key, samples in groups.items()}
-    # Every sampler in a process reads the same UI-thread table, so take the
-    # longest-running one instead of summing duplicates.
     longest = max(groups.values(), key=len)
     summary['views'] = view_totals(longest)
     summary['view_max_scope'] = 'cumulative, may predate capture'
@@ -184,7 +182,6 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     start = time.time()
     request = {"capture_id": capture_id, "until_unix_ms": int((start + args.seconds + 2) * 1000)}
-    # Never replace another live capture. Expired files are safe to remove.
     if control.exists():
         prior = json.loads(control.read_text())
         if prior.get("until_unix_ms", 0) > start * 1000:

@@ -106,9 +106,6 @@ impl Workspace {
     /// The picker's choice: replace the folder of the panel that asked, or
     /// open a new session there.
     pub(super) fn open_chosen_folder(&mut self, chosen: &Chosen, cx: &mut Context<Self>) {
-        // Enter removes the focused search before the runtime responds.
-        // Restore a mounted target on the next render so navigation keeps
-        // working even if session creation is slow or fails.
         self.focus_pending = true;
         if self.retarget_unsubmitted_draft(chosen, cx) {
             cx.notify();
@@ -180,7 +177,6 @@ impl Workspace {
             .working_dir(cx)
             .map(str::to_owned);
         self.set_active(index, cx);
-        // Start beside the current folder, where sibling repositories live.
         let remote = harness::remote_host(&self.slots[index].panel.session_id(cx)).is_some()
             || pending::remote_draft_host(&self.slots[index].panel.session_id(cx)).is_some();
         let start = current
@@ -214,8 +210,6 @@ impl Workspace {
             return true;
         }
         if !panel.read(cx).can_switch_directory_in_place() {
-            // New sessions open to the right of the active panel, so the
-            // chosen folder lands next to the conversation it came from.
             return false;
         }
         let request_id = if panel.read(cx).session_deferred() {
@@ -231,14 +225,11 @@ impl Workspace {
                 draft.clone_from(&request_id);
             }
         }
-        // A draft that was still being created is unwatched when its reply
-        // finds no panel. An established one is released here.
         if !Panel::is_pending_session_id(&previous) {
             self.bridge.send(Command::Unwatch {
                 session_id: previous,
             });
         }
-        // The retargeted draft creates its session with its first prompt.
         true
     }
 }
@@ -288,8 +279,6 @@ mod tests {
             .expect("the location pill paints");
         vcx.simulate_click(pill.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
-        // A session with a folder opens the project popover first; its
-        // switch action is what browses for another folder.
         if let Some(switch) = vcx.debug_bounds("branch-popover-switch-folder") {
             vcx.simulate_click(switch.center(), gpui::Modifiers::default());
             vcx.run_until_parked();

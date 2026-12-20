@@ -472,7 +472,6 @@ Composer shortcuts ported from the TUI:
 
 Start with a concise orientation, then invite me to ask how to use Jcode."#;
 const SIDEBAR_WIDTH: f32 = 224.0;
-// With no connector gap the gutter stays inside the sidebar in every layout.
 const SIDEBAR_SCROLLBAR_OUTSET: f32 = 0.0;
 const ACCOUNT_ROW_HEIGHT: f32 = 60.0;
 
@@ -512,8 +511,6 @@ fn content_top_inset(show_sidebar: bool, fullscreen: bool) -> f32 {
 }
 
 fn sidebar_header_left_padding(fullscreen: bool) -> f32 {
-    // Same reasoning as `content_top_inset`: in fullscreen the traffic lights
-    // are not in the header row, so keep the normal navigation alignment.
     if cfg!(target_os = "macos") && !fullscreen {
         MACOS_TRAFFIC_LIGHTS_WIDTH
     } else {
@@ -533,9 +530,6 @@ enum SidebarView {
     Settings,
 }
 
-// Minimap: a compact card in the top right that maps every strip to
-// scale, preserving the canvas aspect ratio so panels taller than wide on
-// screen stay taller than wide on the map.
 const MINIMAP_LABEL_WIDTH: f32 = 22.0;
 const MINIMAP_WIDTH: f32 = 112.0 + MINIMAP_LABEL_WIDTH;
 const MINIMAP_HEIGHT: f32 = 96.0;
@@ -858,14 +852,6 @@ impl Workspace {
     fn active_modal<V: ModalView>(&self, cx: &App) -> Option<Entity<V>> {
         self.modal_layer.read(cx).active::<V>()
     }
-
-    // --- Geometry -------------------------------------------------------
-
-    // --- Actions --------------------------------------------------------
-
-    // --- Learning -------------------------------------------------------
-
-    // --- Rendering ------------------------------------------------------
 }
 
 /// A stable retained boundary for the sidebar. Camera ticks notify Workspace
@@ -923,8 +909,6 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _no_blocking_sdk_read = jcode_sdk::forbid_blocking_local_io();
-        // Single-panel and modal layouts return before rendering the version
-        // footer. They still need the launch check and periodic updater.
         updates::ensure_release_check();
         let _render_scope = crate::render_stats::scope("Workspace");
         Theme::sync_window_background(window, &mut self.window_background);
@@ -967,8 +951,6 @@ impl Render for Workspace {
         self.restore_hidden_machine_focus(window, cx);
         if self.accounts_layout_pending && !self.accounts.is_empty() {
             self.accounts_layout_pending = false;
-            // Overlay geometry becomes available after layout. Request just one
-            // follow-up frame per account snapshot, not a scrollbar polling loop.
             let workspace = cx.entity().downgrade();
             window.on_next_frame(move |_, cx| {
                 let _ = workspace.update(cx, |_, cx| cx.notify());
@@ -1024,8 +1006,6 @@ impl Render for Workspace {
                 })
             })
             .clone();
-        // Only a pinned sidebar takes layout space. The hover-revealed
-        // sidebar floats over the canvas and never resizes panes.
         let sidebar_shown = self.show_sidebar && !compact;
         let sidebar_width = if sidebar_shown {
             self.sidebar_custom_width
@@ -1085,7 +1065,6 @@ impl Render for Workspace {
         }
         self.follow_keyboard_focus(window, cx);
         let hints_progress = self.hints_progress.sample(now);
-        // Keep the outgoing content mounted until the fade completes.
         let coach_hint = crate::config::coaching_hints()
             .then(|| self.coach.active_hint(learning::now()))
             .flatten();
@@ -1095,7 +1074,6 @@ impl Render for Workspace {
             self.coach_progress.set(0.0, now);
         }
         let mut coach_progress = self.coach_progress.sample(now);
-        // Stable, offline-only visual fixture. Never extends a real notification.
         if harness::screenshot_mode()
             && std::env::var("JCODE_DESKTOP_SCREENSHOT_NOTIFICATION").as_deref() == Ok("1")
         {
@@ -1143,8 +1121,6 @@ impl Render for Workspace {
         } else if workspace_pull != 0.0 {
             self.render_workspace_pull(workspace_pull, viewport_w, viewport_h, window, cx)
         } else {
-            // One path for both the populated and the empty strip, so the
-            // empty strip's gesture handling exists everywhere it paints.
             self.render_row(self.active_row, viewport_w, viewport_h, window, cx)
         };
 
@@ -1166,8 +1142,6 @@ impl Render for Workspace {
                 mid_draw_inputs: input.mid_draw_events_dropped,
             };
         }
-        // Empty strips have no panel layout to clear camera_dirty. Their
-        // navigation is settled once the row transition finishes.
         let camera_settled = self.row_indices(self.active_row).next().is_none()
             || (!self.camera_dirty[self.active_row]
                 && self.camera_started[self.active_row].is_none());
@@ -1433,8 +1407,6 @@ impl Render for Workspace {
                                             )
                                         },
                                     )
-                                    // Showcase is independent of the Learn sidebar: every
-                                    // tutorial shortcut gets a visible keybinding/action cue.
                                     .when_some(self.showcase_cue.as_ref(), |el, cue| {
                                         el.child(self.render_showcase_cue(cue, window))
                                     }),
@@ -1453,7 +1425,6 @@ impl Render for Workspace {
                                 .child(files),
                         )
                     })
-                    // The hover-revealed sidebar floats above the canvas.
                     .when(
                         !self.show_sidebar && !compact && self.sidebar_hover_open,
                         |root| {
@@ -1630,7 +1601,6 @@ fn advertises(keys: &str, chord: &str) -> bool {
         if part == chord {
             return true;
         }
-        // "super-1 .. super-4" advertises every key in that inclusive range.
         if let Some((start, end)) = part.split_once("..") {
             let (start, end) = (start.trim(), end.trim());
             if let (Some(first), Some(last), Some(wanted)) = (

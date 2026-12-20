@@ -298,8 +298,6 @@ impl Panel {
                 cx.new(|_| super::meter::MeterTooltip(tooltip.clone()))
                     .into()
             })
-            // Always a square mark: live, waiting and failing states sit on
-            // a tint of their ink; the words live in the tooltip.
             .w(px(TAB_HEIGHT))
             .justify_center()
             .rounded(Radius::MD)

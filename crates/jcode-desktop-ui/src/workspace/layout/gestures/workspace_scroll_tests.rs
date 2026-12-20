@@ -2,8 +2,6 @@
 use super::*;
 use gpui::TouchPhase::{Cancelled, Ended, Moved, Started};
 
-// StripGesture integrates either direction. The workspace event routers apply
-// the policy that downward row navigation is keyboard-only.
 #[test]
 fn workspace_swipe_requires_more_travel_and_latches_until_a_new_start() {
     let mut gesture = StripGesture::default();
@@ -57,7 +55,6 @@ fn assert_destination_latches(cx: &mut gpui::TestAppContext, destination: Option
     let (workspace, cx) = cx.add_window_view(|_, cx| {
         let mut w = Workspace::for_test(learning::Coach::new(), cx);
         w.show_sidebar = false;
-        // Start below the destination: downward workspace swipes are disabled.
         w.active_row = 3;
         w.push_test_panel("source", cx);
         if destination.is_some() {

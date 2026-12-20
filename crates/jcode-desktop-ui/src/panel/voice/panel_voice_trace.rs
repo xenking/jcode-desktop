@@ -108,7 +108,6 @@ pub(super) fn action_pills(trace: &VoiceTrace, waiting: bool, failed: bool) -> V
             }
         })
         .collect();
-    // Stable sort: equal and missing probabilities retain argmax order.
     pills.sort_by(|a, b| {
         b.probability
             .unwrap_or(f64::NEG_INFINITY)
@@ -245,10 +244,8 @@ mod tests {
         });
         let lines = cost_lines(&trace, false);
         assert_eq!(lines[0].1, "12,345 tokens in · 27 out · 2 requests");
-        // 12,345 × $0.042 / 1M = $0.000518
         assert_eq!(lines[0].2, "$0.00052");
         assert_eq!(lines[1].1, "30.0s audio · Nari");
-        // 30 s × $0.12 / h = $0.001
         assert_eq!(lines[1].2, "$0.0010");
         assert_eq!(lines[2].2, "$0.0015");
         trace.usage = None;
@@ -291,7 +288,6 @@ mod tests {
         ];
         let pills = action_pills(&trace, false, false);
         assert_eq!(pills.len(), 24);
-        // Ranked by probability: the winner is first, then descending scores.
         assert_eq!(pills[0].id, "candidate_19");
         assert_eq!(pills[1].id, "coding_agent");
         assert!(pills[2..].iter().all(|p| p.probability.is_none()));

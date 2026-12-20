@@ -76,7 +76,7 @@ fn login_composer_opens_adjacent_panel_with_working_provider_back_and_close(
     }
     click(vcx, "login-provider-openai-api");
     assert!(vcx.debug_bounds("login-submit").is_some());
-    click(vcx, "login-submit"); // Empty keys fail locally, never authenticate.
+    click(vcx, "login-submit");
     assert!(vcx.debug_bounds("login-error").is_some());
     click(vcx, "login-back");
     assert!(vcx.debug_bounds("login-provider-openai-api").is_some());
@@ -433,7 +433,6 @@ fn reset_composer_command_opens_read_only_claude_review(cx: &mut gpui::TestAppCo
         assert_eq!(dialog.provider, crate::accounts::ResetProvider::Claude);
         // Tests never reach the network, so the dialog stays in its read-only check.
         assert!(matches!(dialog.stage, usage_reset::Stage::Checking));
-        // The command is local: it is neither sent as a prompt nor kept as a draft.
         assert!(source.read(cx).items.is_empty());
         assert!(source.read(cx).input.read(cx).content.is_empty());
     });
@@ -451,7 +450,6 @@ fn reset_composer_command_opens_read_only_claude_review(cx: &mut gpui::TestAppCo
             Some(crate::accounts::ResetProvider::OpenAi)
         );
     });
-    // Nothing besides the initial runtime refresh reached the daemon.
     while let Ok(command) = commands.try_recv() {
         assert!(
             matches!(command, Command::RefreshRuntime { .. }),

@@ -156,8 +156,6 @@ impl Panel {
         let Some(selection) = &mut self.rewind_selection else {
             return px(0.);
         };
-        // In Clean Chat a short edge gutter keeps the outline visible without
-        // inserting half a screen of empty scroll space after the final reply.
         let viewport_height = self.transcript_list.viewport_bounds().size.height;
         let inset = if clean_chat {
             px(8.)
@@ -239,9 +237,6 @@ impl Panel {
         if self.rewind_selection.is_none() {
             return false;
         }
-        // Escape, Enter, Up and Down arrive as `menu` actions. Left and Right
-        // jump between prompts, and every other key is swallowed while the
-        // selection owns the keyboard.
         match event.keystroke.key.as_str() {
             "left" => self.step_rewind(Target::Prompt, true, cx),
             "right" => self.step_rewind(Target::Prompt, false, cx),
@@ -324,8 +319,6 @@ impl Panel {
         self.reset_rail_prompts();
         self.restored_transcript = false;
         self.pending_history_scroll = None;
-        // Prompts sent while the rewind reply was in flight still belong to the
-        // new suffix. The harness publishes the rewind snapshot before their acks.
         let retained_from = self
             .pending_users
             .front()

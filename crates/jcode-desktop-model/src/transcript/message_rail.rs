@@ -167,7 +167,6 @@ impl RailIndex {
         match self.entry(ordinal) {
             Some(RailEntry::Loaded(turn)) => JumpStep::Scroll(turn.row()),
             Some(RailEntry::Unloaded(_)) if has_older => JumpStep::LoadOlder,
-            // The turn vanished (rewind, edit or a stale count): give up.
             _ => JumpStep::Abandon,
         }
     }
@@ -579,7 +578,6 @@ mod tests {
 
     #[test]
     fn centered_stack_sits_in_the_middle_of_the_visible_transcript() {
-        // 400px: the 40px stack fits under the 280px cap, centered.
         let layout = StackLayout::centered(3, 1, 400.0);
         assert_eq!(layout.height(), 40.0);
         assert_eq!(layout.top(), 180.0);
@@ -591,7 +589,6 @@ mod tests {
 
     #[test]
     fn too_many_dashes_show_a_window_around_the_active_turn() {
-        // 100px: 72px between the chevrons holds 7 dashes.
         let layout = StackLayout::stack(40, 20, 100.0);
         let shown: Vec<Slot> = layout.slots().iter().map(|s| s.0).collect();
         assert_eq!(shown, (17..24).map(Slot::Turn).collect::<Vec<_>>());
@@ -618,7 +615,6 @@ mod tests {
         assert_eq!(layout.hidden_above(), Some(33));
         assert_eq!(layout.hidden_below(), None);
 
-        // Just short of it, the bottom chevron leads to the end.
         let layout = StackLayout::stack(40, 36, 100.0);
         assert_eq!(layout.hidden_below(), Some(Slot::End));
     }
@@ -659,7 +655,6 @@ mod tests {
             DashLook::of(Slot::Turn(0), false, true, 0.0).accent(),
             "bookmarks use the accent"
         );
-        // Hover grows every dash to the same width at full opacity.
         for (active, bookmarked) in [(false, false), (true, false), (false, true)] {
             let hovered = DashLook::of(Slot::Turn(0), active, bookmarked, 1.0);
             assert_eq!(hovered.width(), DASH_HOVER_WIDTH);
@@ -674,7 +669,6 @@ mod tests {
         assert_eq!(card_top(300.0, 100.0, 100.0, 500.0), 250.0);
         assert_eq!(card_top(110.0, 100.0, 100.0, 500.0), 100.0);
         assert_eq!(card_top(495.0, 100.0, 100.0, 500.0), 400.0);
-        // Taller than the viewport: pinned to its top.
         assert_eq!(card_top(140.0, 100.0, 100.0, 180.0), 100.0);
     }
 
@@ -686,7 +680,6 @@ mod tests {
         assert_eq!(steps.step(10.0, true), 0);
         assert_eq!(steps.step(10.0, true), 0);
         assert_eq!(steps.step(10.0, true), -1);
-        // Reversing direction discards travel the other way.
         assert_eq!(steps.step(20.0, true), 0);
         assert_eq!(steps.step(-20.0, true), 0);
         assert_eq!(steps.step(-10.0, true), 1);
@@ -705,7 +698,6 @@ mod tests {
 
     #[test]
     fn rail_index_spans_unloaded_pages_and_resolves_jumps_page_by_page() {
-        // Seven owner turns over three pages; only the latest is loaded.
         let latest = RailIndex::new(5, vec![RailTurn::new(3, 3), RailTurn::new(9, 9)]);
         assert_eq!(latest.len(), 7);
         assert_eq!(latest.entry(0), Some(RailEntry::Unloaded(0)));
@@ -716,7 +708,6 @@ mod tests {
         assert_eq!(latest.entry(7), None);
         assert_eq!(latest.active(0, false), Some(5));
         assert_eq!(latest.active(0, true), Some(6));
-        // First (oldest) turn: page twice. Middle turn: page once.
         assert_eq!(latest.jump_step(0, true), JumpStep::LoadOlder);
         let middle = RailIndex::new(2, (0..5).map(|i| RailTurn::new(i * 2, i)).collect());
         assert_eq!(middle.jump_step(3, true), JumpStep::Scroll(2));
@@ -788,7 +779,6 @@ mod tests {
         let mut bookmarks = TurnBookmarks::default();
         bookmarks.toggle(0);
         bookmarks.toggle(3);
-        // Older history prepended before both.
         bookmarks.insert_items(0, 4);
         assert!(bookmarks.contains(4) && bookmarks.contains(7));
         assert!(!bookmarks.contains(0) && !bookmarks.contains(3));
@@ -831,7 +821,6 @@ mod tests {
             turn_summary(Some("  "), Some("Run the tests")).as_deref(),
             Some("Run the tests")
         );
-        // A reply with no plain paragraph falls back to the intent too.
         assert_eq!(
             turn_summary(Some("| a | b |"), Some("Read notes")).as_deref(),
             Some("Read notes")
@@ -851,7 +840,6 @@ mod tests {
         assert_eq!(age(180_000).as_deref(), Some("3m ago"));
         assert_eq!(age(7_200_000).as_deref(), Some("2h ago"));
         assert_eq!(age(172_800_000).as_deref(), Some("2d ago"));
-        // A week or more, the future, or no clock reads as a clock time.
         assert_eq!(age(700_000_000), None);
         assert_eq!(age(-60_000), None);
         assert_eq!(relative_age(now, None), None);

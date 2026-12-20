@@ -123,7 +123,6 @@ pub fn step(current: usize, delta: isize, len: usize) -> usize {
     current.saturating_add_signed(delta).min(len - 1)
 }
 
-// Option rows: the pure parts of how a card shows its options.
 use gpui::{Pixels, px};
 
 const RECOMMENDED: &str = "(Recommended)";
@@ -216,7 +215,6 @@ mod tests {
                 assert_eq!(classify(chord(&key), Scope::List, count), expected);
             }
         }
-        // Past nine there is no digit for the tenth row; zero is not one either.
         assert_eq!(classify(chord("0"), Scope::List, 12), None);
         assert_eq!(classify(chord("10"), Scope::List, 12), None);
     }
@@ -275,7 +273,6 @@ mod tests {
                 Some(ChoiceKey::Dismiss)
             );
         }
-        // Shift+Enter is a newline in a text field, never a confirm.
         let newline = Chord {
             shift: true,
             ..chord("enter")

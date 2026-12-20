@@ -173,7 +173,6 @@ def main():
             assert socket_ready(shared_socket), "shared socket went away"
             report["checks"].append("Super+Q closes one shared window; host and other windows keep running")
 
-            # A later launch still reaches the same host after a close.
             late = launch("shared-late", ["--single-panel"])
             processes.remove(late)
             assert late.wait(timeout=15) == 0

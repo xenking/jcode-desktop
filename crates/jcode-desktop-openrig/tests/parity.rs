@@ -350,7 +350,6 @@ fn usage_hosts_seats_prefer_the_difference() {
     let section = find(&rows, "Seats on local");
     assert_eq!(section.children_count, 1);
     let seat = find(&rows, "dev-build@r");
-    // On the all-hosts page the served difference wins over the withheld note.
     assert_eq!(
         detail(seat, "observed"),
         Some("differs from dev-r1@r (different login)")
@@ -630,7 +629,6 @@ fn inbound_delivery_words() {
 fn seats_derive_status_context_and_work() {
     let nodes: Items<Node> = serde_json::from_value(fixture("nodes")).unwrap();
     let pods = Node::by_pod(nodes.as_slice());
-    // Infrastructure nodes are not listed; a seat with no pod sits under "(no pod)".
     assert_eq!(
         pods.iter()
             .map(|(p, a)| (p.as_str(), a.len()))
@@ -725,7 +723,6 @@ fn health_findings_sort_and_word_unknown_honestly() {
         Some("queue evaluated 10/20 items (10 omitted)")
     );
     assert_eq!(rows[0].tone, Tone::Error);
-    // Active critical first, then active info, then cleared.
     let order: Vec<_> = rows[1..].iter().map(|r| r.label.as_str()).collect();
     assert_eq!(order, vec!["stuck seat", "all quiet", "context ok"]);
     let crit = &rows[1];

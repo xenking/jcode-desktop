@@ -53,7 +53,7 @@ class Plan:
     instance: str = "m7i.large"
     hours: D = D("50")
     disk_gb: D = D("30")
-    snapshot_gb: D = D("30")  # Aggregate retained billed blocks, not snapshot count.
+    snapshot_gb: D = D("30")
     egress_gb: D = D("5")
     price: D = D("20")
     shared: D = D("1")

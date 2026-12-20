@@ -64,7 +64,6 @@ impl StreamReveal {
     pub(super) fn tick(&mut self, text: &str, now: Instant, instant: bool) -> bool {
         let len = text.len();
         if len < self.target || len == 0 || self.shown > len {
-            // Cleared or replaced: the live row starts over.
             self.snap(0);
         }
         if len > self.target {
@@ -102,7 +101,6 @@ impl StreamReveal {
         self.fade = if progress >= 1.0 || self.fade_from >= self.shown {
             0.0
         } else {
-            // Ease out: most of the block is legible almost at once.
             FADE_FROM * (1.0 - progress).powi(2)
         };
         self.shown < len || self.fade > 0.0
@@ -150,15 +148,12 @@ fn release_point(text: &str, from: usize, paused: bool, held: bool) -> Option<us
     if paused {
         return Some(text.len());
     }
-    // A completed line or paragraph is a block: release it right away.
     if let Some(newline) = pending.rfind('\n') {
         return Some(from + newline + 1);
     }
     if !held {
         return None;
     }
-    // A long line is still arriving. Settle for its last full sentence, else
-    // its last full word, so the line grows in phrases rather than letters.
     let sentence = pending
         .match_indices([' ', '\t'])
         .rev()
@@ -198,7 +193,6 @@ mod tests {
         let mut reveal = StreamReveal::default();
         let mut now = Instant::now();
         let mut text = String::new();
-        // A steady stream with no line break: tokens every frame.
         let words = "This sentence ends here. And this one keeps going on and on ".repeat(3);
         let mut first_release = None;
         for (frame, word) in words.split_inclusive(' ').enumerate() {
@@ -224,7 +218,6 @@ mod tests {
         let mut text = String::new();
         let mut releases = 0;
         let mut previous = 0;
-        // A new line every frame for a second.
         for n in 0..60 {
             text.push_str(&format!("line {n}\n"));
             reveal.tick(&text, now, false);

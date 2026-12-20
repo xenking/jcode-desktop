@@ -83,7 +83,6 @@ fn hidden_models_leave_the_picker_but_the_current_route_stays(cx: &mut TestAppCo
             );
             assert_eq!(rows.last().map(String::as_str), Some("Filter models"));
             assert_eq!(input.command_suggestions().last().unwrap().help, "1 hidden");
-            // Search honours the same list.
             input.set_content("/model 5.6".into(), cx);
             assert!(!values(input).contains(&"/model openai-oauth:gpt-5.6-sol".to_string()));
         })

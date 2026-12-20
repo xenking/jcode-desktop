@@ -308,5 +308,3 @@ pub(super) fn next_worker_command(
         Err(std::sync::mpsc::TryRecvError::Disconnected) => WorkerCommand::Disconnected,
     }
 }
-
-// Existing socket-pair tests need no live transport pool.

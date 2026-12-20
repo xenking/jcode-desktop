@@ -95,9 +95,6 @@ fn rebuild_ui(force: bool) -> anyhow::Result<()> {
     // Drop any inherited workspace wrapper: Cargo hashes it into workspace
     // crate metadata, which would split the plugin ABI from the host.
     command.env_remove("RUSTC_WORKSPACE_WRAPPER");
-    // A release UI build saturates every core. At equal priority it starved
-    // this very process's UI thread, so the app visibly lagged while its own
-    // reload compiled. Children inherit the lowered priority.
     #[cfg(unix)]
     jcode_desktop_sys::nice_on_spawn(&mut command, 10);
     // GPUI crosses the plugin ABI as concrete Rust types. A release host must
@@ -670,7 +667,6 @@ fn attach_parent_console() {
         if redirected(STD_OUTPUT_HANDLE) || redirected(STD_ERROR_HANDLE) {
             return;
         }
-        // Fails harmlessly when launched from Explorer (no parent console).
         AttachConsole(ATTACH_PARENT_PROCESS);
     }
 }
@@ -1076,11 +1072,6 @@ fn main() {
                 "Jcode Desktop hot reload enabled: Ctrl+R rebuilds and reloads the latest UI from {}; Ctrl+Shift+R does the same; F6 rolls back",
                 path.display()
             );
-            // Make the linked generation interactive immediately. The current
-            // checkout is built off the UI thread, then ReloadManager suspends
-            // and resumes that live workspace so drafts survive the swap.
-            // Opt-in only: launching should start the existing build, not
-            // compile. Ctrl+R remains the explicit rebuild path.
             if env::var_os("JCODE_DESKTOP_STARTUP_REBUILD").is_some_and(|v| v == "1") {
                 rebuild_and_reload(
                     manager.clone(),
@@ -1133,7 +1124,6 @@ mod tests {
     #[test]
     fn initial_window_fits_small_high_dpi_screens_and_keeps_its_size_on_large_ones() {
         use gpui::{Bounds, point, px, size};
-        // 3840x2160 at 250% is a 1536x864 logical desktop, minus a taskbar.
         let small = Bounds::new(point(px(0.), px(0.)), size(px(1536.), px(816.)));
         let fitted = super::fit_window_bounds(size(px(1500.), px(950.)), small);
         assert!(fitted.size.width <= small.size.width);

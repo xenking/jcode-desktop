@@ -430,7 +430,6 @@ impl Workspace {
     fn toggle_account_theme_picker(&mut self, cx: &mut Context<Self>) {
         let state = &mut self.account_sign_in;
         state.theme_expanded = !state.theme_expanded;
-        // Keep keyboard focus on the toggle as the swatch stop comes and goes.
         state.keyboard_choice = state.keyboard_choice.and(
             state
                 .choices()
@@ -712,7 +711,6 @@ impl Workspace {
                     "you@example.com"
                 },
                 move |text, _, window, app| {
-                    // Deferred: the field is still mid-update when Enter fires.
                     let submit = submit.clone();
                     let handle = window.window_handle();
                     app.defer(move |app| {
@@ -727,8 +725,6 @@ impl Workspace {
             .without_command_completion()
             .without_chrome()
             .with_on_change(move |text, app| {
-                // Six digits verify without an extra click. Deferred so the
-                // field is not borrowed while the workspace reacts.
                 let text = text.to_owned();
                 let change = change.clone();
                 app.defer(move |app| {
@@ -1062,9 +1058,6 @@ impl Workspace {
                     .child(self.account_onboarding_logins(cx))
                     .child(self.account_onboarding_theme(cx)),
             );
-        // The left column keeps its natural width (never more than half),
-        // so the live transcript gets whatever space remains. Finish stays
-        // pinned to its bottom while the choices above scroll.
         let info = div()
             .debug_selector(|| "account-sign-in-left".into())
             .when(narrow, |el| el.flex_1())
@@ -1106,7 +1099,6 @@ impl Workspace {
                     .is_some_and(|input| input.read(cx).is_focused(window));
                 match event.keystroke.key.as_str() {
                     "escape" => this.finish_account_sign_in(window, cx),
-                    // The field owns Enter (submit) and Space (text).
                     "enter" | "space" if typing => return,
                     "enter" | "space" => {
                         let state = &this.account_sign_in;
@@ -1127,8 +1119,6 @@ impl Workspace {
                             .as_deref()
                             .is_some_and(|text| text.chars().all(|c| !c.is_control())) =>
                     {
-                        // Typing anywhere goes to the email field on the left,
-                        // keeping the keystroke.
                         let text = event.keystroke.key_char.clone().unwrap_or_default();
                         if !this.account_sign_in.email {
                             this.continue_account_sign_in_typing(text, window, cx);
@@ -1690,8 +1680,6 @@ impl Workspace {
                     .flex_1()
                     .min_h(px(0.0))
                     .p(px(if narrow { 4.0 } else { 8.0 }))
-                    // The demo is read-only. Reaching for its composer means
-                    // "let me type": the email field, or a real session.
                     .capture_any_mouse_down(cx.listener(
                         move |this, event: &gpui::MouseDownEvent, window, cx| {
                             if composer.is_some_and(|bounds| bounds.contains(&event.position)) {

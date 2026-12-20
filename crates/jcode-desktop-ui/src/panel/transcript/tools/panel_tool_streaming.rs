@@ -102,7 +102,6 @@ pub(super) fn summary(input: &str) -> Option<String> {
             && found.as_ref().is_none_or(|(best, _)| rank < *best)
         {
             found = Some((rank, text));
-            // Nothing outranks intent. Avoid scanning large trailing bodies.
             if rank == 0 {
                 break;
             }
@@ -250,8 +249,6 @@ mod tests {
                 },
                 cx,
             );
-            // A call under a second shows no duration, and a finish time equal
-            // to the start shown in the header is no news; give this call both.
             panel
                 .tool_durations
                 .insert("early".into(), std::time::Duration::from_secs(2));
@@ -375,7 +372,6 @@ mod tests {
                 }
             });
         }
-        // Finish B before A, keeping A's running state and input unchanged.
         for (call_id, name, expected_done) in [
             ("call-b", "agentgrep", [false, true]),
             ("call-a", "bash", [true, true]),

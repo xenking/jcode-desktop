@@ -50,8 +50,6 @@ fn is_voice_hold(stroke: &gpui::Keystroke) -> bool {
     {
         return true;
     }
-    // Matches the host's RegisterHotKey chord so a failed registration still
-    // leaves a focused hold-to-talk.
     #[cfg(target_os = "windows")]
     if stroke.key == "space"
         && stroke.modifiers.control
@@ -260,8 +258,6 @@ impl Workspace {
             return false;
         };
         let current = (active.row, self.active);
-        // Follow the sidebar's top-to-bottom strip order, skipping utility and
-        // closing panels. Navigation starts at current focus, not the old owner.
         let candidates = self.slots.iter().enumerate().filter_map(|(index, slot)| {
             let position = (slot.row, index);
             (!slot.closing
@@ -362,7 +358,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        // Find the original owner even after changing tabs. Never refocus on release.
         for slot in &self.slots {
             slot.panel
                 .update_chat(cx, |panel, cx| panel.end_voice_hold(cx));
@@ -926,8 +921,6 @@ mod tests {
             });
             window.blur(cx);
             let action = cx.build_action("workspace::ToggleVoice", None).unwrap();
-            // Match the stable host's fallback when no rendered focus target
-            // has this action. The root workspace is a real tab stop.
             assert!(!window.is_action_available(action.as_ref(), cx));
             window.focus_next(cx);
             assert!(window.is_action_available(action.as_ref(), cx));

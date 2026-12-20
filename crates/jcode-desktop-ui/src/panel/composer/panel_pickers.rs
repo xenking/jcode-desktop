@@ -348,7 +348,6 @@ impl Panel {
             if self.picker_search.is_some() {
                 self.close_model_picker(cx);
             } else {
-                // A typed /model is still a draft, not a transient menu.
                 self.model_picker_open = false;
             }
         }

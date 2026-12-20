@@ -146,7 +146,6 @@ def main():
             baseline = STANDALONE.invariant(state())
             unchanged("source-before")
             report["source_window"] = source
-            # Model footer label is fixture-provided, not an arbitrary coordinate.
             footer_words = words(capture(source, "footer"), footer=True)
             footer_text = " ".join(word["text"] for word in footer_words)
             report["footer_text"] = footer_text
@@ -161,7 +160,7 @@ def main():
                 ids = wait(lambda: windows() if len(windows()) == 2 else None, utility + " child")
                 child = next(window for window in ids if window != source)
                 phrase_bounds(words(capture(child, utility + "-child")), child_label)
-                focus(child)  # Accounts deliberately focuses its search field on open.
+                focus(child)
                 native("type", "--clearmodifiers", "Gemini")
                 time.sleep(.3)
                 filtered = words(capture(child, "accounts-search-filtered"))

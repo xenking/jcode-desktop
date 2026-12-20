@@ -531,7 +531,6 @@ impl Fleet {
         let mut errors = Vec::new();
         let mut fleet = Self::from_fixture(&data, &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
-        // Synthetic new-daemon fields. The captured daemon predates nativeRef.
         for seat in fleet
             .hosts
             .iter_mut()

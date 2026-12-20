@@ -177,8 +177,6 @@ def main():
         nonlocal text
         wait(label + ' fresh state and one window', lambda: len(windows()) == 1 and identities() == original)
         if draft_accessible:
-            # Appending proves the restored live composer retained the draft,
-            # rather than trusting an unchanged recovery file from before close.
             run('xdotool', 'windowactivate', '--sync', windows()[0])
             text += 'x'
             run('xdotool', 'key', '--clearmodifiers', 'End')
@@ -238,7 +236,6 @@ def main():
         text = 'window lifecycle retained draft'
         run('xdotool', 'windowactivate', '--sync', windows()[0])
         run('xdotool', 'type', '--clearmodifiers', text)
-        # Require current-host recovery snapshots to expose the edited live draft.
         wait('composer rendered', lambda: navigation() is not None)
         deadline = time.monotonic() + 5
         while draft() is None and time.monotonic() < deadline:

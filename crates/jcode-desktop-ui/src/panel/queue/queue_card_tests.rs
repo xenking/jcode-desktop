@@ -106,7 +106,6 @@ fn queue_card_remote_actions_wait_for_confirmation(cx: &mut gpui::TestAppContext
     vcx.run_until_parked();
     let edit = vcx.debug_bounds("remote-queue-edit-0").unwrap().center();
     vcx.simulate_click(edit, Default::default());
-    // Edit holds the prompt in its original slot, not in the composer.
     let held = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
         Command::SetQueuedPromptEditing {
             prompt_id,
@@ -342,8 +341,6 @@ fn queue_card_matches_composer_and_never_blocks_the_transcript(cx: &mut gpui::Te
     vcx.run_until_parked();
     let card = vcx.debug_bounds("queue-card").expect("queue card");
     let composer = vcx.debug_bounds("composer").expect("composer");
-    // The card is part of the chat column: same left and right edge as the
-    // composer below it, never a wider floating panel.
     assert_eq!(card.left(), composer.left(), "card left edge");
     assert_eq!(card.right(), composer.right(), "card right edge");
     assert_eq!(card.size.width, composer.size.width, "card width");
@@ -567,8 +564,6 @@ fn reconnect_waits_neutrally_then_flushes_the_queue(cx: &mut gpui::TestAppContex
     );
     assert!(vcx.debug_bounds("queue-send-all-steer").is_none());
     assert!(vcx.debug_bounds("queue-send-all-after-yield").is_none());
-    // Asking to send everything while offline records the intent instead of
-    // leaving a permanent error behind.
     panel.update(vcx, |p, cx| p.interrupt_all_queued_prompts(cx));
     vcx.run_until_parked();
     panel.read_with(vcx, |p, _| {
@@ -579,7 +574,6 @@ fn reconnect_waits_neutrally_then_flushes_the_queue(cx: &mut gpui::TestAppContex
         commands.try_recv().is_err(),
         "nothing is sent while offline"
     );
-    // The session comes back: the queue flushes itself and honours Send all now.
     panel.update(vcx, |p, cx| {
         p.apply(
             &event(json!({"ev":"session_status", "status":"connected"})),

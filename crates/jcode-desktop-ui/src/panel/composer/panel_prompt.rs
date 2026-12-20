@@ -2,9 +2,7 @@ use super::classify::{is_pinnable_prompt, is_user_turn};
 use super::*;
 use std::rc::Rc;
 
-// Preserve the transcript row's inter-message spacing independently of the header.
 pub(super) const PROMPT_TOP_PADDING: f32 = 10.;
-// The divider, its gap, label line, and bottom padding precede the card.
 pub(super) const PROMPT_HEADER_HEIGHT: f32 = 28.;
 const PIN_DISCLOSURE_WIDTH: f32 = 22.;
 const PIN_DISCLOSURE_GAP: f32 = 6.;
@@ -110,8 +108,6 @@ fn prompt_for_positions(
         return (None, None);
     };
     let offscreen = positions[pinned_pos].0;
-    // When scrolling through history, the next visible prompt pushes the
-    // outgoing sticky card upward cleanly instead of overlapping it.
     let clip = positions[pinned_pos + 1..].iter().find_map(|(_, pos)| {
         if let PromptPosition::Visible(card_top) = pos {
             Some(*card_top)
@@ -161,8 +157,6 @@ fn prompt_visibility_from_list(
             PromptPosition::Below
         }
     };
-    // A visible final prompt suppresses the overlay, even when another older
-    // turn is also visible. Test that endpoint once, not every row after it.
     if at_live_end
         && let Some(&(last, _)) = pending.last()
         && list
@@ -173,8 +167,6 @@ fn prompt_visibility_from_list(
     }
     for &(row, index) in pending {
         let Some(bounds) = list.bounds_for_item(row) else {
-            // Visible rows are measured contiguously from the anchor. After
-            // paint, an unmeasured future row cannot supply an overlay clip.
             if painted {
                 break;
             }
@@ -252,13 +244,10 @@ impl Panel {
             .transcript_derived
             .as_ref()
             .and_then(|derived| prompt_rank(&derived.prompt_rows, index));
-        // Keep the number outside the card in a compact circular badge. Wider
-        // turn numbers grow into a pill without taking space from card padding.
         let number_width = number.map_or(0., |number| {
             (number.to_string().len() as f32 * 7. + 8.).max(20.)
         });
         let background = Theme::global().prompt_background(rank.map_or(usize::MAX, |(_, age)| age));
-        // The model receives `<transcription>` tags. People see a pill instead.
         let (visible, transcribed) = super::voice::tag::strip(text);
         let text = visible.as_ref();
         let skill = text.strip_prefix("/skill:").and_then(|rest| {
@@ -457,7 +446,6 @@ impl Panel {
                 }
             })
             .child(body);
-        // The number belongs to the block it numbers, pinned copy included.
         let body = match number {
             Some(number) => div()
                 .flex()
@@ -554,7 +542,6 @@ impl Panel {
             .left(px(offset))
             .child(card)
             .when_some(clock, |row, clock| {
-                // A quiet arrival time beside the card, from the message record.
                 row.child(
                     div()
                         .flex()
@@ -716,9 +703,6 @@ impl Panel {
                 .bg(background)
                 .max_h(max_height)
                 .when(self.offscreen_prompt_clip.is_some(), |overlay| {
-                    // Bottom alignment moves the intact outgoing card upward
-                    // as the next one approaches, rather than cutting through
-                    // stationary text. Keep a visible gap between both cards.
                     overlay.flex().flex_col().justify_end().overflow_hidden()
                 })
                 .when(self.offscreen_prompt_clip.is_none(), |overlay| {
@@ -744,8 +728,6 @@ impl Panel {
                         .max_w(px(1120.))
                         .mx_auto()
                         .child(prompt)
-                        // Outside the prompt's scroll clip so the soft edge
-                        // remains visible without changing transcript layout.
                         .child(
                             div()
                                 .debug_selector(|| "pinned-prompt-fade".into())
@@ -785,7 +767,6 @@ impl Panel {
                     return;
                 };
                 cx.defer(move |cx| {
-                    // Read first: an update counts as a change for retained views.
                     let Some(entity) = panel.upgrade() else {
                         return;
                     };
@@ -1356,8 +1337,6 @@ mod tests {
                     original.top(),
                     viewport.top() + px(PROMPT_TOP_PADDING + PROMPT_HEADER_HEIGHT)
                 );
-                // Cross in both directions, including an exactly aligned card,
-                // fractional pixel offsets, and a still mostly visible row.
                 for (offset, expected_pinned) in [
                     (37.5, false),
                     (38., true),
@@ -1622,7 +1601,6 @@ mod tests {
         let handle = vcx.update(|window, _| window.window_handle());
         vcx.simulate_window_resize(handle, gpui::size(px(600.), px(500.)));
 
-        // At the live end with a long response, prompt 2 is offscreen and pinned.
         vcx.run_until_parked();
         panel.read_with(vcx, |panel, _| assert_eq!(panel.offscreen_prompt, Some(2)));
 
@@ -1641,7 +1619,6 @@ mod tests {
             Some(0)
         );
 
-        // Scrolled to the tall attachment between prompts: earlier prompt 0 pins.
         panel.update(vcx, |panel, cx| {
             panel.stick_to_bottom = false;
             panel.transcript_list.scroll_to(gpui::ListOffset {
@@ -1656,7 +1633,6 @@ mod tests {
         assert!(header.size.height > px(0.) && header.size.height < px(100.));
         panel.read_with(vcx, |panel, _| assert_eq!(panel.offscreen_prompt, Some(0)));
 
-        // Scrolled back to row 0: prompt 0 is visible so the pin disappears.
         panel.update(vcx, |panel, cx| {
             panel.stick_to_bottom = false;
             panel.transcript_list.scroll_to(gpui::ListOffset::default());
@@ -1894,7 +1870,6 @@ mod tests {
             "first visible prompt must appear once, never duplicated by a pinned header"
         );
 
-        // With no todos, a long response pins the offscreen prompt.
         panel.update(vcx, |panel, cx| {
             for i in 0..40 {
                 panel
@@ -1906,7 +1881,6 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("pinned-latest-prompt").is_some());
 
-        // A partially scrolled original remains sticky once its card top crosses.
         panel.update(vcx, |panel, cx| {
             panel.stick_to_bottom = false;
             panel.transcript_list.scroll_to(gpui::ListOffset {
@@ -1926,7 +1900,6 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("pinned-latest-prompt").is_some());
 
-        // A newly submitted prompt visible at the live end unpins the old one.
         panel.update(vcx, |panel, cx| {
             panel.items.push(Item::User("A new visible prompt".into()));
             cx.notify();
@@ -1976,8 +1949,6 @@ mod tests {
         assert!(prompt.bottom() < transcript.bottom());
         assert!(vcx.debug_bounds("pinned-prompt-fade").is_some());
 
-        // Workspace selection, not keyboard focus, chooses the reading surface.
-        // Switching it must invalidate cached rendering without moving the card.
         for focused in [false, true] {
             panel.update(vcx, |panel, cx| panel.set_surface_focused(focused, cx));
             vcx.run_until_parked();

@@ -36,8 +36,6 @@ pub type Seconds = u64;
 
 const SECONDS_PER_DAY: f32 = 86_400.0;
 
-// --- Skill catalog ------------------------------------------------------
-
 /// How a skill is grouped in the coach view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Area {
@@ -221,8 +219,6 @@ pub fn skill(id: &str) -> Option<&'static Skill> {
     SKILLS.iter().find(|skill| skill.id == id)
 }
 
-// --- Evidence -----------------------------------------------------------
-
 /// An observation about one skill. The variants are deliberately distinct
 /// because they carry very different amounts of information.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,8 +234,6 @@ pub enum Evidence {
     /// A hint was shown and the user carried on without taking it up.
     HintDeclined,
 }
-
-// --- Memory trace -------------------------------------------------------
 
 /// Minimum stability in days. Keeps a lapsed trace from decaying to nothing
 /// and makes reinforcement well-behaved.
@@ -277,7 +271,6 @@ pub struct Trace {
 impl Default for Trace {
     fn default() -> Self {
         Self {
-            // Unknown until shown otherwise: the coach assumes nothing.
             belief: 0.0,
             stability: MIN_STABILITY,
             difficulty: START_DIFFICULTY,
@@ -335,11 +328,8 @@ impl Trace {
             Evidence::Recalled => {
                 let retrievability = self.retrievability(now);
                 self.belief += (1.0 - self.belief) * 0.55;
-                // The spacing effect: reinforcing a trace that had already
-                // faded teaches far more than restating a fresh one. At high
-                // retrievability the gain approaches nothing.
                 let surprise = 1.0 - retrievability;
-                let ease = 11.0 - self.difficulty; // 1 (hard) .. 10 (easy)
+                let ease = 11.0 - self.difficulty;
                 let growth = 1.0 + (ease / 10.0) * (0.4 + 2.6 * surprise);
                 self.stability = (self.stability * growth).clamp(MIN_STABILITY, MAX_STABILITY);
                 self.difficulty = (self.difficulty - 0.15).clamp(MIN_DIFFICULTY, MAX_DIFFICULTY);
@@ -347,9 +337,6 @@ impl Trace {
                 self.last_evidence_at = Some(now);
             }
             Evidence::Copied => {
-                // Reading a hint and typing what it said is weak evidence:
-                // enough to stop nagging immediately, not enough to claim the
-                // skill is learned.
                 self.belief += (1.0 - self.belief) * 0.12;
                 self.stability = (self.stability * 1.15).clamp(MIN_STABILITY, MAX_STABILITY);
                 self.copied += 1;
@@ -378,8 +365,6 @@ impl Trace {
         }
     }
 }
-
-// --- Hints --------------------------------------------------------------
 
 /// A teachable moment the coach has decided is worth an interruption.
 #[derive(Debug, Clone)]
@@ -416,8 +401,6 @@ const SESSION_HINT_BUDGET: u32 = 6;
 /// Above this mastery a skill is considered known and is not taught.
 const KNOWN_THRESHOLD: f32 = 0.7;
 
-// --- Slow-path detection ------------------------------------------------
-
 /// Repeats of one action within this window count as a single "grinding" run.
 const REPEAT_WINDOW: Seconds = 6;
 /// Repeats of a single-step action before the compound shortcut is treated as
@@ -444,8 +427,6 @@ const COMPOUNDS: &[Compound] = &[
         compound: "width_presets",
     },
 ];
-
-// --- The coach ----------------------------------------------------------
 
 /// Tracks what the user knows and decides what, if anything, to teach.
 pub struct Coach {
@@ -526,8 +507,6 @@ impl Coach {
         earned / total
     }
 
-    // --- Observation ---------------------------------------------------
-
     /// The user invoked `skill_id` by its keys. Credit depends on whether they
     /// were just told: recalling unaided is what proves knowledge.
     pub fn used_shortcut(&mut self, skill_id: &str, now: Seconds) {
@@ -536,7 +515,6 @@ impl Coach {
             .is_some_and(|(id, at)| id == skill_id && now.saturating_sub(at) <= CREDIT_WINDOW);
         if prompted {
             self.pending_credit = None;
-            // Taking the advice retires the hint without counting as a decline.
             if self.active.as_ref().is_some_and(|h| h.skill_id == skill_id) {
                 self.dismiss_hint();
             }
@@ -601,8 +579,6 @@ impl Coach {
         }
     }
 
-    // --- Teaching ------------------------------------------------------
-
     /// True when every prerequisite is known. Teaching "send the panel to
     /// another strip" to someone who cannot yet move between strips would not
     /// land, so the curriculum stays ordered.
@@ -624,7 +600,6 @@ impl Coach {
         if mastery >= KNOWN_THRESHOLD {
             return 0.0;
         }
-        // Repeatedly declining without retiring still dampens eagerness.
         let patience = 1.0 / (1.0 + trace.hints_declined as f32);
         let urgency = if relevant { 1.0 } else { 0.35 };
         skill.importance * (1.0 - mastery) * urgency * patience
@@ -658,7 +633,6 @@ impl Coach {
     }
 
     fn show(&mut self, skill: &'static Skill, now: Seconds) {
-        // An unanswered previous hint was not taken up.
         self.decline_pending(now);
         self.hint_paused_at = None;
         self.active = Some(Hint {
@@ -761,8 +735,6 @@ impl Coach {
             .collect()
     }
 
-    // --- Persistence ---------------------------------------------------
-
     /// Serialize to a compact line-based form. One skill per line keeps the
     /// file readable and lets unknown ids be dropped harmlessly when the
     /// catalog changes.
@@ -822,7 +794,6 @@ impl Coach {
                     declined,
                     rest @ ..,
                 ] if rest.len() <= 1 => {
-                    // Drop skills that have left the catalog.
                     if skill(id).is_none() {
                         continue;
                     }
@@ -1004,7 +975,6 @@ mod tests {
         let fresh = coach.mastery("maximize", start);
         assert!(fresh > 0.5, "a use should establish the skill: {fresh}");
 
-        // Same skill, unused for a month: recall should have faded materially.
         let later = coach.mastery("maximize", start + 30 * DAY);
         assert!(
             later < fresh * 0.5,
@@ -1043,7 +1013,6 @@ mod tests {
              {spaced_stability} vs {crammed_stability}"
         );
 
-        // Equal time since each learner's last use: only durability differs.
         let elapsed = 30 * DAY;
         let spaced_retained = spaced.mastery("maximize", spaced_last + elapsed);
         let crammed_retained = crammed.mastery("maximize", crammed_last + elapsed);
@@ -1058,13 +1027,11 @@ mod tests {
     fn being_told_earns_less_credit_than_recalling() {
         let start = 1_000_000;
 
-        // Prompted: the hint fires from a slow path, then the key is used.
         let mut prompted = Coach::new();
         prompted.used_slow_path("maximize", start);
         assert!(prompted.active_hint(start).is_some(), "hint should show");
         prompted.used_shortcut("maximize", start + 3);
 
-        // Unaided: the same single use with no hint on screen.
         let mut unaided = Coach::new();
         unaided.used_shortcut("maximize", start + 3);
 
@@ -1094,7 +1061,6 @@ mod tests {
         coach.used_shortcut("new_panel", start);
         let known = coach.mastery("new_panel", start);
 
-        // A month later they click the card instead: evidence of forgetting.
         let later = start + 30 * DAY;
         coach.used_slow_path("new_panel", later);
         assert!(
@@ -1110,14 +1076,12 @@ mod tests {
     fn grinding_a_single_step_teaches_the_compound_shortcut() {
         let mut coach = Coach::new();
         let start = 1_000_000;
-        // Establish the prerequisite so the lesson is allowed to surface.
         for step in 0..6 {
             coach.used_shortcut("focus_left_right", start + step * 3 * DAY);
         }
         let run = start + 25 * DAY;
         assert!(coach.mastery("focus_left_right", run) >= KNOWN_THRESHOLD);
 
-        // Walking the strip one panel at a time.
         coach.used_shortcut("focus_left_right", run);
         coach.used_shortcut("focus_left_right", run + 1);
         coach.used_shortcut("focus_left_right", run + 2);
@@ -1146,14 +1110,12 @@ mod tests {
     fn lessons_wait_for_their_prerequisites() {
         let mut coach = Coach::new();
         let start = 1_000_000;
-        // Moving a panel between strips needs strip navigation first.
         coach.used_slow_path("move_panel_strip", start);
         assert!(
             coach.active_hint(start).is_none(),
             "should not teach past a missing prerequisite"
         );
 
-        // Learn the prerequisites, and the lesson becomes available.
         for step in 0..5 {
             coach.used_shortcut("focus_left_right", start + step * 2 * DAY);
         }
@@ -1183,7 +1145,6 @@ mod tests {
             "hints must not chatter"
         );
 
-        // Well past the cooldown it may teach again.
         let later = start + HINT_COOLDOWN + 1;
         coach.used_slow_path("close_panel", later);
         assert!(coach.active_hint(later).is_some());
@@ -1274,7 +1235,6 @@ mod tests {
         }
         let now = start + 10 * DAY;
         assert!(coach.mastery("new_panel", now) >= KNOWN_THRESHOLD);
-        // A stray click on a well-known action should not trigger a lecture.
         assert!(coach.hint_value(skill("new_panel").unwrap(), true, now) <= 0.0);
     }
 
@@ -1351,8 +1311,6 @@ mod tests {
 
     #[test]
     fn a_long_lapse_makes_a_known_skill_teachable_again() {
-        // The point of modelling decay: a shortcut learned and then abandoned
-        // should re-enter the curriculum rather than count as known forever.
         let mut coach = Coach::new();
         let start = 1_000_000;
         for step in 0..4 {
@@ -1397,8 +1355,6 @@ mod tests {
     /// verified without needing a compositor.
     #[test]
     fn save_and_load_round_trip_through_the_real_filesystem() {
-        // Exercise the real load/save code against a scratch path instead of
-        // mutating the process environment.
         let scratch = std::env::temp_dir().join(format!(
             "jcode-desktop-learning-test-{}-{:?}",
             std::process::id(),
@@ -1409,11 +1365,9 @@ mod tests {
         let path = scratch.join("jcode-desktop").join("learning");
 
         let outcome = std::panic::catch_unwind(|| {
-            // Nothing saved yet: a fresh model, and no file on disk.
             assert!(!path.exists(), "no state should exist yet");
             assert_eq!(load_from(&path).overall_mastery(1_000_000), 0.0);
 
-            // Record real activity, save it, and read it back.
             let now = 1_700_000_000;
             let mut coach = Coach::new();
             coach.used_shortcut("maximize", now);
@@ -1486,8 +1440,6 @@ mod tests {
 
     #[test]
     fn a_lapse_costs_a_shaky_skill_more_than_an_established_one() {
-        // The penalty is graded by evidence, so occasional mouse use by an
-        // expert is not read the same way as a beginner's fallback.
         let start = 1_000_000;
 
         let mut beginner = Coach::new();
@@ -1509,7 +1461,6 @@ mod tests {
             beginner_loss > expert_loss,
             "a beginner's lapse should count for more: {beginner_loss} vs {expert_loss}"
         );
-        // The expert is still considered to know it.
         assert!(expert.mastery("maximize", expert_at + 60) >= KNOWN_THRESHOLD);
     }
 
@@ -1521,8 +1472,6 @@ mod tests {
         let mut coach = Coach::new();
         let mut when = 1_000_000;
 
-        // Day one: they do not know super-enter, so they click the new-session
-        // card. The coach notices and teaches.
         coach.used_slow_path("new_panel", when);
         let hint = coach.active_hint(when).expect("should teach super-enter");
         assert_eq!(hint.skill_id, "new_panel");
@@ -1537,7 +1486,6 @@ mod tests {
             "one prompted use is not mastery"
         );
 
-        // Over the following weeks they use it unaided and spaced out.
         for _ in 0..4 {
             when += 3 * DAY;
             coach.used_shortcut("new_panel", when);
@@ -1547,8 +1495,6 @@ mod tests {
             "repeated unaided use should establish the skill"
         );
 
-        // Now it is known, a stray click no longer produces a lecture, though
-        // it is still recorded as wasted effort.
         let wasted_before = coach.effort_wasted;
         when += 60;
         coach.used_slow_path("new_panel", when);
@@ -1614,7 +1560,6 @@ mod tests {
 
     #[test]
     fn a_state_file_without_the_performed_column_still_loads() {
-        // Files written before the column existed have ten skill fields.
         let saved = "v1 effort 5 2\n\
                      skill maximize 0.9000 4.0000 4.0000 1700000000 3 1 2 1 0";
         let coach = Coach::deserialize(saved);

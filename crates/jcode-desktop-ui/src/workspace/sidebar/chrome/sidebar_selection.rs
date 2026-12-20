@@ -43,8 +43,6 @@ impl Selection {
     }
 
     pub fn retain(&mut self, order: &[String]) {
-        // Single selections are common and need no index. Large shift ranges
-        // otherwise rescan the entire order once per selected session.
         if self.ids.len() > 8 && order.len() > 8 {
             let visible: HashSet<&str> = order.iter().map(String::as_str).collect();
             self.ids.retain(|id| visible.contains(id.as_str()));
@@ -290,7 +288,6 @@ mod tests {
             workspace.apply_snapshot(reload, cx);
             assert!(workspace.sidebar_closed_sessions.contains("closed-here"));
             assert!(!workspace.seed_sidebar_past);
-            // Snapshots from older releases dropped Past on restart. Reseed it.
             let mut legacy = recovered;
             legacy.sidebar_closed_sessions.clear();
             legacy.sidebar_past_persisted = false;
@@ -475,7 +472,6 @@ mod interaction_tests {
                 ["first", "second", "third"].map(String::from).into()
             );
         });
-        // Past rows appear after the closing panels finish fading out.
         workspace.update_in(vcx, |w, window, cx| {
             w.remove_finished_closing_panels(Instant::now() + Duration::from_secs(1), window, cx);
             cx.notify();
@@ -590,7 +586,6 @@ mod interaction_tests {
             assert!(w.sessions.iter().all(|s| s.saved));
             assert_eq!(w.sidebar_selection.len(), 3, "pinning keeps the selection");
         });
-        // All pinned: the same control now unpins, so the action is reversible.
         click(vcx, "sidebar-pin-selected", gpui::Modifiers::none());
         workspace.read_with(vcx, |w, _| assert!(w.sessions.iter().all(|s| !s.saved)));
 

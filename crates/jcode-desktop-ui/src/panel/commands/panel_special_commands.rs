@@ -121,7 +121,6 @@ fn editable_swarm_prompt(working_dir: Option<&str>) -> anyhow::Result<std::path:
             path.parent()
                 .ok_or_else(|| anyhow::anyhow!("Prompt has no parent directory"))?,
         )?;
-        // Never overwrite a prompt another worker/editor created concurrently.
         use std::io::Write;
         match std::fs::OpenOptions::new()
             .write(true)
@@ -185,8 +184,6 @@ impl Panel {
                 }
             }
             SpecialCommand::Subscribe => {
-                // Composer dispatches OpenAccounts before pending-session handling.
-                // Direct callers still get useful subscription information, never a charge.
                 self.items.push(Item::Assistant("Subscribe through the native Accounts dialog: choose Jcode, review the plan, then explicitly confirm checkout. `/account` opens that dialog. No checkout or payment was started.".into()));
             }
             SpecialCommand::SwarmPrompt => {

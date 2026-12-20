@@ -34,7 +34,6 @@ def check_strip(image, focused, count=3):
         assert all(image.getpixel((x, y)) == backing for y in range(984, 1000))
         assert image.getpixel((x, 50)) == surface, 'Focus color starts below the tabs'
         assert image.getpixel((x, 8)) == backing, 'Keep background above the tabs'
-    # The full-height gutter is deliberately independent of the sidebar selection.
     assert all(image.getpixel((270, y)) == backing for y in range(16, 984)), 'No sidebar-to-panel connector'
     assert image.getpixel((image.width - 6, 500)) == backing, 'Keep the outer right edge visible'
     assert image.getpixel((image.width - 30, 24)) == backing, 'No wide shoulder behind the live tabs'
@@ -214,8 +213,6 @@ def main():
             subprocess.run(['xdotool', 'mousemove', str(x), '500', 'click', '1'], env=env, check=True, timeout=10)
             wait_until(lambda: f'focus={index} ' in state(), f'Native click focuses folder {index}')
             capture(f'folder-{index}-focused')
-        # The first labeled live tab is always reachable at the left edge.
-        # This is native pointer input, not direct workspace state mutation.
         subprocess.run(['xdotool', 'mousemove', '310', '35', 'click', '1'], env=env, check=True, timeout=10)
         wait_until(lambda: 'focus=0 ' in state(), 'Native live-session folder tab focuses first session')
         capture('live-tab-selected')
@@ -273,7 +270,6 @@ def main():
         assert 'layout_mode = "normal"' in (root / 'desktop.toml').read_text()
         normal = capture('normal-mode', strip=False)
         normal_width = (1800 - 264) * fraction
-        # Separate cards have a real background gap, not a connected sheet.
         assert normal.getpixel((round(264 + normal_width), 300)) == (28, 26, 24)
         for i in range(count):
             assert normal.getpixel((round(284 + normal_width * i), 300)) == (37, 34, 31)

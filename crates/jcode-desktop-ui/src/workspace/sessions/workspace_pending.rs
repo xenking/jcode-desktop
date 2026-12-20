@@ -6,8 +6,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) fn next_draft_id() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    // Time distinguishes reloaded cdylibs, whose statics start over, while the
-    // counter distinguishes requests even on a coarse system clock.
     let epoch = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -197,17 +195,11 @@ impl Workspace {
                 transition::policy(Transition::PanelOpen).duration,
             );
         }
-        // Keep a spatial entrance without shrinking the native editor into a
-        // sliver. Only offset the newcomer, so rapid spawns preserve earlier
-        // entrances. The existing order tween also drives animation frames and
-        // hit testing, and respects the reduced-motion PanelOpen policy.
         let slot = &mut self.slots[inserted];
         slot.order_offset =
             AnimatedValue::new(0.12, transition::policy(Transition::PanelOpen).duration);
         slot.order_offset.set(0.0, Instant::now());
         self.set_active(inserted, cx);
-        // The viewport width is only known in render_strip. Resolve and snap
-        // its camera there instead of interpolating an offscreen editor in.
         self.camera_snap_pending[self.active_row] = true;
         self.focus_pending = true;
         cx.notify();
@@ -313,7 +305,6 @@ impl Workspace {
         if !panel.read(cx).is_pending_session() {
             return;
         }
-        // An explicit retry is a request for the session.
         panel.update(cx, |panel, _| panel.mark_session_requested());
         let remote_host = pending::remote_draft_host(&panel.read(cx).session_id).map(str::to_owned);
         if let Some(host) = remote_host.as_ref().filter(|_| !local) {
@@ -338,8 +329,6 @@ impl Workspace {
                 cx,
             );
         } else {
-            // Keep the editor, attachments and queued prompts. A fresh request
-            // ID rejects a late remote/create reply rather than changing target.
             let directory = if panel.read(cx).is_startup_draft() || remote_host.is_some() {
                 self.default_working_dir()
             } else {
@@ -493,8 +482,6 @@ impl Workspace {
                     .overflow_hidden()
                     .when(cloud, |el| {
                         el.child(
-                            // This is a background watermark, never a hit-test overlay
-                            // or a loading spinner that competes with the editable draft.
                             div()
                                 .debug_selector(|| "pending-cloud-background".into())
                                 .absolute()
@@ -529,9 +516,6 @@ impl Workspace {
             })
         {
             if self.remotes.default_host.is_none() {
-                // A local startup draft creates its session with the first
-                // prompt. Not marked requested: a machine chosen before then
-                // still connects through the branch below.
                 for slot in &self.slots {
                     if !slot.closing
                         && slot

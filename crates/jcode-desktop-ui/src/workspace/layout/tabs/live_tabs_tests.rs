@@ -134,7 +134,6 @@ fn next_workspace_pill_reaches_the_next_occupied_workspace_by_mouse(cx: &mut gpu
         assert!(tabs.right() <= next.left(), "width={width}");
         assert!(next.right() <= plus.left(), "width={width}");
     }
-    // Skips empty workspace 2 and lands on workspace 3, then wraps back.
     for expected in [2, 0] {
         let next = vcx.debug_bounds("tab-next-workspace").unwrap();
         vcx.simulate_click(next.center(), gpui::Modifiers::default());
@@ -210,7 +209,6 @@ fn coaching_chip_never_claims_current_or_incoming_tab_space() {
 
 #[test]
 fn a_machine_named_strip_reserves_its_name_before_that_machines_first_workspace_only() {
-    // Workspaces 1 and 2 here, then workspaces 1 and 2 of the next machine.
     let rows = [0, 0, 1, ROWS_PER_SPACE, ROWS_PER_SPACE + 1];
     let named = TabLayout::grouped_named(1400.0, &rows, 0, true);
     let plain = TabLayout::grouped_named(1400.0, &rows, 0, false);
@@ -267,7 +265,6 @@ fn workspace_tab_groups_prioritize_current_row_and_keep_number_order() {
         let last = tabs.last().unwrap();
         assert!(last.left + last.width <= 1400.001);
     }
-    // A single group preserves the tab motion within its label reservation.
     let old = TabLayout::new(512.0 - TAB_GROUP_LABEL_WIDTH, 12);
     for selected in 0..12 {
         assert_eq!(
@@ -414,7 +411,6 @@ fn workspace_tab_groups_preserve_click_keyboard_and_empty_row_navigation(
         vcx.run_until_parked();
         for selected in [4, 8, 0, 7, 3, 2, 6, 5, 1] {
             workspace.update(vcx, |w, cx| {
-                // Measure resting layout, not a tab popped out under the pointer.
                 w.live_tabs.hovered = None;
                 w.live_tabs.settle();
                 cx.notify();
@@ -465,7 +461,6 @@ fn workspace_tab_groups_preserve_click_keyboard_and_empty_row_navigation(
                 gpui::Modifiers::default(),
             );
             vcx.run_until_parked();
-            // Leave the tab row so the next pass measures resting geometry.
             vcx.simulate_mouse_move(
                 gpui::point(px(5.0), px(600.0)),
                 None,
@@ -493,8 +488,6 @@ fn workspace_tab_groups_preserve_click_keyboard_and_empty_row_navigation(
         vcx.run_until_parked();
         assert_eq!(workspace.read_with(vcx, |w, _| w.active_row), row);
     }
-    // Workspace keys still select remembered sessions and the empty row
-    // receives its own full-size placeholder rather than false focus.
     vcx.simulate_keystrokes("super-j super-j super-j");
     vcx.run_until_parked();
     assert_eq!(workspace.read_with(vcx, |w, _| w.active_row), 3);
@@ -631,7 +624,6 @@ fn live_tabs_ring_the_outline_while_working_and_keep_the_emoji_still(
         }
         assert!(vcx.debug_bounds("live-session-tab-1-spinner").is_none());
         assert!(vcx.debug_bounds("panel-session-title").is_none());
-        // Active sessions also show an inline transcript status.
         assert_eq!(
             vcx.debug_bounds("panel-activity-label").is_some(),
             active,
@@ -733,7 +725,6 @@ fn popped_tab_owns_its_body_and_its_close_sits_at_the_body_edge(cx: &mut gpui::T
             .debug_bounds(format!("close-session-button-{i}").leak())
             .unwrap();
         action_tests::assert_close_fits_cap(body, close);
-        // Travel to the X: hover stays on this tab the whole way.
         for step in 1..=4 {
             let t = step as f32 / 4.0;
             let x = rest[i].x + (close.center().x - rest[i].x) * t;
@@ -749,7 +740,6 @@ fn popped_tab_owns_its_body_and_its_close_sits_at_the_body_edge(cx: &mut gpui::T
             });
         }
     }
-    // Clicking the X at the popped edge closes that tab, not a neighbour.
     vcx.simulate_mouse_move(away, None, gpui::Modifiers::default());
     settle(vcx);
     vcx.simulate_mouse_move(rest[5], None, gpui::Modifiers::default());
@@ -843,7 +833,6 @@ fn hovered_tab_pops_out_on_top_without_leaving_the_pointer() {
             assert_eq!(pop.height, TAB_HEIGHT);
             assert!(pop.width >= rest.width);
             assert!(pop.left >= 0.0 && pop.left + pop.width <= available + 0.001);
-            // Every point of the resting tab stays covered by the popped tab.
             assert!(pop.left <= rest.left + 0.001);
             assert!(pop.left + pop.width >= rest.left + rest.width - 0.001);
         }
@@ -1335,7 +1324,6 @@ fn live_tabs_remain_reachable_during_resize_and_keyboard_navigation(cx: &mut gpu
         "selected={selected:?}, track={track:?}"
     );
     workspace.update(vcx, |w, cx| {
-        // Finish both independent animations before checking selection.
         w.camera_x[w.active_row] = w.camera_target[w.active_row];
         w.camera_started[w.active_row] = None;
         w.live_tabs.settle();
@@ -1349,7 +1337,6 @@ fn live_tabs_remain_reachable_during_resize_and_keyboard_navigation(cx: &mut gpu
     vcx.simulate_keystrokes("super-u");
     vcx.run_until_parked();
     workspace.update(vcx, |w, cx| {
-        // Finish both independent animations before checking selection.
         w.camera_x[w.active_row] = w.camera_target[w.active_row];
         w.camera_started[w.active_row] = None;
         w.live_tabs.settle();
@@ -1383,7 +1370,6 @@ fn live_tabs_remain_reachable_during_resize_and_keyboard_navigation(cx: &mut gpu
                 hidden.push(index);
                 continue;
             };
-            // Crowded folders retain exposed edges inside the centered group.
             assert!(tab.left() >= track.left());
             assert!(
                 tab.right() <= track.right() + px(1.),

@@ -149,7 +149,6 @@ def run(output, binary=None, no_build=False, size="1440x1000", jcode_binary=None
                                                   env=env, stdout=log, stderr=log))
                 time.sleep(.5)
                 assert processes[-1].poll() is None, "private Openbox failed"
-                # Supply poisoned parent values, but retain installed companion lookup.
                 source = dict(env, HOME=original_environment.get("HOME", ""),
                               PATH=original_environment.get("PATH", "/usr/bin:/bin"),
                               JCODE_API_KEY="onboarding-sentinel-not-a-real-key",

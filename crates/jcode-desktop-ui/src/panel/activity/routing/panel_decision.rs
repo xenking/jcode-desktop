@@ -54,7 +54,6 @@ pub(super) fn questions(
             })
             .collect();
     }
-    // Nothing was answered: every question shows how the ask ended.
     let status = terminal_status(ask, input, output, error, screenshot_mode);
     let asked: Vec<String> = match ask.filter(|record| !record.questions.is_empty()) {
         Some(record) => record
@@ -643,7 +642,6 @@ mod tests {
 
     #[test]
     fn session_saved_before_records_renders_like_its_typed_twin() {
-        // The prose a session stored before answers were typed.
         let prose = "User answers:\n1. Which? -> A (comment: first; second\nthird); B; Other: custom\n2. When? -> Later\n";
         let legacy = ask::resolve_record("ask", None, prose).expect("legacy prose resolves");
         let typed = typed_record();

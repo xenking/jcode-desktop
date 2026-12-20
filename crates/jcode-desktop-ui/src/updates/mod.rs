@@ -280,7 +280,6 @@ pub fn ensure_release_check() {
                 .unwrap_or_else(|_| "source".into()),
         );
         drop(state);
-        // Preview the inline result of clicking the version pill.
         if std::env::var_os("JCODE_DESKTOP_SCREENSHOT_UPDATE_CLICKED").is_some() {
             note_user_check();
         }
@@ -315,14 +314,12 @@ pub fn check_release_now() {
             return;
         }
         if cfg!(test) {
-            // Never touch the network from tests.
             *state = ReleaseStatus::Checking;
             drop(state);
             note_change();
             return;
         }
         if crate::harness::screenshot_mode() {
-            // Offline screenshots resolve to their fixture instead.
             *state = fixture_release_status(
                 &std::env::var("JCODE_DESKTOP_SCREENSHOT_RELEASE_STATUS")
                     .unwrap_or_else(|_| "current".into()),

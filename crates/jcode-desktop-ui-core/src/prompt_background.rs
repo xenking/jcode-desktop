@@ -192,10 +192,6 @@ fn visual_lines(layout: &TextLayout, align: TextAlign) -> Vec<Bounds<Pixels>> {
 
 type Vertex = (f32, f32);
 
-// Union the overlapping padded lines into horizontal bands, then walk the
-// outside exactly once. One tessellated fill avoids both antialiasing slits and
-// double-alpha seams. Blank explicit lines retain their 16px padded footprint.
-// Native left/center/right alignment guarantees overlapping horizontal spans.
 fn contour(lines: &[Bounds<Pixels>]) -> Vec<Vertex> {
     let mut edges: Vec<f32> = lines
         .iter()
@@ -235,8 +231,6 @@ fn contour(lines: &[Bounds<Pixels>]) -> Vec<Vertex> {
         vertices.push((left, top));
     }
     vertices.dedup();
-    // Remove straight-edge vertices before choosing radii, so equal-width
-    // neighbors have a continuous edge, not repeated rounded corners.
     let original = vertices.clone();
     vertices = original
         .iter()

@@ -57,8 +57,6 @@ impl Panel {
         let Some(layout) = &mut self.startup_layout else {
             return false;
         };
-        // A first prompt, including its attachments, should open at its start.
-        // As soon as the answer arrives, ordinary tail following takes over.
         let first_prompt_only = self
             .items
             .iter()

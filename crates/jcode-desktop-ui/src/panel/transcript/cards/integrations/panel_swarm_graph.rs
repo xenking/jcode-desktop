@@ -41,7 +41,7 @@ struct Motion {
 struct WorkerMotion {
     node: Node,
     center: (f32, f32),
-    pose: Track<4>, // center, fill percentage, visibility
+    pose: Track<4>,
     orbits: Vec<Track<3>>,
 }
 
@@ -224,7 +224,6 @@ impl Graph {
             .iter()
             .map(|n| n.session.session_id.as_str())
             .collect();
-        // Establish a watermark without replaying historical traffic on open.
         let initial = self.seen.is_none();
         let seen = self.seen.get_or_insert_with(HashMap::new);
         // A busy writer can cause an empty poll. Keep IDs beyond the feed's 5s TTL.
@@ -545,7 +544,6 @@ impl Graph {
                 &mut moving,
             ));
         }
-        // Fade retired workers out on rewind and when returning to live data.
         let mut retired = Vec::new();
         motion.workers.retain(|id, w| {
             if ids.contains_key(id.as_str()) {
@@ -573,7 +571,6 @@ impl Graph {
             .map(|(i, j, dependency)| {
                 let (x, y) = positions[i];
                 let (u, v) = positions[j];
-                // Bend long links around intervening tiers, not through their centers.
                 let obstructed = positions.iter().any(|&(cx, cy)| {
                     let p = (cy - y) / (v - y);
                     p > 0. && p < 1. && (cx - x - (u - x) * p).abs() < 60. + extra

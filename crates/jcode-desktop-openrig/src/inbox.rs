@@ -583,7 +583,6 @@ impl Inbox {
                 }
                 FeedVerb::Resolve => item.actions.push(action(HumanVerb::Resolve)),
                 FeedVerb::Answer => {
-                    // A runner's answered-path requests have a dedicated decision control.
                     if item.kind == Kind::Permission && !item.actions.is_empty() {
                         continue;
                     }

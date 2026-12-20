@@ -16,7 +16,6 @@ fn lone_default_panel_fills_canvas_after_its_neighbor_closes(cx: &mut gpui::Test
         assert_eq!(w.slots[0].width_fraction, 1.0);
         assert_eq!(w.active, 0);
         assert!(w.slots[1].closing);
-        // Settle the same animations as the live host without wall-clock sleeps.
         w.remove_finished_closing_panels(Instant::now() + Duration::from_secs(60), window, cx);
         w.slots[0].animated_width = AnimatedValue::new(1.0, Duration::ZERO);
         cx.notify();

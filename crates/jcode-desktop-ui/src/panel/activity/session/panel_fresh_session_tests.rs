@@ -46,7 +46,6 @@ fn fresh_session_composer_is_centered_compact_and_stable_while_typing(
     vcx.run_until_parked();
     assert_eq!(vcx.debug_bounds("prompt-input"), Some(input));
 
-    // A real keyboard submission docks the same editor and preserves focus.
     vcx.simulate_keystrokes("enter");
     assert!(matches!(
         commands.recv_timeout(std::time::Duration::from_millis(100)),
@@ -177,7 +176,6 @@ fn fresh_session_response_keeps_input_docked(cx: &mut gpui::TestAppContext) {
         let grown = vcx.debug_bounds("prompt-input").unwrap();
         assert_eq!(grown.top(), initial.top());
         let meta = vcx.debug_bounds("panel-meta").unwrap();
-        // Status metadata rides in the pill row below the input.
         let tabs = vcx.debug_bounds("composer-tabs").unwrap();
         assert!(tabs.top() >= grown.bottom());
         assert!(meta.top() >= tabs.top() && meta.bottom() <= tabs.bottom() + px(1.));
@@ -205,7 +203,7 @@ fn fresh_session_tall_prompt_starts_at_top_then_follows_response(cx: &mut gpui::
         panel.items.push(Item::User(
             format!("FIRST LINE\n\n{}LAST LINE", "middle line\n\n".repeat(100)).into(),
         ));
-        panel.transcript_list.scroll_to_end(); // submit normally requests the tail
+        panel.transcript_list.scroll_to_end();
         cx.notify();
     });
     vcx.run_until_parked();

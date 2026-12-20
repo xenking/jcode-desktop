@@ -77,7 +77,6 @@ pub fn redirect_to_newer_install_if_present() {
 #[cfg(unix)]
 fn exec(target: &Path, args: &[std::ffi::OsString]) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;
-    // Guard against a redirect loop if version files ever disagree.
     Err(std::process::Command::new(target)
         .args(args)
         .env("JCODE_DESKTOP_NO_REDIRECT", "1")

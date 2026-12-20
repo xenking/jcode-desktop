@@ -307,7 +307,6 @@ impl ConfirmedAction {
 }
 
 fn daemon_error(body: &Value) -> Option<&str> {
-    // clear-attention and the remote forwarding envelope use detail for the daemon's actual error.
     ["detail", "message", "error"]
         .into_iter()
         .find_map(|key| body[key].as_str())

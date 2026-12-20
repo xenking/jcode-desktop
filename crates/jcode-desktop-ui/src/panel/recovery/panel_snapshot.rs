@@ -97,7 +97,6 @@ impl Panel {
         self.streaming_reasoning = snapshot.streaming_reasoning;
         self.disconnected_output = None;
         self.remember_disconnected_output();
-        // Restored text was already read. Do not replay its reveal.
         self.text_reveal.snap(self.streaming_text.len());
         self.reasoning_reveal.snap(self.streaming_reasoning.len());
         self.history_loaded = snapshot.history_loaded;
@@ -197,8 +196,6 @@ impl Panel {
         if local_users.is_empty() || !history_users.starts_with(&local_users) {
             return;
         }
-        // Restore closed turns in history order. Output started after the
-        // disconnect belongs to the live tail, not the turns before it.
         let after_local = messages
             .iter()
             .enumerate()

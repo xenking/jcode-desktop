@@ -87,9 +87,6 @@ impl Panel {
         if !notice.provisional {
             self.flush_reasoning();
             self.settle_assistant_output(AssistantOutputPhase::Update);
-            // Confirmed rejection/cancellation settles unacknowledged prompts.
-            // A transport loss alone is ambiguous and must preserve them for
-            // reconnect reconciliation rather than claiming delivery.
             self.pending_users.clear();
             self.turn_outcome = Some(if notice.failure {
                 turn::TurnOutcome::Error
@@ -114,8 +111,6 @@ impl Panel {
             self.response_stats.finish();
         }
         self.finish_response();
-        // Settle tool spinners without claiming the underlying command completed
-        // successfully. Detached background tasks remain independent.
         for item in self
             .items
             .iter_mut()
@@ -166,8 +161,6 @@ impl Panel {
         self.reset_route_pins();
         self.lose_context_action();
         self.continuing_after_reload = false;
-        // A reconnect is not evidence that the turn stopped. Keep streaming
-        // state and tool rows intact until the runtime confirms an outcome.
         self.remember_disconnected_output();
         self.awaiting_reattach_history = true;
         self.status = format!("lost: {}", crate::friendly_error::summarize(reason));

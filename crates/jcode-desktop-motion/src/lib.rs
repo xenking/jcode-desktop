@@ -106,8 +106,6 @@ pub const POLICIES: [Policy; 17] = [
         motion: Motion::Animate,
         duration: MODAL_DURATION,
     },
-    // The update chip pulses for as long as the updater is working, so its
-    // policy is a repeating breath rather than a one-shot transition.
     Policy {
         transition: Transition::Update,
         motion: Motion::Animate,
@@ -118,8 +116,6 @@ pub const POLICIES: [Policy; 17] = [
         motion: Motion::Animate,
         duration: Duration::from_millis(1200),
     },
-    // These states update incrementally from the runtime. Interpolating them
-    // would add latency, so their deliberate policy is continuous rendering.
     Policy {
         transition: Transition::Connection,
         motion: Motion::Continuous,

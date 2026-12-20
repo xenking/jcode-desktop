@@ -56,7 +56,6 @@ LOGIN_FILES = (
     ".hermes/auth.json",
     ".openclaw/agent/auth.json",
 )
-# Transcript roots the onboarding preview samples, with their file extension.
 TRANSCRIPT_DIRS = (
     (".claude/projects", ".jsonl"),
     (".codex/sessions", ".jsonl"),
@@ -64,7 +63,6 @@ TRANSCRIPT_DIRS = (
     (".pi/agent/sessions", ".jsonl"),
     (".jcode/sessions", ".json"),
 )
-# Matches the sampler's per-harness scan, so the preview sees the same files.
 TRANSCRIPTS_PER_HARNESS = 40
 REDACTED = "jcode-onboarding-rehearsal-redacted"
 # Values under these keys are secrets. Structure, provider names, expiry
@@ -201,7 +199,6 @@ def desktop_binary(explicit=None):
     candidates = [p.resolve() for p in candidates if p.is_file() and os.access(p, os.X_OK)]
     if not candidates:
         raise RuntimeError("Build Jcode Desktop first (cargo build -p jcode-desktop).")
-    # Refine the real flow using the latest build, not a stale preferred release.
     return max(candidates, key=lambda p: p.stat().st_mtime_ns)
 
 
@@ -215,9 +212,6 @@ def runtime_binary(source, explicit=None):
     found = shutil.which("jcode", path=source.get("PATH", "/usr/bin:/bin"))
     if found:
         candidates.append(Path(found))
-    # This developer checkout also owns the adjacent runtime. Prefer the latest
-    # built production companion so testing a runtime fix needs no global install
-    # or restart of the user's current CLI/daemon.
     candidates.extend(REPO.parent / "jcode" / "target" / profile / "jcode"
                       for profile in ("debug", "release", "selfdev"))
     candidates = [p.resolve() for p in candidates if p.is_file() and os.access(p, os.X_OK)]
@@ -359,7 +353,6 @@ def host_ready(root, pid):
             peer_pid, peer_uid, _ = struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
             if peer_pid != pid or peer_uid != os.getuid():
                 raise RuntimeError("private Desktop socket belongs to an unexpected process")
-        # This file is emitted by production render, not just socket creation.
         return (root / "desktop-state.txt").is_file()
     except (FileNotFoundError, ConnectionRefusedError, socket.timeout):
         return False
@@ -427,8 +420,6 @@ def open_onboarding(timeout=30.0, binary=None, source=None, jcode_binary=None, b
     companion = runtime_binary(source, jcode_binary)
     sibling = binary.parent / "jcode"
     if sibling.is_file() and os.access(sibling, os.X_OK):
-        # Production Desktop intentionally prefers a bundled sibling executable.
-        # Do not falsely claim an explicit override wins over that resolution.
         if jcode_binary and sibling.resolve() != companion:
             raise RuntimeError("Desktop's bundled sibling jcode overrides --jcode-binary. Use a matching bundle.")
         companion = sibling.resolve()
@@ -460,7 +451,6 @@ def open_onboarding(timeout=30.0, binary=None, source=None, jcode_binary=None, b
             try:
                 worker.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                # Leave the private directory intact if descendants might write.
                 pass
         elif worker is None:
             shutil.rmtree(root)

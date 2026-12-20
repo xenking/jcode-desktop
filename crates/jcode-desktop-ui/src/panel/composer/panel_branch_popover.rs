@@ -183,7 +183,6 @@ impl Panel {
             .p(px(4.0))
             .gap(px(2.0));
 
-        // Current branch / repository header row
         popover = popover.child(ListHeader::new("Workspace"));
         let mut branch_block = div()
             .debug_selector(|| "branch-popover-head".into())
@@ -256,7 +255,6 @@ impl Panel {
         popover = popover.child(branch_block);
         popover = popover.child(div().py(px(3.0)).child(Divider::horizontal()));
 
-        // View Files action
         popover = popover.child(
             ListItem::new("branch-popover-view-files")
                 .track_focus(&self.branch_popover.action_focus[0])
@@ -280,7 +278,6 @@ impl Panel {
                 ),
         );
 
-        // Copy path action
         if let Some(path) = working_dir.clone() {
             popover = popover.child(
                 ListItem::new("branch-popover-copy-path")
@@ -306,7 +303,6 @@ impl Panel {
             );
         }
 
-        // Copy branch action
         let has_branch = branch_name.is_some();
         if let Some(branch) = branch_name {
             popover = popover.child(
@@ -333,7 +329,6 @@ impl Panel {
             );
         }
 
-        // Switch folder / remote destination action
         if can_switch_location {
             let switch_label = if self.session_deferred() {
                 "Choose session destination…"
@@ -435,7 +430,6 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("composer-branch-popover").is_some());
 
-        // Down walks View Files, Copy path, then Enter runs the focused row.
         vcx.simulate_keystrokes("down down");
         vcx.run_until_parked();
         press_enter(vcx);
@@ -443,7 +437,6 @@ mod tests {
         let clipboard = vcx.read_from_clipboard().and_then(|item| item.text());
         assert_eq!(clipboard.as_deref(), Some("/srv/projects/jcode-desktop"));
 
-        // The third row copies the branch.
         let location = vcx.debug_bounds("composer-location").unwrap();
         vcx.simulate_click(location.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
@@ -481,7 +474,6 @@ mod tests {
         assert!(vcx.debug_bounds("branch-popover-copy-path").is_some());
         assert!(vcx.debug_bounds("branch-popover-copy-branch").is_some());
 
-        // Copy branch writes the branch name to clipboard and closes the popover.
         let copy_branch = vcx.debug_bounds("branch-popover-copy-branch").unwrap();
         vcx.simulate_click(copy_branch.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
@@ -489,7 +481,6 @@ mod tests {
         let clipboard = vcx.read_from_clipboard().and_then(|item| item.text());
         assert_eq!(clipboard.as_deref(), Some("feat/delta-bar"));
 
-        // Reopen and copy path.
         let location = vcx.debug_bounds("composer-location").unwrap();
         vcx.simulate_click(location.center(), gpui::Modifiers::default());
         vcx.run_until_parked();

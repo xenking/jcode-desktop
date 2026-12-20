@@ -105,8 +105,6 @@ impl Receipt {
                 .min(self.lease_deadline.saturating_sub(self.observed_at))
                 .min(self.allowance_remaining_minutes.saturating_mul(60)),
         );
-        // Charge both network time and wall receipt age, never extend from use
-        // or from the time the UI happens to consume a completed check.
         let remaining = lifetime
             .checked_sub(age.max(now.saturating_duration_since(started)))
             .filter(|remaining| !remaining.is_zero())
@@ -201,8 +199,6 @@ impl State {
         if self.active_panels != panels {
             self.active_epoch = self.active_epoch.wrapping_add(1);
             if panels.is_empty() {
-                // Closing an old panel fences its background checks, but is
-                // not a failure of a distinct foreground connect in progress.
                 if self.waking {
                     self.ready = None;
                 } else {
@@ -607,7 +603,6 @@ fn run_platform_helper(
             }
         }
     }
-    // Also bound the wait for EOF if a helper descendant inherited its pipes.
     let stdout = stdout_rx
         .recv_timeout(deadline.saturating_duration_since(Instant::now()))
         .map_err(|_| "Cloud helper output timed out.".to_owned())?;
@@ -1643,7 +1638,6 @@ mod tests {
         assert!(!state.recently_ready(Some(&test_identity()), now + Duration::from_secs(2)));
         state.status.as_mut().unwrap().0.state = "stopped".into();
         assert!(state.recently_ready(Some(&test_identity()), now + Duration::from_secs(2)));
-        // Reuse did not refresh status, lease, or wake timestamps.
         assert_eq!(state.status.as_ref().unwrap().1, now);
         assert_eq!(
             state.status.as_ref().unwrap().0.lease_remaining_seconds,
@@ -1775,7 +1769,6 @@ mod tests {
             rx.recv_timeout(Duration::from_secs(2)).unwrap(),
             "Waiting for VM"
         );
-        // The writer remains open when both progress messages arrive.
         drop(writer);
         assert_eq!(
             drain.join().unwrap().unwrap(),

@@ -122,7 +122,6 @@ pub(super) fn caret_alpha(since: Duration, reduce_motion: bool) -> (f32, Option<
     }
     let phase = (since - CARET_SOLID).as_secs_f32() / CARET_PERIOD;
     let wave = 0.5 + 0.5 * (phase * std::f32::consts::TAU).cos();
-    // Ease toward the extremes so the caret lingers visible, then dips.
     let eased = wave * wave * (3. - 2. * wave);
     (0.18 + 0.82 * eased, Some(Duration::ZERO))
 }
@@ -176,7 +175,6 @@ impl Glide {
         if t >= 1. {
             return (self.to, false);
         }
-        // Quartic ease-out: most of the travel lands in the first frame or two.
         let eased = 1. - (1. - t).powi(4);
         (
             point(

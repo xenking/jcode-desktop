@@ -1286,7 +1286,6 @@ mod tests {
                 .as_deref()
                 .is_some_and(|reset| reset.starts_with("resets in "))
         );
-        // A balance that states no reset still gets its bar, just no countdown.
         let business = route_quota(&accounts, "OpenAI", "openai-oauth")
             .credit
             .expect("business bar");
@@ -1581,8 +1580,6 @@ pub(super) fn grouped_rows(
     let mut group_indices = HashMap::new();
     let mut seen = std::collections::HashSet::with_capacity(ranked.len());
     for model in ranked {
-        // Preserve ranked first occurrence and group order without repeatedly
-        // scanning every previous group or every member of a large group.
         if !seen.insert(model.clone()) {
             continue;
         }
@@ -1745,8 +1742,6 @@ pub(super) fn sources_for_models(
         };
         let parts = header_parts(sample, details);
         let detail = details.get(sample);
-        // Such a row names no single account rather than whichever one usage
-        // ranked first this tick.
         let mixed = model_sources::accounts_differ(&members, sample, |spec| {
             details
                 .get(spec)
@@ -1770,7 +1765,6 @@ pub(super) fn sources_for_models(
             account_of,
         );
 
-        // Ranking and lowercasing are skipped while no filter is typed.
         if !query.is_empty() {
             let fields = [
                 label.to_ascii_lowercase(),
@@ -1839,8 +1833,6 @@ mod grouping_performance_tests {
     fn indexed_grouping_matches_legacy_order_filtering_and_deduplication() {
         for group_count in [1, 8, 200] {
             let (mut models, details) = fixture(200, group_count);
-            // Deliberately repeated and missing-metadata entries exercise stable
-            // deduplication and the fallback group, not just unique route maps.
             models.extend(models.clone());
             models.extend(["unknown-model".into(), "unknown-model".into()]);
             let expanded: HashSet<_> = models.iter().map(|m| group_key(m, &details)).collect();
@@ -1926,8 +1918,6 @@ mod grouping_performance_tests {
         }
     }
 
-    // Frozen pre-indexing implementation: a same-binary reference for both
-    // correctness and performance, not a second production code path.
     fn legacy_grouped_rows(
         models: &[String],
         details: &HashMap<String, ModelDetails>,

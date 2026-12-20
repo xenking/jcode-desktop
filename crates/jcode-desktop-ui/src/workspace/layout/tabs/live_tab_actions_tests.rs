@@ -173,7 +173,6 @@ fn hovered_inactive_tab_close_targets_that_tab_only(cx: &mut gpui::TestAppContex
         w
     });
     vcx.run_until_parked();
-    // Hover the tab first: it pops out and its X appears at the popped edge.
     let tab = vcx.debug_bounds("live-session-tab-1-slot").unwrap();
     vcx.update(|window, cx| window.simulate_mouse_move(tab.center(), cx));
     vcx.run_until_parked();
@@ -183,7 +182,6 @@ fn hovered_inactive_tab_close_targets_that_tab_only(cx: &mut gpui::TestAppContex
     });
     vcx.run_until_parked();
     let close = vcx.debug_bounds("close-session-button-1").unwrap();
-    // The transparent margin outside the compact pill still closes this tab.
     let hit = gpui::point(close.center().x, close.top() + px(2.0));
     vcx.update(|window, cx| window.simulate_mouse_move(hit, cx));
     vcx.run_until_parked();

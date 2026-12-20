@@ -45,7 +45,6 @@ def verify(output, env, root, run):
                        for y in range(200, min(750, image.height - 150)))
 
     def geometry(path):
-        # The fixture's real warm-neutral surfaces, not a mocked component.
         with Image.open(path).convert("RGB") as image:
             top_tone, bottom_tone = (41, 37, 33), (28, 26, 24)
             x = image.width - 100
@@ -105,23 +104,20 @@ def verify(output, env, root, run):
     assert "Review ›" not in collapsed_text and "Keep open" not in collapsed_text
     assert "Continue" not in collapsed_text, "code must leave the compact cards"
     assert bar_width(collapsed) < 30, "countdown must reach zero"
-    click(left + 80, top + 14)  # Intent/card, not a separate control.
+    click(left + 80, top + 14)
     reopened = capture("reopened")
     geometry(reopened)
     assert "Continue" in text(words(reopened))
     time.sleep(5.5)
     pinned = capture("kept-open")
     assert "Continue" in text(words(pinned)), "manual reopening must not auto-collapse again"
-    # The file path is another part of the card, not a review-panel link.
     click(left + 80, top + 40)
     collapsed_again = capture("path-collapsed")
     geometry(collapsed_again)
     assert "Continue" not in text(words(collapsed_again))
-    # Even the rounded footer is part of the card's click target.
     click(left + 80, bottom - 3)
     assert "Continue" in text(words(capture("footer-reopened")))
     click(left + 80, top + 14)
-    # The top-right change counts open the dedicated review panel.
     click(right - 30, top + 14)
     review = capture("review")
     review_text = text(words(review))

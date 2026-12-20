@@ -411,7 +411,6 @@ fn a_daemon_without_desktop_state_reads_needs_update_and_never_connected() {
     let (mut links, updates) = links();
     attach(&mut links, Some("paired:aa"), &daemon);
     status(&updates, LinkStatus::NeedsUpdate);
-    // It never claims to be connected, and a put is refused rather than lost.
     links.put(Some("paired:aa".into()), 1, 0, Vec::new());
     let mut connected = false;
     let Update::MachineStatePut { result, .. } = next(&updates, "the refused put", |update| {
@@ -468,7 +467,6 @@ fn a_machine_that_was_updated_stops_needing_an_update_without_a_restart() {
     let (mut links, updates) = links();
     attach(&mut links, None, &daemon);
     status(&updates, LinkStatus::NeedsUpdate);
-    // Jcode is updated on that machine; the link asks again by itself.
     daemon.set_modern(true);
     status(&updates, LinkStatus::Connected);
 }
@@ -492,7 +490,6 @@ fn only_the_attached_machine_connects() {
         } => Some(update),
         _ => None,
     });
-    // Attaching twice reuses the link (and its session discovery).
     std::thread::sleep(Duration::from_millis(100));
     let before = b.store.lock().unwrap().next_connection;
     assert!(before >= 1);
@@ -536,8 +533,6 @@ fn machine_discovery_delivers_namespaced_worker_facts_and_checklists() {
     let unfinished = unfinished.expect("idle session has unfinished work");
     assert_eq!(unfinished.session_id, id);
     assert_eq!(unfinished.todos[0].content, "remote task");
-    // Each listing is delivered before its checklist work, so the third
-    // repeated listing proves that the previous two polls finished.
     for _ in 0..3 {
         next(&updates, "repeated listing", |update| {
             matches!(update, Update::MachineSessions { result: Ok(_), .. }).then_some(update)
@@ -595,10 +590,7 @@ fn a_connected_session_is_not_reread_every_listing_while_its_record_is_unchanged
     else {
         unreachable!()
     };
-    // A connected session is in use, not abandoned work.
     assert!(unfinished.is_none());
-    // Each listing is delivered before its checklist work, so the third
-    // repeated listing proves that the previous two polls finished.
     for _ in 0..3 {
         next(&updates, "repeated listing", |update| {
             matches!(update, Update::MachineSessions { result: Ok(_), .. }).then_some(update)
@@ -700,7 +692,6 @@ fn a_listing_that_fails_says_so_and_is_tried_again() {
 
 #[test]
 fn this_machine_is_not_listed_through_a_link() {
-    // Its sessions come from the local catalog.
     let daemon = FakeDaemon::new(true);
     let (mut links, updates) = links();
     attach(&mut links, None, &daemon);

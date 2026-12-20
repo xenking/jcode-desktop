@@ -24,7 +24,6 @@ def workflow_step(workflow, name):
 
 
 def script(step):
-    # Exclude workflow-level comments separating steps.
     return "\n".join(line[10:] for line in step.split("        run: |\n", 1)[1].splitlines()
                      if line.startswith("          ") or not line.strip())
 
@@ -144,7 +143,6 @@ class StableWorkflowTests(unittest.TestCase):
             dist.mkdir(parents=True)
             for name in [*names, checksum]:
                 (dist / name).write_text("fixture")
-            # Checksums are validated by the real full-release validator below.
             stub = STUB + '\nshasum() { return "$CHECKSUM_STATUS"; }\nsha256sum() { return "$CHECKSUM_STATUS"; }\n'
             for failure in ("0", "1"):
                 with self.subTest(platform=platform, failure=failure):
@@ -269,7 +267,6 @@ class WorkflowTransportContractTests(unittest.TestCase):
         for workflow in WORKFLOWS:
             text = (ROOT / ".github/workflows" / workflow).read_text()
             artifacts = [s for s in re.split(r"^      - ", text, flags=re.M) if "uses: actions/upload-artifact@" in s]
-            # Draft releases are private even when the build repository is public.
             self.assertNotIn("--jq .private", text)
             self.assertTrue(artifacts)
             for step in artifacts:

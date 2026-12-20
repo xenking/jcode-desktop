@@ -60,8 +60,6 @@ def verify(output, env, root, panels=1):
             time.sleep(.05)
         wait_for("loaded", lambda image: color_count(image.crop((280, 80, 1440, 750)), blue) > 1000)
         command("xdotool", "mousemove", "600", "950", "click", "1", "key", "ctrl+v")
-        # Regression: both old independent source counters assigned ID 1. The
-        # composer showed the existing chart instead of the newly pasted red PNG.
         pasted = wait_for("pasted", lambda image: color_count(image.crop((280, 750, 1440, 1000)), red) > 1000)
         # The navigation tutorial toast above y=94 expires on a timer. Compare
         # the neighboring image/content below that overlay, not transient chrome.

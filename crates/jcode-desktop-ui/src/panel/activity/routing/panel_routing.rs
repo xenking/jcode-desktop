@@ -61,9 +61,6 @@ impl Panel {
             None => previous.and_then(|previous| previous.moved_from.clone()),
         };
         if let Some((_, previous)) = left {
-            // A move the person made through a model switch is already in the
-            // transcript as that switch. Only a move they did not ask for is
-            // announced here.
             let asked_for = self.explicit_account.take().is_some_and(|label| {
                 chip.account
                     .split_once(':')
@@ -104,8 +101,6 @@ impl Panel {
         view: Option<jcode_session_types::routing::RoutingView>,
         cx: &mut Context<Self>,
     ) {
-        // The feed reads this machine's daemon; another machine's session is
-        // not in it, and its accounts and pool are not ours to steer.
         let view = view.filter(|_| self.owns_local_routing());
         if self.routing_view != view {
             self.routing_view = view;
@@ -354,7 +349,6 @@ impl Panel {
         if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
             return false;
         }
-        // Up, Down, Enter and Escape arrive as `menu` actions.
         let key = match event.keystroke.key.as_str() {
             "tab" => GateKey::Tab,
             digit => match digit.parse::<u8>() {
@@ -696,13 +690,9 @@ impl Panel {
                 .clone()
                 .map(|chip| self.with_account_icons(chip, cx))
         {
-            // No routing view to build the panel from: show the decision's own
-            // facts, as the chip's popover did before the panel existed.
             sections.extend(routing_reply_block(popover.rows(Some(&chip)), theme));
         }
         if popover.has_reply() {
-            // Put the server's reply before the details so a long /acct status
-            // starts in view rather than below the scrollable forecast.
             sections.splice(1..1, routing_reply_block(popover.rows(None), theme));
         }
         if let Some(Err(error)) = &self.session_routing_view {
@@ -1113,7 +1103,6 @@ impl Panel {
         });
         let submitting = view.submitting;
         let mut children = Vec::new();
-        // Keep quota and wait rows in one node when the same gate is refreshed.
         let mut facts = Vec::new();
         if let Some(limit) = view.limit {
             facts.extend([

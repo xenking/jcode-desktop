@@ -90,7 +90,6 @@ def verify(binary, artifacts, stage, baseline=False):
                     assert panel["model"] == "gpt-6.2-sol", panel
                     assert panel["pending_model"] is None, panel
                     native("click", selector="hover:panel-cache", allow_user_window=True)
-                    # The tooltip opens after its hover delay.
                     time.sleep(1.2)
                     capture("cache-card")
             finally:

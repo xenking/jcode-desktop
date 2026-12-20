@@ -73,7 +73,6 @@ fn workspace_fork_with_prompt_shows_the_question_and_working_indicator(
         );
     });
 
-    // The runtime then acknowledges the send and answers it.
     workspace.update(vcx, |workspace, cx| {
         workspace.apply(
             Update::Event {

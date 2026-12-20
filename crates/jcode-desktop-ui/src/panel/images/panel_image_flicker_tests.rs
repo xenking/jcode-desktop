@@ -98,8 +98,6 @@ async fn encoded_image_asset_and_geometry_survive_streaming_and_history_reconstr
                         cx,
                     );
                     panel.items.clear();
-                    // Deliberately isolate images from expected tail-follow
-                    // scrolling and pinned-prompt geometry changes.
                     panel.stick_to_bottom = false;
                     panel.load_history(Vec::new(), vec![rendered.clone()], cx);
                     panel
@@ -112,9 +110,6 @@ async fn encoded_image_asset_and_geometry_survive_streaming_and_history_reconstr
             let panel = host.read_with(vcx, |host, _| host.panel.clone());
             let handle = vcx.update(|window, _| window.window_handle());
             vcx.simulate_window_resize(handle, gpui::size(px(width), px(height)));
-            // Background decoding and next-frame painting are separate. Yield
-            // to the deterministic executor and explicitly repaint after each
-            // turn rather than assuming run_until_parked alone loads an asset.
             for _ in 0..128 {
                 host.update(vcx, |_, cx| cx.notify());
                 vcx.run_until_parked();
@@ -133,8 +128,6 @@ async fn encoded_image_asset_and_geometry_survive_streaming_and_history_reconstr
             let original_source = panel.read_with(vcx, |panel, _| panel_image(panel));
             let image_bounds = vcx.debug_bounds("transcript-image").unwrap();
             let viewport = vcx.debug_bounds("inline-image-viewport").unwrap();
-            // Small attachments stay at native size rather than being padded
-            // into a 320px card. Both portrait and landscape preserve aspect.
             assert_eq!(viewport.size.width, px(image_width as f32));
             assert_eq!(viewport.size.height, px(image_height as f32));
             assert!(image_bounds.size.height >= viewport.size.height);
@@ -272,8 +265,6 @@ fn settled_html_preview_keeps_its_instance_across_streaming_ancestor_changes(
         assert!(vcx.debug_bounds("html-preview-card").is_some());
         observations.push(vcx.read(|cx| crate::html_preview::test_instance_ids(BODY, cx)));
     }
-    // Collect both boundaries before asserting so a failure identifies whether
-    // start, end, or both recreated a Preview (and its image/worker lifecycle).
     assert_eq!(
         observations,
         vec![initial.clone(), initial],

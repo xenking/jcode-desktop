@@ -119,8 +119,6 @@ impl Worker {
     }
 }
 
-// A small JSON header is followed immediately by tightly packed BGRA. Read
-// from the same buffer so bytes prefetched with the header are not lost.
 fn read_frame(reader: &mut impl Read, header: &Value) -> std::io::Result<image::RgbaImage> {
     let (Some(w @ 1..=3200), Some(h @ 1..=1800)) =
         (header["width"].as_u64(), header["height"].as_u64())
@@ -198,7 +196,6 @@ fn run_worker(
                 ),
                 _ => continue,
             };
-            // A delayed UI should show the newest frame, not replay stale drag positions.
             if updates.force_send(update).is_err() {
                 break;
             }

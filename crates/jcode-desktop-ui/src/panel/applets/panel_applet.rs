@@ -103,7 +103,6 @@ impl Panel {
         let weak = cx.weak_entity();
         let emit: applet_view::Emit = Rc::new(move |event, app| {
             let weak = weak.clone();
-            // Deferred so no entity is borrowed while the runtime reacts.
             app.defer(move |app| {
                 if let Some(panel) = weak.upgrade()
                     && let Some(window) = app.active_window()

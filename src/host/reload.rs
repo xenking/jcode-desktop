@@ -156,8 +156,6 @@ impl ReloadManager {
             }
         }
 
-        // Retain before invoking any candidate code. Even a failed activation
-        // could have registered a callback or created an entity.
         let index = self.generations.len();
         self.generations.push(Generation {
             api,

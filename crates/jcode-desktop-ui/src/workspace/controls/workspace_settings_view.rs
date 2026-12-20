@@ -52,7 +52,6 @@ impl Workspace {
                         .set_offset(gpui::point(px(0.0), px(next)));
                     cx.notify();
                 }
-                // Keep the compact rows' scrolling cadence, including taller history cards.
                 cx.stop_propagation();
             }))
             .flex()
@@ -259,9 +258,6 @@ impl Workspace {
             }
 
             if available {
-                // One compact pill per login with a redeemable reset. The pill
-                // only opens a review. Nothing is spent until it is confirmed.
-                // A listed login carries its own pill inside its block.
                 let resets: Vec<accounts::BankedReset> = if lists_logins {
                     Vec::new()
                 } else {
@@ -288,7 +284,6 @@ impl Workspace {
                             .map(|label| (self.account_icon(&account.id, label), label.to_owned()))
                     };
                     let label = match owner {
-                        // The login's icon leads the whole pill.
                         Some((Some(icon), login)) => {
                             format!("{icon} {} · {login}", reset.pill_label())
                         }
@@ -332,7 +327,6 @@ impl Workspace {
             }
 
             if account.shows_oauth_history() {
-                // One short line per login; estimated amounts are detailed on hover.
                 let mut history = div()
                     .debug_selector(|| format!("account-{}-history", account.id))
                     .mt(px(3.0))
@@ -390,7 +384,6 @@ impl Workspace {
                                 .into()
                             })
                             .when_some(label, |el, label| {
-                                // The login's icon leads its line.
                                 el.children(icon.clone().map(|icon| {
                                     div()
                                         .debug_selector(move || {
@@ -416,7 +409,6 @@ impl Workspace {
                 details = details.child(history);
             }
 
-            // Rows with history or a reset pill need more than the compact height.
             let grows = account.shows_oauth_history()
                 || lists_logins
                 || compact_windows > 1

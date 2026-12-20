@@ -18,7 +18,6 @@ fn held_close_through_picker_ignores_fading_right_neighbor(cx: &mut gpui::TestAp
         workspace.update(cx, |workspace, cx| {
             workspace.set_active(0, cx);
             workspace.open_default_directory_picker(window, cx);
-            // [left, picker, right], with right initially focused.
             for slot in &mut workspace.slots {
                 slot.close_progress = AnimatedValue::new(1.0, Duration::from_secs(60));
             }
@@ -187,7 +186,6 @@ fn check_navigation_across_closing_panels(cx: &mut gpui::TestAppContext, right: 
         for name in ["left", "closing-one", "closing-two", "right"] {
             workspace.push_test_panel(name, cx);
         }
-        // Keep dismissal in flight independently of test executor wall time.
         for slot in &mut workspace.slots {
             slot.close_progress = AnimatedValue::new(1.0, Duration::from_secs(60));
         }
@@ -235,7 +233,6 @@ fn check_navigation_across_closing_panels(cx: &mut gpui::TestAppContext, right: 
             expected
         );
     });
-    // Repeating into the outer edge remains a no-op, not a wraparound.
     vcx.simulate_keystrokes(chord);
     vcx.run_until_parked();
     workspace.read_with(vcx, |workspace, _| assert_eq!(workspace.active, expected));
@@ -296,7 +293,6 @@ fn all_super_shortcuts_have_handlers(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
         crate::bind_workspace_keys(cx);
         crate::bind_workspace_keys(cx);
-        // Production activation registers Quit at app scope.
         cx.on_action(|_: &Quit, _| {});
     });
     let (workspace, vcx) = cx.add_window_view(|_, cx| {

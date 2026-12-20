@@ -169,7 +169,6 @@ fn wheel_over_provider_picker_does_not_scroll_transcript(cx: &mut gpui::TestAppC
         before, after,
         "wheel over the picker must not scroll the transcript"
     );
-    // The search row holds the Close button; no separate title row.
     let close = vcx.debug_bounds("provider-picker-close").expect("close");
     let search = vcx
         .debug_bounds("provider-picker-search")
@@ -227,7 +226,6 @@ fn picker_switches_there_and_back_and_marks_row_states(cx: &mut gpui::TestAppCon
         assert!(vcx.debug_bounds("composer-provider-picker").is_some());
     };
     let search = |panel: &gpui::Entity<Panel>, vcx: &mut gpui::VisualTestContext, query: &str| {
-        // The row list scrolls at 240px; narrow it so the row is on screen.
         panel.update(vcx, |panel, cx| {
             panel
                 .login

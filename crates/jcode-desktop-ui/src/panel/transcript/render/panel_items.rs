@@ -27,7 +27,6 @@ pub(super) fn completion_turns(items: &[Item]) -> Vec<crate::prompt_completion::
         .filter(|(_, text)| !text.trim().is_empty())
         .take(6)
         .map(|(role, text)| {
-            // Keep the end of long turns: it is what the user is replying to.
             let start = text.len().saturating_sub(600);
             let start = (start..text.len())
                 .find(|i| text.is_char_boundary(*i))
@@ -722,8 +721,6 @@ impl TranscriptImage {
             && (tool_name != "ask" || self.label == other.label)
     }
 }
-
-// An inline `/btw` thread is a transcript row, so its data lives with the rows.
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct InlineQuestion {

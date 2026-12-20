@@ -221,8 +221,6 @@ impl TerminalPanel {
     }
 
     fn process_output(&mut self, output: &[u8], reply: bool) {
-        // Sync before parsing queries, including the first output after creation,
-        // replay/reset, and a Desktop theme change.
         sync_terminal_colors(&mut self.terminal, Theme::global(), self.surface_focused);
         self.terminal.process(output);
         if let Some(responses) = self.terminal.drain_responses()
@@ -458,7 +456,6 @@ impl TerminalPanel {
         let (col, row) = self.cell_at_point(position);
         let mut bytes = Vec::new();
         for _ in 0..notches.unsigned_abs().min(20) {
-            // Wheel up (64) zooms in, wheel down (65) zooms out. 16 is Ctrl.
             let button = if notches > 0 { 64 } else { 65 } | 16;
             if let Some(report) = self.terminal.encode_mouse(button, col, row, true) {
                 bytes.extend_from_slice(&report);
@@ -609,7 +606,6 @@ impl Render for TerminalPanel {
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_scroll(cx.listener(Self::scroll))
             .capture_pinch(cx.listener(|this, event: &PinchEvent, _, _| {
-                // Release pinch ownership even if the pointer left the panel.
                 if matches!(event.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
                     this.pinch_active = false;
                 }

@@ -57,8 +57,6 @@ impl Asset for DesktopImageDecoder {
             let mut image = match source.to_image_data(renderer) {
                 Ok(image) => image,
                 Err(error) => {
-                    // Never log source bytes, labels, paths, or decoder errors
-                    // that could embed private image metadata.
                     eprintln!(
                         "desktop-image decode-failed source={source_id:016x} elapsed_ms={}",
                         started.elapsed().as_millis()
@@ -311,7 +309,6 @@ fn sweep_residency(cx: &mut App) {
             }
             let count = evicted.len();
             for (id, entry) in evicted {
-                // The asset cache keys `Image` by id alone.
                 let key = Arc::new(Image {
                     format: entry.format,
                     bytes: Vec::new(),
@@ -422,7 +419,6 @@ mod residency_tests {
         ));
         let probe = start + RESIDENCY_IDLE;
         assert!(matches!(residency.sweep(probe), Sweep::Probe));
-        // The refreshed frame still paints image 2, so only image 1 goes.
         residency.touch(&image(2), None, probe + Duration::from_millis(16));
         let Sweep::Evict(evicted) = residency.sweep(probe + RESIDENCY_SWEEP_INTERVAL) else {
             panic!("expected eviction");
@@ -516,8 +512,6 @@ mod paint_trace_tests {
             assert!(entry.last_anomaly.is_none());
             entry.texture.unwrap()
         });
-        // Fault injection validates the real source callback/logging path. It
-        // is not evidence that normal operation evicts this asset unexpectedly.
         vcx.update(|_, cx| cx.remove_asset::<DesktopImageDecoder>(&image));
         view.update(vcx, |_, cx| cx.notify());
         settle(&view, vcx, &image).await;
@@ -738,8 +732,6 @@ mod tests {
         assert_ne!(first.id, second.id);
         assert_eq!(&first.as_bytes(0).unwrap()[..4], &[60, 20, 240, 255]);
         assert_eq!(&second.as_bytes(0).unwrap()[..4], &[90, 220, 10, 255]);
-        // Reconstructing after submission/reload reuses the correct cached
-        // pixels rather than restarting a library-local source counter.
         let restored = encoded(gpui::ImageFormat::Png, bytes);
         let cached = cx.update(|cx| cx.fetch_asset::<DesktopImageDecoder>(&restored));
         assert_eq!(cached.unwrap().unwrap().id, first.id);

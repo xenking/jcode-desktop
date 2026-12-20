@@ -204,9 +204,6 @@ def main():
         wait("normal Enter clears composer", lambda: visible("followup-editor", "something"))
         capture("final")
         report["final_navigation"] = state()
-        # Live saves use an append journal. Closing the real panel checkpoints
-        # through the daemon's own persistence code, avoiding a partial snapshot
-        # read or a custom reimplementation of the journal reader.
         native("key", "--clearmodifiers", "ctrl+shift+w")
         wait("real session closed and checkpointed", lambda: saved(session).get("status") == "Closed")
         wait("normal Enter persists followup once", lambda: user_count(session, followup) == 1)

@@ -631,7 +631,6 @@ mod tests {
     #[gpui::test]
     fn arrow_keys_step_by_scalar_and_extend_around_the_anchor(cx: &mut gpui::TestAppContext) {
         let window = login_window(cx);
-        // `e` + combining acute is one grapheme but two scalars.
         cx.simulate_input(*window, "abé😀e\u{301}");
         let mut cx = gpui::VisualTestContext::from_window(*window, cx);
         cx.simulate_keystrokes("left");
@@ -663,7 +662,6 @@ mod tests {
                 assert!(selected.reversed);
             })
             .unwrap();
-        // A plain arrow collapses to the matching edge.
         cx.simulate_keystrokes("right");
         window
             .update(&mut cx, |input, _, _| {
@@ -746,7 +744,6 @@ mod tests {
                 input.replace_and_mark_text_in_range(None, "你好", Some(1..9), window, cx);
                 assert_eq!(input.secret.text, "你好，你好");
                 assert_eq!(input.secret.sel.range, start + 3..start + 6);
-                // Committing without a range replaces the marked text.
                 input.replace_text_in_range(None, "你好🚀", window, cx);
                 assert_eq!(input.secret.text, "你好，你好🚀");
                 assert!(input.secret.sel.marked.is_none());
@@ -771,13 +768,11 @@ mod tests {
             .update(cx, |input, window, cx| {
                 input.replace_text_in_range(None, "a😀b", window, cx);
                 let mut actual = None;
-                // Offset 2 is inside the emoji and rounds down to its start.
                 let text = input.text_for_range(0..2, &mut actual, window, cx);
                 assert_eq!(actual, Some(0..1));
                 assert_eq!(text.as_deref(), Some("•"));
                 input.text_for_range(1..99, &mut actual, window, cx);
                 assert_eq!(actual, Some(1..4));
-                // Inverted ranges are ordered rather than sliced blindly.
                 #[allow(clippy::reversed_empty_ranges)]
                 let inverted = 3..1;
                 input.replace_text_in_range(Some(inverted), "x", window, cx);

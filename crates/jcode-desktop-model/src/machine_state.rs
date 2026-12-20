@@ -116,8 +116,6 @@ pub fn entries(facts: &Facts, keep_focus: Option<&Value>) -> Entries {
         if rows.len() <= panel.row {
             rows.resize_with(panel.row + 1, Vec::new);
         }
-        // Three decimals are all a width carries; fewer digits also keep the
-        // number equal to itself after the daemon's round trip.
         rows[panel.row].push(LayoutSlot {
             panel: panel.id.clone(),
             width: (panel.width.clamp(0.05, 8.0) * 1000.0).round() / 1000.0,
@@ -376,7 +374,6 @@ pub fn reconcile(
             }
         }
     }
-    // Whatever the rules above did, only removals the user made reach the daemon.
     plan.push
         .retain(|(key, value)| value.is_some() || (key != FOCUS && tombstones.contains(key)));
     plan
@@ -476,7 +473,6 @@ mod tests {
         for (key, value) in &written {
             validate_entry(key, value).unwrap_or_else(|v| panic!("{key}: {}", v.message));
         }
-        // Rows with no panel stay empty rows, so a panel keeps its row.
         assert_eq!(written["layout"]["rows"][1], json!([]));
     }
 
@@ -502,7 +498,6 @@ mod tests {
         assert!(written["panel/session_a_1"].get("working_dir").is_none());
         let back = parse(&canonical(&written));
         assert_eq!(back.panels["c-1"].working_dir.as_deref(), Some("/srv/app"));
-        // A relative path is not written at all.
         let mut relative = PanelFacts {
             id: "c-2".into(),
             kind: PanelKind::Compose,
@@ -645,8 +640,6 @@ mod tests {
 
     #[test]
     fn a_draft_edited_by_a_build_that_does_not_sync_is_written_to_the_daemon_not_replaced() {
-        // Rollback: this Desktop seeded the daemon, an older Desktop with no
-        // sync edited the cached drafts, and the daemon still holds the seed.
         let seeded = e(&[("draft/a", json!("seed")), ("draft/b", json!("other seed"))]);
         let edited_by_old_build = e(&[
             ("draft/a", json!("seed, then newer text")),
@@ -727,7 +720,6 @@ mod tests {
         let p = plan(&base, &typed_here, &base, false);
         assert_eq!(p.adopt.iter().collect::<Vec<_>>(), ["draft/a"]);
         assert!(p.push.is_empty());
-        // A deletion is a change like any other.
         let p = plan(&base, &Entries::new(), &base, false);
         assert_eq!(p.adopt.iter().collect::<Vec<_>>(), ["draft/a"]);
         // Absence here is a deletion only when the user was seen removing it.
@@ -893,7 +885,6 @@ mod tests {
 
     #[test]
     fn a_desktop_that_lost_its_local_state_leaves_the_daemon_as_a_live_desktop_wrote_it() {
-        // Desktop B lost its snapshot while Desktop A is live on the same daemon.
         let held = synced_state();
         let b = plan(&held, &held, &Entries::new(), true);
         assert!(
@@ -920,7 +911,6 @@ mod tests {
             assert_eq!(p.push, [("draft/a".to_owned(), Some(json!("mine")))]);
             assert!(p.adopt.is_empty());
         }
-        // Both sides arriving at the same text needs no write at all.
         assert_eq!(plan(&base, &here, &here, false), Plan::default());
     }
 
@@ -982,7 +972,6 @@ mod tests {
 
     #[test]
     fn numbers_compare_the_way_the_daemon_stores_them() {
-        // A width such as 0.333 survives text and the daemon's f32 round trip.
         let facts = Facts {
             panels: vec![PanelFacts {
                 width: 1.0 / 3.0,

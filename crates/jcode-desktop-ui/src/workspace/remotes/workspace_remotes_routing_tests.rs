@@ -767,7 +767,6 @@ fn fail(
         );
     });
     vcx.run_until_parked();
-    // Machines slides into view. Settle it so the row has painted bounds.
     vcx.executor().advance_clock(Duration::from_secs(2));
     vcx.run_until_parked();
 }
@@ -781,7 +780,6 @@ fn labels_published_by_another_thread_never_rename_this_threads_machine() {
         working_dir: "/work/default".into(),
     };
     jcode_desktop_harness::paired::publish_labels(&[destination("WORK")]);
-    // A parallel test building its own workspace publishes its own machines.
     std::thread::spawn(|| jcode_desktop_harness::paired::publish_labels(&[]))
         .join()
         .unwrap();
@@ -908,7 +906,6 @@ fn a_second_paired_machine_can_be_renamed_in_place(cx: &mut gpui::TestAppContext
         (lab.id.as_str(), "https://lab.example")
     );
     assert_eq!(stored[0], work);
-    // Renaming neither re-pairs nor connects.
     assert!(commands.try_recv().is_err());
     assert!(workspace.read_with(vcx, |w, _| w.remotes.pairing.is_none()));
 }
@@ -948,7 +945,6 @@ fn unreachable_paired_machine_shows_its_cause_inside_its_row_and_retry_reconnect
         matches!(commands.try_recv(), Ok(Command::CreateRemoteSession { host, .. }) if host == WORK_HOST)
     );
     assert!(vcx.debug_bounds("machines-picker").is_some());
-    // The next attempt's progress clears the old error from the row.
     workspace.update(vcx, |w, cx| {
         w.apply(
             Update::RemoteStatus {

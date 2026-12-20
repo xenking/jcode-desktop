@@ -75,7 +75,6 @@ def verify(output, env, root):
     def mouse(*args):
         subprocess.run(["xdotool", *map(str, args)], env=env, cwd=root, check=True, timeout=10)
 
-    # Zoom and pan the fitted image within its inline viewport.
     mouse("mousemove", *initial_point, "keydown", "ctrl", "click", "4", "keyup", "ctrl")
     inline_count, inline_point = capture("-inline-zoomed", lambda count: count > initial_count * 1.1)
     mouse("mousemove", *inline_point, "mousedown", "1", "mousemove_relative", "--", "-15", "-10", "mouseup", "1")
@@ -101,7 +100,6 @@ def verify(output, env, root):
     click(initial_point)
     _, enlarged_point = capture("-inline-reexpanded", lambda count: count > initial_count * 1.1)
 
-    # Ctrl+wheel and drag still operate within the expanded inline viewport.
     mouse("mousemove", *enlarged_point, "keydown", "ctrl", "click", "4", "keyup", "ctrl")
     zoomed_count, zoomed_point = capture("-wheel-zoomed", lambda count: count > enlarged_count * 1.1)
     mouse("mousemove", *zoomed_point, "mousedown", "1", "mousemove_relative", "--", "-35", "-25", "mouseup", "1")
@@ -113,9 +111,6 @@ def verify(output, env, root):
     click(panned_point)
     capture("-gesture-collapsed", lambda count: abs(count - initial_count) < initial_count * .05)
 
-    # Do not call image_flicker_acceptance.verify_repeated_preview here: that
-    # helper exercises the separate lightbox lifecycle and dismisses via Escape.
-    # Transcript images toggle inline on a second click instead.
     signatures = {}
     for cycle in range(4):
         click(initial_point)

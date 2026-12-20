@@ -237,8 +237,6 @@ subprocess.run(['xdotool', 'key', '--clearmodifiers', chords[0]], check=True, ti
         verify('super+semicolon', pinned_directory, 'favorite')
         verify('super+apostrophe', pinned_directory, 'apostrophe')
         verify('super+n', pinned_directory, 'new-session')
-        # Make a different directory overwhelmingly more common, then restart
-        # Desktop to exercise disk persistence, not just in-memory stability.
         seed('new-leader', other, 8)
         app.terminate()
         app.wait(timeout=15)
@@ -251,8 +249,6 @@ subprocess.run(['xdotool', 'key', '--clearmodifiers', chords[0]], check=True, ti
         verify('ctrl+alt+Return', pinned_directory, 'forwarded-enter-after-restart')
         if args.global_helper:
             verify('global-helper:new', pinned_directory, 'installed-helper-after-restart', args.global_helper)
-            # Real helper -> native alias -> workspace -> live session bridge.
-            # Start on the right, where a fading successor used to strand focus.
             before_close = len(panels())
             for remaining in range(before_close - 1, -1, -1):
                 subprocess.run(['bash', str(args.global_helper), 'close'], env=env,

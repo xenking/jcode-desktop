@@ -81,7 +81,6 @@ fn typed_answer_round_trips_from_the_card_to_the_transcript(cx: &mut gpui::TestA
     );
     assert_eq!(answers[2].other.as_deref(), Some("custom"));
 
-    // The daemon stores that response and sends it back typed.
     let questions = match &event {
         ApiEvent::AskRequest { questions, .. } => questions.clone(),
         _ => unreachable!(),

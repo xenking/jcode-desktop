@@ -31,7 +31,6 @@ def verify(output, env, root, run):
         return rows[len(rows) // 2]
 
     def same_surface(image, top, bottom):
-        # Includes bodies, inter-row gaps, and the former outer left border.
         boxes = [(800, top, 1200, bottom), (288, top, 290, bottom)]
         checked = 0
         for box in boxes:
@@ -67,8 +66,7 @@ def verify(output, env, root, run):
 
     y = running_center(before)
     checked = same_surface(before, y - 50, y + 50)
-    crop = (280, 60, 1420, 1490)  # omit prompt caret and changing build metadata
-    # Clicking the row must no longer expand it.
+    crop = (280, 60, 1420, 1490)
     click(y)
     row_clicked = capture("-row-clicked")
     assert changed_pixels(ImageChops.difference(
@@ -90,7 +88,6 @@ def verify(output, env, root, run):
     count = card.width * card.height
     assert card.getcolors(maxcolors=count) == [(count, (28, 26, 24))], (
         "expanded output must have a distinct code-card background")
-    # Neither the row nor the card body should collapse the output.
     click(expanded_y)
     click(expanded_y + 40, 900)
     body_clicked = capture("-body-clicked")

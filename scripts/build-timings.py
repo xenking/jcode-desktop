@@ -28,7 +28,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_LOG = ROOT / "target" / "build-timings.jsonl"
 
-# name -> file to touch (None = no-op build)
 SCENARIOS: dict[str, str | None] = {
     "noop": None,
     "ui-leaf": "crates/jcode-desktop-ui/src/workspace/sidebar/chrome/sidebar_selection.rs",
@@ -47,7 +46,6 @@ def git(*args: str) -> str:
 
 
 def cargo_cmd(release: bool) -> list[str]:
-    # Mirrors rebuild_ui() in src/main.rs.
     cmd = [os.environ.get("CARGO", "cargo"), "build", "-p", "jcode-desktop", "-p", "jcode-desktop-ui"]
     if release:
         cmd.append("--release")

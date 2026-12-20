@@ -12,7 +12,6 @@ def verify(output, env):
         return path
 
     def click():
-        # Use the disclosure, not the selectable text in the intent line.
         subprocess.run(["xdotool", "mousemove", "1262", "87", "click", "1"],
                        env=env, check=True)
         time.sleep(2)
@@ -20,8 +19,6 @@ def verify(output, env):
     collapsed = capture("-collapsed")
     click()
     expanded = capture("-expanded")
-    # The default 1440x1000 fixture centers the 1120px paper. Its intent and
-    # progress stay in place. Only the disclosure changes direction.
     header = (160, 46, 1250, 98)
     chevron = (1250, 78, 1274, 98)
     body = (170, 100, 1260, 152)

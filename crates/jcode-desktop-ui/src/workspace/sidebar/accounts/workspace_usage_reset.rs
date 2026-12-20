@@ -200,7 +200,6 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A redemption in flight keeps its dialog until the result is shown.
         if self
             .active_modal::<UsageReset>(cx)
             .is_some_and(|dialog| dialog.read(cx).redeeming())
@@ -218,7 +217,6 @@ impl Workspace {
         let reset = BankedReset {
             provider: request.provider,
             account_label,
-            // Availability is unknown until the read-only check answers.
             available_count: 0,
             usable_count: None,
             expires_at: None,
@@ -596,7 +594,6 @@ mod tests {
             // Tests never reach the network: the dialog waits in its read-only check.
             assert!(matches!(dialog.stage, Stage::Checking));
         });
-        // No confirm control exists until a prepared review is shown.
         assert!(vcx.debug_bounds("usage-reset-confirm").is_none());
         let cancel = vcx.debug_bounds("usage-reset-cancel").unwrap();
         vcx.simulate_click(cancel.center(), gpui::Modifiers::none());

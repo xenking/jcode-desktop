@@ -21,8 +21,6 @@ Gtk.main()
 
 
 def composer_bounds(image):
-    # Warm-neutral's focused border. Look for long horizontal edges, excluding
-    # the sidebar and tab strip. No application layout metadata is consulted.
     border = (135, 121, 107)
     edges = []
     for y in range(70, image.height):
@@ -125,9 +123,6 @@ def verify(output, env, root):
     assert second_line_top - first_line_top >= 10, (
         "Draft paragraphs must render on distinct lines", first_line_top, second_line_top)
 
-    # Select just the last word using native character selection, then replace
-    # it. This checks editing on the formerly invisible second paragraph while
-    # proving the original draft and newline survive the replacement.
     native("key", "--repeat", "5", "--delay", "30", "shift+Left")
     native("type", "--clearmodifiers", "--delay", "30", "speech")
     _, edited = capture("-multiline-edited")
@@ -140,9 +135,6 @@ def verify(output, env, root):
     assert edited_second_top - edited_first_top >= 10, (
         "Editing collapsed draft paragraphs", edited_first_top, edited_second_top)
 
-    # Select across the newline and restore the original one-line prompt so
-    # all existing fresh-session submission and transcript-growth checks run
-    # unchanged. No click is allowed to rescue lost editor focus.
     native("key", "ctrl+a")
     native("type", "--clearmodifiers", "--delay", "30", prompt)
     _, restored = capture("-multiline-restored")

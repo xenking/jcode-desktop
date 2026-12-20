@@ -93,7 +93,6 @@ impl PokeText {
     pub(in crate::panel) fn notice(message: &str) -> String {
         jcode_sdk::todo::auto_poke_display_summary(message)
             .map(str::to_string)
-            // The incomplete-todo poke is already short and its count is useful.
             .unwrap_or_else(|| format!("👉 {}", message.trim()))
     }
 }
@@ -183,7 +182,6 @@ impl AutoPoke {
             } if name == "user_response" => {
                 self.assistant_tail = AssistantTail::Complete;
             }
-            // Commentary before a tool or before a new input is not a final answer.
             ApiEvent::ToolStart { .. }
             | ApiEvent::ToolExec { .. }
             | ApiEvent::ToolDone { .. }
@@ -246,8 +244,6 @@ impl Panel {
         state: Option<TodoSnapshot>,
         cx: &mut Context<Self>,
     ) {
-        // The user typed, queued, or restarted work while the state was in
-        // flight: their input goes first.
         let blocked = self.auto_poke_blocked();
         let items = &self.items;
         let Some(decision) = self.prompt_queue.auto_poke.answer(state, blocked, |start| {
@@ -283,7 +279,6 @@ impl Panel {
             self.items.push(Item::AutoPokeNotice(notice));
         }
         if let Some(follow_up) = decision.follow_up {
-            // Keep the cycle state. This is not a new user request.
             self.send_prompt(follow_up.message, Vec::new(), cx);
         }
         cx.notify();

@@ -21,7 +21,6 @@ class DesktopSceneTests(unittest.TestCase):
         files = set(packages.VISUALS.rglob('*.json')) - {packages.LOCK}
         self.assertTrue(files)
         self.assertEqual(files, set(packages.VISUALS.glob('*/*.json')))
-        # Match auto-release.yml and publish-public-release.yml's stdlib-only environment.
         result = subprocess.run([sys.executable, '-I', '-S', str(Path(render.__file__)), '--validate'],
                                 capture_output=True, text=True, check=True)
         self.assertIn(f'Validated {len(files)} Desktop scenes', result.stdout)

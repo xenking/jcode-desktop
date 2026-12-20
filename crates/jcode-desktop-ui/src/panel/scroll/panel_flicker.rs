@@ -29,7 +29,6 @@ struct Geometry {
 #[derive(Default)]
 pub(super) struct Detector {
     scroll: scroll::Recorder,
-    // Fixed-size storage even during an indefinitely oscillating layout.
     recent: [Option<Geometry>; 4],
     last_sample: Option<Instant>,
     last_log: Option<Instant>,
@@ -81,8 +80,6 @@ impl Detector {
 }
 
 fn relative_rect(bounds: Bounds<Pixels>, panel: Bounds<Pixels>) -> Rect {
-    // Ignore subpixel raster noise and workspace camera translation. Detect
-    // changes within the panel, not the panel moving around the workspace.
     [
         f32::from(bounds.origin.x - panel.origin.x).round() as i32,
         f32::from(bounds.origin.y - panel.origin.y).round() as i32,
@@ -174,8 +171,6 @@ mod tests {
         });
         vcx.run_until_parked();
         assert!(detector.borrow().last_log.is_none());
-        // Deliberately alternate real element geometry to verify the mounted
-        // observer, including marker paint order, not just its pure detector.
         for tall in [true, false, true] {
             view.update(vcx, |view, cx| {
                 view.tall = tall;

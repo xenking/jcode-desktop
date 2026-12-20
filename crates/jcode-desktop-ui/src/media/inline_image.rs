@@ -125,7 +125,6 @@ impl RenderOnce for InlineImage {
             drag: None,
             dragged: false,
         });
-        // Refresh metadata and callbacks without losing the row's zoom or expansion.
         state.update(cx, |state, _| {
             state.metadata = self.metadata;
             state.fit_scroll = self.fit_scroll;
@@ -330,7 +329,6 @@ impl Render for ImageView {
                             this.pan_to(this.scroll.offset() + delta);
                             cx.notify();
                         } else if this.fullscreen.is_none() {
-                            // At fit, preserve the parent's exact scroll policy.
                             if let Some(scroll) = &this.fit_scroll {
                                 scroll(event, window, cx);
                                 window.prevent_default();
@@ -338,7 +336,6 @@ impl Render for ImageView {
                             }
                             return;
                         }
-                        // Consume even at an edge, preventing scroll chaining to chat.
                         window.prevent_default();
                         cx.stop_propagation();
                     }))
@@ -394,7 +391,6 @@ impl Render for ImageView {
                     )
                     .child({
                         let entity = cx.entity();
-                        // Capture while dragging, even after leaving the viewport.
                         canvas(
                             |_, _, _| (),
                             move |_, _, window, _| {

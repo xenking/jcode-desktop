@@ -144,7 +144,6 @@ fn whole_tool_row_toggles_the_tool_output_card(cx: &mut gpui::TestAppContext) {
         "detail stays hidden until expanded"
     );
 
-    // The intent, like the rest of the header, expands the call.
     let name = vcx.debug_bounds("tool-summary").unwrap();
     vcx.simulate_click(name.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
@@ -185,7 +184,6 @@ fn whole_tool_row_toggles_the_tool_output_card(cx: &mut gpui::TestAppContext) {
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("tool-detail").is_some());
 
-    // Only a second click on the token button collapses it again.
     let button = vcx.debug_bounds("tool-output-size").unwrap();
     vcx.simulate_click(button.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
@@ -197,7 +195,6 @@ fn whole_tool_row_toggles_the_tool_output_card(cx: &mut gpui::TestAppContext) {
         assert!(!panel.expanded_regions.contains("call-1"));
         assert!(panel.tool_detail_motion.contains_key("call-1"));
     });
-    // Reverse a closing card without unmounting it or jumping back to zero.
     vcx.simulate_click(button.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("tool-detail").is_some());
@@ -451,8 +448,6 @@ fn the_demo_transcript_paints_every_item_shape(cx: &mut gpui::TestAppContext) {
         .read_with(vcx, |workspace, _| workspace.test_panel(0))
         .expect("panel exists");
 
-    // The same items JCODE_DESKTOP_DEMO_TRANSCRIPT=1 seeds, minus the
-    // env-var gate so the test is hermetic.
     panel.update(vcx, |panel, cx| {
         *panel.items = super::fixtures::demo_item_fixtures();
         assert!(panel.items.len() >= 6, "demo covers every item shape");
@@ -579,7 +574,6 @@ fn the_identity_footer_paints_after_runtime_info_and_token_events(cx: &mut gpui:
         "identity footer reserves layout space before metadata arrives"
     );
 
-    // The events the harness worker forwards after attach and during a turn.
     workspace.update(vcx, |workspace, cx| {
         let panel = workspace.test_panel(0).expect("panel exists");
         panel.update(cx, |panel, cx| {

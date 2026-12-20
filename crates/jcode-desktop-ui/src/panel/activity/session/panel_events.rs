@@ -124,7 +124,6 @@ impl Panel {
                     self.transcript_measurements.note_changed_tool(index);
                 }
             }
-            // The record is already stored; show it where the answer landed.
             ApiEvent::ClientAskResolved {
                 resolution: jcode_sdk::api::ClientAskResolution::Answered { record },
                 ..
@@ -328,9 +327,6 @@ impl Panel {
                 self.replace_assistant_output(message_id.as_deref(), text);
             }
             ApiEvent::ReasoningDelta { text, .. } => {
-                // Thinking that resumes after answer text is a new phase. Settle
-                // the text first so the thought paints below it instead of
-                // merging into the earlier thinking block above the text.
                 self.flush_streaming();
                 self.continue_after_closed_output();
                 self.streaming_reasoning.push_str(text);
@@ -489,8 +485,6 @@ impl Panel {
                         ask: record,
                     });
                 }
-                // Any finished tool retires the questions it was waiting on,
-                // including computer-use consent prompts.
                 self.forget_queued_ask(call_id);
                 if name == "ask" {
                     self.show_next_queued_ask(cx);
@@ -510,9 +504,6 @@ impl Panel {
             ApiEvent::MemoryInjected {
                 content, memory, ..
             } => {
-                // The daemon stores the same row it sends here, so the live
-                // line and the reloaded one come from one body. Never coalesce
-                // repeated injections: each delivery is part of the timeline.
                 if !content.trim().is_empty() {
                     self.flush_reasoning();
                     self.flush_streaming();
@@ -528,10 +519,6 @@ impl Panel {
                 // only while the pipeline is doing something.
                 self.memory_activity = (!activity.is_idle()).then(|| activity.clone());
             }
-            // A compaction started or finished. The divider replaces the old
-            // transient "Context compaction" card: it is one rule line, it
-            // carries the method/token/duration label, and the completed row is
-            // also written to session history so it survives a reload.
             ApiEvent::CompactionDivider {
                 content,
                 running,
@@ -819,8 +806,6 @@ impl Panel {
                 if provider.is_some() {
                     self.provider = provider.clone();
                 }
-                // An empty runtime snapshot carries no identity yet. Keep the
-                // persisted effort until the runtime actually reports a model.
                 if model.is_some() || reasoning_effort.is_some() {
                     self.identity_effort(reasoning_effort.clone());
                 }
@@ -930,7 +915,6 @@ impl Panel {
             ApiEvent::KvCacheMiss { .. } => {
                 if let Some(notice) = cache_miss::CacheMissNotice::from_event(event) {
                     self.cache_telemetry.miss(&notice);
-                    // Keep the notice in order: settle text streamed so far.
                     self.flush_reasoning();
                     self.flush_streaming();
                     self.items.push(Item::CacheMiss(notice));
@@ -1002,7 +986,6 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        // Render tests assert on painted text from a single frame.
         #[cfg(test)]
         let test_snap = !self.animate_stream_in_tests;
         #[cfg(not(test))]
@@ -1070,8 +1053,6 @@ impl Panel {
     }
 
     pub(super) fn insert_rendered(&mut self, image: jcode_sdk::RenderedImage) {
-        // Side-pane events have no user-message boundary. Pasted images arrive
-        // with the local echo or as part of history, never as tool side effects.
         if matches!(image.source, jcode_sdk::RenderedImageSource::UserInput) {
             return;
         }
@@ -1105,8 +1086,6 @@ impl Panel {
             _ => None,
         };
         let insertion = insertion.unwrap_or_else(|| {
-            // Unanchored images still belong after already-streamed text,
-            // not before it when the stream is eventually flushed.
             self.flush_reasoning();
             self.flush_streaming();
             self.items.len()

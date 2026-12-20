@@ -281,7 +281,6 @@ impl FolderPicker {
     }
 
     fn set_default(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        // Never silently substitute a fuzzy match or a file's parent for a preference.
         let result = (|| -> Result<String, String> {
             if !path.is_absolute() || !path.is_dir() {
                 return Err(format!("Not an existing directory: {}", path.display()));
@@ -811,9 +810,6 @@ impl Render for FolderPicker {
                                 .cursor_pointer()
                                 .bg(Theme::global().ACCENT)
                                 .text_color(Theme::global().BG)
-                                // Keep the modal mounted until release. Opening on
-                                // mouse-down lets the rest of the click hit the
-                                // newly repositioned strip and steal draft focus.
                                 .on_click(cx.listener(|this, _event, _window, cx| {
                                     cx.stop_propagation();
                                     let query = this.search.read(cx).trimmed().to_string();

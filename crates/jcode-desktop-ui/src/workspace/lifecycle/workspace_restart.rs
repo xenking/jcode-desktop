@@ -125,7 +125,6 @@ impl ManifestWriter {
     ) -> serde_json::Result<bool> {
         for slot in &mut snapshot.slots {
             if slot.panel.stick_to_bottom && slot.panel.side_document.is_none() {
-                // Restore follows the tail, so its current pixel offset is transient.
                 slot.panel.scroll_x = 0.0;
                 slot.panel.scroll_y = 0.0;
             }
@@ -238,7 +237,6 @@ pub(crate) fn install(workspace: &Entity<Workspace>, window: &mut Window, app: &
             });
             let (snapshot, launch, focused) = match captured {
                 Ok(Some(captured)) => captured,
-                // A newer UI generation replaced this workspace.
                 Ok(None) => break,
                 Err(_) => {
                     let _ = fs::remove_file(&path);
@@ -335,10 +333,6 @@ fn clear_terminal_handle(panel: &mut crate::panel::PanelSnapshot) {
     panel.terminal_output_cursor = None;
 }
 
-// ---------------------------------------------------------------------------
-// Worker process
-// ---------------------------------------------------------------------------
-
 struct Log(Option<fs::File>);
 
 impl Log {
@@ -357,7 +351,6 @@ fn process_alive(pid: u32) -> bool {
         // Without procfs (macOS), fall back to signal 0.
         return jcode_desktop_sys::pid_exists(pid as i32);
     };
-    // Field 3 follows the parenthesised command name. Zombies are dead.
     stat.rsplit_once(')')
         .and_then(|(_, rest)| rest.split_whitespace().next())
         .is_some_and(|state| state != "Z" && state != "X")
@@ -670,7 +663,6 @@ pub fn run_worker(args: impl IntoIterator<Item = OsString>) -> i32 {
         }
     };
     let restore_dir = root.join(format!("restore-{}", now_ms()));
-    // Stage every snapshot before anything stops.
     if let Err(error) = fs::create_dir_all(&restore_dir) {
         log.line(format!("cannot create {}: {error}", restore_dir.display()));
         return 1;

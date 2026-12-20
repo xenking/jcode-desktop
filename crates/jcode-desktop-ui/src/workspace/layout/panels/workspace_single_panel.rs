@@ -79,9 +79,6 @@ impl Workspace {
             .capture_key_up(cx.listener(Self::copilot_key_up))
             .capture_action(cx.listener(Self::rename_session))
             .key_context(self.key_context())
-            // Deliberately omit move/resize/overview/sidebar/workspace
-            // actions. The host still handles Ctrl+R, and the panel owns chat,
-            // model, login, clipboard, image and transcript shortcuts.
             .on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(Self::new_panel))
             .on_action(cx.listener(Self::workspace_slash_command))

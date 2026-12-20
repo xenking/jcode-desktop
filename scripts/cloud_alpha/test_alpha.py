@@ -69,7 +69,6 @@ class TemplateTests(unittest.TestCase):
         for key in ['', "ssh-ed25519 '$(id)'", 'ssh-rsa AAAA', 'ssh-ed25519 not_base64']:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 template.generate(key)
-        # Ignore comments completely rather than evaluating or emitting them.
         encoded = template.generate(KEY + " $(touch /tmp/never)")['Resources']['Host']['Properties']['UserData']
         self.assertNotIn('touch /tmp/never', gzip.decompress(base64.b64decode(encoded)).decode())
 
@@ -127,8 +126,6 @@ class ControlTests(unittest.TestCase):
             wait.assert_called_once_with(4)
 
     def test_preflight_overlaps_all_five_reads_but_starts_only_after_checks(self):
-        # Barriers prove concurrency without flaky wall-clock thresholds. A
-        # serial implementation times out rather than silently passing.
         barrier = threading.Barrier(5, timeout=3)
         completed = set()
         lock = threading.Lock()
@@ -178,7 +175,6 @@ class ControlTests(unittest.TestCase):
                 reads_done = threading.Event()
 
                 def account(config):
-                    # A concurrent host read gates identity completion.
                     self.assertTrue(reads_done.wait(timeout=3))
                     self.assertIn('Checking AWS sign-in and cloud safety...', output.getvalue())
                     self.assertNotIn('Checking cloud runtime guard and allowance...', output.getvalue())

@@ -122,7 +122,6 @@ def verify(desktop, read):
         for feature in features:
             if feature not in provided:
                 raise ValueError(f"Missing runtime feature {package}/{feature} in {path}")
-    # Packaging also builds the bundled CLI and bridge from the runtime workspace.
     read("Cargo.toml")
     read("crates/jcode-build-meta/Cargo.toml")
     for path, patterns in API_REQUIREMENTS.items():

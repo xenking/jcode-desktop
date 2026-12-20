@@ -17,7 +17,6 @@ import subprocess
 import tempfile
 import time
 
-# name: (fixture environment, theme, dismiss launch overlay)
 STATES = {
     "chat": ({"JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT": "all"}, "warm-neutral", True),
     "empty": ({"JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT": "empty"}, "warm-neutral", True),
@@ -35,7 +34,6 @@ STATES = {
     "account-menu": ({"JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT": "all", "JCODE_DESKTOP_SCREENSHOT_ACCOUNT_MENU": "1"}, "warm-neutral", True),
     "changelog": ({"JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT": "all", "JCODE_DESKTOP_SCREENSHOT_CHANGELOG": "1"}, "warm-neutral", False),
     "error-state": ({"JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT": "all", "JCODE_DESKTOP_SCREENSHOT_PREVIEW_STATE": "disconnected"}, "warm-neutral", True),
-    # Caption acceptance: hovers, real maximize/restore click, and drag.
     "caption": ({"JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT": "all"}, "warm-neutral", True),
     "caption-light": ({"JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT": "all"}, "neutral-light", True),
 }
@@ -99,7 +97,7 @@ def set_resolution(width, height):
     if not user32.EnumDisplaySettingsW(None, -1, ctypes.byref(mode)):
         return False
     mode.dmPelsWidth, mode.dmPelsHeight = width, height
-    mode.dmFields = 0x80000 | 0x100000  # DM_PELSWIDTH | DM_PELSHEIGHT
+    mode.dmFields = 0x80000 | 0x100000
     return user32.ChangeDisplaySettingsW(ctypes.byref(mode), 0) == 0
 
 
@@ -144,7 +142,7 @@ class ForegroundApp:
     def request_close(self):
         if self.hwnd not in windows_of(self.pid):
             raise RuntimeError("Refusing WM_CLOSE for an unowned window")
-        if not user32.PostMessageW(self.hwnd, 0x0010, 0, 0):  # WM_CLOSE
+        if not user32.PostMessageW(self.hwnd, 0x0010, 0, 0):
             raise ctypes.WinError(ctypes.get_last_error())
 
     def close(self):
@@ -238,7 +236,6 @@ def caption_checks(name, hwnd, out_dir):
                            ("empty header drags", right - int(260 * scale), HTCAPTION)):
         got = hit_test(hwnd, x, cy)
         check(f"hit-test {label}", got == want, f"got={got} want={want}")
-    # The far-left sidebar menu remains an interactive header control.
     pill_hit = hit_test(hwnd, left + 8 + int(26 * scale), cy)
     check("header control is clickable, not caption", pill_hit != HTCAPTION, f"got={pill_hit}")
     body_hit = hit_test(hwnd, left + (right - left) // 2, top + (bottom - top) // 2)
@@ -263,7 +260,6 @@ def caption_checks(name, hwnd, out_dir):
     moved = window_rect(hwnd)
     check("drag moves window", moved[0] - left >= 40 and moved[1] - top >= 30, f"from={left, top} to={moved[:2]}")
 
-    # Click the real maximize button, then restore with it.
     left, top, right, bottom = moved
     max_x = right - int(69 * scale) - 8
     user32.SetCursorPos(max_x, top + int(16 * scale))
@@ -412,7 +408,6 @@ def integration_checks(name, binary, hwnd, app, env, root, out_dir):
     def check(label, ok, detail=""):
         report.append(f"{'PASS' if ok else 'FAIL'} {label} {detail}".rstrip())
 
-    # 1. The exe is a GUI-subsystem program, so Explorer launches open no console.
     data = Path(binary).read_bytes()[:4096]
     pe = struct.unpack_from("<I", data, 0x3C)[0]
     subsystem = struct.unpack_from("<H", data, pe + 24 + 68)[0]
@@ -453,7 +448,6 @@ def integration_checks(name, binary, hwnd, app, env, root, out_dir):
     pids = app_process_ids(binary, env, root)
     check("exactly one package app process", pids == [app.pid], f"pids={pids}")
 
-    # 4. --version still prints when stdout is captured (CI, updater smoke test).
     version = subprocess.run([str(binary), "--version"], env=env, cwd=root, timeout=30,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     check("--version exits successfully", version.returncode == 0, f"code={version.returncode}")
@@ -510,7 +504,7 @@ def capture(name, binary, out_dir, timeout):
                     time.sleep(0.25)
                 guard = foreground_app(app.pid, out_dir / f"{name}-foreground.json")
                 user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE, matching the Linux screenshots
-                time.sleep(3)  # software-rendered frames and fixture animations settle
+                time.sleep(3)
                 if dismiss:
                     press_escape(hwnd)
                     time.sleep(0.8)
@@ -573,7 +567,7 @@ def main():
     for name in names:
         try:
             capture(name, args.binary.resolve(strict=True), args.out_dir, args.timeout)
-        except Exception as error:  # keep capturing the remaining states
+        except Exception as error:
             failures.append(name)
             print(f"FAILED {error}")
             from PIL import ImageGrab

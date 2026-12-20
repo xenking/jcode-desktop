@@ -194,7 +194,6 @@ def run_mode(binary, output, evidence, driver, single, report, plugin=None):
             time.sleep(1)
             if single:
                 state_check("resume-launch-opens-standalone-picker", picker)
-                # Narrow rows ellipsize the beta title, so assert the rendered preview instead.
                 capture(evidence / "single-panel-startup.png",
                         ("Sessions", TITLE, "Please recover the standalone conversation",
                          "conversation preview"), ("Loading conversation",))
@@ -219,7 +218,6 @@ def run_mode(binary, output, evidence, driver, single, report, plugin=None):
             state_check("shortcut-cancel-restores-source", source_restored)
             capture(evidence / f"{name}-preserved-draft.png", ("Draft survives resume picker",))
             key("ctrl+a")
-            # Slash submission crosses native input and normal local routing.
             type_text("/resume")
             key("Return")
             state_check("dedicated-picker", picker)
@@ -248,15 +246,12 @@ def run_mode(binary, output, evidence, driver, single, report, plugin=None):
             capture(evidence / f"{name}-all.png", (TITLE, BETA))
             key("ctrl+a")
             type_text(TITLE)
-            # Assert filtering is visible, not just a hidden retained query.
             capture(evidence / f"{name}-filtered.png", (TITLE,), (BETA,))
             key("Return")
             state_check("resumed-chat", resumed)
             resumed_png = output.with_name(output.stem + ("-single-panel.png" if single else "-resumed.png"))
             type_text("Resumed composer focus verified")
             capture(resumed_png, ("Resumed composer focus verified",))
-            # Reopen and dismiss on the resumed chat, preserving identity and
-            # standalone presentation without selecting another session.
             key("ctrl+a")
             type_text("/resume")
             key("Return")

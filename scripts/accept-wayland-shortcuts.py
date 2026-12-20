@@ -166,7 +166,6 @@ print(json.dumps(result))
         for mod in mods:
             command += ['-M', mod]
         command += ['-s', '50', '-P', keysym, '-s', str(duration_ms), '-p', keysym]
-        # Keep the modifier held after key-up to specifically check key release.
         command += ['-s', '500']
         for mod in reversed(mods):
             command += ['-m', mod]
@@ -260,8 +259,6 @@ print(json.dumps(result))
             wait(lambda: diagnostics.exists() and 'activated UI generation' in diagnostics.read_text(),
                  'initial UI activation', args.build_timeout)
         wait(lambda: len(panels()) == 1 and panels()[0]['session'].startswith('session_'), 'first session')
-        # Plugin activation logs before the new root's first frame is mounted.
-        # Do not send setup input into that deliberately suspended interval.
         time.sleep(.5)
         check('initial-composer-ready', 0)
         if args.held_keys:

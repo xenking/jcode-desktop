@@ -146,7 +146,6 @@ if p.get("command") == "touch fixture-side-effect":
                 daemon.wait(timeout=10)
                 run.spawn("serve", "--socket", run.sock)
                 typed.wait_for(lambda: pathlib.Path(run.sock).exists(), "restarted socket", 10)
-                # Wait until the new daemon accepts connections, not merely for the old socket path.
                 for _ in range(100):
                     try:
                         client = typed.Client(run.sock)

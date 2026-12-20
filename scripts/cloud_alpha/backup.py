@@ -18,7 +18,6 @@ import uuid
 DEFAULT_MAX = 1024 ** 3
 MAX_MEMBERS = 100000
 ROOTS = ("workspaces", ".jcode/sessions")
-# Applied to EVERY path component, on export and verification.
 PRIVATE = re.compile(
     r"(^\.env|(^|[._-])env($|[._-])|environment|credential|secret|"
     r"(^|[._-])(auth|oauth|token|password|passwd|keyring)([._-]|$)|"
@@ -217,7 +216,6 @@ def backup(host, directory, max_bytes=DEFAULT_MAX, timeout=300):
     directory = private_directory(directory, create=True)
     bundle = directory / ("backup-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + uuid.uuid4().hex)
     bundle.mkdir(mode=0o700)
-    # Incomplete bundles are deliberately retained. No automatic deletion.
     archive_path = bundle / "archive.tar"
     script = open(__file__, "rb")
     command = ["ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oConnectTimeout=15",
@@ -276,7 +274,7 @@ def verify(bundle, restore_to=None, max_bytes=DEFAULT_MAX):
         if restore_to is not None:
             destination = Path(os.path.abspath(restore_to))
             private_directory(destination.parent)
-            destination.mkdir(mode=0o700)  # Must be new, even an empty existing directory is refused.
+            destination.mkdir(mode=0o700)
             source.seek(0)
             recovered = 0
             with tarfile.open(fileobj=source, mode="r:") as archive:
@@ -295,7 +293,6 @@ def verify(bundle, restore_to=None, max_bytes=DEFAULT_MAX):
                     else:
                         with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as output:
                             scan_stream(archive.extractfile(member), member.size, output)
-            # Recheck the same open archive before calling the recovery successful.
             if inspect_archive(source, max_bytes) != observed:
                 raise BackupError("Archive changed during recovery; do not use partial destination")
     return observed

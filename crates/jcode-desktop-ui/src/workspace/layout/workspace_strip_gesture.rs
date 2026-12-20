@@ -124,8 +124,6 @@ impl StripGesture {
         }
         match self.axis {
             GestureAxis::Undecided => {
-                // Buffer lateral drift until the gesture owns the strip. Even
-                // one pixel of pan can move focus across a split at center.
                 self.travel_x += dx;
                 self.travel_y += dy.abs();
                 if self.travel_x.abs().max(self.travel_y) < AXIS_LOCK {

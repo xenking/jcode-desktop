@@ -90,7 +90,6 @@ mod unix {
                     "desktop control directory must be owned by this user and private",
                 ));
             }
-            // A new name on each UI generation avoids unlinking an older live endpoint.
             let nonce = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()

@@ -23,8 +23,6 @@ pub fn delay_to_boundary(epoch: Instant, now: Instant, period: Duration) -> Dura
 pub async fn next_tick(executor: &BackgroundExecutor, period: Duration) {
     static EPOCH: OnceLock<Instant> = OnceLock::new();
     let now = executor.now();
-    // Test executors use a fake clock, so anchor there rather than on a real
-    // Instant captured by an unrelated test in the same process.
     let epoch = if cfg!(any(test, feature = "test-support")) {
         now
     } else {

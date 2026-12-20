@@ -108,7 +108,6 @@ impl RoutingChip {
             lines.push(if why.is_empty() {
                 format!("Moved from {from}")
             } else if why.contains(from) {
-                // The daemon's reason already says who left.
                 let mut chars = why.chars();
                 chars.next().map_or(String::new(), |first| {
                     first.to_uppercase().chain(chars).collect()

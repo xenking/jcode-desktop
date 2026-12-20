@@ -199,7 +199,6 @@ impl RemoteTransports {
         progress: &mut dyn FnMut(&str),
     ) -> jcode_sdk::Result<(JcodeClient, bool)> {
         let error = |message| jcode_sdk::Error::new(jcode_sdk::ErrorKind::ConnectFailed, message);
-        // Only connections to this destination wait for its provisioning.
         let state = self.cloud.lock().unwrap().target(destination);
         let mut cloud = state.lock().unwrap();
         let account = crate::managed_cloud::account();
@@ -255,7 +254,6 @@ impl RemoteTransports {
                 "Jcode account or cloud configuration changed while connecting; reconnect explicitly".into(),
             ));
         }
-        // Reserve the channel now, never again when the ready client is consumed.
         let prepare = result
             .as_ref()
             .ok()
@@ -275,7 +273,6 @@ impl RemoteTransports {
                 if published {
                     let weak = Arc::downgrade(&state);
                     drop(state);
-                    // The timer owns no client or strong cache reference.
                     std::thread::spawn(move || {
                         std::thread::sleep(SPARE_TTL);
                         if let Some(state) = weak.upgrade() {
@@ -517,8 +514,6 @@ impl<W> Pool<W> {
                 return Ok((owner, generation));
             }
         }
-        // Retargeting replaces the cache entry, not the old owner. Existing
-        // clients keep their immutable old target until their own disconnect.
         self.entries
             .retain(|entry| entry.key.host != key.host && upgrade(&entry.owner).is_some());
         let (owner, weak) = make()?;
@@ -592,12 +587,10 @@ fn config_identity(host: &str) -> std::io::Result<Option<u64>> {
     Ok(fingerprint(host, &config))
 }
 
-// RAII covers try_wait, metadata, timeout and all future early-return paths.
 struct ConfigProbe(Option<std::process::Child>);
 impl Drop for ConfigProbe {
     fn drop(&mut self) {
         if let Some(child) = &mut self.0 {
-            // The group belongs to our child, including a hung Match exec.
             let _ = jcode_desktop_sys::kill_group(child.id() as i32, libc::SIGKILL);
             let _ = child.wait();
         }

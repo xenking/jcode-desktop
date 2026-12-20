@@ -16,7 +16,6 @@ pub struct FileDiff {
 
 impl FileDiff {
     pub fn added(&self) -> usize {
-        // A body line such as "+++ heading" is an addition, not a file header.
         self.lines
             .iter()
             .filter(|line| line.starts_with('+'))
@@ -102,8 +101,6 @@ fn value_diffs(name: &str, input: &Value, depth: usize) -> Vec<FileDiff> {
                     };
                     append_lines(&mut diff.lines, '+', content);
                 }
-                // `edit` accepts either one old/new pair or an `edits` array
-                // (the merged successor of `multiedit`).
                 "edit" if input.get("edits").is_none() => {
                     if !append_edit(&mut diff.lines, input) {
                         return Vec::new();
@@ -115,8 +112,6 @@ fn value_diffs(name: &str, input: &Value, depth: usize) -> Vec<FileDiff> {
                     };
                     let mut valid = false;
                     for edit in edits {
-                        // Keep operations separate rather than suggesting they
-                        // are adjacent in the original file.
                         let mut lines = Vec::new();
                         if append_edit(&mut lines, edit) {
                             if valid {
@@ -425,7 +420,6 @@ fn header_path(header: &str) -> String {
     {
         return path;
     }
-    // Unified timestamps are tab-delimited. Spaces belong to the filename.
     header.split('\t').next().unwrap_or_default().to_owned()
 }
 
@@ -808,7 +802,7 @@ mod tests {
         assert_eq!(diffs[1].added(), 2);
         assert_eq!(diffs[2].path, "gone.txt");
         assert_eq!(diffs[2].kind, "Deleted");
-        assert_eq!(diffs[2].removed(), 0); // No file contents were supplied.
+        assert_eq!(diffs[2].removed(), 0);
         assert_eq!(diffs[3].path, "last.txt");
         assert_eq!(diffs[3].kind, "Modified");
         assert_eq!(diffs[3].lines, ["@@", "-last", "+final"]);

@@ -455,7 +455,6 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
         ];
     }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("swarm") {
-        // The user's real workers (see workspace `load_real_swarm_fixture`).
         let call = |id: &str, action: &str, intent: &str| Item::Tool {
             call_id: format!("swarm-{id}"),
             name: "swarm".into(),
@@ -489,7 +488,6 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
         ];
     }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("orb-todos") {
-        // A live turn partway through its plan, for the tab progress fill.
         return vec![
             Item::User("Ship the tab activity redesign".into()),
             Item::Todos(TodoCardPayload {
@@ -543,8 +541,6 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
         ];
     }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("todos-swarm") {
-        // A real swarm plan (JCODE_DESKTOP_SCREENSHOT_TODOS_FILE, the todo store's
-        // JSON array) or, without one, ten finished groups and one with work.
         let todos = std::env::var_os("JCODE_DESKTOP_SCREENSHOT_TODOS_FILE")
             .and_then(|path| std::fs::read_to_string(path).ok())
             .and_then(|json| serde_json::from_str(&json).ok())
@@ -611,7 +607,6 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("prompts") {
         return prompt::fixture_items();
     }
-    // A decision the review hub asked in the session, between ordinary turns.
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("client-decision") {
         return vec![
             Item::User("Watch batch 1748 and land it once it is approved".into()),
@@ -710,8 +705,6 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
         return items;
     }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("expandable") {
-        // Every truncated class in one transcript: a cut title, a cut error and
-        // an output long past the old 40-line clip.
         return vec![
             Item::User(
                 "Run the release checks, then tell me why the cleanup command was refused.".into(),
@@ -887,8 +880,6 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
         .collect();
     }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("image-prompt") {
-        // Two pasted screenshots, the first followed directly by a
-        // parenthetical, as typed in a real report.
         let pasted = |label: &str| {
             let mut image = image_preview::fixture_image();
             image.label = Some(label.into());

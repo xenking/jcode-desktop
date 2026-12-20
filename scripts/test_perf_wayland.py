@@ -79,9 +79,9 @@ class WaylandHarnessTests(unittest.TestCase):
         (root / 'runtime').mkdir()
         (root / 'runtime/jcode-desktop-profile-123-idle.jsonl').write_text(
             '\n'.join(json.dumps(f) for f in [
-                {'unix_ms': 2000, 'interval_ms': 100},  # straddles start, exclude
+                {'unix_ms': 2000, 'interval_ms': 100},
                 {'unix_ms': 2100, 'interval_ms': 100},
-                {'unix_ms': 2300, 'interval_ms': 100},  # after end, exclude
+                {'unix_ms': 2300, 'interval_ms': 100},
             ]))
         keyboard = Mock()
         keyboard.poll.return_value = None

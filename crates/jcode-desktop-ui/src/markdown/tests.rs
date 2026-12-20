@@ -195,7 +195,6 @@ fn selection_segments_match_rendered_leaf_keys_and_copy(cx: &mut gpui::TestAppCo
         .into_iter()
         .map(jcode_render_core::reasoning_line_markup)
         .collect();
-    // Separate small documents keep every tested leaf inside the test viewport.
     for source in [
         "# **Heading**\n\nProse `code`\n\n- [x] done\n2. next".to_owned(),
         "```rust\n  let x = 1;\n\t// café\n```".to_owned(),
@@ -312,7 +311,6 @@ fn bulk_inline_matches_scalar_at_every_streaming_boundary() {
             );
         }
     }
-    // Deterministic mixed syntax also exercises malformed nested delimiters.
     let atoms = [
         "a", "é", "😀", "h", "*", "_", "~", "`", "\\", "$", "[", "]", "(", ")", "<", ">", " ", ":",
         "/",
@@ -910,7 +908,6 @@ fn flattened_highlights_are_sorted_disjoint_and_in_bounds() {
             );
             previous_end = range.end;
         }
-        // Every originally styled byte stays styled after flattening.
         for (range, _) in &inline.highlights {
             for offset in range.clone() {
                 assert!(

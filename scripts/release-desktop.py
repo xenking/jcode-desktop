@@ -50,8 +50,6 @@ def validate_versions(sha, version):
 
 def verify_website(tag):
     prerelease = "-beta." in tag
-    # Stable completion means the actual current download channel advanced.
-    # Betas intentionally do not displace an existing stable channel.
     url = (f"{prepare.PUBLIC_BASE}/{tag}/latest.json" if prerelease
            else f"{prepare.PUBLIC_BASE}/desktop-latest/latest.json")
     request = urllib.request.Request(url, headers={"User-Agent": "JcodeReleaseOrchestrator/1.0",
@@ -280,8 +278,6 @@ def main(argv=None):
     verify_website(tag)
     print(f"{tag}: builds, public downloads, macOS acceptance, and announcement all succeeded.")
     if "-beta." not in tag:
-        # Only now can a real comparison use this distribution. Never run a GUI,
-        # fetch assets or automatically publish pictures in a release job.
         print(f"UI changes? Compare public packages in changelog/visuals/v{args.version}/. "
               "See docs/release-visuals.md for the offline capture and review steps.")
     return 0

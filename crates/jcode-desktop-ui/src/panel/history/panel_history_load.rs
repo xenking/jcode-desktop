@@ -102,7 +102,6 @@ impl Panel {
         self.awaiting_persisted = true;
         let clean = self.clean_chat_enabled();
         let started = Instant::now();
-        // Parse, render, and decode images off the UI thread.
         let request = cx.background_executor().spawn(async move {
             loader().map(|(messages, images)| {
                 let (messages, images, offset) = preview_window(messages, images, clean);
@@ -251,8 +250,6 @@ impl Panel {
         self.transcript_measurements.invalidate();
         if self.restored_transcript {
             self.hydrate_restored_prefix(&messages);
-            // An empty/behind reply still completes the connection handshake.
-            // Keep the cache reconciliation marker independent of readiness.
             self.history_loaded = true;
             self.input
                 .update(cx, |input, cx| input.set_pending_session(false, cx));
@@ -293,8 +290,6 @@ impl Panel {
             cx.notify();
             return;
         }
-        // History goes first; anything echoed locally before it arrived is
-        // appended, minus the duplicate the server already knows about.
         let stored_calls: HashSet<_> = items
             .iter()
             .filter_map(|item| match item {
@@ -323,11 +318,9 @@ impl Panel {
             Item::Image(image) => !stored_tool_images
                 .iter()
                 .any(|held| held.same_tool_attachment(image)),
-            // A notice that arrived before the reply is already a row of it.
             Item::SwarmWorkerNotice(text) => !items
                 .iter()
                 .any(|row| matches!(row, Item::SwarmWorkerNotice(held) if held == text)),
-            // A live wake that history also stored is already one of its rows.
             Item::Wake(row) => Item::wake_position(&items, row).is_none(),
             _ => true,
         });

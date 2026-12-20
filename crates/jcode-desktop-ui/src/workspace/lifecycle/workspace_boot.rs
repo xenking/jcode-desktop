@@ -22,11 +22,8 @@ impl Workspace {
         updates::ensure_release_check();
         #[cfg(target_os = "macos")]
         super::runtime_updates::install_update_dialog_host::<Self>(cx);
-        // Read the account file here so the first frame needs no disk access.
         jcode_account::JcodeAccount::prime();
         let accounts_feed = accounts::spawn();
-        // Offline fixtures arrive at once, so the first frame already lists
-        // them instead of waiting for the housekeeping tick.
         let initial_accounts = if harness::screenshot_mode() {
             accounts_feed.latest().unwrap_or_default()
         } else {
@@ -58,8 +55,6 @@ impl Workspace {
             .then(|| host.to_owned());
         }
 
-        // Wake immediately when a bridge update arrives rather than polling an
-        // empty channel at the display refresh rate.
         let update_bridge = bridge.clone();
         let bridge_task = cx.spawn(async move |this, cx| {
             while let Some(first) = update_bridge.recv().await {
@@ -91,11 +86,7 @@ impl Workspace {
         if initially_focused {
             housekeeping_bridge.send(Command::SetCatalogForeground(true));
         }
-        // Streaming markers are local files, so only poll them for a real
-        // local daemon, never in tests or offline screenshot fixtures.
         let poll_daemon_running = !cfg!(test) && !harness::screenshot_mode();
-        // Also applied by the host at startup. Repeating it here lets a
-        // hot-reloaded UI fix an older, still-running host process.
         crate::memory::disable_transparent_huge_pages();
         let housekeeping_task = cx.spawn(async move |this, cx| {
             let mut catalog =
@@ -198,8 +189,6 @@ impl Workspace {
             }
         });
 
-        // Machines keep the Desktop state of every Desktop attached to them.
-        // Offline fixtures have no daemon to keep it in.
         let sync_machines = !cfg!(test)
             && (!harness::screenshot_mode() || harness::controlled_runtime_socket().is_some());
         let machine_sync_task = cx.spawn(async move |this, cx| {
@@ -456,7 +445,6 @@ impl Workspace {
             workspace.remotes.default_host = Some(machines::MANAGED_CLOUD_HOST.into());
             workspace.open_startup_draft(cx);
             workspace.start_default_startup(cx);
-            // Offline fixture: show real managed-cloud phases, never contact the service.
             let phases: &[&str] = if std::env::var("JCODE_DESKTOP_SCREENSHOT_CLOUD_STARTUP")
                 .as_deref()
                 == Ok("failed")
@@ -515,7 +503,6 @@ impl Workspace {
             let session = jcode_sdk::SessionInfo {
                 user_connected: false,
                 session_id: "screenshot-fixture".into(),
-                // Keep this longer than the sidebar to exercise single-line ellipsis.
                 title: Some("Review markdown rendering with a very long session title".into()),
                 working_dir: (worktree_fixture.is_some()
                     || crate::fixture_control_targets::files_panel()
@@ -646,8 +633,6 @@ impl Workspace {
                 workspace.sync_swarm_strips(cx);
             }
             if let Ok(effort) = std::env::var("JCODE_DESKTOP_SCREENSHOT_BAR") {
-                // Hand the swarm fixture's workers to the bar now; the strips
-                // otherwise sync on the first session-list update.
                 workspace.sync_swarm_strips(cx);
                 if let Some(slot) = workspace.slots.first() {
                     slot.panel.update_chat(cx, |panel, cx| {
@@ -801,7 +786,6 @@ impl Workspace {
                 // their icons, and budgets.
                 workspace.routing_view = Some(crate::routing::feed::fixture());
                 workspace.sync_panel_routing_views(cx);
-                // Past the end: the list clamps it, so the routing rows show.
                 workspace
                     .accounts_scroll
                     .set_offset(gpui::point(px(0.0), px(-4000.0)));
@@ -867,8 +851,6 @@ impl Workspace {
         use jcode_desktop_api::LaunchMode;
         let apply_launch = resume_snapshot.is_none() || recovering_crash;
         let resume_requested = LaunchMode::resume_requested(&self.launch.args);
-        // A crash restores tabs, then applies this launch's arguments. Clean
-        // quit, restart manifests and in-process reloads keep their saved UI.
         if recovering_crash && resume_requested {
             self.open_resume(&OpenResume, window, cx);
         } else {
@@ -920,8 +902,6 @@ impl Workspace {
             },
             cx,
         );
-        // The first frame is a full-sized editor, not a zero-width entrance
-        // animation that makes typing appear to go nowhere.
         let slot = &mut self.slots[self.active];
         slot.animated_width = AnimatedValue::new(
             slot.width_fraction,

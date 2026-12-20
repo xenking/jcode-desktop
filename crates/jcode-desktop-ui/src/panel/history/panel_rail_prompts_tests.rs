@@ -25,7 +25,6 @@ fn every_unloaded_marker_gets_its_real_prompt_without_paging_history(
 ) {
     let (bridge, commands) = crate::harness::spawn_recording();
     let panel = cx.new(|cx| Panel::new("rail".into(), None, None, bridge, cx));
-    // 300 owner turns before the loaded tail of one.
     panel.update(cx, |panel, cx| {
         panel.load_bounded_history(
             crate::harness::BoundedHistoryPage {
@@ -61,7 +60,6 @@ fn every_unloaded_marker_gets_its_real_prompt_without_paging_history(
         }
         let rows = panel.transcript_render_rows();
         let index = panel.rail_index(&rows);
-        // Assert the actual card text, not just the cache feeding it.
         for ordinal in [0, 150, 299] {
             assert_eq!(
                 panel.rail_preview(&index, ordinal).prompt,

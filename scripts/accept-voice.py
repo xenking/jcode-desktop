@@ -136,7 +136,6 @@ def main():
         os.close(read_fd)
         if write_fd is not None:
             os.close(write_fd)
-        # These are only the exact child processes launched on our private display.
         for process in reversed(processes):
             if process.poll() is None:
                 process.terminate()

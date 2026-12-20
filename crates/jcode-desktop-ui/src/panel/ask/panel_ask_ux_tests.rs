@@ -158,7 +158,6 @@ fn number_keys_pick_the_first_nine_options_and_ignore_the_rest(cx: &mut gpui::Te
     assert_eq!(card(&panel, vcx, |card| card.chosen[0].clone()), [8]);
     vcx.simulate_keystrokes("1");
     assert_eq!(card(&panel, vcx, |card| card.chosen[0].clone()), [0]);
-    // There is no key for a tenth row: neither 0 nor 1 then 0 reaches it.
     vcx.simulate_keystrokes("0");
     assert_eq!(card(&panel, vcx, |card| card.chosen[0].clone()), [0]);
     let labels = card(&panel, vcx, |card| {
@@ -374,7 +373,6 @@ fn enter_picks_the_highlighted_row_and_moves_on(cx: &mut gpui::TestAppContext) {
         3,
         "past the last question is the review"
     );
-    // Going back and pressing Enter on another row of a single-select replaces its answer.
     vcx.simulate_keystrokes("left left left down enter");
     assert_eq!(
         card(&panel, vcx, |card| card.chosen[0].clone()),
@@ -393,7 +391,6 @@ fn enter_on_the_own_answer_row_opens_its_field_and_escape_comes_back(
         editing(&panel, vcx),
         "Enter on the own-answer row opens the field"
     );
-    // Digits are typing there, not picks.
     vcx.simulate_input("2");
     assert_eq!(
         card(&panel, vcx, |card| card.other[0].clone()).as_deref(),
@@ -454,7 +451,6 @@ fn escape_hands_the_keys_to_the_composer_and_the_card_stays_pending(cx: &mut gpu
         vcx.debug_bounds("ask-confirm-decline").is_none(),
         "and asks nothing"
     );
-    // Clicking the card gives it the keys again.
     let row = vcx.debug_bounds("ask-option-0-2").unwrap().center();
     vcx.simulate_click(row, Default::default());
     vcx.run_until_parked();
@@ -935,16 +931,13 @@ fn an_updated_ask_keeps_typed_comments_choices_and_images(cx: &mut gpui::TestApp
     assert!(typed.1.starts_with("fast enough"), "{typed:?}");
     assert_eq!(typed.2, 1);
 
-    // The agent adds a second question to the open card.
     show(&panel, vcx, "ask-1", vec![first.clone(), second.clone()]);
     assert_eq!(entered(&panel, vcx, "Which database?"), typed);
     assert!(!card(&panel, vcx, |card| card.legacy_draft_reset));
 
-    // A reconnect replays the same card.
     show(&panel, vcx, "ask-1", vec![first.clone(), second.clone()]);
     assert_eq!(entered(&panel, vcx, "Which database?"), typed);
 
-    // The agent moves the question, then reorders it with another in front.
     let third = question_named("Which queue?", &[("Kafka", ""), ("NATS", "")]);
     show(
         &panel,
@@ -958,7 +951,6 @@ fn an_updated_ask_keeps_typed_comments_choices_and_images(cx: &mut gpui::TestApp
         (vec![], String::new(), 0)
     );
 
-    // Dropping the neighbours leaves it alone.
     show(&panel, vcx, "ask-1", vec![first.clone()]);
     assert_eq!(entered(&panel, vcx, "Which database?"), typed);
     assert!(!card(&panel, vcx, |card| card.legacy_draft_reset));
@@ -1216,7 +1208,6 @@ fn a_corrected_timestamp_keeps_choices_notes_images_and_free_text(cx: &mut gpui:
     assert_eq!(before[1].chosen, [1]);
     assert_eq!(before[2].other.as_deref(), Some("keep the old flag"));
 
-    // Only the clock is corrected; every other question is unchanged.
     show(
         &panel,
         vcx,

@@ -48,9 +48,6 @@ def already_announced(body, tag):
 
 def release_notes_for_discord(body):
     body = re.sub(r"<!--.*?-->", "", body, flags=re.DOTALL)
-    # Release bodies contain the complete changelog, including headings,
-    # pending-publication instructions and the previous update. Only current
-    # feature bullets belong in an announcement whose title/links we generate.
     lines = []
     in_bullet = False
     for line in body.splitlines():
@@ -170,9 +167,6 @@ def verify_publication(tag):
     validate_release(public, PUBLIC_REPOSITORY, tag)
     live = request_json(f"{WEBSITE}/latest.json")
     live_tag = live.get("tag_name", "")
-    # The default feed deliberately stays stable when a newer beta is published.
-    # Validate its identity without applying today's package matrix to a different,
-    # potentially historical release. The requested release is checked in full below.
     PREPARE.expected_assets(live_tag)
     if (live.get("draft") is not False
             or live.get("prerelease") is not ("-beta." in live_tag)
@@ -197,7 +191,6 @@ def verify_publication(tag):
     for asset in immutable["assets"]:
         print(f"Verifying {asset['name']}", flush=True)
         verify_website_asset(asset)
-    # Fail closed if promotion changed while the package verification ran.
     if request_json(f"{WEBSITE}/latest.json") != live:
         raise ValueError("Website changed during verification")
     return public
@@ -326,7 +319,6 @@ def main():
             raise ValueError("Missing announcement credentials")
         message_id = announce_release(repository=args.repository, tag=args.tag, token=token, webhook_url=webhook)
         if message_id is not None:
-            # IDs are Discord snowflakes. Never echo arbitrary response text.
             if not re.fullmatch(r"[0-9]+", message_id):
                 print("::warning::Discord post succeeded but returned a nonstandard message ID; details suppressed.")
             else:

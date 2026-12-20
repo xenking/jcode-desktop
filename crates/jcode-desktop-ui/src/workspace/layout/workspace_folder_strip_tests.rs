@@ -380,14 +380,9 @@ struct WorkspaceRankFixture {
 
 #[test]
 fn new_panel_lands_right_of_the_focused_one() {
-    // Focused panel is index 1 of a three-panel strip: the new panel takes
-    // index 2, pushing the old index 2 to the right.
     assert_eq!(insert_index(1, true, Some(2), 3), 2);
-    // Focused panel is the rightmost: append.
     assert_eq!(insert_index(2, true, Some(2), 3), 3);
-    // Focus is on another strip: append after that strip's last panel.
     assert_eq!(insert_index(0, false, Some(4), 6), 5);
-    // Empty strip: append at the end of the slot list.
     assert_eq!(insert_index(0, false, None, 3), 3);
 }
 
@@ -430,7 +425,6 @@ fn session_shortcuts_use_the_directory_pinned_once(cx: &mut gpui::TestAppContext
         assert_eq!(workspace.pinned_working_dir.as_deref(), favorite.to_str());
         workspace
     });
-    // Dispatch with the prompt focused, not just the workspace root.
     vcx.update(|window, cx| {
         workspace.update(cx, |workspace, cx| workspace.focus_active(window, cx))
     });
@@ -496,12 +490,8 @@ fn most_used_directory_ignores_unusable_paths_and_breaks_ties_stably() {
 
 #[test]
 fn closing_focuses_the_right_neighbour() {
-    // Closed index 1 of [0,1,2]; remaining strip indices are [0,1] and the
-    // panel formerly at 2 now sits at 1, so focus stays at 1.
     assert_eq!(focus_after_close(1, &[0, 1]), 1);
-    // Closed the rightmost: fall back to the new rightmost.
     assert_eq!(focus_after_close(2, &[0, 1]), 1);
-    // Closed the only panel.
     assert_eq!(focus_after_close(0, &[]), 0);
 }
 
@@ -510,23 +500,17 @@ fn width_presets_cycle_and_wrap() {
     assert_eq!(next_preset(0.25), 0.5);
     assert_eq!(next_preset(0.5), 0.75);
     assert_eq!(next_preset(0.75), 0.25);
-    // A maximized panel wraps to the narrowest preset.
     assert_eq!(next_preset(1.0), 0.25);
 }
 
 #[test]
 fn maximize_toggles_back_to_the_previous_width() {
-    // Maximize a half-width panel, then restore it.
     let (width, restore) = toggle_maximize(0.5, None);
     assert_eq!((width, restore), (1.0, Some(0.5)));
     assert_eq!(toggle_maximize(width, restore), (0.5, None));
-    // A quarter-width panel restores to a quarter.
     let (width, restore) = toggle_maximize(0.25, None);
     assert_eq!(toggle_maximize(width, restore), (0.25, None));
-    // Already full width with nothing stored: toggle to the default so the
-    // key is never a no-op.
     assert_eq!(toggle_maximize(1.0, None), (DEFAULT_WIDTH, None));
-    // Round trip from there still works.
     let (width, restore) = toggle_maximize(DEFAULT_WIDTH, None);
     assert_eq!(width, 1.0);
     assert_eq!(toggle_maximize(width, restore).0, DEFAULT_WIDTH);
@@ -544,11 +528,8 @@ fn strip_description_reports_focus_and_widths() {
 
 #[test]
 fn two_finger_pan_moves_and_clamps_the_camera() {
-    // Total content 2000 wide in a 1000 viewport: pan freely inside range.
     assert_eq!(pan_camera(100.0, 250.0, 2000.0, 1000.0), 350.0);
-    // Panning left of the start clamps at the strut.
     assert_eq!(pan_camera(50.0, -500.0, 2000.0, 1000.0), -STRUT);
-    // Panning past the end clamps at the last panel's right edge.
     assert_eq!(pan_camera(900.0, 500.0, 2000.0, 1000.0), 1000.0);
     // Content narrower than the viewport cannot pan at all.
     assert_eq!(pan_camera(0.0, 300.0, 500.0, 1000.0), -GAP);
@@ -638,7 +619,6 @@ fn touchpad_camera_focuses_the_panel_nearest_the_viewport_center() {
     assert_eq!(panel_at_viewport_center(panels(), 400.0, viewport), Some(1));
     assert_eq!(panel_at_viewport_center(panels(), 900.0, viewport), Some(2));
     assert_eq!(panel_at_viewport_center([], 0.0, viewport), None);
-    // Compact widths use full-size panels, including when hit-testing pans.
     assert_eq!(panel_at_viewport_center(panels(), 400.0, 1000.0), Some(0));
     assert_eq!(panel_at_viewport_center(panels(), 900.0, 1000.0), Some(1));
 }
@@ -695,12 +675,10 @@ fn a_horizontal_gesture_breaks_out_vertically_one_strip_per_gesture() {
         }
     );
     assert_eq!(gesture.axis, GestureAxis::Horizontal);
-    // Pull short of the threshold: consumed, but no hop yet.
     assert_eq!(
         gesture.feed(0.0, -STRIP_BREAK * 0.6, gpui::TouchPhase::Moved),
         Routed::Strip { dx: 0.0, switch: 0 }
     );
-    // Crossing the threshold hops down and latches.
     assert_eq!(
         gesture.feed(0.0, -STRIP_BREAK * 0.6, gpui::TouchPhase::Moved),
         Routed::Strip { dx: 0.0, switch: 1 }
@@ -710,14 +688,12 @@ fn a_horizontal_gesture_breaks_out_vertically_one_strip_per_gesture() {
         gesture.feed(0.0, STRIP_BREAK * 1.2, gpui::TouchPhase::Moved),
         Routed::Strip { dx: 0.0, switch: 0 }
     );
-    // Lifting the fingers preserves the latch against trailing momentum.
     gesture.feed(0.0, 0.0, gpui::TouchPhase::Ended);
     assert_eq!(gesture.axis, GestureAxis::Undecided);
     assert_eq!(
         gesture.feed(0.0, -STRIP_BREAK * 3.0, gpui::TouchPhase::Moved),
         Routed::Strip { dx: 0.0, switch: 0 }
     );
-    // An explicit new gesture decides its axis afresh.
     assert_eq!(
         gesture.feed(0.0, -40.0, gpui::TouchPhase::Started),
         Routed::ToPanel
@@ -759,8 +735,6 @@ fn a_committed_pan_cannot_move_down_a_workspace(cx: &mut gpui::TestAppContext) {
         let handle = workspace.read(cx).focus_handle.clone();
         window.focus(&handle, cx);
     });
-    // A long transcript in the first panel, so a leaked vertical delta
-    // would visibly scroll it.
     let panel = workspace
         .read_with(cx, |workspace, _| workspace.test_panel(0))
         .expect("panel exists");
@@ -789,9 +763,6 @@ fn a_committed_pan_cannot_move_down_a_workspace(cx: &mut gpui::TestAppContext) {
         cx.run_until_parked();
     };
 
-    // A gap resets a horizontal lock without an Ended event. Exercise it
-    // over a transcript, not the empty destination strip where vertical
-    // scrolling intentionally navigates rows.
     swipe(cx, -40.0, 0.0, gpui::TouchPhase::Started);
     cx.background_executor
         .advance_clock(GESTURE_RESET + Duration::from_millis(1));
@@ -801,7 +772,6 @@ fn a_committed_pan_cannot_move_down_a_workspace(cx: &mut gpui::TestAppContext) {
         assert_eq!(workspace.gesture.axis, GestureAxis::Vertical);
     });
 
-    // Commit the gesture horizontally, then pull up past the threshold.
     swipe(cx, -40.0, 0.0, gpui::TouchPhase::Started);
     let scroll_before = panel.read_with(cx, |panel, _| panel.test_scroll_offset_y());
     swipe(cx, 0.0, -STRIP_BREAK * 0.6, gpui::TouchPhase::Moved);
@@ -978,8 +948,6 @@ fn a_touchpad_swipe_paints_the_gesture_reticle_and_minimap_dot(cx: &mut gpui::Te
         "a horizontal swipe must not paint the minimap dot"
     );
 
-    // Once the gesture is horizontally locked, vertical travel pulls
-    // toward another strip and should make both indicators visible.
     cx.simulate_event(gpui::ScrollEvent {
         source: gpui::ScrollSource::Pointer,
         position: panel.center(),
@@ -1070,8 +1038,6 @@ fn transcript_scrolls_and_minimap_swipes_do_not_light_the_indicators(
     });
     cx.run_until_parked();
 
-    // A vertical wheel over the panel belongs to the transcript, not the
-    // pan gesture: no reticle.
     let panel = cx
         .debug_bounds("panel-0")
         .expect("the first panel should paint");
@@ -1088,8 +1054,6 @@ fn transcript_scrolls_and_minimap_swipes_do_not_light_the_indicators(
         "vertical transcript scrolling must not light the reticle"
     );
 
-    // A swipe over the minimap pans horizontally without a vertical strip
-    // pull, so the indicators remain hidden.
     let map = cx
         .debug_bounds("minimap")
         .expect("the minimap should paint");
@@ -1114,16 +1078,13 @@ fn transcript_scrolls_and_minimap_swipes_do_not_light_the_indicators(
 #[test]
 fn camera_never_centers_and_scrolls_minimally() {
     let viewport = 1000.0;
-    // Fully visible: do not move.
     assert_eq!(scroll_into_view(0.0, 100.0, 400.0, viewport), 0.0);
     // Off to the right: bring its right edge to the viewport edge, which is
     // not the centered position (that would be 400.0).
     let target = scroll_into_view(0.0, 900.0, 400.0, viewport);
     assert!((target - (900.0 + 400.0 + STRUT - viewport)).abs() < 0.01);
-    // Off to the left: bring its left edge to the viewport edge.
     let target = scroll_into_view(900.0, 100.0, 400.0, viewport);
     assert!((target - (100.0 - STRUT)).abs() < 0.01);
-    // Wider than the viewport: pin to its left edge.
     let target = scroll_into_view(0.0, 500.0, 1200.0, viewport);
     assert!((target - (500.0 - STRUT)).abs() < 0.01);
 }
@@ -1138,8 +1099,6 @@ fn camera_easing_is_monotonic_and_settles() {
         assert!(value > previous, "easing must increase at {step}");
         previous = value;
     }
-    // Cubic ease-out keeps the movement responsive while distributing it
-    // across substantially more of the 150 ms transition.
     assert!((ease_out_cubic(0.1) - 0.271).abs() < 0.001);
     assert!((ease_out_cubic(0.2) - 0.488).abs() < 0.001);
 }

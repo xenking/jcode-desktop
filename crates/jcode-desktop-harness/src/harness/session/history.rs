@@ -17,8 +17,6 @@ pub(super) struct HistoryRecovery {
     clean_chat: bool,
     next: Option<Instant>,
     retries: u32,
-    // The flag suppresses *rendering* only. A covered prompt still starts a
-    // turn and supersedes an automatic retry on this connection.
     buffered: VecDeque<(ApiEvent, bool)>,
 }
 

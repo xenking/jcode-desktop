@@ -640,7 +640,6 @@ fn workspace_side_question_streams_in_a_card_and_promotes_to_a_chat(cx: &mut gpu
         assert!(panel.items.is_empty(), "no answer leaks into the source");
     });
 
-    // Promoting opens the fork as its own chat and clears the card.
     let session = workspace.read_with(vcx, |workspace, cx| {
         workspace.slots[0]
             .panel

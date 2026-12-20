@@ -690,7 +690,6 @@ def main():
                         ["0.50", "0.50"] + [f"{1 / args.panels:.2f}"] * (args.panels - 1)
                     )
                 if args.transcript == "publish":
-                    # The fixture adds the publish tracker beside the selfdev panel.
                     expected_widths = "widths="
                 while not state.exists() or expected_widths not in state.read_text():
                     if app.poll() is not None or time.monotonic() > deadline:
@@ -702,7 +701,6 @@ def main():
                 # Capture the short-lived beta toast early enough to test typing
                 # while it is still visible. Other fixtures can fully settle.
                 time.sleep(0.8 if (args.beta_notice or args.beta_notice_interact) else 2)
-                # Exercise the real launch overlay, then leave other fixtures unobscured.
                 if not (args.beta_notice or args.beta_notice_interact or args.account_sign_in or args.account_sign_in_interact or args.accounts or args.sign_in_steps
                         or args.changelog or args.queue_preview):
                     subprocess.run(["xdotool", "key", "--clearmodifiers", "Escape"],
@@ -718,7 +716,6 @@ def main():
                     from pinned_todo_acceptance import verify
                     verify(output, env)
                 if args.queue_interact or args.queue_preview:
-                    # Do not send Escape in preview mode: it interrupts the active turn.
                     subprocess.run(["xdotool", "mousemove", str((canvas_left + width) // 2),
                                     str(height - 50), "click", "1"], env=env, check=True)
                     prompts = ["Review the final changes", "Then run the tests"]
@@ -728,7 +725,6 @@ def main():
                         subprocess.run(["xdotool", "type", "--clearmodifiers", prompt], env=env, check=True)
                         subprocess.run(["xdotool", "key", "--clearmodifiers", "ctrl+Return"], env=env, check=True)
                     if args.queue_preview:
-                        # A real draft replaces the randomly selected placeholder.
                         subprocess.run(["xdotool", "mousemove", "2", "2", "type", "Draft the release notes"],
                                        env=env, check=True, timeout=10)
                     time.sleep(0.5)
@@ -742,10 +738,7 @@ def main():
                             raise RuntimeError("Ctrl+Enter did not paint the expected queue: " + text)
                     print("Native Ctrl+Enter queue verified on the private display")
                 if args.history_interact:
-                    # Locate rendered titles so header rows (such as Default
-                    # directory) can grow without silently clicking another session.
                     from default_directory_acceptance import click_sidebar_text
-                    # Avoid the fixture font's slashed zero, often read as 8.
                     for step, (title, session_id) in enumerate([
                             ("History session 12", "screenshot-history-12"),
                             ("Review markdown", "screenshot-fixture"),

@@ -197,7 +197,6 @@ def main():
         return value
 
     def capture(label, phrases=()):
-        # OCR checks actual glyphs after presentation, not just retained state.
         path = root / f"{label}.png"
         def rendered():
             subprocess.run(["import", "-window", "root", "png:" + str(path)],

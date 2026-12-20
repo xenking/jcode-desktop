@@ -89,8 +89,6 @@ def main():
     wm_config = root / 'openbox.xml'
     wm_config.write_text('<openbox_config xmlns="http://openbox.org/3.4/rc"><applications><application class="*"><decor>no</decor><maximized>yes</maximized></application></applications></openbox_config>')
 
-    # Each marker proves the host attempted the operation while its release file
-    # was absent. The shim then becomes transparent and execs the real program.
     shim = '''#!/bin/sh
 set -eu
 name=$(basename "$0")

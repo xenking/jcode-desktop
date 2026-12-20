@@ -118,9 +118,6 @@ pub(super) fn build(
             assistant_before_tool = None;
             continue;
         }
-        // The harness notice for skipped tools is user-role text for the
-        // model. A typed role marks new records; the parsed line covers
-        // sessions stored before that marker existed.
         if matches!(message.role.as_str(), "interruption_notice" | "user")
             && let Some(skipped) = parse_interruption_notice(&message.content)
         {
@@ -210,17 +207,12 @@ pub(super) fn build(
                         call_id: tool.id,
                         name: tool.name,
                         input: tool.input.to_string(),
-                        // A stored failure reads like the live one: the
-                        // daemon reported the result text as the error.
                         error: tool.is_error.then(|| message.content.clone()),
                         output: message.content,
                         done: true,
                     });
                 }
             }
-            // A stored compaction divider. Its body already carries the
-            // label and the expandable detail, so it renders identically
-            // before and after a reload.
             "compaction" => {
                 if !message.content.trim().is_empty() {
                     items.push(Item::Compaction(compaction::CompactionRow::complete(
@@ -235,9 +227,6 @@ pub(super) fn build(
             {
                 items.push(Item::SwarmWorkerNotice(message.content));
             }
-            // A stored automatic memory injection. Like the compaction
-            // divider, its body already carries the label and the
-            // expandable detail, so the reloaded row matches the live one.
             "memory" => {
                 if !message.content.trim().is_empty() {
                     items.push(Item::Memory(compaction::CompactionRow::auto_recalled(
@@ -246,7 +235,6 @@ pub(super) fn build(
                     )));
                 }
             }
-            // The stored record of an ask an attached client opened.
             "system"
                 if message
                     .ask

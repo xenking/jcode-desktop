@@ -134,7 +134,6 @@ impl Element for SteadyRow {
             laid_out
         };
         let now = Instant::now();
-        // A stale sample (a previous turn, a hidden row) is not motion.
         let fresh = |previous: &Steady| now.saturating_duration_since(previous.at) < STALE;
         let y = match self
             .cell
@@ -184,9 +183,6 @@ mod tests {
 
     #[test]
     fn block_steps_do_not_move_a_following_row() {
-        // A released block pushes the laid-out row 66px below its resting
-        // place, then the tail follower brings it back. Pinned, the painted
-        // row stays put the whole time.
         let rest = 400.0f32;
         let dt = 1.0 / 60.0;
         let mut y = rest;
@@ -196,7 +192,6 @@ mod tests {
             y = ease(y, target, dt);
             assert_eq!(y, rest, "frame {frame}");
         }
-        // A short transcript sits above its resting place and follows layout.
         assert_eq!(pinned(120.0, rest), 120.0);
     }
 

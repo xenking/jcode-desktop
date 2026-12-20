@@ -396,7 +396,6 @@ impl Workspace {
     /// the kernel, but only where a non-focusing OS pill backend exists.
     #[cfg(target_os = "linux")]
     fn start_global_voice_listener(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Never inspect live input in tests, screenshots or fixture processes.
         if cfg!(test)
             || harness::screenshot_mode()
             || !overlay::available(cx)
@@ -455,8 +454,6 @@ impl Workspace {
                                 );
                             }
                             this.poll_global_voice(window, cx);
-                            // A held key is about to be released: poll faster so
-                            // key-up reaches the recorder without a visible lag.
                             interval = if this.global_voice.held {
                                 HELD_POLL
                             } else {
@@ -606,7 +603,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        // Release both possible owners. Neither path ever refocuses.
         self.end_voice_hold(&EndVoiceHold, window, cx);
         self.global_voice.release_host_hold(cx);
     }
@@ -784,8 +780,6 @@ impl State {
             self.owner().disable_source();
             return None;
         }
-        // No activate_window, set_active or focus_input here. The source draft
-        // receives the result while the user's other application keeps focus.
         if let Some(attempt) = panel.update(cx, |panel, cx| panel.begin_global_voice_hold(cx)) {
             self.owner().start(panel.downgrade(), attempt);
             Some(panel)
@@ -837,10 +831,8 @@ impl State {
         // Focus left mid-hold: mirror the in-panel pill at the OS level.
         let shown = self.show_overlay(snapshot, cx);
         if !shown && decided {
-            // Nothing is recording. Keep the in-panel decision intact.
             self.overlay().hide(cx);
         } else if !shown {
-            // Never keep recording without a visible indicator.
             panel.update(cx, |panel, cx| {
                 panel.cancel_global_voice(&attempt, "OS voice pill could not be shown", cx)
             });

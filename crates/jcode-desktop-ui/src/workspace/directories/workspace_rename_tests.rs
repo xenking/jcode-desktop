@@ -274,7 +274,6 @@ fn rename_button_stays_clickable_without_squeezing_compact_tabs(cx: &mut gpui::T
             assert!(button.left() >= tabs.left() && button.right() <= tabs.right());
             click(vcx, "rename-session-button");
         } else {
-            // Tiny exposed tabs keep their label and use the keyboard action.
             vcx.simulate_keystrokes("f2");
             vcx.run_until_parked();
         }

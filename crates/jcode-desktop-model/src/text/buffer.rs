@@ -276,8 +276,6 @@ impl TextBuffer {
         }
     }
 
-    // ---- Reading -------------------------------------------------------
-
     pub fn len_chars(&self) -> usize {
         self.rope.len_chars()
     }
@@ -430,8 +428,6 @@ impl TextBuffer {
             .utf16_cu_to_char(utf16.min(self.rope.len_utf16_cu()))
     }
 
-    // ---- Selection -----------------------------------------------------
-
     pub fn set_selection(&mut self, selection: Selection) {
         self.selection = Selection {
             anchor: self.clamp(selection.anchor),
@@ -503,8 +499,6 @@ impl TextBuffer {
         };
         self.goal_column = None;
     }
-
-    // ---- Movement --------------------------------------------------------
 
     fn move_left(&mut self, extend: bool) {
         self.goal_column = None;
@@ -578,7 +572,6 @@ impl TextBuffer {
 
     fn word_left_of(&self, offset: usize) -> usize {
         let mut offset = offset;
-        // A line break is its own stop.
         if offset > 0 && self.char_at(offset - 1) == Some('\n') {
             return offset - 1;
         }
@@ -626,8 +619,6 @@ impl TextBuffer {
         self.goal_column = None;
         self.move_to(self.word_right_of(self.selection.head), extend);
     }
-
-    // ---- Editing ---------------------------------------------------------
 
     /// Apply edits as one undo step. Ranges refer to the text before any of
     /// them is applied and must not overlap.
@@ -752,7 +743,6 @@ impl TextBuffer {
         if head == 0 {
             return;
         }
-        // Inside leading spaces, delete back to the previous indent stop.
         let (line, column) = self.position(head);
         let unit = self.indent_unit.chars().count();
         let leading: String = self.line(line).chars().take(column).collect();
@@ -824,7 +814,6 @@ impl TextBuffer {
         }
         let head = self.selection.head;
         let (line, column) = self.position(head);
-        // At column 0 join with the previous line, like other editors.
         let start = if column == 0 {
             head.saturating_sub(1)
         } else {
@@ -850,7 +839,6 @@ impl TextBuffer {
         let range = self.selection.range();
         let (first, _) = self.position(range.start);
         let (mut last, last_column) = self.position(range.end);
-        // A selection ending at column 0 does not include that line.
         if last > first && last_column == 0 {
             last -= 1;
         }
@@ -866,7 +854,6 @@ impl TextBuffer {
             let text = if unit == "\t" {
                 unit
             } else {
-                // Pad to the next indent stop.
                 let width = unit.chars().count();
                 let (_, column) = self.position(selection.range().start);
                 " ".repeat(width - column % width)
@@ -882,8 +869,6 @@ impl TextBuffer {
                 (start..start, unit.clone())
             })
             .collect::<Vec<_>>();
-        // Text inserted before an offset pushes it right; an offset at a
-        // line start stays put so the selection grows to cover the indent.
         let shift = |offset: usize| {
             offset
                 + unit.chars().count()
@@ -967,7 +952,6 @@ impl TextBuffer {
             } else {
                 self.len_chars()
             };
-            // On the last line, also take the newline before it.
             let start = if end == self.len_chars() && line > 0 {
                 start - 1
             } else {
@@ -1167,7 +1151,6 @@ mod tests {
         b.backspace();
         assert_eq!(b.take_changed_line(), Some(0));
         assert_eq!(b.take_changed_line(), None);
-        // The save finished after more typing: still dirty.
         b.mark_saved_at(token);
         assert!(b.is_dirty());
         b.undo();
@@ -1373,8 +1356,6 @@ mod tests {
 
     #[test]
     fn word_motion_groups_by_character_class_not_by_whitespace() {
-        // Word, punctuation and space runs are separate stops. The composer
-        // instead treats everything between whitespace as one word.
         let mut b = buffer("foo.bar(baz)  é猫_x", 0);
         let mut stops = Vec::new();
         for _ in 0..8 {
@@ -1450,7 +1431,6 @@ mod tests {
         assert_eq!(b.selection(), Selection { anchor: 2, head: 1 });
         assert_eq!(b.selection().range(), 1..2);
         assert!(b.selection().reversed());
-        // A plain arrow collapses to the matching edge without moving further.
         b.move_right(false);
         assert_eq!(b.selection(), Selection::caret(2));
         b.set_selection(Selection { anchor: 4, head: 1 });
@@ -1498,7 +1478,6 @@ mod tests {
         b.set_selection(Selection { anchor: 3, head: 5 });
         assert_eq!(b.text(), "你好，ni hao");
         assert_eq!(b.selected_text(), "ni");
-        // Committing replaces the marked range and leaves the caret after it.
         b.replace(3..9, "你好🚀");
         assert_eq!(b.text(), "你好，你好🚀");
         assert_eq!(b.selection(), Selection::caret(6));

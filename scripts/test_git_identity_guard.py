@@ -97,7 +97,6 @@ class IdentityGuardTests(unittest.TestCase):
     def test_identity_only_force_push(self):
         oid = self.plumbing_commit({})
         self.git("push", "origin", f"{oid}:refs/heads/main")
-        # Same parent/tree but different author, simulating a metadata rewrite.
         replacement = self.plumbing_commit({"GIT_AUTHOR_NAME": "Correct User"})
         self.git("push", f"--force-with-lease=refs/heads/main:{oid}",
                  "origin", f"{replacement}:refs/heads/main")

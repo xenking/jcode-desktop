@@ -128,7 +128,6 @@ impl Panel {
         if document.snapshot.page.format != page.format
             || document.snapshot.page.pdf_data != page.pdf_data
         {
-            // Replacing the entity drops obsolete tasks and prevents stale pixels after an update.
             let state = document
                 .pdf
                 .as_ref()

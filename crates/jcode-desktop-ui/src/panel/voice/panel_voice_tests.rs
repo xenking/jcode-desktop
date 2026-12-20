@@ -234,8 +234,6 @@ fn voice_coding_agent_steers_while_busy(cx: &mut gpui::TestAppContext) {
     panel.update(cx, |panel, cx| {
         panel.resolve_voice_for_test("then add tests", Ok(VoiceIntent::CodingAgent), cx);
     });
-    // Sent while still running, never held for the turn to finish. The
-    // harness delivers a Send during an active turn as an urgent steer.
     assert!(
         matches!(commands.try_recv(), Ok(Command::Send { content, .. }) if *content == tag::wrap("then add tests"))
     );
@@ -249,7 +247,6 @@ fn voice_hold_repeat_and_early_release_cancel_only_owned_startup(cx: &mut gpui::
             .input
             .update(cx, |input, cx| input.set_content("keep".into(), cx));
         panel.voice.set_sessions(Some(Vec::new()));
-        // Seed the same state as production after its offline-preview guard.
         panel.voice.begin(true, false);
         let attempt = panel.voice.attempt();
         panel.begin_voice_hold(cx);
@@ -327,7 +324,6 @@ fn voice_hold_send_mode_routes_final_transcription_without_touching_typed_draft(
             jcode_base::protocol::TranscriptMode::Send,
             cx,
         );
-        // Jev routing is off: an explicit `send` still goes straight to the agent.
         assert!(panel.voice.phase() == Phase::Idle);
         assert!(!panel.voice.is_hold());
         assert_eq!(panel.input.read(cx).content.as_ref(), "typed draft");
@@ -732,7 +728,6 @@ fn voice_footer_keeps_toggle_and_spacing_at_all_widths(cx: &mut gpui::TestAppCon
                 })
                 .unwrap();
             assert!(vcx.debug_bounds("voice-shortcut").is_none());
-            // The voice button sits inside the input box, at its right.
             assert!(
                 button.left() >= input.left()
                     && button.right() <= input.right()

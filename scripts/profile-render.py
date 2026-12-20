@@ -45,7 +45,6 @@ def summarize(frames, before, after):
 
 
 def settled_draw_summary(frames, started_unix_ms):
-    # Exclude intended animation and a full sampling interval at its boundary.
     settled = [f for f in frames if f['unix_ms'] >= started_unix_ms + 1500]
     if not settled:
         raise RuntimeError('No post-transition samples')
@@ -76,7 +75,6 @@ def main():
     env['VK_DRIVER_FILES'] = str(next(Path('/usr/share/vulkan/icd.d').glob('lvp_icd*.json')))
     env['JCODE_DESKTOP_SCREENSHOT_PANELS'] = str(args.panels)
     if args.uncached_panels:
-        # Panels are retained views now, not a Desktop-side cache.
         env['GPUI_VIEW_RETENTION'] = '0'
     if args.scalar_inline:
         env['JCODE_DESKTOP_SCREENSHOT_SCALAR_INLINE'] = '1'
@@ -142,8 +140,6 @@ def main():
                     subprocess.run(['xdotool', 'key', '--clearmodifiers', '--delay', '0', 'super+r', 'super+o'], env=env, check=True, timeout=10)
                     actions += 2
                 elif scenario not in ('idle', 'overview-after-resize'):
-                    # Alternating overview transitions exercise real layout,
-                    # painting and text without manufacturing redraw events.
                     chord = 'super+o' if scenario == 'overview' else ('super+h' if actions % 2 == 0 else 'super+l')
                     subprocess.run(['xdotool', 'key', '--clearmodifiers', '--delay', '0', chord], env=env, check=True, timeout=10)
                     actions += 1

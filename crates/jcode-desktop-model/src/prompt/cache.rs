@@ -166,8 +166,6 @@ impl Usage {
     }
 }
 
-// ---- Composer bar status ----
-
 /// Once the countdown is visible, the bar repaints this often.
 pub const TICK: Duration = Duration::from_secs(15);
 /// Below this share of the last prompt read from cache, the rate is poor: the
@@ -342,7 +340,6 @@ mod tests {
         assert_eq!(usage.reported_count(), 1);
         assert!(usage.last_unreported());
         assert_eq!(usage.last.unwrap().percent(), Some(90.0));
-        // A later reported request clears the interrupted reading.
         assert!(usage.record("next", Tokens::new(Some(1_000), Some(500), Some(0))));
         assert!(!usage.last_unreported());
         assert_eq!(usage.reported_count(), 2);

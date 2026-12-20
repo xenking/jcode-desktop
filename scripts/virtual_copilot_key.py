@@ -50,7 +50,6 @@ def main():
         fcntl.ioctl(fd, UI_SET_KEYBIT, key)
     for axis in AXES:
         fcntl.ioctl(fd, UI_SET_ABSBIT, axis)
-        # struct uinput_abs_setup { u16 code; struct input_absinfo {s32 x6} }
         fcntl.ioctl(fd, UI_ABS_SETUP, struct.pack('Hxx6i', axis, 0, -32768, 32767, 0, 0, 0))
     # struct uinput_setup { input_id {u16 bustype,vendor,product,version}; char name[80]; u32 ff }
     fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack('4H80sI', 0x06, 0x1d6b, 0x7a17, 1, NAME, 0))

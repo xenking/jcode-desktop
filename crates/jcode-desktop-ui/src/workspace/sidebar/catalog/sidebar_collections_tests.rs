@@ -91,7 +91,6 @@ fn collections_group_their_members_in_sidebar_activity_order(cx: &mut gpui::Test
         ]
     );
 
-    // A collection spanning two directories gathers its chats on top.
     workspace.update(vcx, |w, cx| {
         let id = w.collections.store.new_id();
         assert!(w.change_collections(
@@ -147,7 +146,6 @@ fn collections_group_their_members_in_sidebar_activity_order(cx: &mut gpui::Test
         ]
     );
 
-    // Deleting the collection keeps every chat.
     workspace.update(vcx, |w, cx| {
         let id = w.collections.store.collections[0].id.clone();
         w.delete_collection(id, cx);
@@ -181,7 +179,6 @@ fn row_menu_moves_a_chat_and_the_form_creates_and_validates(cx: &mut gpui::TestA
     });
     vcx.run_until_parked();
 
-    // Blank names are refused for an empty collection.
     vcx.update(|window, cx| {
         workspace.update(cx, |w, cx| {
             w.begin_new_collection(None, window, cx);
@@ -236,10 +233,8 @@ fn row_menu_moves_a_chat_and_the_form_creates_and_validates(cx: &mut gpui::TestA
         assert_eq!(collection.default_dir.as_deref(), Some(folder.as_str()));
         assert_eq!(collection.instructions.as_deref(), Some("Cite sources."));
     });
-    // An empty collection is still listed and offers editing.
     assert!(vcx.debug_bounds("sidebar-empty-collection-0").is_some());
 
-    // Right-clicking a chat opens "Move to collection"; choosing moves it.
     let second = vcx.debug_bounds("sidebar-session-1").unwrap();
     vcx.simulate_event(gpui::MouseDownEvent {
         button: gpui::MouseButton::Right,
@@ -274,7 +269,6 @@ fn row_menu_moves_a_chat_and_the_form_creates_and_validates(cx: &mut gpui::TestA
         assert_eq!(w.slots.len(), 2, "moving never opens or closes panels");
     });
 
-    // Editing a duplicate name is refused and keeps the original.
     workspace.update(vcx, |w, cx| {
         let id = w.collections.store.new_id();
         w.change_collections(

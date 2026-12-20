@@ -184,8 +184,6 @@ fn machines_picker_connect_default_shortcuts_and_local_override(cx: &mut gpui::T
         assert_eq!(w.remotes.default_host.as_deref(), Some("desktop"));
         assert_eq!(w.slots.len(), 3);
     });
-    // All generic and pinned new-panel shortcuts honor the remote preference,
-    // without accidentally forwarding this computer's pinned directory.
     for key in ["super-n", "ctrl-alt-enter", "pointer"] {
         if key == "pointer" {
             click(vcx, "tab-new-session");
@@ -878,7 +876,6 @@ fn machines_panel_preserves_sidebar_reuses_tabs_and_restores_input(cx: &mut gpui
             "user@reload-host"
         );
     });
-    // Sidebar visibility and selected view are independent of the workspace panel.
     workspace.update(vcx, |w, cx| {
         w.show_sidebar = false;
         cx.notify();
@@ -1045,8 +1042,6 @@ fn startup_enter_queues_and_inline_local_recovery_preserves_it_without_remote_fa
         if host == "offline-remote" && pending::remote_draft_host(&id) == Some("offline-remote"))
     );
     assert!(vcx.debug_bounds("pending-session-retry").is_none());
-    // Even while retrying, an explicit target choice is available. Preserve
-    // unsent editor text as well as the already submitted waiting prompt.
     vcx.simulate_input("next draft");
     vcx.simulate_keystrokes("shift-tab");
     let keystroke = gpui::Keystroke::parse("space").unwrap();
@@ -1141,7 +1136,6 @@ fn cloud_startup_progress_and_failure_are_visible_in_the_composer(cx: &mut gpui:
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("pending-cloud-label").is_some());
     assert!(vcx.debug_bounds("pending-cloud-background").is_some());
-    // Connecting: no failure actions yet.
     assert!(vcx.debug_bounds("pending-cloud-account").is_none());
     assert!(vcx.debug_bounds("pending-session-retry").is_none());
     vcx.simulate_input("preserve my draft");

@@ -120,7 +120,6 @@ impl ThemePreset {
         }
     }
     pub fn from_id(value: &str) -> Self {
-        // Keep existing selections when upgrading from the original theme name.
         let value = if value == "chatgpt-light" {
             "light-neutral"
         } else {

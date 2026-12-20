@@ -88,8 +88,6 @@ impl Panel {
                 .text_size(px(12.))
                 .text_color(theme.TEXT_DIM)
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                // The picker floats over the transcript inside a dock that lets
-                // wheel events through. Keep them here so the rows scroll alone.
                 .on_scroll(|_, _, cx| cx.stop_propagation())
                 .child(
                     div()

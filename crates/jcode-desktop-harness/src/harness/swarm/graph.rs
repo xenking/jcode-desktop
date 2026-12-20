@@ -79,8 +79,6 @@ pub fn diagnostics(
             hints.push(format!("Uneven load: {high} vs {low} open todos"));
         }
     }
-    // Allow startup chatter. Require both a burst and few completions
-    // relative to the message count. Large messages lower the burst floor.
     if elapsed_secs >= 20
         && (messages >= 12 || (messages >= 6 && tokens >= 3000))
         && completed <= messages / 10
@@ -222,7 +220,6 @@ fn snapshot_in(
             children.entry(parent).or_default().push(id);
         }
     }
-    // Traverse both directions: opening a worker includes its siblings too.
     let mut parents = BTreeMap::new();
     let mut pending = vec![session_id];
     while let Some(id) = pending.pop() {

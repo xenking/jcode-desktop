@@ -4,9 +4,6 @@ use std::{env, fs, path::Path, process::Command};
 mod build_version;
 
 fn main() {
-    // The footer is also the hot-reload generation indicator. Re-run this
-    // script for every UI source change so a rebuilt cdylib carries a fresh
-    // timestamp instead of inheriting the first build's metadata.
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=build_version.rs");
     println!("cargo:rerun-if-env-changed=JCODE_DESKTOP_VERSION");
@@ -82,8 +79,6 @@ fn main() {
         metadata.development
     );
     println!("cargo:rustc-env=JCODE_DESKTOP_BUILT_AT={built_at}");
-    // Include sub-second precision so two quick hot reloads still have visibly
-    // different identities. Reproducible builds retain a stable identifier.
     let build_id = env::var("SOURCE_DATE_EPOCH").unwrap_or_else(|_| {
         requested_at
             .map(|millis| millis.to_string())
@@ -188,8 +183,6 @@ fn generate_changelog(
         None => debug.push_str("Working-tree status was unavailable for this build.\n"),
     }
     let out = env::var_os("OUT_DIR").expect("missing output directory");
-    // Match the TUI's newest-first, version-boundary history. Keep this
-    // structured so the UI can distinguish unseen updates from all releases.
     let history = snapshot
         .map(|s| s.history.clone().into_bytes())
         .unwrap_or_else(|| {

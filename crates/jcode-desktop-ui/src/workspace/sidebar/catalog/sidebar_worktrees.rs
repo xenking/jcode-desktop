@@ -127,8 +127,6 @@ impl Workspace {
                     Ok(entry) => {
                         this.worktrees.input = None;
                         this.worktrees.input_directory = None;
-                        // The new thread is what makes the worktree appear
-                        // under its project, so always open one.
                         this.focus_pending = true;
                         this.open_local_draft(Some(entry.path), cx);
                     }

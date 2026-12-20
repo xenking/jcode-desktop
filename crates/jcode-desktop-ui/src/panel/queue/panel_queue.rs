@@ -401,7 +401,6 @@ impl Panel {
         let input = cx.new(|cx| PromptInput::queued_editor(content, images, attachments, cx));
         if let Some(window) = window {
             window.focus(&input.read(cx).editor_focus(), cx);
-            // Bring the row into the card's view once it has been laid out.
             let reveal = self.queue_edit_anchor.clone();
             window.on_next_frame(move |window, cx| reveal.scroll_to(window, cx));
         }
@@ -449,8 +448,6 @@ impl Panel {
                 } else {
                     jcode_sdk::api::QueuedPromptMode::Steer
                 };
-                // The ordered session worker applies the mode while the edit still
-                // holds the row. EditQueuedPrompt releases that hold on save.
                 if self
                     .prompt_queue
                     .remote
@@ -474,8 +471,6 @@ impl Panel {
                     prompt.images = images;
                     prompt.after_yield = after_yield;
                     prompt.fifo_queue = fifo_queue;
-                    // Local entries carry their bytes, as do files pasted into
-                    // the editor, so every attachment converts.
                     prompt.files = Files::captured(&attachments);
                 }
                 self.resume_local_queue_after_edit(cx);
@@ -1120,7 +1115,6 @@ impl Panel {
     pub(super) fn pause_queue_for_stop(&mut self) {
         self.prompt_queue.paused = true;
         self.prompt_queue.resume_after_retry = false;
-        // Keep the session's /poke on|off choice; only end this cycle.
         self.prompt_queue.auto_poke.stop();
     }
 
@@ -1210,7 +1204,6 @@ impl Panel {
             self.interrupt_all_queued_prompts(cx);
             return;
         }
-        // Only an explicit Send now may jump ahead of an earlier submission.
         let queued = queued || self.has_visible_queued_prompts();
         if self.active_skill.is_some() && !self.prompt_queue.remote_supported {
             if !self.is_pending_session()
@@ -1419,14 +1412,11 @@ impl Panel {
     }
 
     fn interrupt_all_queued_prompts(&mut self, cx: &mut Context<Self>) {
-        // A reconnect is transient, so an unavailable transport is not an
-        // error: remember the intent and deliver once the queue is back.
         if self.is_pending_session() || self.queue_transport_lost() {
             self.prompt_queue.send_all_on_connect = true;
             cx.notify();
             return;
         }
-        // "Send all now" is an explicit resume of a stopped queue.
         self.prompt_queue.paused = false;
         // Local prompts must reach the daemon queue before the batch
         // interrupt can name them. The batch covers prompts marked to send
@@ -1435,7 +1425,6 @@ impl Panel {
             self.flush_local_queue(cx, true);
         }
         if !self.prompt_queue.prompts.is_empty() {
-            // Still held locally (history not loaded yet): finish on reconnect.
             self.prompt_queue.send_all_on_connect = true;
             cx.notify();
             return;
@@ -1829,7 +1818,6 @@ impl Panel {
                     }
                 }
                 self.sync_queued_edit_snapshot(cx);
-                // A fresh snapshot means the daemon is reachable again.
                 self.queue_reconnected(cx);
             }
             ApiEvent::SoftInterruptInjected {
@@ -2084,8 +2072,6 @@ impl Panel {
     /// Move deliverable local prompts to the runtime. Returns the daemon ids
     /// of prompts the user asked to send now, for the caller to interrupt.
     fn flush_local_queue(&mut self, cx: &mut Context<Self>, batch: bool) -> Vec<String> {
-        // A message open for editing keeps its place: the local queue waits
-        // until the edit is saved or cancelled, then resumes.
         if self.local_edit_index().is_some() {
             return Vec::new();
         }
@@ -2157,8 +2143,6 @@ impl Panel {
             return Vec::new();
         }
         if self.prompt_queue.remote_supported {
-            // Preserve independent follow-up turns when the daemon owns the
-            // queue, including prompts typed before the session attached.
             let mut send_now = Vec::new();
             for prompt in prompts {
                 let id = self.send_remote_prompt_with_files(

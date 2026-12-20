@@ -76,8 +76,6 @@ impl UpdateSender {
         {
             queue.pending.remove(&previous);
         }
-        // Replacements take their new chronological position, not the old
-        // snapshot's position ahead of intervening deltas and lifecycle events.
         queue.pending.insert(sequence, update);
         drop(queue);
         let _ = self.wake.try_send(());
@@ -171,8 +169,6 @@ impl Drop for UpdateReceiver {
         let mut queue = self.queue.lock().unwrap_or_else(|error| error.into_inner());
         queue.receivers -= 1;
         if queue.receivers == 0 {
-            // Release histories/catalogs even if a worker keeps its sender
-            // during a slow network request after the last UI receiver drops.
             self.wake.close();
             queue.pending.clear();
             queue.runtime.clear();
@@ -249,8 +245,6 @@ mod tests {
                 _ => 0,
             })
             .sum();
-        // The old unbounded channel retained all 65,553,780 model bytes from
-        // this workload. This is payload accounting, not a process-RSS claim.
         assert_eq!(retained_model_bytes, 32_778);
         for session in ["a", "b"] {
             let update = receiver.try_recv().unwrap();

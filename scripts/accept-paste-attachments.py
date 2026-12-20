@@ -158,7 +158,6 @@ class Fixture(VERIFY.Instance):
                 for item in call["messages"]:
                     if item.get("role") != "user":
                         continue
-                    # The runtime prefixes user turns with their recorded time.
                     raw = model_text(item)
                     text = re.sub(r"^\[\d{4}-\d\d-\d\dT[^\]\n]+\] ", "", raw, count=1)
                     if text.startswith(PROSE):

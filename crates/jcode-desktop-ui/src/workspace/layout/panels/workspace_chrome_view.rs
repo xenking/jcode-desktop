@@ -156,8 +156,6 @@ impl Workspace {
             .border_1()
             .border_color(Theme::global().PANEL_BORDER)
             .occlude()
-            // Scrolling over the map pans the active strip's camera, scaled
-            // back up to canvas distance so the map and canvas move 1:1.
             .on_scroll(
                 cx.listener(move |this, event: &gpui::ScrollEvent, window, cx| {
                     let row = this.active_row;
@@ -254,9 +252,6 @@ impl Workspace {
             for index in self.row_indices(row) {
                 let left = self.slot_left(index, viewport_w) * scale;
                 let width = (self.slot_width(index, viewport_w) * scale - 1.0).max(2.0);
-                // Panels keep the canvas aspect ratio: the height is the real
-                // panel height under the same scale, so a panel taller than
-                // wide on screen reads taller than wide here too.
                 let height = (viewport_h * scale).clamp(3.0, panel_track_h);
                 let top = MINIMAP_PANEL_INSET + (panel_track_h - height) / 2.0;
                 let focused = active_row && index == self.active;
@@ -312,9 +307,6 @@ impl Workspace {
                                     .h(px(2.0))
                                     .bg(state_color),
                             )
-                            // The green footline is a literal completion meter for
-                            // the latest todo card. Session color remains visible
-                            // above it, so progress and live state do not compete.
                             .when_some(todo_progress, |panel, progress| {
                                 panel.child(
                                     div()
@@ -344,7 +336,6 @@ impl Workspace {
                     );
             }
 
-            // The lens: where the camera is looking on the active strip.
             if active_row {
                 let lens_left = ((self.camera_x[row] + STRUT) * scale).max(0.0);
                 let lens_width = (viewport_w * scale).min(track_w - lens_left).max(3.0);
@@ -380,10 +371,6 @@ impl Workspace {
                     );
                 }
 
-                // The gesture dot: the same focal point the canvas reticle
-                // marks, mirrored onto the map at the lens center so the eye
-                // can track the swipe in either place. The dark ring keeps it
-                // legible even over the lit focused-panel rectangle.
                 if let Some(alpha) = self.gesture_reticle_alpha(cx) {
                     let dot_left = lens_left + lens_width / 2.0 - MINIMAP_GESTURE_DOT / 2.0;
                     track = track.child(
@@ -447,8 +434,6 @@ impl Workspace {
                     })
                     .child(skill.label),
             )
-            // The bar is the model's belief, not a usage count: it decays when
-            // a shortcut goes unused, so it reads as "how well you know this".
             .child(
                 div()
                     .w(px(56.0))

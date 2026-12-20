@@ -168,7 +168,7 @@ def handle(message: dict) -> None:
     method = message.get("method")
     mid = message.get("id")
     if mid is None:
-        return  # notification (initialized, cancelled, ...)
+        return
     if method == "initialize":
         result = {
             "protocolVersion": message.get("params", {}).get("protocolVersion") or PROTOCOL,
@@ -210,7 +210,6 @@ def main() -> None:
         worker = threading.Thread(target=handle, args=(message,), daemon=True)
         worker.start()
         workers = [w for w in workers if w.is_alive()] + [worker]
-    # Finish in-flight calls before exiting on EOF.
     for worker in workers:
         worker.join(gsheets.TIMEOUT + 5)
 

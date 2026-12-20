@@ -191,7 +191,6 @@ impl TabOutline {
                 self.shown_progress = Some(if settled { target } else { next });
                 !settled
             }
-            // A fresh list grows in from empty rather than appearing full.
             (Some(target), None) if !reduce_motion && target > 0.0 => {
                 self.shown_progress = Some(0.0);
                 true
@@ -345,7 +344,6 @@ fn paint(
                 clipped(window, fill, |window| {
                     window.paint_quad(rounded(color.opacity(0.20)));
                 });
-                // Brighter leading edge so the fill reads as a bar, not a tint.
                 if progress < 1.0 {
                     band(
                         window,
@@ -358,8 +356,6 @@ fn paint(
                 }
             }
             if !reduce_motion {
-                // The highlight enters from the left edge and leaves past the
-                // right, then rests briefly before crossing again.
                 let band_width = (width * 0.45).clamp(24.0, 120.0);
                 let t = (now / SWEEP_SECONDS).fract();
                 let travel = width + band_width * 2.0;
@@ -534,11 +530,9 @@ mod tests {
 
     #[test]
     fn clamped_ramp_clips_band_to_tab_bounds() {
-        // Completely outside to the left or right produces no slice.
         assert!(clamped_ramp(10.0, 100.0, -20.0, 10.0, 0.0, 0.2).is_none());
         assert!(clamped_ramp(10.0, 100.0, 110.0, 140.0, 0.2, 0.0).is_none());
 
-        // Partially overlapping left edge interpolates starting alpha and starts at u=0.
         let (clip_left, clip_width, u0, u1, ca0, ca1) =
             clamped_ramp(10.0, 100.0, 0.0, 20.0, 0.0, 0.2).unwrap();
         assert!((clip_left - 10.0).abs() < 1e-5);

@@ -148,8 +148,6 @@ class Fixture(VERIFY.Instance):
         ])
         self.runtime_wait(self.api_socket.exists, "private API bridge")
         session_id = json.loads(self.runtime_debug(f"create_session:{self.profile / 'home'}"))["session_id"]
-        # Pin the mode in the daemon before Desktop attaches: Desktop control
-        # submits drafts literally, so `/mode` cannot be typed through it.
         self.pin_reply = self.runtime_command(session_id, "mode", ["flow-mode"])
         env.update(JCODE_TEST_SESSION="1", JCODE_DESKTOP_CONTROL_RUNTIME_SESSION=session_id,
                    JCODE_DESKTOP_CONTROL_RUNTIME_SOCKET=str(self.api_socket))
@@ -228,7 +226,6 @@ class Fixture(VERIFY.Instance):
         proof["frames"]["pinned"] = self.screenshot("1-pinned-no-state.png")
         step("pinned", pin_reply=self.pin_reply.get("data"), active_modes=panel["active_modes"])
 
-        # A plain skill: Run accepts in the daemon, which runs it once and keeps the mode.
         self.submit("Plan the parser")
         panel = self.until("plan state", lambda panel: (self.state_of(panel) or {}).get("state") == "plan")
         step("plan-state", state=self.state_of(panel))
@@ -263,7 +260,6 @@ class Fixture(VERIFY.Instance):
         step("plain-message-after-accept", daemon_pins=pins, review_bodies_per_request=bodies,
              desktop_modes=panel["active_modes"])
 
-        # Dismiss.
         self.submit("Build the parser")
         panel = self.until("build state", lambda panel: (self.state_of(panel) or {}).get("state") == "build")
         step("build-state", state=self.state_of(panel))
@@ -272,7 +268,6 @@ class Fixture(VERIFY.Instance):
         assert self.panel()["skill_advice"]["suggestion"] is None, "dismiss hides at once"
         step("dismissed", suggestion=second)
 
-        # Run is one invocation, not a persistent change of modes.
         self.submit("Anything else?")
         third = self.suggestion("mode suggestion", "lint-mode")
         assert third["is_mode"], third
@@ -288,7 +283,6 @@ class Fixture(VERIFY.Instance):
         step("ran-mode", suggestion=third, desktop_modes=panel["active_modes"], daemon_pins=pins,
              state=self.state_of(panel))
 
-        # The slow request remains in flight when Run is clicked.
         self.submit("One more?")
         fourth = self.suggestion("fourth suggestion", "doc-helper")
         self.submit("Slow turn")

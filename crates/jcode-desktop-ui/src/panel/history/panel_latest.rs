@@ -42,12 +42,8 @@ impl Panel {
         gpui::canvas(
             |_, _, _| (),
             move |_, _, _, cx| {
-                // This paints after the virtual list, including its activity row.
-                // An unpainted last row is offscreen. No estimated scroll height
-                // or previous-layout metrics are used to decide visibility.
                 let visible = visible.replace(false) || row_count == 0;
                 cx.defer(move |cx| {
-                    // Read first: an update counts as a change for retained views.
                     let Some(entity) = panel.upgrade() else {
                         return;
                     };
@@ -280,7 +276,6 @@ mod tests {
             "the end is below the viewport"
         );
 
-        // Scroll manually to the end without enabling follow mode or clicking Latest.
         panel.update(vcx, |panel, cx| {
             panel.transcript_list.scroll_to_end();
             cx.notify();
@@ -292,7 +287,6 @@ mod tests {
             "manual catch-up hides Latest too"
         );
 
-        // Content shrinking to fit must hide the chip even while detached.
         panel.update(vcx, |panel, cx| {
             panel.transcript_list.scroll_to(gpui::ListOffset::default());
             cx.notify();

@@ -41,7 +41,6 @@ def verify(output, env, root):
         report["observations"].append({"stage": label, "navigation": state})
         assert identity(state) == baseline, ("Roller changed panels or keyboard focus", label, state)
 
-    # The section menu opens beside the 224px sidebar, over the canvas.
     MENU = (228, 0, 448, 300)
 
     def words(image, label, header=False):
@@ -126,8 +125,6 @@ def verify(output, env, root):
         stage = "hover-open"
         hover()
         image = ui.capture("persistent-trigger")
-        # The compact trigger is a menu icon, not an OCR-readable page name.
-        # Verify its ink remains visible above the sidebar while the menu is open.
         low, high = image.crop((50, 12, 66, 28)).convert("L").getextrema()
         assert high - low > 30, "menu trigger lost its visible ink"
         report["trigger_visible_above_menu"] = True
@@ -139,9 +136,6 @@ def verify(output, env, root):
         def live_theme(image):
             popup(image)
             palette_words = words(image, stage + "-palettes")
-            # These exact ThemePreset labels are below the popout. Unlike the
-            # occluded title or its "theme" option, they prove the live page
-            # changed while the pointer was still over the roller header.
             labels = ("Midnight", "Ocean", "Forest")
             bounds = {label: phrase_bounds(palette_words, label) for label in labels}
             unchanged("theme-live-after-four-notches")

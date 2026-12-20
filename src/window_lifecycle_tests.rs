@@ -229,7 +229,6 @@ fn voice_release_does_not_restore_a_closed_window(cx: &mut TestAppContext) {
             "release must not create or activate a window"
         );
     }
-    // The release did not disturb the suspended workspace's later restoration.
     cx.update(|cx| restore_window(&manager, &current, cx))
         .unwrap();
     assert_eq!(cx.windows().len(), 1);

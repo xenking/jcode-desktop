@@ -118,7 +118,6 @@ mod socket_tests {
             let skill_request_times = Arc::new(Mutex::new(Vec::new()));
             let times = skill_request_times.clone();
             std::thread::spawn(move || {
-                // Attaching mid-turn: the first skills request is refused.
                 let mut skill_requests = 0;
                 while let Ok(frame) = read_frame::<_, ClientFrame>(&mut reader) {
                     let event = match &frame.request {
@@ -902,8 +901,6 @@ mod socket_tests {
             worker.send("race followup", payload.clone());
             assert!(matches!(worker.request(), ApiRequest::SendMessage { .. }));
             assert_steering(worker.request(), "race followup", payload);
-            // A fence confirms the event loop handled the rejection without
-            // forwarding it to the transcript or issuing another normal send.
             worker.event(ApiEvent::TextDelta {
                 message_id: None,
                 session_id: "s1".into(),

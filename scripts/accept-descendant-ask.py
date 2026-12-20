@@ -30,7 +30,7 @@ RELOAD = importlib.util.module_from_spec(RELOAD_SPEC)
 RELOAD_SPEC.loader.exec_module(RELOAD)
 Provider = RELOAD.Provider
 
-ALLOW, DENY = 1, 0  # the depth card offers Deny, then Allow for this session
+ALLOW, DENY = 1, 0
 DEPTH_OPTIONS = ["Deny", "Allow for this session"]
 WORKER_OPTIONS = ["Alpha (Recommended)", "Beta"]
 ROOT_PROMPT = "Spawn a nested worker that asks me a question."
@@ -103,7 +103,6 @@ class Fixture(VERIFY.Instance):
             JCODE_OPENAI_COMPAT_API_BASE=f"http://127.0.0.1:{self.provider.server_port}/v1",
             JCODE_SOCKET=str(self.legacy_socket), JCODE_API_SOCKET=str(self.api_socket),
         )
-        # default_depth 1 lets the root spawn leaves; depth 2 must be approved.
         (self.profile / "jcode/config.toml").write_text(
             "[server]\nmobile_push = false\n\n[agents.nesting]\ndefault_depth = 1\nmax_depth = 3\n")
         self.runtime_cli = [self.manifest["jcode_bin"], "--no-update", "--no-selfdev",
@@ -139,7 +138,6 @@ class Fixture(VERIFY.Instance):
     def answer(self, ask, option, name):
         question = ask["questions"][0]
         self.screenshot(f"{name}.png")
-        # A human approval is answered with the keys a person presses.
         self.drive("press_key", {"key": f"fixture:{option + 1}"})
         chosen = self.drive("state")["panel"]["ask"]["chosen"]
         assert chosen and chosen[0] == [option], chosen

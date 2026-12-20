@@ -120,7 +120,6 @@ fn turn_end_fetches_sdk_todo_state_and_sends_the_policy_follow_up(cx: &mut gpui:
     let poke = sent(&drain(&commands));
     assert_eq!(poke.len(), 1);
     assert!(is_auto_poke_message(&poke[0]));
-    // A reply nobody asked for is ignored.
     panel.update(cx, |p, cx| {
         p.todo_state_received(snapshot(vec![item("a", "pending")]), cx)
     });
@@ -429,7 +428,6 @@ fn stop_and_poke_off_suppress_follow_ups(cx: &mut gpui::TestAppContext) {
     panel.update(cx, |p, cx| {
         p.submit_or_queue("work".into(), vec![], false, cx);
         turn_done(p, cx);
-        // A local stop lands after the turn ended but before the reply.
         p.pause_queue_for_stop();
         p.todo_state_received(snapshot(vec![item("a", "pending")]), cx);
     });

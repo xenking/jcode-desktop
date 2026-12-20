@@ -153,7 +153,6 @@ def main():
         assert app.poll() is None, 'owner exited during fixture'
 
     def wait_frame(label, predicate):
-        # Multiple frames also catch a focus/geometry change after fixture ack.
         def sample():
             check_target(label)
             image = capture(label)

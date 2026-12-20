@@ -146,8 +146,6 @@ fn read(path: &Path) -> Option<Checkpoint> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
-// Ownership checks run every second. Do not allocate all the side-panel
-// documents again just to compare the generation token.
 #[derive(Deserialize)]
 struct CheckpointOwner {
     owner: String,
@@ -229,7 +227,6 @@ impl Workspace {
         window: &Window,
         cx: &App,
     ) -> anyhow::Result<WorkspaceSnapshot> {
-        // The old generation's panels are dropped next, ending any recording.
         if self
             .slots
             .iter()
@@ -1212,7 +1209,6 @@ mod tests {
         let record = read(&path).unwrap();
         // Hours later, owner gone: relaunch must reopen the workspace.
         assert!(restore(&record, false).is_some());
-        // A still-running owner keeps its checkpoint to itself.
         assert!(restore(&record, true).is_none());
     }
 

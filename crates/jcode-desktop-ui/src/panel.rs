@@ -263,8 +263,7 @@ mod model_switch;
 pub(crate) mod skill_suggestion;
 #[path = "panel/composer/options/panel_speed.rs"]
 mod speed;
-// One disclosure model for every truncated line: tool titles, errors, output,
-// prompts, notices, background tasks and swarm lines.
+
 #[path = "panel/transcript/tools/expandable.rs"]
 pub(crate) mod expandable;
 #[path = "panel/scroll/panel_flicker.rs"]
@@ -355,8 +354,6 @@ pub use side_document::SideDocumentSnapshot;
 pub(crate) type SessionOpener =
     Arc<dyn Fn(crate::harness::UnfinishedSession, &mut Window, &mut App)>;
 
-// Keep the last message/card clear of the composer and its metadata. This is
-// outside the scrolling list so it remains visible even while reading history.
 const TRANSCRIPT_BOTTOM_GAP: f32 = 12.0;
 
 // Distance from the composer's pill row to the panel's bottom edge. The docked
@@ -868,8 +865,6 @@ impl TranscriptMeasurements {
         {
             Some(0..row_count)
         } else if self.streaming_lengths != streaming_lengths {
-            // At most reasoning, assistant text, and activity occupy the live
-            // suffix. Settling/merging reasoning explicitly dirties history.
             Some(
                 dirty_from
                     .unwrap_or(row_count)
@@ -1467,7 +1462,6 @@ impl Panel {
             cx.notify();
         }
         if focused && self.finished_unseen {
-            // Viewing the session reads its result.
             self.finished_unseen = false;
             cx.notify();
         }
@@ -1718,8 +1712,6 @@ impl Panel {
             self.draft_session = DraftSession::Deferred;
             self.load_draft_model_defaults(cx);
             if self.has_queued_prompts() {
-                // Sent before the runtime was reachable: the commitment is
-                // already made.
                 self.request_deferred_session(cx);
                 return;
             }

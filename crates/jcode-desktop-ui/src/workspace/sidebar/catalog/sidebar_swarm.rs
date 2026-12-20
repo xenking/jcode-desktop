@@ -99,8 +99,6 @@ pub(super) fn live_swarm_roots(
             .as_deref()
             .filter(|parent| *parent != session.session_id)
         else {
-            // A coordinator is listed through its live workers, not its own
-            // record: a swarm whose work finished is history like any other.
             continue;
         };
         if !by_id.contains_key(parent) {
@@ -221,8 +219,6 @@ pub(super) fn render_workers<T: 'static>(
                 10.0,
                 theme.TEXT_FAINT,
             );
-            // Unknown model prices are not free: fall back to the recorded
-            // token spend rather than inventing a dollar amount.
             let spend = (width >= 360.0)
                 .then(|| worker.cost_text().or_else(|| worker.tokens_text()))
                 .flatten();
@@ -436,8 +432,6 @@ mod tests {
         session
     }
 
-    // The pre-optimization algorithm is an independent equivalence oracle and
-    // same-binary benchmark control. Keep its ancestry walks and full rescans.
     fn legacy_groups(sessions: &[SessionInfo]) -> Groups {
         let by_id = sessions
             .iter()
@@ -522,9 +516,6 @@ mod tests {
 
     #[test]
     fn sidebar_swarm_adjacency_matches_legacy_for_all_small_parent_graphs() {
-        // Exhaust all four-node single-parent graphs, including missing parents,
-        // self cycles, longer cycles and descendants of cycles. Reverse catalog
-        // order as well, so child-before-parent inputs and sibling order matter.
         let ids = ["a", "b", "c", "d"];
         let parents = [
             None,
@@ -649,7 +640,6 @@ mod tests {
                             }
                         }
                     };
-                    // Alternate order to reduce systematic warm-cache bias.
                     sample(iteration % 2 == 0);
                     sample(iteration % 2 != 0);
                 }
@@ -742,15 +732,12 @@ mod tests {
             session("idle-lead", None),
             done,
             session("lead", None),
-            // A live grandchild keeps its whole chain, not just its parent.
             live("child", Some("lead")),
             live("grandchild", Some("child")),
-            // An orphan worker whose coordinator left the catalog still counts.
             live("orphan", Some("missing")),
             // Cycles must not hang or pick a parent.
             live("cycle-a", Some("cycle-b")),
             live("cycle-b", Some("cycle-a")),
-            // Blocked is waiting on the swarm, queued is spawned: both live.
             {
                 let mut blocked = session("blocked", Some("blocked-lead"));
                 blocked.swarm_status = Some("blocked".into());
@@ -910,7 +897,6 @@ mod tests {
         let header = vcx.debug_bounds("sidebar-navigation-tabs").unwrap();
         let list = vcx.debug_bounds("sidebar-session-list").unwrap();
         workspace.update(vcx, |w, cx| {
-            // Live workers: finished ones beyond the latest few fold away.
             let live = |id: &str, parent: &str| {
                 let mut worker = session(id, Some(parent));
                 worker.swarm_status = Some("running".into());
@@ -930,7 +916,6 @@ mod tests {
         assert_eq!(moved.origin.x, root.origin.x);
         assert_eq!(moved.origin.y, root.origin.y);
         let root = moved;
-        // Worker rows sit between the coordinator and the next thread.
         let first = vcx.debug_bounds("sidebar-worker-0-0").unwrap();
         let last = vcx.debug_bounds("sidebar-worker-0-3").unwrap();
         assert!(first.origin.y >= root.origin.y + root.size.height);
@@ -1584,13 +1569,10 @@ mod tests {
             );
         });
         vcx.run_until_parked();
-        // Nothing runs now: the pill keeps its icon for the hover that lists
-        // the finished workers, but counts no live worker.
         assert!(vcx.debug_bounds("composer-workers").is_some());
         assert!(vcx.debug_bounds("composer-workers-icon").is_some());
         assert!(vcx.debug_bounds("composer-workers-count").is_none());
         assert!(vcx.debug_bounds("swarm-list").is_none());
-        // Worker rows stay in the sidebar, with their final glyphs.
         assert!(vcx.debug_bounds("sidebar-worker-glyph-0-0-check").is_some());
         assert!(vcx.debug_bounds("sidebar-worker-glyph-0-1-cross").is_some());
     }
@@ -1657,7 +1639,6 @@ mod tests {
             lead_with_workers(w, cx, &refs);
         });
         vcx.run_until_parked();
-        // 1 live + 3 latest finished shown, 5 folded.
         assert!(vcx.debug_bounds("sidebar-worker-0-3").is_some());
         assert!(vcx.debug_bounds("sidebar-worker-0-4").is_none());
         assert!(vcx.debug_bounds("sidebar-workers-folded-0").is_some());
@@ -1758,7 +1739,6 @@ mod tests {
             );
         });
         vcx.run_until_parked();
-        // Composer: click the count, then a worker row.
         let pill = vcx.debug_bounds("composer-workers").unwrap().center();
         vcx.simulate_click(pill, gpui::Modifiers::default());
         vcx.run_until_parked();
@@ -1779,7 +1759,6 @@ mod tests {
             vcx.debug_bounds("swarm-list").is_none(),
             "opening a worker closes the composer list"
         );
-        // Sidebar: click the first worker row.
         let center = vcx.debug_bounds("sidebar-worker-0-0").unwrap().center();
         vcx.simulate_click(center, gpui::Modifiers::default());
         vcx.run_until_parked();
@@ -1942,7 +1921,6 @@ mod tests {
                 .is_none(),
             "the worker has no row of its own"
         );
-        // The row is not just modelled: it is drawn, with its worker beneath.
         let index = workspace
             .read_with(vcx, |w, _| {
                 w.sidebar_session_layout

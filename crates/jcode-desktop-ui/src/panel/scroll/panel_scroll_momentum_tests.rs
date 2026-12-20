@@ -94,7 +94,6 @@ fn scroll_momentum_switches_to_short_touchpad_smoothing_and_latest_cancels(
     wheel(vcx, false, 3.0);
     frame(vcx, 16);
     wheel(vcx, true, 20.0);
-    // Newly measured rows change pixel estimates, so compare logical positions.
     let position = |panel: &Panel, _: &App| {
         let top = panel.transcript_list.logical_scroll_top();
         (top.item_ix, top.offset_in_item)
@@ -106,7 +105,6 @@ fn scroll_momentum_switches_to_short_touchpad_smoothing_and_latest_cancels(
     frame(vcx, 16);
     let first = panel.read_with(vcx, position);
     assert!(first < start);
-    // Short touchpad smoothing delivers part of the delta on the first frame.
     panel.read_with(vcx, |panel, _| {
         let remaining = panel.transcript_wheel_glide.remaining;
         assert!(remaining < 0.0 && remaining > -20.0, "{remaining}");
@@ -170,7 +168,6 @@ fn scroll_momentum_reduced_motion_is_direct(cx: &mut gpui::TestAppContext) {
 #[gpui::test]
 fn precise_scroll_moves_down_smoothly_and_settles_without_drift(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = fixture(cx);
-    // Leave room to scroll down without hitting the live tail.
     panel.update(vcx, |panel, cx| panel.scroll_transcript_direct(300.0, cx));
     vcx.run_until_parked();
     let start = panel.read_with(vcx, |panel, _| panel.test_scroll_offset_y());

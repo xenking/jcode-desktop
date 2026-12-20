@@ -373,7 +373,6 @@ impl PromptInput {
                     encoded,
                 } => {
                     images.push((media_type, encoded.to_string()));
-                    // The daemon assigns persistent IDs to images, not videos.
                     let output = if video {
                         video_number += 1;
                         format!("[video {video_number}]")
@@ -467,8 +466,6 @@ impl PromptInput {
         self.model_stage = Default::default();
         self.picker_effort = None;
         self.suggestions_revision += 1;
-        // The cleared editor is one line immediately. Waiting for its next
-        // paint leaves a tall, empty composer after a wrapped prompt submits.
         self.visual_line_count = 1;
         self.sel.range = 0..0;
         self.sel.marked = None;
@@ -775,7 +772,6 @@ impl PromptInput {
         }
         line.closest_index_for_position(position - bounds.origin, line_height)
             .unwrap_or_else(|index| index)
-            // The layout includes ghost text past the draft.
             .min(self.content.len())
     }
 }
@@ -1114,8 +1110,6 @@ impl Element for TextElement {
             vec![run]
         };
         let mut runs: Vec<TextRun> = runs;
-        // Preserve source byte offsets for editing and submission, but never
-        // paint marker glyphs. The positioned pill paints the whole marker.
         if !input.content.is_empty() {
             let hidden: Vec<_> = input
                 .chip_ranges()
@@ -1226,7 +1220,6 @@ impl Element for TextElement {
             if state.key.as_ref() != Some(&key) {
                 edited = state.key.as_ref().is_some_and(|(old, _)| *old != key.0);
                 if key.0.is_empty() && state.key.as_ref().is_some_and(|(old, _)| !old.is_empty()) {
-                    // Emptying the composer starts a fresh example.
                     state.seed = state.seed.wrapping_add(1);
                 }
                 state.key = Some(key);
@@ -1254,7 +1247,6 @@ impl Element for TextElement {
             )
         };
         if caret_gliding {
-            // The 33ms ticker is too coarse for a 55ms glide. Draw every frame.
             window.request_animation_frame();
         }
         let motion_next = if placeholder_live {
@@ -1362,8 +1354,6 @@ impl Element for TextElement {
                 let entity = _cx.entity();
                 _cx.defer(move |cx| entity.update(cx, |_, cx| cx.notify()));
             }
-            // Reveal edits and keyboard navigation, but do not undo wheel scrolling
-            // on every paint. Include viewport size so resizing reveals the caret.
             let viewport = input.editor_scroll.bounds();
             let caret_key = (
                 input.sel.cursor(),
@@ -1403,11 +1393,6 @@ impl Element for TextElement {
                 state.next.is_some() && state.ticker.is_none()
             };
             if needs_ticker {
-                // One bounded ticker drives placeholder typing and caret
-                // breathing. It sleeps through the solid caret phase and exits
-                // as soon as motion settles. It notifies this input by id and
-                // never updates it, so the panel reading the input is not
-                // built again for a caret frame.
                 let shared = input.motion.clone();
                 let id = _cx.entity_id();
                 let weak = _cx.entity().downgrade();
@@ -1440,8 +1425,6 @@ impl Element for TextElement {
                 input.motion.borrow_mut().ticker = Some(ticker);
             }
             if input.visual_line_count != prepaint.visual_line_count {
-                // Layout used the previous height this frame. Retry revealing the
-                // caret after the new scroll extent exists, even at the height cap.
                 input.revealed_caret = None;
                 input.visual_line_count = prepaint.visual_line_count;
                 let entity = _cx.entity();
@@ -1510,15 +1493,11 @@ impl Render for PromptInput {
         });
         if self.command_layout_key != command_layout_key {
             self.command_layout_key = command_layout_key;
-            // List geometry is updated during layout, after render.
-            // One follow-up frame keeps the thumb correct without idle polling.
             let input = cx.entity().downgrade();
             window.on_next_frame(move |_, cx| {
                 let _ = input.update(cx, |_, cx| cx.notify());
             });
         }
-        // The standalone context picker keeps its search field at the top of
-        // the menu panel, not in a box of its own under it.
         let two_pane = self.model_two_pane();
         let search_hosted = self.standalone_context() || two_pane;
         // GPUI clamps scrolling before on_scroll runs. Subtracting the event's
@@ -1534,7 +1513,6 @@ impl Render for PromptInput {
                 .when(self.compact_padding, |el| el.py(px(3.)))
                 .text_size(px(14.0))
                 .when(spacious, |el| {
-                    // One line of 16px text plus padding.
                     el.min_h(px(SPACIOUS_MIN_HEIGHT))
                         .px_4()
                         .py_4()
@@ -1673,8 +1651,6 @@ impl Render for PromptInput {
                 gpui::canvas(
                     |_, _, _| (),
                     move |bounds, _, _, _| {
-                        // Absolute children fill the padding box. Include the root's
-                        // one-pixel border so reparenting preserves its exact footprint.
                         measured.set(Some(Bounds::new(
                             bounds.origin - point(px(1.0), px(1.0)),
                             size(bounds.size.width + px(2.0), bounds.size.height + px(2.0)),
@@ -1859,8 +1835,6 @@ impl Render for PromptInput {
             .on_action(cx.listener(|this, _: &IncreasePickerSpeed, _, cx| {
                 this.step_picker_speed(1, cx);
             }))
-            // Inside the model menu the effort keys set the highlighted
-            // row's level instead of the running session's.
             .capture_action(
                 cx.listener(|this, _: &crate::effort::IncreaseEffort, _, cx| {
                     if this.step_picker_effort(1, cx) {
@@ -1928,9 +1902,6 @@ impl Render for PromptInput {
             } else {
                 Theme::global().INPUT_BORDER
             })
-            // Near-pill corners. A single-line composer is ~38px tall, so an
-            // 18px radius reads as fully round while multi-line drafts keep
-            // straight sides instead of turning into an ellipse.
             .rounded(px(18.0))
             .children(
                 self.attachment_notice

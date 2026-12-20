@@ -211,8 +211,6 @@ impl Panel {
     pub(super) fn identity_effort(&mut self, reported: Option<String>) {
         match &mut self.pending_effort {
             Some(pending) => {
-                // Remember the runtime's truth for a later refusal, but keep
-                // showing the newest request.
                 pending.previous = reported;
             }
             None => self.reasoning_effort = reported,
@@ -318,7 +316,6 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("effort-context-menu").is_some());
         assert!(vcx.debug_bounds("picker-search").is_none());
-        // The menu is transient: typing goes back to the composer.
         vcx.simulate_keystrokes("escape");
         vcx.run_until_parked();
         vcx.update(|window, cx| panel.update(cx, |panel, cx| panel.focus_input(window, cx)));
@@ -414,11 +411,8 @@ mod tests {
         let model = vcx.debug_bounds("panel-model").unwrap();
         vcx.simulate_click(model.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
-        // Pick the level on the model row with the arrows, then one Enter
-        // switches model and effort together.
         vcx.simulate_keystrokes("/ m o d e l space c l a u d e - o p u s - 5 - 5");
         vcx.run_until_parked();
-        // The session runs at high, so one step left is medium.
         vcx.simulate_keystrokes("left enter");
         vcx.run_until_parked();
         let sent: Vec<_> = commands.try_iter().collect();
@@ -434,7 +428,7 @@ mod tests {
     fn fast_effort_keys_step_the_ladder_from_the_composer(cx: &mut gpui::TestAppContext) {
         let keys = crate::effort::EffortKeys::from_config();
         let (Some(up), Some(down)) = (keys.increase.first(), keys.decrease.first()) else {
-            return; // Effort keys disabled in this user's config.
+            return;
         };
         let (panel, vcx, commands) = setup(cx, "openai", "gpt-5.6-sol", Some("high"));
 
@@ -500,7 +494,6 @@ mod tests {
         panel.update(vcx, |panel, cx| {
             assert!(panel.request_effort("high", cx));
             assert!(panel.request_effort("xhigh", cx));
-            // The first change's broadcast arrives while xhigh is in flight.
             panel.apply(
                 &ApiEvent::ModelInfo {
                     session_id: "session-a".into(),
@@ -518,7 +511,6 @@ mod tests {
             panel.effort_settled("xhigh", Some("not supported"), cx);
             assert_eq!(panel.reasoning_effort.as_deref(), Some("high"));
             assert!(matches!(panel.items.last(), Some(Item::Error(error)) if error.message.contains("not supported")));
-            // Settled: later identity is authoritative again.
             panel.apply(
                 &ApiEvent::ModelInfo {
                     session_id: "session-a".into(),

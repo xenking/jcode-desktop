@@ -162,7 +162,6 @@ fn onboarding_geometry_acceptance(cx: &mut gpui::TestAppContext) {
         });
         workspace
     });
-    // Measure the settled layout without depending on entrance-animation timing.
     vcx.update(|_, cx| cx.set_reduce_motion(true));
     let handle = vcx.update(|window, _| window.window_handle());
     let mut cases = 0;

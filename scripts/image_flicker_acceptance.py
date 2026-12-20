@@ -31,12 +31,10 @@ def verify_repeated_preview(output, env, root, initial_point):
         for state in ("open", "closed"):
             if state == "closed":
                 command("xdotool", "key", "Escape")
-            # Initial layout/transition is intentional, not flicker. Verify a
-            # settled image and then repeated frames at each lifecycle state.
             time.sleep(.35)
             for frame in range(4):
                 image = capture(f"-cycle-{cycle}-{state}-{frame}")
-                chart_pixels(image)  # Failure is explicit if the image vanished.
+                chart_pixels(image)
                 current = signature(image)
                 if state not in baselines:
                     baselines[state] = current

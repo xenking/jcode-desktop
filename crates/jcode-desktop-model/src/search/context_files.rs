@@ -112,7 +112,6 @@ impl FileIndex {
         let mut best = BinaryHeap::new();
         for file in &self.files {
             if let Some(score) = score(file) {
-                // The heap root is the worst result: lowest score, then largest path.
                 best.push((Reverse(score), &file.path));
                 if best.len() > limit {
                     best.pop();

@@ -33,8 +33,6 @@ fn live_voice_transcript_to_jev_to_panel(cx: &mut gpui::TestAppContext) {
         {"session_id": "voice-fixture-orchid", "status": "idle", "title": "Orchid greenhouse irrigation planning", "working_dir": "/synthetic/greenhouse"},
         {"session_id": "voice-fixture-database", "status": "idle", "title": "Database migration debugging", "working_dir": "/synthetic/database"}
     ])).unwrap();
-    // A full recent-session list used to exceed the aggregate 64 KiB guard
-    // even with a short utterance because every question repeated the policy.
     for index in 2..20 {
         sessions.push(serde_json::from_value(serde_json::json!({
             "session_id": format!("voice-fixture-unrelated-{index}"),
@@ -95,8 +93,6 @@ fn live_voice_transcript_to_jev_to_panel(cx: &mut gpui::TestAppContext) {
         panel.update(cx, |panel, cx| {
             panel.voice.begin(true, false);
             panel.voice.set_phase(Phase::Transcribing);
-            // This is the production final-transcript boundary. Do NOT inject a
-            // VoiceIntent/report or call resolve_voice_for_test here.
             panel.finish_voice_with_mode(
                 Ok(transcript.into()),
                 jcode_base::protocol::TranscriptMode::Send,

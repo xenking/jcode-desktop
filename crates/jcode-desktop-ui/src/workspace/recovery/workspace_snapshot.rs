@@ -139,20 +139,14 @@ impl Workspace {
         self.session_catalog = snapshot.session_catalog;
         self.tutorial_page = snapshot.tutorial_page.min(2);
         self.slots.clear();
-        // Rows past this machine's own belong to the saved machines, in saved
-        // order; machines paired since are appended after them.
         self.space_hosts = snapshot.space_hosts.clone();
         self.add_paired_spaces();
         let flat = snapshot.format_version <= LAST_FLAT_SNAPSHOT_VERSION;
-        // Saved indices refer to the saved slot list. Some saved slots are
-        // dropped below, so translate every index to the restored slot that
-        // holds the same panel rather than whatever now sits at that index.
         let mut restored_index: Vec<Option<usize>> = Vec::with_capacity(snapshot.slots.len());
         let mut repaired_active_row = None;
         for (saved_index, saved) in snapshot.slots.into_iter().enumerate() {
             restored_index.push(None);
             let mut panel_state = saved.panel;
-            // Old startup drafts could be saved in Local even after acquiring a paired session ID.
             let host = crate::harness::remote_host(&panel_state.session_id)
                 .or_else(|| pending::remote_draft_host(&panel_state.session_id).map(str::to_owned));
             let row = host
@@ -165,13 +159,10 @@ impl Workspace {
             {
                 repaired_active_row = Some(row);
             }
-            // Some(needs a session now) for a local draft from the last run.
             let mut restored_draft = None;
-            // Preview fixture IDs are never runtime sessions, including old snapshots.
             if panel_state.session_id.starts_with("preview://")
                 || panel_state.session_id.starts_with("accounts://")
                 || panel_state.session_id == ChangelogPanel::SESSION_ID
-                // The retired native inbox. Gmail is now an applet panel.
                 || panel_state.session_id == "gmail://inbox"
             {
                 continue;
@@ -364,8 +355,6 @@ impl Workspace {
         }
         let restored = |index: usize| restored_index.get(index).copied().flatten();
         self.active_row = snapshot.active_row;
-        // Stay on the saved panel. If it was not restorable, stay on the same
-        // row rather than jumping to the first panel of the workspace.
         self.active = restored(snapshot.active)
             .or_else(|| snapshot.row_focus[self.active_row].and_then(restored))
             .or_else(|| {
@@ -408,8 +397,6 @@ impl Workspace {
         self.camera_touch_pan = vec![false; self.row_count()];
         self.camera_dirty = vec![true; self.row_count()];
         self.camera_snap_pending = vec![false; self.row_count()];
-        // Saved per-workspace state covers the saved rows; give machines paired
-        // since their empty ones.
         self.sync_spaces();
         if let Some(row) = repaired_active_row {
             self.row_focus[row] = Some(self.slots[self.active].panel.entity_id());

@@ -100,7 +100,6 @@ pub(crate) fn from_unfinished(sessions: &[UnfinishedSession]) -> Vec<ExampleProm
                 )
             })
             .collect();
-        // Work that was in progress when the session closed comes first.
         todos.sort_by_key(|todo| !todo.status.eq_ignore_ascii_case("in_progress"));
         let texts = todos
             .into_iter()
@@ -209,7 +208,6 @@ fn actionable(line: &str) -> bool {
         "validate",
         "check",
     ];
-    // "Test, screenshot, commit and reload": the leading verbs are all wrap-up.
     let verbs: Vec<&str> = lower
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| {

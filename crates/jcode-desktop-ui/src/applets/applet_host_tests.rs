@@ -115,7 +115,6 @@ fn bad_patches_keep_the_last_good_document_and_request_resync() {
     .unwrap();
     assert_eq!(host.instance("x").unwrap().instance.document.revision, 2);
 
-    // Stale revision: rejected, resync requested, document unchanged.
     let stale = host.apply(
         "demo",
         ProviderMessage::Patch {

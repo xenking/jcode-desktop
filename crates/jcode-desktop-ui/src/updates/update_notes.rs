@@ -93,8 +93,6 @@ fn acknowledge(entries: &[Entry], path: &Path) -> Seen {
     let previous = fs::read_to_string(path).ok();
     let seen = unseen(entries, previous.as_deref());
     if let Some(latest) = entries.first() {
-        // Best effort, just like the build marker. Never make startup depend
-        // on a writable home directory, and never write during rendering.
         if let Some(parent) = path.parent().filter(|path| !path.as_os_str().is_empty()) {
             let _ = fs::create_dir_all(parent);
         }
@@ -277,8 +275,6 @@ fn overview(raw: &str, current: &str) -> Option<ReleaseOverview> {
                 "highlights" => Some("Highlights"),
                 "improvements" => Some("Improvements"),
                 "fixes" => Some("Fixes"),
-                // Do not accidentally present installation or download steps
-                // as release highlights when the document gains new sections.
                 _ => None,
             };
             continuation = false;

@@ -293,7 +293,6 @@ fn reconnect_notice_tests_real_output_and_new_user_are_boundaries(cx: &mut gpui:
             assert_eq!(notices(panel).len(), count + 1);
             assert_eq!(footer_count(panel), footers + 1);
         }
-        // Buffered output is flushed by finish_response and must also break coalescing.
         for reasoning in [false, true] {
             let count = notices(panel).len();
             let footers = footer_count(panel);

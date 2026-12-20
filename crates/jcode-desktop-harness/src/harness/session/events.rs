@@ -55,8 +55,6 @@ pub(super) fn watch_background_tasks(
         session_id: address.session_id.clone(),
         task_id,
     });
-    // The bridge retries transient census errors on the subscription. Do not
-    // turn a failed activity refresh into a failed agent turn.
     if let Ok(frame) = reply
         && matches!(&frame.event, ApiEvent::BackgroundTasks { .. })
         && event_session_id(&frame.event) == Some(address.session_id.as_str())
@@ -250,8 +248,6 @@ pub(in crate::harness) fn namespace_event(
             for session in sessions {
                 session.session_id = address.ui_id(&session.session_id);
             }
-            // Facts are keyed by the same session ids, so a remote session's
-            // renamed ids must be rewritten with them.
             if !workers.is_empty() {
                 let renamed = workers
                     .iter()

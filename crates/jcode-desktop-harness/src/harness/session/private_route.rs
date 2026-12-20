@@ -282,7 +282,7 @@ mod tests {
         )
         .unwrap();
         mode(&registration, 0o600);
-        assert!(load_route(&home, ID).is_err()); // no saved native conversation
+        assert!(load_route(&home, ID).is_err());
         let native = sessions.join(format!("{ID}.json"));
         fs::write(&native, "{}").unwrap();
         mode(&native, 0o600);

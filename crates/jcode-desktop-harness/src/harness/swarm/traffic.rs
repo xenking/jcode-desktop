@@ -26,7 +26,6 @@ impl Timeline {
             if previous.as_ref() == nodes {
                 return;
             }
-            // The coordinator mirrors worker lanes. Counting both doubles progress.
             let completions: usize = nodes
                 .iter()
                 .filter(|n| n.parent.is_some())

@@ -167,8 +167,6 @@ fn two_conversations(
 fn keyboard_focus_entering_another_panel_activates_it(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = two_panels(cx);
     let second = workspace.read_with(vcx, |w, _| w.test_panel(1).unwrap());
-    // Many paths focus a composer directly: panel buttons, restored drafts,
-    // voice, and pickers. None of them go through `set_active`.
     vcx.update(|window, cx| second.read(cx).input_focus_handle(cx).focus(window, cx));
     vcx.run_until_parked();
     workspace.read_with(vcx, |w, _| {
@@ -210,7 +208,6 @@ fn pressing_in_another_composer_and_releasing_elsewhere_activates_it(
 #[gpui::test]
 fn activating_another_panel_moves_typing_to_it(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = two_panels(cx);
-    // Sidebar rows, tabs and commands activate a panel without touching focus.
     workspace.update(vcx, |w, cx| w.set_active(1, cx));
     vcx.run_until_parked();
     vcx.simulate_input("hello");
@@ -266,7 +263,6 @@ fn clicking_the_dock_beside_the_composer_activates_its_panel(cx: &mut gpui::Test
     let (workspace, vcx) = two_conversations(cx);
     let composer = vcx.debug_bounds("prompt-input").unwrap();
     let second = vcx.debug_bounds("panel-1").unwrap();
-    // Just above the input, inside the veil.
     let point = gpui::point(second.center().x, composer.top() - px(6.));
     vcx.simulate_click(point, gpui::Modifiers::default());
     vcx.run_until_parked();

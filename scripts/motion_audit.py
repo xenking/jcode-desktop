@@ -110,7 +110,6 @@ def scan(root: Path, additional_sites: list[dict] | None = None) -> tuple[list[d
         text = path.read_text()
         lines = text.splitlines()
         mask = mask_rust(text)
-        # Exclude conventional inline test modules without truncating later code.
         for match in re.finditer(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*mod\s+\w+\s*\{", mask):
             end = block_end(mask, mask.index("{", match.start()))
             mask = mask[:match.start()] + re.sub(r"[^\n]", " ", mask[match.start():end]) + mask[end:]

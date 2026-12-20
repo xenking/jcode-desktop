@@ -286,7 +286,6 @@ fn resume_preview_uses_full_chat_history_shape() {
         );
     }
     let history = crate::persisted_history::render(&session);
-    // Identical to the server History payload: no truncation or clipping.
     let expected: Vec<_> = jcode_base::session::render_messages(&session)
         .into_iter()
         .map(|message| (message.role, message.content))
@@ -398,8 +397,6 @@ fn resume_preview_rejects_nonlocal_paths() {
 
 #[test]
 fn resume_preview_reaches_only_paired_remote_sessions() {
-    // Only a paired address leaves this machine, and an unpaired machine
-    // fails before any connection is attempted.
     for id in ["ssh://desktop/same-id", "cloud://ai-core/same-id"] {
         assert!(load_preview_history(id).is_err(), "{id}");
     }
@@ -559,7 +556,6 @@ fn resume_search_includes_transcript_hits_after_metadata_hits() {
     let other = session_info("other", Some("Other"));
     let mut second = session_info("second", Some("Unrelated too"));
     second.updated_at_ms = Some(99);
-    // The index's relevance order, not recency, ranks transcript-only hits.
     let content = vec![
         "transcript".to_string(),
         "second".to_string(),
@@ -603,7 +599,6 @@ fn resume_rows_mark_working_and_open_sessions(cx: &mut gpui::TestAppContext) {
         w
     });
     workspace.update_in(vcx, |w, window, cx| w.open_resume(&OpenResume, window, cx));
-    // Let the first presence poll land before injecting daemon state.
     vcx.run_until_parked();
     workspace.update(vcx, |w, cx| {
         w.resume.as_mut().unwrap().streaming = HashSet::from(["remote".to_string()]);
@@ -1222,7 +1217,6 @@ fn resume_groups_sessions_by_source_and_keeps_duplicate_ids_apart() {
             Some(work.into())
         ]
     );
-    // Rank inside a source holds, and the same id on three machines stays three rows.
     assert_eq!(grouped[0].session_id, "session_same");
     assert_eq!(grouped[1].session_id, "session_c");
     assert_eq!(

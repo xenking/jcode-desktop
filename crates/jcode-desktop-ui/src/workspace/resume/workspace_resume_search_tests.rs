@@ -244,8 +244,6 @@ fn clicking_the_search_chrome_keeps_the_query_field_typing(cx: &mut gpui::TestAp
     let list = vcx
         .debug_bounds("resume-results")
         .expect("the results area is on screen");
-    // Empty results area: part of the screen, but not part of the field. This
-    // click used to hand focus to the workspace handle the root tracks.
     vcx.simulate_click(
         gpui::point(list.center().x, list.bottom() - px(40.0)),
         gpui::Modifiers::default(),
@@ -434,7 +432,6 @@ fn message_hits_list_under_their_session_and_open_marked(cx: &mut gpui::TestAppC
         );
     });
     vcx.run_until_parked();
-    // Only the matching session is listed, with both hits under it.
     assert!(vcx.debug_bounds("resume-row-0").is_some());
     assert!(
         vcx.debug_bounds("resume-row-1").is_none(),
@@ -443,7 +440,6 @@ fn message_hits_list_under_their_session_and_open_marked(cx: &mut gpui::TestAppC
     assert!(vcx.debug_bounds("resume-hit-0-0").is_some());
     assert!(vcx.debug_bounds("resume-hit-0-1").is_some());
 
-    // Down from the session row selects its first hit; Enter opens it.
     vcx.simulate_keystrokes("down");
     vcx.run_until_parked();
     let selected_hit =

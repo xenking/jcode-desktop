@@ -116,8 +116,6 @@ def main():
         old = windows()[0]
         run('xdotool', 'windowactivate', '--sync', old)
         run('import', '-window', 'root', str(root / 'before.png'))
-        # Normal layout, minimap off: a 32px control flush right at y=10.
-        # Coordinates are relative to the native client, not the WM frame.
         width = before['viewport'][0]
         run('xdotool', 'mousemove', '--window', old, str(round(width - 16)), '26')
         run('xdotool', 'click', '1')

@@ -238,8 +238,6 @@ impl Panel {
     ) -> AnyElement {
         let actions = self.error_actions(index, row);
         let message = row.message.clone();
-        // The native summary is a rewrite of the runtime's text. Keep the
-        // original one click away, in full, instead of only on the clipboard.
         let key = expandable::Key::details(index);
         let expanded = self.expanded_regions.contains(&key);
         let raw_truncated = expandable::preview(&message, expandable::NOTICE).is_some();

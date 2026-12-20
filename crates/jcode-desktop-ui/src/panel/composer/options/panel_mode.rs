@@ -30,8 +30,6 @@ impl Panel {
 
     pub(super) fn load_draft_skills(&mut self, cx: &mut Context<Self>) {
         if self.is_remote_draft() {
-            // This machine's skills and pins say nothing about the draft's
-            // machine: ask it, as a local draft asks this one.
             self.skills.clear();
             self.mode_catalog.clear();
             self.active_skill = None;

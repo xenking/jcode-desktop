@@ -116,8 +116,6 @@ pub(in crate::harness) fn create_remote_session(
                 && !screenshot_mode()
                 && !cfg!(any(test, feature = "test-support"))
             {
-                // Start on this computer's default model and effort, not the
-                // cloud daemon's. A failure keeps the session on its current model.
                 let defaults = crate::managed_cloud::parity::Snapshot::session_defaults();
                 if let Err(message) = crate::managed_cloud::parity::apply_to_session(
                     &client,

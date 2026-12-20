@@ -50,7 +50,6 @@ impl Field {
 }
 
 pub(super) const GAP: f32 = 1.5;
-// Row margins (8 + 8), left padding and border (8 + 1), right padding (gutter + 8).
 const ROW_INSET: f32 = 33.0 + crate::scrollbar::GUTTER;
 const CHECKOUT_INDENT: f32 = 10.0;
 

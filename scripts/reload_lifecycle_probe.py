@@ -104,8 +104,6 @@ def main():
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
-    # A sampler waits >=100ms per sample. Allow margin, but reject duplicate
-    # active tasks instead of deduplicating their output. Missing data fails too.
     assert all(result["samples"] > 0 and len(result["windows"]) == 1 for result in results), results
     assert all(result["samples_per_second"] <= 11 for result in results), (
         "Retained live profiler tasks after actual cdylib reload", results)

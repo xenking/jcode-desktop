@@ -1,4 +1,3 @@
-// Acceptance entrypoint driven by tests/e2e/reload_recovery_owner.py.
 #[test]
 #[ignore = "requires the isolated real daemon and bridge fixture"]
 fn real_daemon_bridge_desktop_recovery_without_user_input() {

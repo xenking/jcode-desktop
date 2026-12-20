@@ -142,8 +142,6 @@ impl Workspace {
         );
         let navigation = self.navigation_state(window, cx);
         let contents = format!("{line}\n{coach}\n{appearance}{suffix}\nnavigation={navigation}\n");
-        // Frames mostly repeat the last state. Skipping identical writes keeps
-        // the file syscalls out of the frame loop the harness is measuring.
         thread_local! {
             static LAST: std::cell::RefCell<(String, String)> = Default::default();
         }
@@ -263,9 +261,6 @@ impl Workspace {
             self.camera_touch_pan[row] = false;
             self.camera_from[row] = self.camera_target[row];
         }
-        // Touchpad pans use a much shorter interpolation than navigation. This
-        // coalesces irregular input delivery into presentation frames while
-        // remaining close enough to the fingers to feel direct.
         let camera_duration = if self.camera_touch_pan[row] {
             TOUCH_PAN_DURATION
         } else {
@@ -294,8 +289,6 @@ impl Workspace {
         let panel_h = (viewport_h - STRIP_PADDING_TOP - STRIP_PADDING_Y).max(1.0);
         let mut panels = Vec::with_capacity(self.row_indices(row).count());
         let mut strip_width = 0.0;
-        // Sample each slot once and keep its geometry together. Four parallel
-        // heap buffers used to be allocated and zipped on every pan frame.
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if slot.row != row {
                 continue;
@@ -342,8 +335,6 @@ impl Workspace {
         let folders = self.layout_mode == crate::config::LayoutMode::FolderTabs;
         let mut panel_left = 0.0;
         let mut active_surface = None;
-        // Capture actual painted bounds, including camera/width/order animation
-        // and clipping. Keyboard focus is not a wheel hit-test target.
         let panel_hitboxes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         for (index, width, order_offset, close_progress) in panels {
             let slot = &self.slots[index];
@@ -499,10 +490,6 @@ impl Workspace {
         // deferred layer that would incorrectly cover menus and overlays.
         strip = strip.children(active_surface);
 
-        // Two-finger touchpad swipes (and horizontal mouse wheels) pan the
-        // strip directly, like grabbing the canvas. The sticky axis lock in
-        // `StripGesture` decides, per gesture, whether deltas pan the strip,
-        // scroll the transcript under the pointer, or hop strips vertically.
         let total_width = self
             .row_indices(row)
             .map(|index| self.slot_width(index, viewport_w) + GAP)
@@ -512,12 +499,8 @@ impl Workspace {
             .then(|| self.gesture_reticle_alpha(cx))
             .flatten();
         if reticle_alpha.is_some() {
-            // Keep painting so the reticle's hold and fade actually play out
-            // after the last scroll delta.
             window.request_animation_frame();
         }
-        // The reticle leans into an unbroken vertical pull, so the rubber
-        // band toward the next strip is visible before it snaps.
         let reticle_pull =
             self.gesture.reticle_lean(viewport_h) + self.workspace_pull.value * viewport_h;
         let entity = cx.entity();
@@ -546,10 +529,6 @@ impl Workspace {
                                     return;
                                 }
                                 entity.update(cx, |this, cx| {
-                                    // During a row transition both rows paint
-                                    // a router; only the active row's routes,
-                                    // and it also stops propagation for the
-                                    // outgoing row's transcripts.
                                     if this.active_row != row {
                                         return;
                                     }
@@ -638,7 +617,6 @@ impl Workspace {
         let mut dx = f32::from(delta.x);
         let mut dy = f32::from(delta.y);
         if event.modifiers.shift {
-            // Shift redirects vertical scrolling into a horizontal pan.
             if dx == 0.0 {
                 dx = dy;
             }
@@ -653,8 +631,6 @@ impl Workspace {
         // consecutive touchpad events into a new gesture or expire the reticle.
         let now = cx.background_executor().now();
         if event.delta.precise() {
-            // Apply continuity before every precise route, including empty
-            // conversations, so small pulls separated by pauses do not add up.
             if self
                 .gesture_seen
                 .is_none_or(|seen| now.duration_since(seen) > GESTURE_RESET)
@@ -668,9 +644,6 @@ impl Workspace {
             && self
                 .gesture_seen
                 .is_some_and(|seen| now.duration_since(seen) <= GESTURE_RESET);
-        // Downward workspace navigation is keyboard-only for now. Keep normal
-        // transcript scrolling and horizontal panning, but do not accumulate a
-        // downward pull over empty panels or during a horizontally locked pan.
         if dy < 0.0 && (empty_panel || horizontally_locked || self.gesture.is_vertical_pull()) {
             self.gesture.clear_pull();
             dy = 0.0;
@@ -681,10 +654,6 @@ impl Workspace {
             && dx == 0.0
             && dy != 0.0
         {
-            // With no conversation beneath the pointer, vertical scrolling is
-            // workspace navigation. A wheel notch moves one row immediately;
-            // precise touchpad deltas accumulate to the same deliberate
-            // threshold used by a vertical breakout from a horizontal pan.
             let switch = if event.delta.precise() {
                 self.gesture.feed_vertical(dy, event.touch_phase)
             } else if dy < 0.0 {
@@ -706,8 +675,6 @@ impl Workspace {
             return true;
         }
         if !event.delta.precise() {
-            // Mouse wheels have no gesture continuity: horizontal clicks pan,
-            // vertical ones stay with the panel under the pointer.
             if dx.abs() > dy.abs() {
                 self.pan_strip(row, dx, total_width, viewport_w, false, window, cx);
                 self.note_strip_pan(row, -dx, false, viewport_w, window, cx);
@@ -719,14 +686,11 @@ impl Workspace {
         match self.gesture.feed(dx, dy, event.touch_phase) {
             Routed::ToPanel => {
                 if lifted {
-                    // Settle a pan whose lock was released before lifting.
                     self.note_strip_pan(row, 0.0, true, viewport_w, window, cx);
                 }
                 false
             }
             Routed::Strip { dx, switch } => {
-                // The reticle explains the resisted vertical pull that hops
-                // strips. A purely horizontal pan needs no visualization.
                 if self.gesture.axis == GestureAxis::Horizontal && dy != 0.0 {
                     self.gesture_last = Some(now);
                 }
@@ -737,9 +701,6 @@ impl Workspace {
                     self.note_strip_pan(row, -dx, lifted, viewport_w, window, cx);
                 }
                 if switch != 0 {
-                    // The vertical pull broke the sticky axis: hop to the
-                    // neighbouring strip. Remaining travel is latched until
-                    // the next gesture rather than skipping more strips.
                     let target = if switch > 0 {
                         (self.active_row + 1).min(self.row_count() - 1)
                     } else {
@@ -895,7 +856,6 @@ impl Workspace {
             );
         }
 
-        // New session card.
         let (new_left, new_top) = self
             .map_gesture
             .card_position(columns[self.active_row], self.active_row);
@@ -963,8 +923,6 @@ impl Workspace {
         let mut scene = div().relative().size_full().overflow_hidden();
         for row in 0..self.row_count() {
             let top = (row as f32 - y) * height;
-            // Keep the destination mounted even before the camera reaches it.
-            // Its input owns keyboard focus during rapid successive shortcuts.
             if top.abs() > height && row != self.active_row {
                 continue;
             }

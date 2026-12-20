@@ -141,7 +141,6 @@ def main():
         box = changed_bounds(baseline, image)
         if box is None:
             return False
-        # The surface is 264px wide. Allow a few pixels of backend offset.
         assert box[0] >= WIDTH / 2 - 136 and box[2] <= WIDTH / 2 + 136, ('pixels outside pill', box)
         assert box[1] >= HEIGHT - 80, ('pill not bottom anchored', box)
         assert (box[2] - box[0]) * (box[3] - box[1]) > 500, ('pill too small', box)
@@ -213,7 +212,7 @@ def main():
         wait_frame('no-speech', lambda image: visible(image) and changed_bounds(transcribing, image) is not None)
         command('complete')
         wait_frame('complete', lambda image: changed_bounds(baseline, image) is None)
-        command('complete')  # repeated completion is harmless
+        command('complete')
         command('listening')
         wait_frame('reopened', visible)
         app.terminate()

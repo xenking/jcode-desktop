@@ -35,7 +35,6 @@ def verify(output, env, root):
         native("mouseup", "1")
         return settled(slot)
 
-    # Make a real 2D map with an overflowing lower row, through native keys.
     for slot, row in [(0, 0), (1, 1), (2, 2), (3, 2)]:
         click(slot)
         for _ in range(row):
@@ -81,9 +80,6 @@ def verify(output, env, root):
                 assert all((b - a) * direction >= -tolerance for a, b in zip(values, values[1:])), (
                     "camera reversed or jumped away from its destination", axis, values)
         if abs(end[1] - start[1]) > .5:
-            # Rows are stacked strips with their own scroll. A row change pans
-            # straight up or down: the destination strip is already at its
-            # own X, so it must not slide sideways during the vertical trip.
             xs = [s["rows"][s["active_row"]]["camera"] for s in moving]
             assert max(xs) - min(xs) <= 1.0, ("row change panned sideways", slot, xs)
         assert after["keyboard_panel"] == slot, "arrival lost composer focus"

@@ -40,7 +40,7 @@ fn model_suggestions_cache_invalidates_for_query_routes_current_and_groups(
         input.set_model_routes(Vec::new(), &routes, None, cx);
         input.set_content("/model ".into(), cx);
         let collapsed = input.command_suggestions();
-        assert_eq!(collapsed.len(), 5); // Three models, disclosure, Manage.
+        assert_eq!(collapsed.len(), 5);
         assert!(Arc::ptr_eq(&collapsed, &input.command_suggestions()));
 
         // Changing only highlight must not rebuild the metadata vector.
@@ -72,7 +72,7 @@ fn model_suggestions_cache_invalidates_for_query_routes_current_and_groups(
         input.toggle_model_group(group.clone(), cx);
         let expanded = input.command_suggestions();
         assert!(!Arc::ptr_eq(&current, &expanded));
-        assert_eq!(expanded.len(), 9); // Seven models, disclosure and Manage.
+        assert_eq!(expanded.len(), 9);
         assert_eq!(expanded[expanded.len() - 2].value, "Show fewer models");
         input.toggle_model_group(group, cx);
         let recollapsed = input.command_suggestions();
@@ -91,16 +91,13 @@ fn unchanged_runtime_routes_skip_rebuilding_the_catalog(cx: &mut gpui::TestAppCo
         let first = input.command_suggestions();
         let revision = input.suggestions_revision;
 
-        // A usage-tick rebroadcast with an identical catalog is a no-op.
         input.set_model_routes(Vec::new(), &routes, None, cx);
         assert_eq!(input.suggestions_revision, revision);
         assert!(Arc::ptr_eq(&first, &input.command_suggestions()));
 
-        // The current model still applies without rebuilding routes.
         input.set_model_routes(Vec::new(), &routes, Some("atlas-0006".into()), cx);
         assert!(input.command_suggestions()[0].active_choice);
 
-        // A real catalog change is still applied.
         routes[7].available = false;
         input.set_model_routes(Vec::new(), &routes, Some("atlas-0006".into()), cx);
         assert!(
@@ -159,8 +156,6 @@ fn model_suggestions_cache_survives_real_hover_selection(cx: &mut gpui::TestAppC
                 .unwrap()
                 .contains(&position)
         );
-        // Compare in one synchronous update to avoid dependence on a frame's
-        // elapsed time crossing the cache's relative-label minute boundary.
         vcx.update(|window, cx| {
             let before = input.read(cx).command_suggestions();
             window.simulate_mouse_move(position, cx);
@@ -195,9 +190,6 @@ fn model_picker_virtualizes_thousand_routes_and_clicks_exact_last_route(
     let handle = vcx.update(|window, _| window.window_handle());
     vcx.simulate_window_resize(handle, size(px(1000.), px(800.)));
     let mut catalog = routes(1000);
-    // Newest first puts atlas-0000 last. The current longer name matches the
-    // final short name's query and is ranked first. Clicking the short name
-    // must not submit that first match.
     catalog[1].model = "atlas-0000-long".into();
     input.update(vcx, |input, cx| {
         input.set_model_routes(Vec::new(), &catalog, Some("atlas-0000-long".into()), cx);
@@ -248,7 +240,6 @@ fn model_picker_virtualizes_thousand_routes_and_clicks_exact_last_route(
     assert!((1..50).contains(&visible), "painted {visible} rows at end");
     vcx.simulate_click(last.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
-    // A click switches to that exact route at once.
     assert_eq!(
         submitted.borrow().as_slice(),
         ["/model openai-api:atlas-0000"]
@@ -1221,7 +1212,6 @@ fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAp
         let all = input.command_suggestions();
         assert!(all.iter().any(|row| row.header.is_some()));
 
-        // Tab hands the keyboard to Sources, starting on `All`.
         assert!(input.toggle_source_focus(cx));
         let sources: Vec<_> = input
             .model_source_items()
@@ -1250,7 +1240,6 @@ fn sources_pane_tab_arrows_and_enter_narrow_the_model_list(cx: &mut gpui::TestAp
         assert!(models.iter().all(|model| model.starts_with(&prefix)));
         assert!(narrowed.iter().all(|row| row.header.is_none()));
         assert!(!narrowed.iter().any(|row| row.value == "Filter models"));
-        // Arrows drive the model list again.
         assert!(!input.step_source_selection(1, cx));
 
         // Typing while Sources has the keyboard filters sources only.
@@ -1431,12 +1420,10 @@ fn clicking_model_search_returns_keyboard_focus_from_sources_to_models(
     });
     vcx.run_until_parked();
 
-    // Move focus to the Sources column with Tab.
     vcx.simulate_keystrokes("tab");
     vcx.run_until_parked();
     assert!(input.read_with(vcx, |input, _| input.model_sources.focused_for_test()));
 
-    // Clicking the right-hand model search field clears Sources focus.
     let search = vcx
         .debug_bounds("picker-search-field")
         .expect("model search field");
@@ -1444,7 +1431,6 @@ fn clicking_model_search_returns_keyboard_focus_from_sources_to_models(
     vcx.run_until_parked();
     assert!(!input.read_with(vcx, |input, _| input.model_sources.focused_for_test()));
 
-    // Subsequent typing, Backspace, and Enter route to Models instead of Sources.
     vcx.simulate_keystrokes("c l a u d e - x backspace 1");
     vcx.run_until_parked();
     input.read_with(vcx, |input, _| {
@@ -1483,7 +1469,6 @@ fn pasting_while_sources_has_focus_filters_sources_not_models(cx: &mut gpui::Tes
     vcx.run_until_parked();
     assert!(input.read_with(vcx, |input, _| input.model_sources.focused_for_test()));
 
-    // Paste and plain-text paste both reach the focused Sources filter.
     vcx.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("Anthro".into())));
     vcx.dispatch_action(Paste);
     vcx.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("pic\n".into())));
@@ -1568,7 +1553,6 @@ fn deleting_while_sources_has_focus_edits_sources_not_models(cx: &mut gpui::Test
         assert_eq!(input.content, "cla");
     });
 
-    // Word deletion trims the Sources filter, never the model query.
     vcx.dispatch_action(DeleteWordBack);
     input.read_with(vcx, |input, _| {
         assert_eq!(input.model_sources.query_for_test(), "anthropic ");
@@ -1588,7 +1572,6 @@ fn deleting_while_sources_has_focus_edits_sources_not_models(cx: &mut gpui::Test
         assert_eq!(input.content, "cla");
     });
 
-    // Kill-to-start empties the Sources filter and leaves the model query.
     vcx.dispatch_action(KillToStart);
     input.read_with(vcx, |input, _| {
         assert_eq!(input.model_sources.query_for_test(), "");
@@ -1752,8 +1735,6 @@ fn source_rows_keep_their_account_and_width_across_frames_and_usage_ticks(
         assert_eq!(vcx.debug_bounds(label_selector).unwrap().size.width, width);
     }
 
-    // A quota poll that comes back without this login's report drops the
-    // hint, but the account name keeps its width.
     vcx.update(|_, cx| cx.set_global(crate::account_status::StatusAccounts(quota_accounts(None))));
     input.update(vcx, |_, cx| cx.notify());
     vcx.run_until_parked();

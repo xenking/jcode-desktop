@@ -308,7 +308,6 @@ impl Panel {
             .iter()
             .enumerate()
             .rev()
-            // A prompt or an automatic wake starts a new reply.
             .take_while(|(_, item)| !matches!(item, Item::User(_) | Item::Wake(_)))
             .find(|(_, item)| {
                 item.assistant_text()
@@ -350,8 +349,6 @@ impl Panel {
         response: Option<&jcode_sdk::HistoryMessage>,
         before: usize,
     ) -> usize {
-        // A newly discovered boundary closes output we already had when the
-        // stream disconnected, not a new output started during the retry.
         let (before, old_stream) = if before == self.items.len() {
             let old_stream = self.settle_disconnected_output();
             (self.items.len(), old_stream)

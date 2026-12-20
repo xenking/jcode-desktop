@@ -91,8 +91,6 @@ def verify(output, env, root):
         return Image.open(path).convert("RGB")
 
     def ocr(image, label):
-        # Sidebar density and visibility change the canvas origin. A fixed crop
-        # cut the beginning off real controls such as "Choose a model".
         canvas_left = max(0, image.width - navigation()["canvas_width"] - 24)
         bounds = (canvas_left, 60, image.width - 12, image.height)
         path = output.with_name(output.stem + "-" + label + "-ocr.png")
@@ -143,8 +141,6 @@ def verify(output, env, root):
         report["checks"][stage] = True
 
         stage = "color-coded-account-statuses"
-        # Inspect actual colored badge pixels, not only a text-only status model.
-        # The right-hand account panel occupies the right half of the canvas.
         pixels = list(provider_image.crop((850, 170, 1420, 850)).getdata())
         green = sum(g > r * 1.18 and g > b * 1.08 and g > 90 for r, g, b in pixels)
         red = sum(r > g * 1.25 and r > b * 1.1 and r > 110 for r, g, b in pixels)

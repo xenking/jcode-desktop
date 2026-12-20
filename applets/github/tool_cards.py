@@ -72,8 +72,6 @@ def resolve(tool: str, raw_input) -> tuple[str, dict] | None:
     return None
 
 
-# -- helpers --------------------------------------------------------------------
-
 
 def _text(value: str, style: str = "body", tone: str = "default", max_lines: int | None = None) -> dict:
     node = {"type": "text", "text": value, "style": style, "tone": tone}
@@ -144,8 +142,6 @@ def _url_of(value) -> str | None:
                 return url
     return None
 
-
-# -- views ----------------------------------------------------------------------
 
 
 def item_view(item: dict, args: dict) -> tuple[str, list[dict]]:

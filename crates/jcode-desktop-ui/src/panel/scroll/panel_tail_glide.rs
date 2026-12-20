@@ -130,8 +130,6 @@ impl TailGlide {
         let previous_viewport = std::mem::replace(&mut self.viewport, viewport);
         let resized = previous_viewport > 0.0 && (viewport - previous_viewport).abs() > 0.5;
         if following && !snap && viewport > 0.0 && (header_changed || resized) && self.held {
-            // Layout pins the end whatever height the viewport turns out to
-            // have. The next frame resumes holding from there.
             if producing {
                 self.live_at = Some(now);
             }
@@ -143,7 +141,6 @@ impl TailGlide {
         let live = self
             .live_at
             .is_some_and(|at| now.saturating_duration_since(at) < LIVE_GRACE);
-        // Resume from the unrounded position unless something else moved the list.
         let current = if self.active() && (self.position - listed).abs() <= 1.0 {
             self.position
         } else {
@@ -163,19 +160,12 @@ impl TailGlide {
         }
         if gap <= 0.5 {
             if !live {
-                // Idle: let layout pin the end without scheduling frames.
                 self.reset();
                 return Motion::Pin { next_frame: false };
             }
-            // Hold this position so growth measured in the coming layout
-            // pass is eased in next frame instead of jumping.
             self.held = true;
             self.position = max;
             self.at = Some(now);
-            // Streamed text grows every frame. Other growth (tool cards,
-            // tool output) is noticed after paint by `tail_growth_observer`,
-            // so a long tool run does not redraw the panel every frame while
-            // nothing changes.
             return Motion::Hold {
                 at: max,
                 next_frame: streaming,
@@ -219,8 +209,6 @@ impl TailGlide {
         if gap <= 0.5 {
             return target;
         }
-        // New growth (or something else moved the view) starts a fresh ease
-        // from where the view is now.
         if (target - self.to).abs() > 0.5 || (current - self.position).abs() > 1.0 {
             self.from = current;
             self.to = target;
@@ -314,8 +302,6 @@ impl Panel {
         let panel = cx.entity().downgrade();
         let list = self.transcript_list.clone();
         let following = self.stick_to_bottom;
-        // Mid-glide the follower already schedules its own frames. Only a
-        // tail resting at the end needs waking when layout grows it.
         let resting = self.tail_glide.resting_position();
         gpui::canvas(
             |_, _, _| (),
@@ -378,7 +364,6 @@ mod tests {
 
     #[test]
     fn block_releases_step_forward_then_rest() {
-        // A block of three lines every 150 ms, a typical chunked stream.
         let (steps, max_lag) = simulate(3.0, 9, 540);
         for (block, frames) in steps.chunks(9).enumerate() {
             assert_eq!(
@@ -459,7 +444,6 @@ mod tests {
             );
         });
 
-        // New paragraphs add whole lines to the live row.
         panel.update(vcx, |panel, cx| {
             panel.apply(
                 &ApiEvent::TextDelta {
@@ -523,8 +507,6 @@ mod tests {
         }
         let offset =
             |panel: &Panel| -f32::from(panel.transcript_list.scroll_px_offset_for_scrollbar().y);
-        // A very fast model: several paragraphs every frame. The reveal
-        // releases them in blocks, so the view steps forward block by block.
         let mut previous = panel.read_with(vcx, |panel, _| offset(panel));
         let mut steps = Vec::new();
         for n in 0..90 {
@@ -541,8 +523,6 @@ mod tests {
             frame(vcx);
             let now = panel.read_with(vcx, |panel, _| {
                 assert!(panel.stick_to_bottom, "still following");
-                // Lag stays within the follower's bound plus the block
-                // that was just released below it.
                 let bound = MAX_LAG_PX + 400.0;
                 assert!(gap(panel) <= bound, "bounded lag {}", gap(panel));
                 offset(panel)
@@ -590,8 +570,6 @@ mod tests {
             |panel: &Panel| -f32::from(panel.transcript_list.scroll_px_offset_for_scrollbar().y);
         let mut previous = panel.read_with(vcx, |panel, _| (offset(panel), gap(panel)));
         let mut glided = false;
-        // Fast agent loop: tool calls, their input, results, and more text,
-        // a new structural row every few frames.
         for n in 0..12 {
             let call = format!("call-{n}");
             for step in 0..6 {

@@ -213,8 +213,6 @@ impl TextSelection {
             .enumerate()
             .map(|(index, (key, _))| (key.clone(), index))
             .collect();
-        // Keep an anchored selection through appended streaming text, but never
-        // copy a stale source snapshot after replacement, reordering or removal.
         if let Some((first, _, last, _)) = self.document_range() {
             let mut previous = None;
             let valid = self.document[first..=last].iter().all(|(key, text)| {
@@ -321,8 +319,6 @@ impl TextSelection {
         (!range.is_empty()).then(|| {
             (
                 range,
-                // The rounded card behind the text is painted by the leaf.
-                // Keep text legible on it with the prompt card's text color.
                 HighlightStyle {
                     color: Some(to_hsla(Theme::global().TEXT_USER)),
                     ..Default::default()
@@ -339,7 +335,6 @@ impl TextSelection {
                 let range = self.range_for(key, segment.len())?;
                 let part = segment.get(range)?;
                 if let Some(previous) = previous {
-                    // A tool's name pill reads inline with its command.
                     text.push(if is_inline_label(previous) { ' ' } else { '\n' });
                 }
                 text.push_str(part);
@@ -592,7 +587,6 @@ impl TextSelection {
                             .max(position.y - bounds.bottom())
                             .max(px(0.)),
                     );
-                    // Prefer text on the pointer's visual line, then its column.
                     (dy, dx)
                 };
                 let l = distance(&left.bounds);
@@ -913,9 +907,6 @@ pub fn selectable_with_offsets_and_underlay(
                 cx.stop_propagation();
             }
         })
-        // A selection is a captured gesture, not a hover interaction. Continue
-        // tracking outside this leaf and finish even if released over other UI.
-        // Register during paint without adding another hitbox over links/text.
         .child(
             canvas(
                 |_, _, _| (),
@@ -984,8 +975,6 @@ pub fn selectable_with_offsets_and_underlay(
 fn copied_pill(selected: Bounds<Pixels>) -> gpui::AnyElement {
     let theme = Theme::global();
     let height = 22.;
-    // A fixed box centered on the selection centers the pill without
-    // measuring its text first.
     let slot = gpui::size(px(160.), px(height));
     let center = selected.center();
     let origin = gpui::point(center.x - slot.width / 2., center.y - slot.height / 2.);
@@ -1011,7 +1000,6 @@ fn copied_pill(selected: Bounds<Pixels>) -> gpui::AnyElement {
             "selection-copied-pop",
             gpui::Animation::new(COPIED_DURATION),
             |pill, progress| {
-                // Pop in, hold, then fade during the final fifth.
                 let appear = (progress / 0.08).clamp(0., 1.);
                 let fade = ((1. - progress) / 0.2).clamp(0., 1.);
                 pill.opacity(appear.min(fade))
@@ -1076,9 +1064,6 @@ pub fn surface(model: Entity<TextSelection>, list: Option<ListState>) -> gpui::A
             if model.read(cx).is_following_pointer() {
                 let model = model.clone();
                 let list = list.clone();
-                // Resolve again after all leaves have painted. This follows a
-                // stationary drag pointer while wheel/edge scrolling changes
-                // the geometry under it, without an idle animation loop.
                 window.on_next_frame(move |_, cx| {
                     model.update(cx, |selection, cx| {
                         selection.follow_pointer(list.as_ref(), bounds, cx);
@@ -1120,7 +1105,6 @@ fn selected_line_bounds(
         let mut start = 0;
         for end in ends {
             let segment = line_start + start..line_start + end;
-            // A selected newline keeps a blank line visibly selected.
             let includes_break = end == line.len() && range.end > segment.end;
             let from = range.start.max(segment.start);
             let to = range.end.min(segment.end);
@@ -1231,7 +1215,6 @@ pub fn plain(
     if let Some(highlight) = model.read(cx).highlight(&key, text.len()) {
         highlights.push(highlight);
     }
-    // Resolve inherited fonts and colors during layout, after parent styling.
     let styled = StyledText::new(text.clone()).with_highlights(highlights);
     let layout = styled.layout().clone();
     selectable(model, key, text, layout, styled, cx)
@@ -1423,7 +1406,6 @@ mod tests {
         let row = |x: f32, y: f32, w: f32| {
             Bounds::new(gpui::point(px(x), px(y)), gpui::size(px(w), px(20.)))
         };
-        // Two soft-wrapped rows of line 0, then line 1, then line 2.
         let lines = [
             (row(0., 0., 200.), 0),
             (row(0., 20., 120.), 0),

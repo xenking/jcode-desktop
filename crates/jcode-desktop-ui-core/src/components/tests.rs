@@ -266,7 +266,6 @@ fn button_and_icon_button_are_tab_focusable_and_keyboard_activatable(cx: &mut Te
     let mut vcx = vcx.clone();
     let _ = vcx.refresh();
 
-    // Tab 1: default Button without explicit FocusHandle.
     vcx.update(|window, cx| window.focus_next(cx));
     press(&mut vcx, "enter");
     press(&mut vcx, "space");
@@ -276,7 +275,6 @@ fn button_and_icon_button_are_tab_focusable_and_keyboard_activatable(cx: &mut Te
         "default Button receives tab focus and activates on Enter/Space"
     );
 
-    // Tab 2: IconButton without explicit FocusHandle.
     vcx.update(|window, cx| window.focus_next(cx));
     press(&mut vcx, "enter");
     assert_eq!(
@@ -285,7 +283,6 @@ fn button_and_icon_button_are_tab_focusable_and_keyboard_activatable(cx: &mut Te
         "IconButton receives tab focus and activates on Enter"
     );
 
-    // Tab 3: Button with explicit FocusHandle keeps tab stop semantics.
     vcx.update(|window, cx| window.focus_next(cx));
     let explicit_handle = view.read_with(&vcx, |h, _| h.explicit_focus.clone());
     assert!(vcx.update(|window, _| explicit_handle.is_focused(window)));
@@ -296,7 +293,6 @@ fn button_and_icon_button_are_tab_focusable_and_keyboard_activatable(cx: &mut Te
         "Button with explicit FocusHandle receives tab focus and activates on Space"
     );
 
-    // Tab 4 wraps back to default Button, skipping the disabled Button.
     vcx.update(|window, cx| window.focus_next(cx));
     press(&mut vcx, "enter");
     assert_eq!(view.read_with(&vcx, |h, _| h.disabled_clicks.get()), 0);
@@ -334,15 +330,12 @@ fn context_menu_navigates_entries_and_activates_on_enter(cx: &mut TestAppContext
     vcx.update(|window, cx| focus.focus(window, cx));
     let _ = vcx.refresh();
 
-    // First Down skips Header(0) and lands on Low(1).
     press(&mut vcx, "down");
     assert_eq!(menu.read_with(&vcx, |m, _| m.selected_index()), Some(1));
 
-    // Second Down skips Disabled(2) and Separator(3), landing on High(4).
     press(&mut vcx, "down");
     assert_eq!(menu.read_with(&vcx, |m, _| m.selected_index()), Some(4));
 
-    // Enter invokes High and emits DismissEvent.
     press(&mut vcx, "enter");
     assert_eq!(picked.get(), 2);
     assert!(dismissed.get());

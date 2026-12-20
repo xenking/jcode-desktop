@@ -81,7 +81,6 @@ fn composer_retarget_refreshes_open_mode_picker_in_both_directions(cx: &mut gpui
                 .iter()
                 .any(|row| row == LOCAL_MODE_ROW)
         );
-        // Leave a local read in flight when the machine changes at the same path.
         panel.retarget_draft(LOCAL_DRAFT.into(), directory.clone(), cx);
         panel.retarget_draft(PAIRED_DRAFT.into(), directory.clone(), cx);
     });

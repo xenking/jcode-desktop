@@ -97,8 +97,6 @@ pub fn model_label(model: &str) -> String {
     if let Some(rest) = model.strip_prefix("claude-") {
         let mut parts = rest.split('-');
         let family = parts.next().unwrap_or_default();
-        // Date suffixes (`-20260101`) are not part of how anyone names the
-        // model in conversation.
         let versions: Vec<&str> = parts
             .filter(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
             .take(2)
@@ -469,9 +467,6 @@ pub fn term_ranges(text: &str, terms: &[String]) -> Vec<std::ops::Range<usize>> 
 pub fn window_snippet(snippet: &str, highlights: &[Highlight]) -> (String, Vec<Highlight>) {
     let original: Vec<char> = snippet.chars().collect();
     let mut collapsed = String::with_capacity(snippet.len());
-    // Collapsed offset of each original character. Whitespace occupies no
-    // position of its own: the single space that replaces a run is emitted
-    // before the next visible character.
     let mut offsets: Vec<Option<u32>> = Vec::with_capacity(original.len());
     let mut pending_space = false;
     let mut width = 0u32;
@@ -595,7 +590,6 @@ pub fn reveal_needle(hit: &SearchHit) -> String {
     if segments.is_empty() {
         return hit.snippet.trim().to_string();
     }
-    // Character offset of the first highlight, translated to a segment index.
     let first_highlight = hit
         .highlights
         .first()
@@ -609,7 +603,7 @@ pub fn reveal_needle(hit: &SearchHit) -> String {
             chosen = index;
             break;
         }
-        consumed += length + 1; // the ellipsis separator
+        consumed += length + 1;
     }
     segments[chosen]
         .split_whitespace()

@@ -165,8 +165,6 @@ impl TimedPreview {
         self.syntax.clear();
         self.indent = common_indent(&file.lines);
         self.rows = numbered_rows(&file.lines);
-        // Parse hunk boundaries before hiding them so numbering still resets
-        // correctly, without reserving a row for hunk-position headers.
         self.rows.retain(|row| !row.text.starts_with("@@"));
         self.gutter_width = self
             .rows

@@ -149,9 +149,6 @@ impl State {
             let moved = project_of(self.probes.peek(&directory)) != project_of(Some(&probe));
             changed |= self.probes.fill(directory, probe);
             if moved {
-                // Sessions regroup under the repository root. Reveal the
-                // focused one's project again instead of leaving it collapsed
-                // under the key it briefly had.
                 self.focused = None;
             }
         }
@@ -220,7 +217,6 @@ impl State {
         let subdirectory = match Path::new(directory).strip_prefix(&root) {
             Ok(relative) if relative.as_os_str().is_empty() => None,
             Ok(relative) => Some(relative.to_string_lossy().into_owned()),
-            // A linked worktree lives outside the main checkout.
             Err(_) => sidebar_session_directory(session),
         };
         (
@@ -271,7 +267,6 @@ pub(super) fn probe_checkout(directory: &Path) -> Option<Checkout> {
         } else if fs_probe::is_file(&marker) {
             let contents = fs_probe::read_to_string(&marker).ok()?;
             let gitdir = ancestor.join(contents.trim().strip_prefix("gitdir:")?.trim());
-            // Submodules have a gitdir file but no commondir.
             let linked = fs_probe::is_file(&gitdir.join("commondir"));
             (gitdir, linked)
         } else {
@@ -302,7 +297,6 @@ fn linked_worktree_main(worktree: &Path, marker: &Path) -> Option<PathBuf> {
     let contents = fs_probe::read_to_string(marker).ok()?;
     let gitdir = contents.trim().strip_prefix("gitdir:")?.trim();
     let gitdir = worktree.join(gitdir);
-    // Submodules have no commondir and remain their own project.
     let common = fs_probe::read_to_string(&gitdir.join("commondir")).ok()?;
     let common = fs_probe::canonicalize(&gitdir.join(common.trim())).ok()?;
     (common.file_name()? == ".git").then(|| common.parent().map(Path::to_path_buf))?
@@ -405,7 +399,6 @@ impl Workspace {
                     .text_color(theme.TEXT_DIM)
                     .child(count.to_string()),
             )
-            // Actions overlay the row end on hover instead of reserving width.
             .when(git || local.is_some(), |el| {
                 let mut actions = sidebar_atoms::hover_actions(group, 24.0);
                 if git {
@@ -606,7 +599,6 @@ mod tests {
         let mut info = super::super::tests::session_info("a", None);
         info.working_dir = Some(repo.join("crates/ui").to_string_lossy().into_owned());
         let mut state = State::default();
-        // Before the probe lands the session groups under its own directory.
         let (cold, _) = state.project(&info);
         assert_ne!(cold.key, repo.to_string_lossy());
         state.sync_focus(Some("a"), Some(&cold.key));
@@ -614,7 +606,6 @@ mod tests {
         let (warm, _) = state.project(&info);
         assert_eq!(warm.key, repo.to_string_lossy());
         assert!(warm.git);
-        // Collapsed by default as history, but focus reveals the new key.
         state.sync_focus(Some("a"), Some(&warm.key));
         assert!(!state.collapsed(&warm.key, true));
     }
@@ -782,7 +773,6 @@ mod tests {
         assert!(alpha.bottom() <= vcx.debug_bounds("sidebar-session-0").unwrap().top());
         assert!(vcx.debug_bounds("sidebar-session-2").unwrap().bottom() <= beta.top());
 
-        // Collapsing hides members but keeps the header, and never navigates.
         vcx.simulate_click(beta.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("sidebar-project-2").is_some());
@@ -800,7 +790,6 @@ mod tests {
                 "session_fox_alpha_one"
             );
         });
-        // Focusing a session inside a collapsed project reveals it.
         workspace.update(vcx, |w, cx| {
             w.active = 1;
             cx.notify();
@@ -815,7 +804,6 @@ mod tests {
     ) {
         let (workspace, vcx) = cx.add_window_view(|_, cx| {
             let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
-            // Creation order deliberately differs from the map's row-major order.
             workspace.active_row = 1;
             workspace.push_test_panel("session_fox_lower", cx);
             workspace.active_row = 0;

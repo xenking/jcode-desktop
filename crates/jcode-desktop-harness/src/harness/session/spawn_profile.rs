@@ -24,9 +24,6 @@ pub(in crate::harness) fn create(
         Ok((session, client))
     });
     let total = started.elapsed();
-    // Use the existing local diagnostic log rather than opening a file on the
-    // UI thread or exporting telemetry. The public native profiler joins these
-    // records to rendered panel IDs. Failed connects have no create duration.
     eprintln!(
         "jcode desktop spawn: {}",
         record(

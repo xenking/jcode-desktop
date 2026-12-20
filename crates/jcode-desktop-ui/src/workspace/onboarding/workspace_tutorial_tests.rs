@@ -10,15 +10,10 @@ fn first_spawn_fills_the_viewport_and_later_spawns_use_the_default_width() {
 
 #[test]
 fn the_lone_full_width_panel_halves_when_a_second_one_spawns() {
-    // Spawning the second panel leaves two equal halves: the newcomer opens
-    // at the default width and the incumbent gives up the extra space.
     assert_eq!(spawned_panel_width(1), DEFAULT_WIDTH);
     assert_eq!(demoted_width(1.0, 2), DEFAULT_WIDTH);
-    // Every later spawn leaves the existing panels untouched, so the strip
-    // keeps scrolling at the default width.
     assert_eq!(demoted_width(DEFAULT_WIDTH, 3), DEFAULT_WIDTH);
     assert_eq!(demoted_width(1.0, 3), 1.0);
-    // A width the user picked is never overridden.
     assert_eq!(demoted_width(0.25, 2), 0.25);
     assert_eq!(demoted_width(0.75, 2), 0.75);
 }
@@ -53,7 +48,6 @@ fn the_minimap_keeps_the_canvas_aspect_ratio() {
         mapped_w < mapped_h,
         "a half-width panel should read taller than wide ({mapped_w} vs {mapped_h})"
     );
-    // A full-width panel is wider than tall on screen, and stays that way.
     assert!(1656.0 * scale > mapped_h);
 }
 
@@ -277,8 +271,6 @@ fn the_sidebar_toggles_and_gives_its_width_back_to_the_panels(cx: &mut gpui::Tes
         );
     });
 
-    // Ctrl+Shift+E is the explorer-style alias and must drive the same
-    // action, not merely exist in the keymap.
     cx.simulate_keystrokes("ctrl-shift-e");
     cx.run_until_parked();
     workspace.update(cx, |workspace, _| {
@@ -333,8 +325,6 @@ fn contextual_tutorial_controls_drive_the_actions_they_depict(cx: &mut gpui::Tes
         );
     });
 
-    // The new session draft already exists without a backend reply. Two
-    // terminals give the arrow controls additional synchronous neighbours.
     cx.simulate_keystrokes(&format!("{MOD}-t {MOD}-t"));
     cx.run_until_parked();
     workspace.update(cx, |workspace, cx| {
@@ -361,8 +351,6 @@ fn contextual_tutorial_controls_drive_the_actions_they_depict(cx: &mut gpui::Tes
             workspace.camera_target[0] > camera_before,
             "the Learn panel must leave canvas touchpad gestures working"
         );
-        // Precise scrolling interpolates camera_x over frames. Present a
-        // settled frame without relying on wall-clock scheduling latency.
         workspace.camera_started[0] = Some(Instant::now() - TOUCH_PAN_DURATION);
         cx.notify();
     });
@@ -406,8 +394,6 @@ fn contextual_tutorial_controls_drive_the_actions_they_depict(cx: &mut gpui::Tes
         );
     });
 
-    // Put the focused panel on the second strip, then traverse both ways
-    // using the rendered tutorial arrows rather than keyboard dispatch.
     cx.simulate_keystrokes(&format!("{MOD}-shift-j"));
     cx.run_until_parked();
     workspace.update(cx, |workspace, _| assert_eq!(workspace.active_row, 1));
@@ -701,8 +687,6 @@ fn super_shift_g_opens_and_paints_the_gmail_applet_panel(cx: &mut gpui::TestAppC
         cx.debug_bounds("applet-body").is_some(),
         "the Gmail applet should paint in the newly created panel"
     );
-    // Opening the public shortcut again focuses the existing inbox instead
-    // of creating duplicate panels.
     cx.simulate_keystrokes("super-shift-g");
     workspace.update(cx, |workspace, _| {
         assert_eq!(workspace.slots.len(), 1);

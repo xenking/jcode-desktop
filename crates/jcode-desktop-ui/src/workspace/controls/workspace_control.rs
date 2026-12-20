@@ -183,8 +183,6 @@ fn handle_window_request(
             };
         }
         if let Some(key) = key.strip_prefix("type-field-character:") {
-            // Typing into a focused native field other than the composer, such
-            // as an applet input focused by a pointer click.
             if !(key.len() == 1
                 && (key.as_bytes()[0].is_ascii_lowercase() || key.as_bytes()[0].is_ascii_digit()))
             {
@@ -276,7 +274,6 @@ fn handle_window_request(
         let Ok(keystroke) = gpui::Keystroke::parse_with_os(key, cx.platform_info().os) else {
             return error("unsupported_key", "invalid fixture key");
         };
-        // Never read or change the system pasteboard from a hidden smoke run.
         #[cfg(target_os = "macos")]
         if key == "super-v" {
             if !panel.read(cx).composer_focused(window, cx) {
@@ -514,9 +511,6 @@ impl Workspace {
                 if target_window != window_id(window) {
                     return error("window_not_found", "window id does not match endpoint");
                 }
-                // One-based, as the user sees it. Every workspace of the strip
-                // exists from the start, so an empty one is not created, only
-                // filled. Absent means the active workspace.
                 let row = match workspace {
                     None => self.active_row,
                     Some(number) if (1..=self.row_count()).contains(&number) => number - 1,

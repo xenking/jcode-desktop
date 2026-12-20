@@ -56,7 +56,6 @@ impl ContextBar {
         let window = self.window as f64;
         let step = self.step();
         let steps = |tokens: f64| tokens / step as f64;
-        // `clamp` keeps NaN, which then casts to 0 and lands on `low`.
         let snapped = steps(share.clamp(0., 1.) * window).round() as u64 * step;
         let low = (steps(window * MIN_LIMIT_SHARE).ceil() as u64).max(1) * step;
         let high = steps(window * MAX_LIMIT_SHARE).floor() as u64 * step;
@@ -85,7 +84,6 @@ mod tests {
     fn pointer_maps_to_a_snapped_limit() {
         // Half way over a 1M window is 500k.
         assert_eq!(bar(1_000_000).limit_at_pointer(250., 50., 400.), 500_000);
-        // 33.3% snaps to the nearest 10k.
         assert_eq!(bar(1_000_000).limit_at_pointer(133.4, 0., 400.), 330_000);
         assert_eq!(bar(1_000_000).limit_at_pointer(133.9, 0., 400.), 330_000);
     }
@@ -132,7 +130,6 @@ mod tests {
     #[test]
     fn headroom_spans_occupancy_to_the_limit() {
         assert_eq!(bar(1_000_000).headroom(250_000, 750_000), Some(0.5));
-        // Past the limit, or with the limit off the track, there is no room.
         assert_eq!(bar(1_000_000).headroom(800_000, 750_000), None);
         assert_eq!(bar(1_000_000).headroom(750_000, 750_000), None);
         assert_eq!(bar(1_000_000).headroom(250_000, 1_000_000), None);

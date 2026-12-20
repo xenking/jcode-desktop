@@ -166,7 +166,6 @@ impl RailState {
         self.prompt_expanded = false;
         self.reply_expanded = false;
         if duration.is_zero() {
-            // Reduced motion: dashes snap, so nothing is left in flight.
             self.motion.clear();
             return true;
         }
@@ -537,7 +536,6 @@ impl Panel {
                     .hidden_below()
                     .map(|slot| self.render_overflow_control(false, slot, cx)),
             )
-            // The strip sits below transcript overlays; the card floats above them.
             .children(card.map(|card| gpui::deferred(card).with_priority(1)))
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if !move_bounds
@@ -605,8 +603,6 @@ impl Panel {
                     cx.stop_propagation();
                     return;
                 }
-                // The strip occludes the transcript's own wheel capture, so
-                // ordinary scrolling over it is forwarded to the transcript.
                 if this.transcript_list.is_scrollbar_dragging() || this.diff_review.is_some() {
                     return;
                 }
@@ -810,8 +806,6 @@ impl Panel {
                     ),
             );
         card = card.child(meta);
-        // Popover occludes what is behind it, its own parent included, so the
-        // pointer and key listeners live on the content inside it.
         let body = card
             .track_focus(&focus)
             .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
@@ -1173,7 +1167,6 @@ mod tests {
         vcx.simulate_mouse_move(dash.center(), None, Modifiers::none());
         vcx.run_until_parked();
         let card = vcx.debug_bounds("user-message-rail-card").expect("card");
-        // Off the strip and off the card: above the card's top edge.
         let outside = point(card.right() - px(40.0), card.top() - px(6.0));
         vcx.simulate_mouse_move(outside, None, Modifiers::none());
         vcx.run_until_parked();
@@ -1194,7 +1187,6 @@ mod tests {
                 "reached"
             )
         });
-        // Leaving for good closes once the grace runs out.
         vcx.simulate_mouse_move(
             point(card.left() - px(30.0), card.center().y),
             None,
@@ -1233,7 +1225,6 @@ mod tests {
         panel.read_with(vcx, |panel, _| {
             assert_eq!(panel.user_message_rail.hovered(), None)
         });
-        // A different dash opens normally.
         let first = marker_bounds(vcx, 0).center();
         vcx.simulate_mouse_move(first, None, Modifiers::none());
         vcx.run_until_parked();
@@ -1345,19 +1336,16 @@ mod tests {
             .chain([&end])
             .map(|dash| f32::from(dash.center().y))
             .collect();
-        // A compact stack at a constant pitch, not spread over the viewport.
         for pair in centers.windows(2) {
             assert!((pair[1] - pair[0] - DASH_PITCH).abs() < 0.01, "{centers:?}");
         }
         assert!((f32::from(rail.size.height) - 4.0 * DASH_PITCH).abs() < 0.01);
-        // Right-aligned 12px inside the transcript edge, beside the scrollbar.
         let thumb = vcx.debug_bounds("transcript-scrollbar").expect("scrollbar");
         assert!(rail.right() <= thumb.left(), "{rail:?} {thumb:?}");
         for dash in dashes.iter().chain([&end]) {
             assert!((f32::from(rail.right() - dash.right()) - DASH_RIGHT).abs() < 0.01);
             assert!((f32::from(dash.size.height) - DASH_HEIGHT).abs() < 0.01);
         }
-        // Exactly one dash, the turn in view, is the longer active one.
         let widths: Vec<f32> = dashes.iter().map(|d| f32::from(d.size.width)).collect();
         assert_eq!(
             widths
@@ -1373,13 +1361,10 @@ mod tests {
                 .all(|&w| w == DASH_IDLE_WIDTH || w == DASH_ACTIVE_WIDTH)
         );
         assert!((f32::from(end.size.width) - DASH_IDLE_WIDTH).abs() < 0.01);
-        // Vertically centered in the visible transcript.
         let viewport = panel.read_with(vcx, |panel, _| panel.transcript_list.viewport_bounds());
         assert!(rail.top() > viewport.top() + viewport.size.height * 0.15);
         assert!(rail.bottom() < viewport.bottom());
 
-        // Hovering between dashes picks the nearest one and shows its card to
-        // the left, inside the visible transcript.
         let x = rail.center().x;
         vcx.simulate_mouse_move(
             point(x, dashes[1].center().y + px(3.0)),
@@ -1397,7 +1382,6 @@ mod tests {
             "{card:?}"
         );
         assert_inside(card, viewport, "card in viewport");
-        // Keep the hints on one line when there is enough space.
         let content = Bounds::new(
             point(card.left() + px(12.0), card.top()),
             size(card.size.width - px(24.0), card.size.height),
@@ -1423,7 +1407,6 @@ mod tests {
         assert_eq!(bookmark.center().y, step.center().y);
         assert!(bookmark.right() <= step.left());
 
-        // The end dash offers a one-row "Jump to End" tooltip centered on it.
         vcx.simulate_mouse_move(point(x, end.center().y), None, Modifiers::none());
         vcx.run_until_parked();
         panel.read_with(vcx, |panel, _| {
@@ -1437,7 +1420,6 @@ mod tests {
         assert!(f32::from(tip.size.height) < 32.0, "{tip:?}");
         assert!(f32::from((tip.center().y - end.center().y).abs()) < 1.0);
 
-        // Click jumps to the turn; the bookmark modifier marks it instead.
         let rows = panel.read_with(vcx, |panel, _| panel.transcript_render_rows());
         let turns = panel.read_with(vcx, |panel, _| turn_anchors(&rows, &panel.items));
         vcx.simulate_click(point(x, dashes[0].center().y), Modifiers::none());
@@ -1465,7 +1447,6 @@ mod tests {
             );
         });
 
-        // The end dash jumps back to the live end.
         vcx.simulate_click(point(x, end.center().y), Modifiers::none());
         vcx.run_until_parked();
         panel.read_with(vcx, |panel, _| assert!(panel.stick_to_bottom));
@@ -1491,7 +1472,6 @@ mod tests {
 
     #[test]
     fn window_pointer_hits_the_nearest_dash_of_the_painted_strip() {
-        // Four dashes at 5, 15, 25 and 35px down a 40px strip.
         let layout = StackLayout::centered(3, 0, 400.0);
         let bounds = Some(Bounds::new(point(px(0.), px(100.)), size(px(24.), px(40.))));
         assert_eq!(
@@ -1520,7 +1500,6 @@ mod tests {
         assert!(!state.motion.contains_key(&three));
         assert!(state.motion.contains_key(&seven));
 
-        // Reduced motion snaps.
         assert!(state.set_hovered(Some(Slot::End), end, Duration::ZERO));
         assert_eq!(state.hover_progress(seven, end), (0.0, false));
         assert_eq!(state.hover_progress(Slot::End, end), (1.0, false));

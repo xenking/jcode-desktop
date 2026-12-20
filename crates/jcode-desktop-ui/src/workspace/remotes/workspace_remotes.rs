@@ -1106,7 +1106,6 @@ impl Workspace {
                 }))
                 .child(if expanded { "Hide" } else { "Sessions" })
                 .into_any_element(),
-            // Keeps Connect and Default in the same columns on every row.
             None => div().flex_none().w(px(SESSIONS_W)).into_any_element(),
         };
         let default = pill(DEFAULT_W)

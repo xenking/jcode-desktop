@@ -284,7 +284,6 @@ impl Panel {
                 }
                 "/model" | "/models" => self.open_model_picker_deferred(cx),
                 "/update" if crate::updates::paired_configured() => {
-                    // The workspace owns the update flow, so the panel asks it.
                     cx.dispatch_action(&crate::ui_actions::CheckForUpdates);
                     self.items.push(Item::Assistant("Checking for a paired CLI and Desktop update…".into()));
                 }
@@ -307,8 +306,6 @@ impl Panel {
                     if request == crate::updates::UpdateRequest::Checking {
                         cx.spawn(async move |this, cx| {
                             loop {
-                                // The worker owns IO, never the UI thread. Surface
-                                // its terminal result even if the user is idle.
                                 let result = match crate::updates::current() {
                                     crate::updates::UpdateState::Finished { message } => Some(Ok(message)),
                                     crate::updates::UpdateState::Failed { message } => Some(Err(message)),

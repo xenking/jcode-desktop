@@ -83,8 +83,6 @@ impl State {
 }
 
 fn waiting_on_dependencies(state: &TodoSnapshot, session_id: &str, remote: bool) -> bool {
-    // Local tabs follow the named registrations in the workspace. Remote tabs
-    // cannot see those files and use the bridge's boolean instead.
     (remote && state.pending_swarm_await == Some(true))
         || state.todos.iter().any(|todo| {
             is_incomplete_todo(todo)
@@ -148,7 +146,6 @@ mod tests {
             gaps.push(state.recheck_at.unwrap() - now);
         }
         assert_eq!(gaps, [3, 6, 12, 24, 30, 30].map(Duration::from_secs));
-        // The server pushes a new snapshot every few seconds while a task runs.
         state.observe_tasks(&snapshot(&[("build", 9.0)]), now);
         assert_eq!(state.recheck_at, Some(now + RECHECK_MAX));
         state.observe_tasks(&snapshot(&[]), now);

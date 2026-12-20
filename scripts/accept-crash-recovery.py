@@ -41,7 +41,6 @@ def panels(state):
 
 
 def layout(state):
-    # Entity IDs are process-local. Compare actual session identities instead.
     return {
         "active_row": state["active_row"],
         "focused_slot": state["focused_slot"],
@@ -175,7 +174,6 @@ def main():
              and len(panels(s)) == expected_count and s)
         if args.reloads:
             wait(label + " startup activation", lambda: count_generations() > before)
-        # Observe actual render state again after the startup root replacement.
         wait(label + " settled render", lambda: (s := navigation(state_path)) is not None
              and len(panels(s)) == expected_count and not s["camera_motion"] and s)
         subprocess.run(["xdotool", "search", "--sync", "--onlyvisible", "--class",
@@ -211,7 +209,7 @@ def main():
 
     def crash():
         nonlocal app
-        app.kill()  # Only the process launched by this isolated harness.
+        app.kill()
         assert app.wait(timeout=10) == -signal.SIGKILL
         app = None
 

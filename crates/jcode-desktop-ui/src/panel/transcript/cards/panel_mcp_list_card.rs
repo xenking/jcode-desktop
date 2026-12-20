@@ -60,7 +60,6 @@ fn parse_list(output: &str) -> Option<View> {
     for line in output.lines() {
         if let Some(header) = line.strip_prefix("## ") {
             in_configured = false;
-            // "server (12 tools)" or plain "server".
             let (name, counted) = match header.rsplit_once(" (") {
                 Some((name, rest)) if rest.ends_with(')') && rest.contains("tool") => (name, true),
                 _ => (header, false),
@@ -94,7 +93,6 @@ fn parse_list(output: &str) -> Option<View> {
             continue;
         }
         if let Some(entry) = line.strip_prefix("  - ").filter(|_| !compact) {
-            // Older format: "  - name: description".
             let name = entry.split_once(": ").map_or(entry, |(name, _)| name);
             server.tools.push(short_tool_name(&server.name, name));
         } else if compact && !line.starts_with(' ') && !line.starts_with("Use mcp_search") {

@@ -63,7 +63,6 @@ impl ToolDetail {
                 }
             }
         } else {
-            // An array of arguments is read better indented.
             match serde_json::from_str::<serde_json::Value>(input) {
                 Ok(value @ serde_json::Value::Array(_)) => {
                     text.push_str(&serde_json::to_string_pretty(&value).unwrap_or_default())
@@ -80,7 +79,6 @@ impl ToolDetail {
 
     pub(super) fn new(name: &str, input: &str, output: &str, error: Option<&str>) -> Self {
         let mut detail = Self::arguments(input);
-        // Output ends its last line; the detail adds no blank line after it.
         let output = strip_ansi(output);
         let output = output.trim_end_matches('\n');
         if !output.is_empty() {

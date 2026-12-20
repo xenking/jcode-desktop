@@ -20,7 +20,6 @@ ROOT = Path(__file__).resolve().parents[1]
 TAG_RE = re.compile(r"desktop-v(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?\Z")
 SECTION_ORDER = ("Themes", "Highlights", "Improvements", "Fixes")
 MAX_COMMITS = 30
-# Commits that describe release mechanics rather than user-visible changes.
 NOISE = re.compile(r"^(?:Merge\b|Revert \"Merge\b|Release Desktop\b|Bump\b|chore\b|ci\b|docs?\b|test[s]?\b)", re.I)
 
 
@@ -64,7 +63,6 @@ def changelog_section(text, version):
         bullet = re.match(r"^\s*[-*+]\s+(.*\S)", line)
         if bullet:
             if current is None and not sections:
-                # Older unsectioned releases list highlights directly.
                 current = "Highlights"
                 sections.append((current, []))
             if current:
@@ -141,7 +139,6 @@ def to_markdown(notes, *, limit=None, heading="###"):
     counts = [len(items) for _, items in notes["sections"]]
     text = render(counts)
     while limit is not None and len(text) > limit and any(counts):
-        # Trim the last non-empty section first so themes and highlights survive.
         index = max(i for i, count in enumerate(counts) if count)
         counts[index] -= 1
         text = render(counts)
