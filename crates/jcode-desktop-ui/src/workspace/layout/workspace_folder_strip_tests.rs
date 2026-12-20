@@ -692,47 +692,30 @@ fn a_horizontal_gesture_breaks_out_vertically_one_strip_per_gesture() {
         Routed::Strip {
             dx: -40.0,
             switch: 0,
-            exclusive: true
         }
     );
     assert_eq!(gesture.axis, GestureAxis::Horizontal);
     // Pull short of the threshold: consumed, but no hop yet.
     assert_eq!(
         gesture.feed(0.0, -STRIP_BREAK * 0.6, gpui::TouchPhase::Moved),
-        Routed::Strip {
-            dx: 0.0,
-            switch: 0,
-            exclusive: true
-        }
+        Routed::Strip { dx: 0.0, switch: 0 }
     );
     // Crossing the threshold hops down and latches.
     assert_eq!(
         gesture.feed(0.0, -STRIP_BREAK * 0.6, gpui::TouchPhase::Moved),
-        Routed::Strip {
-            dx: 0.0,
-            switch: 1,
-            exclusive: true
-        }
+        Routed::Strip { dx: 0.0, switch: 1 }
     );
     // Even a direction reversal cannot trigger a second hop.
     assert_eq!(
         gesture.feed(0.0, STRIP_BREAK * 1.2, gpui::TouchPhase::Moved),
-        Routed::Strip {
-            dx: 0.0,
-            switch: 0,
-            exclusive: true
-        }
+        Routed::Strip { dx: 0.0, switch: 0 }
     );
     // Lifting the fingers preserves the latch against trailing momentum.
     gesture.feed(0.0, 0.0, gpui::TouchPhase::Ended);
     assert_eq!(gesture.axis, GestureAxis::Undecided);
     assert_eq!(
         gesture.feed(0.0, -STRIP_BREAK * 3.0, gpui::TouchPhase::Moved),
-        Routed::Strip {
-            dx: 0.0,
-            switch: 0,
-            exclusive: true
-        }
+        Routed::Strip { dx: 0.0, switch: 0 }
     );
     // An explicit new gesture decides its axis afresh.
     assert_eq!(
@@ -741,20 +724,22 @@ fn a_horizontal_gesture_breaks_out_vertically_one_strip_per_gesture() {
     );
 }
 
-/// Tiny diagonal jitter below the lock threshold keeps the event shared:
-/// horizontal motion pans but the transcript still sees the event.
 #[test]
-fn an_undecided_gesture_shares_its_deltas() {
+fn initial_touchpad_drift_only_pans_after_horizontal_commitment() {
     let mut gesture = StripGesture::default();
+    use gpui::TouchPhase::{Moved, Started};
+    assert_eq!(gesture.feed(-4.0, 3.0, Started), Routed::ToPanel);
+    assert_eq!(gesture.axis, GestureAxis::Undecided);
+    assert_eq!(gesture.feed(-1.0, 25.0, Moved), Routed::ToPanel);
+    assert_eq!(gesture.axis, GestureAxis::Vertical);
+    assert_eq!(gesture.feed(-4.0, 3.0, Started), Routed::ToPanel);
     assert_eq!(
-        gesture.feed(-4.0, 3.0, gpui::TouchPhase::Started),
+        gesture.feed(-9.0, 0.0, Moved),
         Routed::Strip {
-            dx: -4.0,
-            switch: 0,
-            exclusive: false
+            dx: -13.0,
+            switch: 0
         }
     );
-    assert_eq!(gesture.axis, GestureAxis::Undecided);
 }
 
 /// Horizontal panning still owns its vertical deltas, but cannot move down

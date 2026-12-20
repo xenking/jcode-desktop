@@ -1171,13 +1171,44 @@ mod tests {
             touch_phase: gpui::TouchPhase::Moved,
         });
         vcx.run_until_parked();
-        scroll_momentum_tests::settle(vcx);
+        // Request before the first frame, while we are still a row from the seam.
+        let top = |panel: &Panel, _: &App| panel.transcript_list.logical_scroll_top().item_ix;
+        assert_eq!(panel.read_with(vcx, top), 1);
         assert!(matches!(
             commands.try_recv(),
             Ok(Command::ListSessionImages { .. })
         ));
         assert!(
             matches!(commands.try_recv(), Ok(Command::GetHistoryPage { before, .. }) if before.as_deref() == Some("cursor"))
+        );
+
+        for _ in 0..4 {
+            vcx.executor().advance_clock(Duration::from_millis(16));
+            vcx.update(|window, cx| window.simulate_next_frame(cx));
+            vcx.run_until_parked();
+        }
+        assert_eq!(panel.read_with(vcx, top), 0);
+        assert!(commands.try_recv().is_err(), "only one request per cursor");
+        panel.update(vcx, |panel, cx| {
+            panel.load_bounded_history_page(
+                Ok(crate::harness::BoundedHistoryPage {
+                    messages: rows(&[
+                        ("user", "older 1"),
+                        ("user", "older 2"),
+                        ("user", "older 3"),
+                    ]),
+                    images: vec![],
+                    before: None,
+                    prompt_offset: Some(0),
+                }),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        scroll_momentum_tests::settle(vcx);
+        assert!(
+            panel.read_with(vcx, top) < 3,
+            "scroll continued into older rows"
         );
     }
 

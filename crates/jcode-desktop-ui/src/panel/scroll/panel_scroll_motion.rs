@@ -5,6 +5,7 @@ use std::time::Duration;
 pub(super) struct WheelGlide {
     pub(super) remaining: f32,
     precise: bool,
+    history_wait: Duration,
 }
 
 impl WheelGlide {
@@ -24,6 +25,7 @@ impl WheelGlide {
         self.remaining != 0.0
     }
 
+    #[cfg(test)]
     pub(super) fn push(&mut self, pixels: f32) {
         self.push_input(pixels, false);
     }
@@ -36,14 +38,30 @@ impl WheelGlide {
         if self.precise != precise || self.remaining.signum() != pixels.signum() {
             self.remaining = 0.0;
         }
+        self.history_wait = Duration::ZERO;
         self.precise = precise;
         self.remaining += pixels;
+    }
+
+    pub(super) fn toward_history(&self) -> bool {
+        self.remaining < 0.
+    }
+
+    pub(super) fn retain_overshoot(&mut self, requested: f32, applied: f32, viewport: f32) {
+        self.remaining = (self.remaining + requested - applied).max(-viewport);
+    }
+
+    pub(super) fn await_history(&mut self, elapsed: Duration, viewport: f32) -> bool {
+        self.history_wait += elapsed;
+        self.remaining = self.remaining.max(-viewport);
+        self.history_wait < Duration::from_millis(250) && self.is_gliding()
     }
 
     pub(super) fn take_step(&mut self, elapsed: Duration) -> Option<f32> {
         if self.remaining == 0.0 || elapsed.is_zero() {
             return None;
         }
+        self.history_wait = Duration::ZERO;
         let decay = if self.precise {
             Self::PRECISE_DECAY_SECONDS
         } else {
@@ -176,6 +194,23 @@ mod tests {
                 assert!((traveled - 120.0).abs() < 0.001);
             }
         }
+    }
+
+    #[test]
+    fn history_wait_is_bounded_and_reversal_releases_it() {
+        let mut glide = WheelGlide::default();
+        glide.push_input(-500., true);
+        let step = glide.take_step(Duration::from_millis(16)).unwrap();
+        glide.retain_overshoot(step, -50., 300.);
+        assert_eq!(glide.remaining, -300.);
+        assert!(glide.toward_history());
+        assert!(glide.await_history(Duration::from_millis(240), 300.));
+        assert_eq!(glide.remaining, -300.);
+        assert!(!glide.await_history(Duration::from_millis(10), 300.));
+        glide.push_input(-5., true);
+        assert!(glide.await_history(Duration::from_millis(16), 300.));
+        glide.push_input(10., true);
+        assert_eq!(glide.remaining, 10.);
     }
 
     #[test]
