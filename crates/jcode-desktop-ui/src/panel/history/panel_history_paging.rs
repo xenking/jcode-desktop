@@ -56,6 +56,8 @@ struct HistoryView {
     clean: bool,
     persisted: usize,
     boundary: Option<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    earlier_ids: std::collections::BTreeSet<String>,
     #[serde(skip)]
     transition: Transition,
     #[serde(skip)]
@@ -64,10 +66,19 @@ struct HistoryView {
 
 impl HistoryView {
     fn new(clean: bool, messages: &[jcode_sdk::HistoryMessage]) -> Self {
+        let mut ids = messages
+            .iter()
+            .rev()
+            .filter_map(|message| message.id.clone());
         Self {
             clean,
             persisted: 0,
-            boundary: messages.iter().rev().find_map(|m| m.id.clone()),
+            boundary: ids.next(),
+            earlier_ids: if clean {
+                Default::default()
+            } else {
+                ids.collect()
+            },
             transition: Transition::Ready,
             deferred_bookmarks: Vec::new(),
         }
@@ -174,11 +185,11 @@ impl HistoryView {
     }
 
     fn keep_persisted(&self, page: &mut BoundedHistoryPage) -> bool {
-        let Some(end) = self
-            .boundary
-            .as_ref()
-            .and_then(|id| page.messages.iter().position(|m| m.id.as_ref() == Some(id)))
-        else {
+        let Some(end) = page.messages.iter().rposition(|message| {
+            message.id.as_ref().is_some_and(|id| {
+                self.boundary.as_ref() == Some(id) || self.earlier_ids.contains(id)
+            })
+        }) else {
             return false;
         };
         page.messages.truncate(end + 1);
