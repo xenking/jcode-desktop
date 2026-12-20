@@ -604,6 +604,18 @@ unsafe extern "C-unwind" fn activate(
                     cx.background_executor()
                         .timer(std::time::Duration::from_secs(4))
                         .await;
+                    let advice = std::env::var("JCODE_DESKTOP_SCREENSHOT_COMPOSER_PICKER").as_deref() == Ok("skill-suggestion");
+                    if advice {
+                        let hovered = cx.update(|window, cx| {
+                            fixture_control_targets::dispatch("hover:skill-suggestion-info", "screenshot-fixture", window, cx)
+                        }).unwrap_or(false);
+                        if !hovered {
+                            eprintln!("screenshot: skill suggestion not visible");
+                            cx.update(|_, cx| cx.quit()).ok();
+                            return;
+                        }
+                        cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+                    }
                     if std::env::var_os("JCODE_DESKTOP_SCREENSHOT_RIG_HUD").is_some() {
                         let hovered = cx
                             .update(|window, cx| {
@@ -651,7 +663,7 @@ unsafe extern "C-unwind" fn activate(
                             }
                         }
                     }
-                    let needs_layout_pass = std::env::var_os("JCODE_DESKTOP_SCREENSHOT_MARKDOWN_FILE").is_some()
+                    let needs_layout_pass = advice || std::env::var_os("JCODE_DESKTOP_SCREENSHOT_MARKDOWN_FILE").is_some()
                         || std::env::var_os("JCODE_DESKTOP_SCREENSHOT_SEARCH").is_some()
                         || matches!(
                             std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref(),

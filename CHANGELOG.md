@@ -5,6 +5,7 @@
 #### Fixes
 
 - Press Enter to run the highlighted slash command or Escape to send the text literally. `/context` opens the Context Window breakdown without flooding the chat. `/screenshot` saves a private JSON snapshot without crashing.
+- Long skill suggestions wrap and scroll inside the window. The context picker shows each skill’s origin once and keeps Back in the MCP list.
 - Scrolling up loads earlier messages before you reach the top. Small sideways trackpad movements no longer switch the active chat.
 - Recent chats return to the sidebar after a restart or update, even while the local server is starting. When history is missing, Desktop restores up to 30 chats, with pinned chats first.
 - If Desktop reconnects a conversation after the server loses track of it, the visible transcript keeps its title instead of showing a session ID.
