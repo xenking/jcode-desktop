@@ -59,8 +59,6 @@ struct HistoryView {
     #[serde(skip)]
     transition: Transition,
     #[serde(skip)]
-    resume_turn: Option<usize>,
-    #[serde(skip)]
     deferred_bookmarks: Vec<usize>,
 }
 
@@ -71,7 +69,6 @@ impl HistoryView {
             persisted: 0,
             boundary: messages.iter().rev().find_map(|m| m.id.clone()),
             transition: Transition::Ready,
-            resume_turn: None,
             deferred_bookmarks: Vec::new(),
         }
     }
@@ -127,16 +124,34 @@ impl HistoryView {
                 };
             return None;
         }
-        Some((page, persisted, self.take_bookmarks()))
+        Some((
+            page,
+            persisted,
+            std::mem::take(&mut self.deferred_bookmarks),
+        ))
     }
 
-    fn remember_position(&mut self, bookmarks: Vec<usize>, turn: Option<usize>) {
-        self.deferred_bookmarks = bookmarks;
-        self.resume_turn = turn;
+    fn has_pending_bookmarks(&self) -> bool {
+        !self.deferred_bookmarks.is_empty()
     }
 
-    fn restore_deferred(&mut self, bookmarks: Vec<usize>) {
-        self.deferred_bookmarks = bookmarks;
+    fn restore_bookmarks(
+        &mut self,
+        incoming: Vec<usize>,
+        rail: &crate::message_rail::RailIndex,
+        bookmarks: &mut crate::message_rail::TurnBookmarks,
+    ) {
+        self.deferred_bookmarks.extend(incoming);
+        self.deferred_bookmarks.retain(|ordinal| {
+            if let Some(turn) = rail.turn(*ordinal) {
+                if !bookmarks.contains(turn.item()) {
+                    bookmarks.toggle(turn.item());
+                }
+                false
+            } else {
+                *ordinal < rail.unloaded()
+            }
+        });
     }
 
     fn loading(&self) -> bool {
@@ -150,20 +165,8 @@ impl HistoryView {
         }
     }
 
-    fn take_bookmarks(&mut self) -> Vec<usize> {
-        std::mem::take(&mut self.deferred_bookmarks)
-    }
-
-    fn resume(&mut self) -> Option<usize> {
-        self.resume_turn.take()
-    }
-
     fn reconnect(&mut self) {
         self.transition = Transition::Ready;
-    }
-
-    fn loaded(&mut self, count: usize) {
-        self.persisted = count;
     }
 
     fn prepend(&mut self, count: usize) {
@@ -213,7 +216,7 @@ impl HistoryPaging {
 
     pub(super) fn record_loaded(&mut self, items: &[Item]) {
         if let Some(view) = &mut self.view {
-            view.loaded(items.len());
+            view.prepend(items.len());
         } else if !self.bounded {
             self.set_anchor(items);
         }
@@ -224,6 +227,7 @@ impl HistoryPaging {
             view.prepend(count);
         }
     }
+
     pub(super) fn from_history(messages: &[jcode_sdk::HistoryMessage]) -> Option<Self> {
         // Older daemons expose this metadata as a system row. It is not a user
         // prompt and must not itself become a divider in the transcript.
@@ -339,13 +343,13 @@ fn anchors_match(left: &Item, right: &Item) -> bool {
 }
 
 impl Panel {
-    fn history_view_mut(&mut self) -> Option<&mut HistoryView> {
-        self.history_paging.as_mut()?.view.as_mut()
-    }
-
     pub(super) fn resume_history_view(&mut self, cx: &mut Context<Self>) {
-        if let Some(ordinal) = self.history_view_mut().and_then(HistoryView::resume) {
-            self.jump_to_rail_turn(ordinal, cx);
+        if self
+            .history_paging
+            .as_ref()
+            .is_some_and(|paging| !paging.in_flight && paging.rail_jump.is_some())
+        {
+            self.continue_rail_jump(cx);
         }
     }
 
@@ -448,36 +452,33 @@ impl Panel {
         self.transcript_derived = None;
         self.clear_pinned_prompt();
         self.load_history_view(page, Some(clean), cx);
-        if let Some(view) = self.history_view_mut() {
-            view.remember_position(bookmarks, active);
+        if let Some(paging) = self.history_paging.as_mut() {
+            paging.rail_jump = active;
         }
-        self.restore_history_bookmarks();
+        self.restore_history_bookmarks(bookmarks);
         cx.notify();
     }
 
-    fn restore_history_bookmarks(&mut self) {
-        let Some(mut deferred) = self
-            .history_view_mut()
-            .map(HistoryView::take_bookmarks)
-            .filter(|bookmarks| !bookmarks.is_empty())
-        else {
+    fn restore_history_bookmarks(&mut self, incoming: Vec<usize>) {
+        if incoming.is_empty()
+            && !self
+                .history_paging
+                .as_ref()
+                .and_then(|paging| paging.view.as_ref())
+                .is_some_and(HistoryView::has_pending_bookmarks)
+        {
             return;
-        };
+        }
         let rail = self.rail_index(&self.transcript_render_rows());
-        deferred.retain(|ordinal| {
-            if let Some(turn) = rail.turn(*ordinal) {
-                if !self.rail_bookmarks.contains(turn.item()) {
-                    self.rail_bookmarks.toggle(turn.item());
-                }
-                false
-            } else {
-                *ordinal < rail.unloaded()
-            }
-        });
-        if let Some(view) = self.history_view_mut() {
-            view.restore_deferred(deferred);
+        if let Some(view) = self
+            .history_paging
+            .as_mut()
+            .and_then(|paging| paging.view.as_mut())
+        {
+            view.restore_bookmarks(incoming, &rail, &mut self.rail_bookmarks);
         }
     }
+
     pub(super) fn request_older_history(&mut self) {
         let Some(paging) = &mut self.history_paging else {
             return;
@@ -808,7 +809,7 @@ impl Panel {
             self.transcript_list.splice(0..0, added_rows);
             self.transcript_row_count += added_rows;
         }
-        self.restore_history_bookmarks();
+        self.restore_history_bookmarks(Vec::new());
         self.continue_rail_jump(cx);
         cx.notify();
     }

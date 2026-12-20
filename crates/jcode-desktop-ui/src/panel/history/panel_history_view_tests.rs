@@ -96,7 +96,7 @@ fn switching_finds_the_anchor_before_a_long_live_turn_and_stops_on_stalled_curso
     let live = json!({"id":"b","role":"user","content":"new"});
     let chat = page(json!([anchor]), None, 0);
     let mut view = HistoryView::new(true, &chat.messages);
-    view.loaded(1);
+    view.prepend(1);
     assert!(view.start(false, false, true));
     let latest = || Ok(page(json!([live]), Some("earlier"), 1));
     assert!(view.finish(latest(), true, 2).is_none());
