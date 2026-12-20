@@ -635,6 +635,7 @@ pub struct Panel {
     /// Leading items painted from the persisted session record while the
     /// runtime attaches. The authoritative history reply replaces them.
     provisional_items: usize,
+    provisional_prompt_offset: usize,
     provisional_task: Option<gpui::Task<()>>,
     /// A stored transcript is being read. Suppress the fresh-session empty
     /// state so an established conversation never flashes the new-chat prompt.
@@ -1502,10 +1503,7 @@ impl Panel {
 impl Panel {
     /// A prompt's number counting the turns paged out of the loaded window.
     pub(super) fn absolute_prompt_number(&self, index: usize) -> Option<usize> {
-        let offset = match &self.history_paging {
-            Some(paging) => paging.prompt_offset(),
-            None => Some(0),
-        }?;
+        let offset = self.loaded_prompt_offset()?;
         prompt::prompt_number(&self.items, index).map(|number| number + offset)
     }
 

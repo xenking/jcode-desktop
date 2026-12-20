@@ -310,7 +310,12 @@ impl Workspace {
                     && session_id != Panel::DEFAULT_DIRECTORY_SESSION_ID
                     && session_id != Panel::MACHINES_SESSION_ID
                 {
-                    self.bridge.send(Command::Watch { session_id });
+                    self.watch_history(
+                        session_id,
+                        panel_state
+                            .clean_chat_override
+                            .unwrap_or_else(|| crate::config::display().clean_chat_default),
+                    );
                 }
                 panel
             };

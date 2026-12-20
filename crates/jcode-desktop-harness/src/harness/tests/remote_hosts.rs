@@ -95,6 +95,7 @@ impl Server {
             ledger,
             routing,
             (vec![], vec![]),
+            vec![],
         )
     }
 
@@ -103,7 +104,15 @@ impl Server {
         preceding: Vec<ApiEvent>,
         messages: Vec<jcode_sdk::HistoryMessage>,
     ) -> (JcodeClient, Self) {
-        Self::with_fixture(history_failures, 0, None, None, None, (preceding, messages))
+        Self::with_fixture(
+            history_failures,
+            0,
+            None,
+            None,
+            None,
+            (preceding, messages),
+            vec![],
+        )
     }
 
     fn with_fixture(
@@ -113,6 +122,7 @@ impl Server {
         ledger: Option<Arc<Mutex<jcode_sdk::UsageTotals>>>,
         routing: Option<Arc<Mutex<Option<jcode_sdk::RoutingRoutePin>>>>,
         (preceding, messages): (Vec<ApiEvent>, Vec<jcode_sdk::HistoryMessage>),
+        history_capabilities: Vec<String>,
     ) -> (JcodeClient, Self) {
         let (socket, server) = UnixStream::pair().unwrap();
         let mut reader = BufReader::new(server.try_clone().unwrap());
@@ -129,6 +139,7 @@ impl Server {
                         version: jcode_sdk::api::API_VERSION_MAJOR,
                         server: "remote-test".into(),
                         capabilities: std::iter::once("runtime_commands".into())
+                            .chain(history_capabilities.iter().cloned())
                             .chain(ledger.as_ref().map(|_| jcode_sdk::USAGE_STATS_CAPABILITY.into()))
                             .chain(routing.as_ref().into_iter().flat_map(|_| [jcode_sdk::ROUTING_CAPABILITY.into(), jcode_sdk::ROUTE_PIN_CAPABILITY.into()]))
                             .collect(),
@@ -166,6 +177,9 @@ impl Server {
                             session: info("same-id"),
                         }
                     }
+                    ApiRequest::GetHistoryPage { .. } => ApiEvent::HistoryPage {
+                        session_id:"same-id".into(),fragments:vec![],before:None,
+                    },
                     ApiRequest::GetHistory { .. } if history_failures > 0 => {
                         history_failures -= 1;
                         ApiEvent::Error {

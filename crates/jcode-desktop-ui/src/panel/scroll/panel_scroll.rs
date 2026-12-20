@@ -19,9 +19,9 @@ impl Panel {
             .history_paging
             .as_ref()
             .is_some_and(|p| p.has_older() && !p.in_flight)
-            && self.transcript_list.logical_scroll_top().item_ix <= 12
+            && self.transcript_list.logical_scroll_top().item_ix <= 24
             && -self.transcript_list.scroll_px_offset_for_scrollbar().y
-                <= self.transcript_list.viewport_bounds().size.height
+                <= self.transcript_list.viewport_bounds().size.height * 3.
         {
             self.request_older_history();
         }
@@ -115,7 +115,7 @@ impl Panel {
         let target = (f32::from(current.y) - step).clamp(-max, 0.0);
         self.transcript_list
             .set_offset_from_scrollbar(point(current.x, px(target)));
-        if step < 0.0 && current.y < px(0.) {
+        if step < 0.0 {
             self.prefetch_older_history();
         }
         // The first glide step can still be within the bottom tolerance.

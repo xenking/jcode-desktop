@@ -111,7 +111,7 @@ fn action(input: &str) -> Option<Action> {
 pub(super) fn management_receipt(input: &str) -> bool {
     matches!(
         action(input),
-        Some(Action::Open | Action::Update | Action::List)
+        Some(Action::Open | Action::Update | Action::List | Action::Withdraw)
     )
 }
 

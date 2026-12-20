@@ -61,6 +61,7 @@ fn history_reaches_live_panel_when_older_duplicate_is_closing(cx: &mut gpui::Tes
         );
         workspace.apply(
             Update::BoundedHistory {
+                clean_chat: None,
                 session_id: "paired://0123456789abcdef0123456789abcdef/session_bounded".into(),
                 page: jcode_sdk::HistoryPage {
                     messages: vec![message()],

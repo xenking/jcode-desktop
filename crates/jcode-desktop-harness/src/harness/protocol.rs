@@ -207,6 +207,7 @@ pub enum Update {
     },
     BoundedHistory {
         session_id: String,
+        clean_chat: Option<bool>,
         page: BoundedHistoryPage,
     },
     RewoundHistory {
@@ -216,6 +217,7 @@ pub enum Update {
     },
     BoundedHistoryPage {
         session_id: String,
+        clean_chat: bool,
         result: Result<BoundedHistoryPage, String>,
     },
     HistoryImage {
@@ -500,6 +502,9 @@ pub enum Command {
         request_id: u64,
     },
     /// Open a dedicated connection for this session (attach + stream).
+    WatchClean {
+        session_id: String,
+    },
     Watch {
         session_id: String,
     },
@@ -509,6 +514,7 @@ pub enum Command {
     },
     GetHistoryPage {
         session_id: String,
+        clean_chat: bool,
         before: Option<String>,
     },
     GetHistoryImage {

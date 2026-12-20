@@ -14,6 +14,7 @@ const RETRY_INTERVAL: Duration = Duration::from_millis(20);
 
 #[derive(Default)]
 pub(super) struct HistoryRecovery {
+    clean_chat: bool,
     next: Option<Instant>,
     retries: u32,
     // The flag suppresses *rendering* only. A covered prompt still starts a
@@ -22,6 +23,31 @@ pub(super) struct HistoryRecovery {
 }
 
 impl HistoryRecovery {
+    pub(super) fn new(clean_chat: bool) -> Self {
+        Self {
+            clean_chat,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn page(
+        &mut self,
+        client: &jcode_sdk::JcodeClient,
+        real_id: &str,
+        before: Option<String>,
+        clean_chat: bool,
+    ) -> Result<jcode_sdk::HistoryPage, String> {
+        let result = if clean_chat {
+            client.get_clean_history_page(real_id, before)
+        } else {
+            client.get_history_page_compact_errors(real_id, before)
+        };
+        if result.is_ok() {
+            self.clean_chat = clean_chat;
+        }
+        result.map_err(|e| e.to_string())
+    }
+
     pub(super) fn load(
         &mut self,
         client: &jcode_sdk::JcodeClient,
@@ -32,10 +58,14 @@ impl HistoryRecovery {
         updates: &UpdateSender,
     ) {
         if !live_handoff && client.supports("bounded_history_v1") {
-            match client.get_history_page_compact_errors(real_id, None) {
+            let clean_chat = client
+                .supports("clean_history_v1")
+                .then_some(self.clean_chat);
+            match self.page(client, real_id, None, clean_chat.unwrap_or(false)) {
                 Ok(page) => {
                     self.loaded();
                     let _ = updates.send(Update::BoundedHistory {
+                        clean_chat,
                         session_id: session_id.to_owned(),
                         page,
                     });

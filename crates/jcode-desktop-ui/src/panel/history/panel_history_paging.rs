@@ -9,6 +9,9 @@ pub(super) mod rewind;
 #[path = "panel_rail_jump.rs"]
 pub(super) mod rail_jump;
 
+#[path = "panel_history_view.rs"]
+mod view;
+
 const PAGE_SIZE: usize = 128;
 const INITIAL_WINDOW: usize = 64;
 
@@ -26,6 +29,8 @@ pub(super) struct HistoryPaging {
     anchor: Vec<Item>,
     #[serde(default)]
     bounded: bool,
+    #[serde(default)]
+    view: Option<view::HistoryView>,
     #[serde(default)]
     cursor: Option<String>,
     #[serde(default)]
@@ -58,6 +63,7 @@ impl HistoryPaging {
             remaining,
             anchor: Vec::new(),
             bounded: false,
+            view: None,
             cursor: None,
             prompt_offset: marker
                 .content
@@ -89,6 +95,25 @@ impl HistoryPaging {
         } else {
             self.remaining > 0 && !self.anchor.is_empty()
         }
+    }
+
+    fn next_request(&mut self, session_id: &str) -> Option<Command> {
+        if self.in_flight || !self.has_older() {
+            return None;
+        }
+        self.in_flight = true;
+        Some(if self.bounded {
+            Command::GetHistoryPage {
+                clean_chat: self.clean(),
+                session_id: session_id.to_owned(),
+                before: self.cursor.clone(),
+            }
+        } else {
+            Command::GetCompactedHistory {
+                session_id: session_id.to_owned(),
+                visible_messages: self.visible.saturating_add(PAGE_SIZE),
+            }
+        })
     }
 
     fn prefix_len(&self, items: &[Item]) -> Option<usize> {
@@ -140,26 +165,9 @@ impl Panel {
         let Some(paging) = &mut self.history_paging else {
             return;
         };
-        if paging.bounded {
-            if !paging.in_flight
-                && let Some(before) = paging.cursor.clone()
-            {
-                paging.in_flight = true;
-                self.bridge.send(Command::GetHistoryPage {
-                    session_id: self.session_id.clone(),
-                    before: Some(before),
-                });
-            }
-            return;
+        if let Some(command) = paging.next_request(&self.session_id) {
+            self.bridge.send(command);
         }
-        if paging.in_flight || paging.remaining == 0 || paging.anchor.is_empty() {
-            return;
-        }
-        paging.in_flight = true;
-        self.bridge.send(Command::GetCompactedHistory {
-            session_id: self.session_id.clone(),
-            visible_messages: paging.visible.saturating_add(PAGE_SIZE),
-        });
     }
 
     pub(crate) fn load_older_history(
@@ -245,6 +253,15 @@ impl Panel {
         page: crate::harness::BoundedHistoryPage,
         cx: &mut Context<Self>,
     ) {
+        self.load_history_view(page, None, cx);
+    }
+
+    pub(crate) fn load_history_view(
+        &mut self,
+        page: crate::harness::BoundedHistoryPage,
+        clean_chat: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
         // A reconnect supplies only the newest tail. Already loaded older rows
         // remain in the transcript, so their cursor and offset still describe
         // the beginning of the visible history, not this newer tail.
@@ -256,14 +273,16 @@ impl Panel {
             .prompt_offset
             .or_else(|| page.before.is_none().then_some(0));
         let has_older_pages = page.before.is_some();
-        self.load_history(page.messages, page.images, cx);
-        if has_older_pages {
+        if has_older_pages && !self.clean_chat_enabled() {
             self.request_session_image_gallery();
         }
         if let Some(mut previous) = previous.filter(|paging| paging.bounded) {
+            self.load_history(page.messages, page.images, cx);
+            previous.reconnected(clean_chat);
             previous.in_flight = false;
             previous.recovery = None;
             self.history_paging = Some(previous);
+            self.sync_history_view();
             return;
         }
         // A fresh window: ordinals below its prompt offset are only markers.
@@ -274,12 +293,27 @@ impl Panel {
             remaining: 0,
             anchor: Vec::new(),
             bounded: true,
+            view: clean_chat.map(|clean| view::HistoryView::new(clean, &page.messages)),
             cursor: page.before,
             prompt_offset,
             in_flight: false,
             recovery: None,
             rail_jump: None,
         });
+        self.load_history(page.messages, page.images, cx);
+        self.sync_history_view();
+        if has_older_pages
+            && self.clean_chat_enabled()
+            && self
+                .items
+                .iter()
+                .filter(|item| clean_chat::conversation_item(item))
+                .take(3)
+                .count()
+                < 3
+        {
+            self.request_older_history();
+        }
     }
 
     pub(crate) fn load_bounded_history_page(
@@ -305,6 +339,7 @@ impl Panel {
                         paging.recovery = Some(HistoryRecovery::default());
                         paging.in_flight = true;
                         self.bridge.send(Command::GetHistoryPage {
+                            clean_chat: paging.clean(),
                             session_id: self.session_id.clone(),
                             before: None,
                         });
@@ -359,6 +394,7 @@ impl Panel {
                 paging.recovery = Some(recovery);
                 paging.in_flight = true;
                 self.bridge.send(Command::GetHistoryPage {
+                    clean_chat: paging.clean(),
                     session_id: self.session_id.clone(),
                     before: Some(before),
                 });
@@ -381,7 +417,17 @@ impl Panel {
             }
             return;
         }
+        let progressed = paging.cursor.is_some() && paging.cursor != previous_cursor;
+        let before = self
+            .clean_chat_enabled()
+            .then(|| self.transcript_derived(cx).rows.len());
         self.prepend_history_items(items, times, cx);
+        if progressed
+            && before
+                .is_some_and(|previous| self.transcript_derived(cx).rows.len() <= previous.max(2))
+        {
+            self.request_older_history();
+        }
     }
 
     fn prepend_history_items(
@@ -406,7 +452,10 @@ impl Panel {
                 *ordinal += added_prompts;
             }
         }
-        let old_rows = self.transcript_render_rows().len();
+        if let Some(paging) = &mut self.history_paging {
+            paging.prepending(prefix_len);
+        }
+        let old_rows = self.transcript_derived(cx).rows.len();
         self.shift_user_times(prefix_len, 0);
         self.user_times
             .extend(new_times.into_iter().filter(|(i, _)| *i < prefix_len));
@@ -433,7 +482,7 @@ impl Panel {
         expanded.append(&mut self.items);
         *self.items = expanded;
         self.transcript_measurements.invalidate();
-        let new_rows = self.transcript_render_rows().len();
+        let new_rows = self.transcript_derived(cx).rows.len();
         let added_rows = new_rows.saturating_sub(old_rows);
         self.shift_rewind_selection(prefix_len, added_rows);
         // Inserting into ListState, rather than appending the count during
@@ -442,6 +491,7 @@ impl Panel {
             self.transcript_list.splice(0..0, added_rows);
             self.transcript_row_count += added_rows;
         }
+        self.restore_history_bookmarks();
         self.continue_rail_jump(cx);
         cx.notify();
     }

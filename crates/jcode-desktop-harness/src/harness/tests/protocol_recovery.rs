@@ -282,7 +282,7 @@ fn live_handoff_retries_the_same_id_instead_of_replacing_a_missing_session() {
     let (tx, updates) = update_channel();
     let worker = std::thread::spawn(move || {
         let mut servers = Vec::new();
-        session_worker_loop("session_tui".into(), rx, tx, None, true, |address| {
+        session_worker_loop("session_tui".into(), rx, tx, None, true, false, |address| {
             assert_eq!(address.session_id, "session_tui");
             assert!(address.host.is_none());
             let (client, shutdown, server) = unknown_session_server(servers.is_empty(), false);
@@ -302,4 +302,51 @@ fn live_handoff_retries_the_same_id_instead_of_replacing_a_missing_session() {
     });
     commands.send(SessionCommand::Stop).unwrap();
     worker.join().unwrap();
+}
+
+#[test]
+fn clean_history_negotiates_before_first_page_and_loads_full_on_demand() {
+    for supports_clean in [false, true] {
+        let mut caps = vec!["bounded_history_v1".to_owned()];
+        if supports_clean {
+            caps.push("clean_history_v1".into());
+        }
+        let (client, server) = Server::with_fixture(0, 0, None, None, None, (vec![], vec![]), caps);
+        let (commands, rx) = channel();
+        let (tx, updates) = update_channel();
+        let worker = std::thread::spawn(move || {
+            session_worker_loop("same-id".into(), rx, tx, Some(client), false, true, |_| {
+                panic!("unexpected reconnect")
+            })
+        });
+        assert!(
+            matches!(server.next(),ApiRequest::GetHistoryPage{before:None,clean_chat,compact_error_runs,..} if clean_chat==supports_clean && compact_error_runs!=supports_clean)
+        );
+        assert!(matches!(server.next(), ApiRequest::GetRuntimeInfo { .. }));
+        let mut received = false;
+        while let Ok(update) = updates.try_recv() {
+            if let Update::BoundedHistory { clean_chat, .. } = update {
+                assert_eq!(clean_chat, supports_clean.then_some(true));
+                received = true;
+            }
+        }
+        assert!(received);
+        commands
+            .send(SessionCommand::GetHistoryPage {
+                before: None,
+                clean_chat: false,
+            })
+            .unwrap();
+        assert!(matches!(
+            server.next(),
+            ApiRequest::GetHistoryPage {
+                before: None,
+                clean_chat: false,
+                compact_error_runs: true,
+                ..
+            }
+        ));
+        commands.send(SessionCommand::Stop).unwrap();
+        worker.join().unwrap();
+    }
 }

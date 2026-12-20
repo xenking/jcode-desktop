@@ -247,6 +247,7 @@ impl Render for Panel {
         let instant_motion = self.tick_stream_reveal(window, cx);
         self.sync_applet_rows(cx);
         let clean_chat = self.clean_chat_enabled();
+        self.sync_history_view();
         let previous_projection = self
             .transcript_derived
             .as_ref()
@@ -308,6 +309,10 @@ impl Render for Panel {
         // pasting attachments, and reconnecting must not move the composer.
         let fresh_session = !self.transcript_only
             && !self.awaiting_persisted
+            && !self
+                .history_paging
+                .as_ref()
+                .is_some_and(|paging| paging.has_older())
             && self.items.is_empty()
             && row_count == 0
             && !self.activity_active()
@@ -364,6 +369,12 @@ impl Render for Panel {
         }
         let row_count_changed = row_count != self.transcript_row_count;
         if row_count_changed {
+            if row_count > 0
+                && self.history_paging.is_some()
+                && self.transcript_list.viewport_bounds().size.height == px(0.)
+            {
+                window.request_animation_frame();
+            }
             if row_count > self.transcript_row_count {
                 self.transcript_list.splice(
                     self.transcript_row_count..self.transcript_row_count,
@@ -378,6 +389,7 @@ impl Render for Panel {
             }
             self.transcript_row_count = row_count;
         }
+        self.resume_history_view(cx);
         let theme = Theme::global();
         if let Some(range) = self.transcript_measurements.take_range(
             self.items.len(),
@@ -717,9 +729,10 @@ impl Render for Panel {
             && !self.tail_gliding()
             && !startup_growing;
 
-        let user_message_rail = (!fresh_session && !startup_growing)
-            .then(|| self.render_user_message_rail(&rows, dock_pad, window, cx))
-            .flatten();
+        let user_message_rail = (!fresh_session
+            && (!startup_growing || self.history_paging.is_some()))
+        .then(|| self.render_user_message_rail(&rows, dock_pad, window, cx))
+        .flatten();
 
         let chat = div()
             .flex()
@@ -896,6 +909,16 @@ impl Render for Panel {
                     )
                 },
             )
+            .children(self.history_view_loading().map(|label| {
+                div()
+                    .debug_selector(|| "history-view-loading".into())
+                    .flex_none()
+                    .px_3()
+                    .py_1()
+                    .text_size(px(11.0))
+                    .text_color(theme.composer_secondary())
+                    .child(label)
+            }))
             .children(self.render_chat_blockers(active_error, window, cx))
             .children(publish_tracker)
             .children(self.render_rewind_hint())

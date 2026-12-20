@@ -150,3 +150,21 @@ fn unreadable_stored_copy_falls_back_to_the_normal_empty_state(cx: &mut gpui::Te
         assert!(!panel.awaiting_persisted);
     });
 }
+
+#[gpui::test]
+fn clean_preview_paints_all_markers_before_the_daemon_page(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = open(cx);
+    let stored = history(&vec![("user", "prompt"); 160]);
+    panel.update(vcx, |panel, cx| {
+        panel.set_clean_chat(Some(true), cx);
+        panel.prefetch_history_with(move || Ok(stored), cx);
+    });
+    vcx.run_until_parked();
+    panel.read_with(vcx, |panel, _| {
+        assert_eq!(panel.provisional_items, 128);
+        assert_eq!(panel.absolute_prompt_number(0), Some(33));
+        let rail = panel.rail_index(&panel.transcript_render_rows());
+        assert_eq!(rail.len(), 160);
+        assert_eq!(rail.unloaded(), 32);
+    });
+}

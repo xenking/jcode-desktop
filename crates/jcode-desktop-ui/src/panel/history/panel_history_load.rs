@@ -2,7 +2,67 @@
 //! over the provisional prefix.
 use super::*;
 
+fn preview_window(
+    mut messages: Vec<jcode_sdk::HistoryMessage>,
+    mut images: Vec<jcode_sdk::RenderedImage>,
+    clean: bool,
+) -> (
+    Vec<jcode_sdk::HistoryMessage>,
+    Vec<jcode_sdk::RenderedImage>,
+    usize,
+) {
+    let start = messages.len().saturating_sub(128);
+    if !clean || start == 0 {
+        return (messages, images, 0);
+    }
+    let tail = messages.split_off(start);
+    let users = messages.iter().filter(|m| m.role == "user").count();
+    let offset = messages
+        .iter()
+        .filter(|m| {
+            let tool = m.tool.as_ref();
+            !tool.is_some_and(|t| t.ask_receipt)
+                && jcode_base::session::is_owner_prompt_row(
+                    &m.role,
+                    tool.map(|t| t.name.as_str()),
+                    tool.is_some_and(|t| t.ask.is_some()),
+                    &m.content,
+                )
+        })
+        .count();
+    images.retain_mut(|image| {
+        if let Some(index) = &mut image.history_message_index {
+            let Some(adjusted) = index.checked_sub(start) else {
+                return false;
+            };
+            *index = adjusted;
+        }
+        match &mut image.anchor {
+            Some(jcode_sdk::RenderedImageAnchor::UserPrompt { ordinal }) => {
+                let Some(adjusted) = ordinal.checked_sub(users) else {
+                    return false;
+                };
+                *ordinal = adjusted;
+                true
+            }
+            Some(jcode_sdk::RenderedImageAnchor::ToolCall { id }) => tail
+                .iter()
+                .any(|m| m.tool.as_ref().is_some_and(|tool| tool.id == *id)),
+            None => true,
+        }
+    });
+    (tail, images, offset)
+}
+
 impl Panel {
+    pub(super) fn loaded_prompt_offset(&self) -> Option<usize> {
+        match &self.history_paging {
+            Some(paging) => paging.prompt_offset(),
+            None if self.provisional_items > 0 => Some(self.provisional_prompt_offset),
+            None => Some(0),
+        }
+    }
+
     /// Paint the locally persisted transcript while the runtime attaches.
     /// Attaching restores the agent before `get_history` can answer, which
     /// takes hundreds of milliseconds. The stored record renders in a few, so
@@ -18,7 +78,17 @@ impl Panel {
         {
             return;
         }
-        self.prefetch_history_with(move || crate::persisted_history::load(&id), cx);
+        let clean = self.clean_chat_enabled();
+        self.prefetch_history_with(
+            move || {
+                if clean {
+                    crate::persisted_history::load_clean(&id)
+                } else {
+                    crate::persisted_history::load(&id)
+                }
+            },
+            cx,
+        );
     }
 
     pub(crate) fn prefetch_history_with(
@@ -30,10 +100,12 @@ impl Panel {
             return;
         }
         self.awaiting_persisted = true;
+        let clean = self.clean_chat_enabled();
         let started = Instant::now();
         // Parse, render, and decode images off the UI thread.
         let request = cx.background_executor().spawn(async move {
             loader().map(|(messages, images)| {
+                let (messages, images, offset) = preview_window(messages, images, clean);
                 let times = history_tool_times(&messages);
                 let codemode: Vec<_> = codemode_card::history_summaries(&messages).collect();
                 let memory: Vec<_> = memory_card::history_displays(&messages).collect();
@@ -42,6 +114,7 @@ impl Panel {
                     times,
                     codemode,
                     memory,
+                    offset,
                 )
             })
         });
@@ -52,7 +125,7 @@ impl Panel {
                 if std::mem::take(&mut panel.awaiting_persisted) {
                     cx.notify();
                 }
-                let Ok(((items, user_times), tool_times, codemode, memory)) = result else {
+                let Ok(((items, user_times), tool_times, codemode, memory, offset)) = result else {
                     return;
                 };
                 if items.is_empty() || !panel.can_show_provisional() {
@@ -64,6 +137,7 @@ impl Panel {
                     started.elapsed()
                 );
                 panel.provisional_items = items.len();
+                panel.provisional_prompt_offset = offset;
                 panel.user_times = user_times;
                 panel.codemode_summaries.extend(codemode);
                 panel.memory_displays.extend(memory);
@@ -212,7 +286,7 @@ impl Panel {
         }
         let (mut items, history_times) = crate::panel::history_items::build(messages, images);
         if let Some(paging) = &mut self.history_paging {
-            paging.set_anchor(&items);
+            paging.record_loaded(&items);
         }
         if self.adopt_authoritative_over_provisional(&items, &history_times) {
             self.send_queued_prompts(cx);

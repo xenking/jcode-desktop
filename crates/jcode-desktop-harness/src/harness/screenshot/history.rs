@@ -68,7 +68,7 @@ pub(super) fn session() -> Session {
 
 pub(super) fn reply(session: &Session, command: &Command) -> Option<Update> {
     let (messages, info) = match command {
-        Command::Watch { session_id } if session_id == ID => {
+        Command::Watch { session_id } | Command::WatchClean { session_id } if session_id == ID => {
             (session::render_messages(session), None)
         }
         Command::GetCompactedHistory {
@@ -100,7 +100,7 @@ pub(super) fn reply(session: &Session, command: &Command) -> Option<Update> {
         .collect();
     let session_id = ID.to_owned();
     Some(match command {
-        Command::Watch { .. } => Update::History {
+        Command::Watch { .. } | Command::WatchClean { .. } => Update::History {
             session_id,
             messages,
             images: Vec::new(),

@@ -27,11 +27,7 @@ impl Panel {
     /// the daemon's count, then the loaded ones. Older daemons send no count,
     /// so their rail covers only the loaded turns.
     pub(in crate::panel) fn rail_index(&self, rows: &[TranscriptRenderRow]) -> RailIndex {
-        let unloaded = self
-            .history_paging
-            .as_ref()
-            .and_then(HistoryPaging::prompt_offset)
-            .unwrap_or(0);
+        let unloaded = self.loaded_prompt_offset().unwrap_or(0);
         RailIndex::new(unloaded, turn_anchors(rows, &self.items))
     }
 

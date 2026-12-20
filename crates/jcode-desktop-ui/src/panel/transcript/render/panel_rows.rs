@@ -779,14 +779,6 @@ impl Panel {
                 if matches!(image.source, jcode_sdk::RenderedImageSource::UserInput) {
                     return self.render_user_image_chip(index, image, cx);
                 }
-                if self.clean_chat_with_display(display)
-                    && matches!(
-                        image.source,
-                        jcode_sdk::RenderedImageSource::ToolResult { .. }
-                    )
-                {
-                    return self.render_tool_attachment(index, image, display.screenshot_mode, cx);
-                }
                 if self.image_pane_open && !display.screenshot_mode {
                     return self.render_image_pane_link(index, image, cx);
                 }

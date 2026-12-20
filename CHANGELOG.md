@@ -4,6 +4,7 @@
 
 #### Fixes
 
+- Clean Chat opens long conversations without downloading tool logs. Turn markers include earlier pages, scrolling skips hidden-only pages, and switching to Full transcript loads the tools and their attachments on demand. Withdrawn questions stay out of Clean Chat.
 - Press Enter to run the highlighted slash command or Escape to send the text literally. `/context` opens the Context Window breakdown without flooding the chat. `/screenshot` saves a private JSON snapshot without crashing.
 - Long skill suggestions wrap and scroll inside the window. The context picker shows each skill’s origin once and keeps Back in the MCP list.
 - Scrolling up loads earlier messages before you reach the top. Small sideways trackpad movements no longer switch the active chat.

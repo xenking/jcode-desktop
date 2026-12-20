@@ -104,6 +104,7 @@ fn run_loop(
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         };
+        let clean_chat = matches!(command, Command::WatchClean { .. });
         match command {
             Command::Shutdown => break,
             Command::AttachMachine { host } => {
@@ -381,7 +382,7 @@ fn run_loop(
                     let _ = old.send(SessionCommand::Stop);
                 }
             }
-            Command::Watch { session_id } => {
+            Command::Watch { session_id } | Command::WatchClean { session_id } => {
                 if let Some(host) = remote::remote_host(&session_id)
                     && crate::remote_targets::paired_id(&host).is_none()
                 {
@@ -392,7 +393,7 @@ fn run_loop(
                     );
                 }
                 watched_sessions.insert(session_id.clone());
-                ensure_session_worker(&mut workers, session_id, &updates, &transports);
+                ensure_session_worker(&mut workers, session_id, &updates, &transports, clean_chat);
             }
             Command::GetCompactedHistory {
                 session_id,
@@ -405,11 +406,15 @@ fn run_loop(
                     |session_id| spawn_session_worker(session_id, &updates, &transports),
                 );
             }
-            Command::GetHistoryPage { session_id, before } => {
+            Command::GetHistoryPage {
+                session_id,
+                before,
+                clean_chat,
+            } => {
                 send_to_session_worker(
                     &mut workers,
                     session_id,
-                    SessionCommand::GetHistoryPage(before),
+                    SessionCommand::GetHistoryPage { before, clean_chat },
                     |session_id| spawn_session_worker(session_id, &updates, &transports),
                 );
             }

@@ -86,6 +86,7 @@ pub(in crate::harness) fn session_worker(
         updates,
         initial_client,
         SessionTransports::default(),
+        false,
     );
 }
 
@@ -96,6 +97,7 @@ pub(super) fn session_worker_with_transports(
     updates: UpdateSender,
     initial_client: Option<JcodeClient>,
     transports: SessionTransports,
+    clean_chat: bool,
 ) {
     #[cfg(unix)]
     let mut private_route = private_route::PrivateRoute::default();
@@ -112,6 +114,7 @@ pub(super) fn session_worker_with_transports(
         updates,
         initial_client,
         pinned,
+        clean_chat,
         |address| match &address.host {
             Some(host) => {
                 let result = transports.remote.connect(host);
@@ -321,6 +324,7 @@ pub(in crate::harness) fn session_worker_with_connector(
         updates,
         initial_client,
         false,
+        false,
         connector,
     );
 }
@@ -331,6 +335,7 @@ pub(in crate::harness) fn session_worker_loop(
     updates: UpdateSender,
     mut initial_client: Option<JcodeClient>,
     pinned: bool,
+    mut clean_chat: bool,
     mut connector: impl FnMut(&remote::SessionAddress) -> jcode_sdk::Result<JcodeClient>,
 ) {
     let lost = |reason: String| {
@@ -569,7 +574,7 @@ pub(in crate::harness) fn session_worker_loop(
         });
 
         // A resumed conversation must not wait behind optional task and skill queries.
-        let mut history = history::HistoryRecovery::default();
+        let mut history = history::HistoryRecovery::new(clean_chat);
         history.load(&client, &events, real_id, &session_id, pinned, &updates);
         if watch_routing_view {
             route_pins.refresh();
@@ -708,12 +713,17 @@ pub(in crate::harness) fn session_worker_loop(
                             result,
                         });
                     }
-                    SessionCommand::GetHistoryPage(before) => {
-                        let result = client
-                            .get_history_page_compact_errors(real_id, before)
-                            .map_err(|error| error.to_string());
+                    SessionCommand::GetHistoryPage {
+                        before,
+                        clean_chat: requested,
+                    } => {
+                        let result = history.page(&client, real_id, before, requested);
+                        if result.is_ok() {
+                            clean_chat = requested;
+                        }
                         let _ = updates.send(Update::BoundedHistoryPage {
                             session_id: session_id.clone(),
+                            clean_chat: requested,
                             result,
                         });
                     }

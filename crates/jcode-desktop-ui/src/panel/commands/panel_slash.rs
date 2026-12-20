@@ -255,6 +255,8 @@ impl Panel {
                     self.startup_layout = None;
                     self.image_pane_selected = None;
                     self.items.clear();
+                    self.history_paging = None;
+                    self.reset_rail_prompts();
                     self.user_times.clear();
                     self.rail_bookmarks.clear();
                     self.response_stats = response_stats::Tracker::default();
