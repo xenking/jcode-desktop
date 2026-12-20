@@ -24,11 +24,14 @@ use gpui::{
     canvas, div, point, px, size,
 };
 
-use crate::components::styles::TextSize;
-use crate::components::{Button, Divider, KeybindingBadge, Popover};
+use super::rail_card::{
+    self as card, TurnPreview, strip_image_markers, turn_preview, unloaded_preview,
+};
+use crate::components::styles::{Radius, TextSize};
+use crate::components::{Divider, KeybindingBadge, Popover};
 use crate::message_rail::{
     DASH_HOVER_WIDTH, DashLook, OVERFLOW_CONTROL, RailEntry, RailIndex, RailTurn, Slot,
-    StackLayout, StepAccumulator, card_top, marker_step_target, relative_age,
+    StackLayout, StepAccumulator, card_top, marker_step_target,
 };
 use crate::transition::{AnimatedValue, Transition};
 
@@ -49,22 +52,10 @@ const CARD_WIDTH: f32 = 420.0;
 const CARD_GAP: f32 = 8.0;
 /// Space kept between a card and the transcript viewport's edges.
 const CARD_MARGIN: f32 = 4.0;
-const HINT_TEXT_SIZE: f32 = 11.0;
+
 /// How long the card waits after the pointer leaves both the strip and the
 /// card, so a diagonal path across transcript space still reaches it.
 const CLOSE_GRACE: Duration = Duration::from_millis(300);
-
-/// Keep normal messages intact. Long messages disclose their original text on demand.
-fn preview_text(text: &str, expanded: bool) -> (String, bool) {
-    let char_end = text.char_indices().nth(240).map(|(index, _)| index);
-    let line_end = text.match_indices('\n').nth(4).map(|(index, _)| index);
-    let end = char_end.into_iter().chain(line_end).min();
-    match (end, expanded) {
-        (Some(end), false) => (format!("{}…", text[..end].trim_end()), true),
-        (Some(_), true) => (text.to_owned(), true),
-        (None, _) => (text.to_owned(), false),
-    }
-}
 
 fn card_width(preview: &TurnPreview, available: f32) -> f32 {
     let chars = preview
@@ -94,6 +85,7 @@ pub(super) struct RailState {
     steps: StepAccumulator,
     preview: Option<CachedPreview>,
     card_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    focus: Option<FocusHandle>,
     prompt_expanded: bool,
     reply_expanded: bool,
     /// Bumped by every pointer arrival and close request, so a grace timer
@@ -102,11 +94,23 @@ pub(super) struct RailState {
     /// The slot Escape dismissed. The pointer resting on it does not reopen
     /// the card until it moves to another dash or leaves the rail.
     dismissed: Option<Slot>,
-    /// Focus for the card's keyboard shortcuts, made on first paint.
-    focus: Option<FocusHandle>,
 }
 
 impl RailState {
+    fn toggle_request(&mut self) -> bool {
+        self.prompt_expanded ^= true;
+        self.prompt_expanded
+    }
+
+    fn toggle_answer(&mut self) {
+        self.reply_expanded ^= true;
+    }
+
+    fn card_controls(&mut self, cx: &mut App) -> (FocusHandle, bool, bool) {
+        let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
+        (focus, self.prompt_expanded, self.reply_expanded)
+    }
+
     /// The pointer is on the strip over `slot`. Cancels any pending close.
     fn pointer_on(&mut self, slot: Slot, now: Instant, duration: Duration) -> bool {
         self.close_epoch += 1;
@@ -236,21 +240,6 @@ fn slot_at(
     layout.slot_at(f32::from(position.y - bounds?.top()))
 }
 
-/// Everything the hover card says about one turn.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct TurnPreview {
-    pub(super) prompt: String,
-    /// What the turn did: the lead of its final reply, else its latest tool
-    /// intent while it is still working.
-    pub(super) summary: Option<String>,
-    /// Lines added and removed by the turn's file edits.
-    pub(super) diff: Option<(usize, usize)>,
-    pub(super) tool_calls: usize,
-    /// Image attachments referenced by the prompt, shown as a count.
-    pub(super) images: usize,
-    pub(super) timestamp_ms: Option<i64>,
-}
-
 /// What a cached card depends on: the turn, the transcript revision and the
 /// length of the live reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -266,124 +255,6 @@ struct CachedPreview {
     preview: Rc<TurnPreview>,
 }
 
-/// Build the card contents for the turn starting at `turn_item`, ending
-/// before `next_item`. `live_text` is the streaming reply of the latest turn.
-pub(super) fn turn_preview(
-    items: &[Item],
-    turn_item: usize,
-    next_item: usize,
-    user_times: &HashMap<usize, i64>,
-    live_text: Option<&str>,
-) -> TurnPreview {
-    let (prompt, images) = match items.get(turn_item) {
-        Some(Item::User(prompt)) => {
-            let (text, images) = strip_image_markers(&super::voice::tag::strip(prompt.as_str()).0);
-            (text.trim().to_owned(), images)
-        }
-        Some(Item::Tool {
-            name, output, ask, ..
-        }) => {
-            let text = crate::panel::ask::resolve_record(name, ask.as_deref(), output)
-                .map(|record| record.preview_text())
-                .unwrap_or_else(|| "Decision unavailable".into());
-            strip_image_markers(&text)
-        }
-        _ => (String::new(), 0),
-    };
-    let slice = items
-        .get(turn_item + 1..next_item.min(items.len()))
-        .unwrap_or_default();
-    let mut reply = None;
-    let mut intent = None;
-    let mut tool_calls = 0;
-    let mut diff: Option<(usize, usize)> = None;
-    let mut stats_time = None;
-    for item in slice {
-        match item {
-            Item::Tool {
-                name,
-                input,
-                output,
-                done,
-                error,
-                ..
-            } => {
-                tool_calls += 1;
-                let summary = tool_row_summary(name, input);
-                if !summary.trim().is_empty() {
-                    intent = Some(summary);
-                }
-                if *done
-                    && error.is_none()
-                    && let Some(preview) = crate::diff_model::from_tool_result(name, input, output)
-                {
-                    let (added, removed) = preview.counts();
-                    let total = diff.get_or_insert((0, 0));
-                    total.0 += added;
-                    total.1 += removed;
-                }
-            }
-            Item::ResponseStats(stats) => {
-                stats_time = stats_time.or(stats.at_ms);
-            }
-            _ => {
-                if let Some(text) = item.assistant_text()
-                    && !text.trim().is_empty()
-                {
-                    reply = Some(text);
-                }
-            }
-        }
-    }
-    TurnPreview {
-        prompt,
-        summary: reply
-            .or(live_text)
-            .filter(|text| !text.trim().is_empty())
-            .or(intent.as_deref())
-            .map(|text| text.trim().to_owned()),
-        diff: diff.filter(|&(added, removed)| added + removed > 0),
-        tool_calls,
-        images,
-        timestamp_ms: user_times.get(&turn_item).copied().or(stats_time),
-    }
-}
-
-/// `text` without its `[#img_…]` / `[#image N]` markers, and how many it had.
-/// The space around a removed marker collapses to one.
-fn strip_image_markers(text: &str) -> (String, usize) {
-    let ranges = crate::image_chip::image_marker_ranges(text);
-    if ranges.is_empty() {
-        return (text.to_owned(), 0);
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut from = 0;
-    for range in &ranges {
-        out.push_str(&text[from..range.start]);
-        from = range.end;
-        out.truncate(out.trim_end_matches([' ', '\t']).len());
-        let rest = &text[from..];
-        let skipped = rest.len() - rest.trim_start_matches([' ', '\t']).len();
-        from += skipped;
-        if !out.is_empty() && !out.ends_with('\n') && !text[from..].starts_with('\n') {
-            out.push(' ');
-        }
-    }
-    out.push_str(&text[from..]);
-    (out.trim_end().to_owned(), ranges.len())
-}
-
-/// The card for a turn before the loaded window; clicking pages it in.
-fn unloaded_preview(turn: usize, total: usize) -> TurnPreview {
-    TurnPreview {
-        prompt: format!(
-            "Message {} of {total} is in older history. Click to load it.",
-            turn + 1
-        ),
-        ..TurnPreview::default()
-    }
-}
-
 fn is_bookmark_modifier(modifiers: Modifiers) -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -392,28 +263,6 @@ fn is_bookmark_modifier(modifiers: Modifiers) -> bool {
     #[cfg(not(target_os = "macos"))]
     {
         modifiers.control
-    }
-}
-
-fn bookmark_hint_key() -> &'static str {
-    #[cfg(target_os = "macos")]
-    {
-        "⌘"
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        "Ctrl"
-    }
-}
-
-fn step_hint_key() -> &'static str {
-    #[cfg(target_os = "macos")]
-    {
-        "⌥"
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        "Alt"
     }
 }
 
@@ -520,7 +369,7 @@ impl Panel {
                 window.focus(&self.focus_handle, cx);
             }
             "r" => self.toggle_rail_prompt(cx),
-            "a" => self.user_message_rail.reply_expanded ^= true,
+            "a" => self.user_message_rail.toggle_answer(),
             _ => return,
         }
         cx.stop_propagation();
@@ -528,8 +377,7 @@ impl Panel {
     }
 
     fn toggle_rail_prompt(&mut self, cx: &mut Context<Self>) {
-        self.user_message_rail.prompt_expanded ^= true;
-        if self.user_message_rail.prompt_expanded
+        if self.user_message_rail.toggle_request()
             && let Some(Slot::Turn(turn)) = self.user_message_rail.hovered()
             && self.rail_prompts.get(turn).is_some_and(|p| p.truncated)
             && self
@@ -560,9 +408,7 @@ impl Panel {
         let now = Instant::now();
         let duration = self.rail_motion_duration(cx);
         let turns = self.rail_index(rows);
-        if self.user_message_rail.focus.is_none() {
-            self.user_message_rail.focus = Some(cx.focus_handle());
-        }
+
         let viewport = self.transcript_list.viewport_bounds();
         let available = f32::from(viewport.size.height) - bottom_inset;
         if turns.is_empty() || available < MIN_VIEWPORT {
@@ -583,6 +429,12 @@ impl Panel {
             && scroll_top.offset_in_item <= px(0.5);
         let layout = Rc::new(StackLayout::centered(turns.len(), active, available));
         let strip_top = layout.top();
+        if crate::harness::screenshot_mode()
+            && screenshot_fixture_for(&self.session_id).as_deref() == Some("rail")
+        {
+            self.user_message_rail
+                .set_hovered(Some(Slot::Turn(1)), now, Duration::ZERO);
+        }
 
         let hovered = self
             .user_message_rail
@@ -806,9 +658,11 @@ impl Panel {
             }))
             .into_any_element()
     }
+}
 
+impl Panel {
     fn render_rail_card(
-        &self,
+        &mut self,
         preview: &TurnPreview,
         bookmarked: bool,
         width: f32,
@@ -816,20 +670,11 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::global();
-        let time = preview.timestamp_ms.and_then(|ms| {
-            relative_age(ms, response_stats::now_ms()).or_else(|| response_stats::clock_label(ms))
-        });
         let (model_label, effort) = self.composer_identity();
         let model = self.model.as_deref();
         let account_icon = self.serving_account_icon(cx);
-
-        let prompt = preview_text(&preview.prompt, self.user_message_rail.prompt_expanded);
-        let reply = preview.summary.as_ref().map(|text| {
-            preview_text(
-                &strip_image_markers(text).0,
-                self.user_message_rail.reply_expanded,
-            )
-        });
+        let (focus, request_open, answer_open) = self.user_message_rail.card_controls(cx);
+        let (prompt, clipped) = card::preview_text(&preview.prompt, request_open, 112, 3);
         let mut card = div()
             .id("user-message-rail-card-scroll")
             .w_full()
@@ -838,135 +683,90 @@ impl Panel {
             .flex()
             .flex_col()
             .px(px(12.0))
-            .py(px(10.0))
-            .gap(px(8.0))
-            .child(
-                div()
-                    .debug_selector(|| "user-message-rail-card-prompt".into())
-                    .w_full()
-                    .min_w_0()
-                    .text_size(TextSize::Small.px())
-                    .line_height(px(16.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.TEXT)
-                    .child(prompt.0),
-            )
-            .when(prompt.1, |card| {
-                card.child(
-                    div().self_start().child(
-                        Button::new(
-                            "rail-expand-prompt",
-                            if self.user_message_rail.prompt_expanded {
-                                "Collapse request"
-                            } else {
-                                "Expand request"
-                            },
-                        )
-                        .debug_selector("rail-expand-prompt")
-                        .text_size(TextSize::XSmall)
-                        .h(px(24.0))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_rail_prompt(cx);
-                            cx.stop_propagation();
-                            cx.notify();
-                        })),
-                    ),
-                )
-            });
+            .py(px(9.0))
+            .gap(px(7.0))
+            .text_color(theme.TEXT_DIM)
+            .text_size(TextSize::XSmall.px())
+            .line_height(px(15.0));
 
-        if let Some((summary, truncated)) = reply {
-            card = card.child(
-                div()
-                    .debug_selector(|| "user-message-rail-card-summary".into())
-                    .w_full()
-                    .min_w_0()
-                    .mt(px(-4.0))
-                    .text_size(TextSize::Small.px())
-                    .line_height(px(16.0))
-                    .text_color(theme.TEXT_DIM)
-                    .child(summary),
-            );
-            if truncated {
-                card = card.child(
-                    div().self_start().child(
-                        Button::new(
+        if let Some(text) = &preview.summary {
+            let (summary, clipped) =
+                card::preview_text(&strip_image_markers(text).0, answer_open, 240, 5);
+            card = card
+                .child(
+                    div()
+                        .debug_selector(|| "user-message-rail-card-summary".into())
+                        .w_full()
+                        .flex_none()
+                        .text_size(TextSize::Small.px())
+                        .line_height(px(18.0))
+                        .child(summary),
+                )
+                .when(clipped, |card| {
+                    card.child(
+                        card::disclosure(
                             "rail-expand-reply",
-                            if self.user_message_rail.reply_expanded {
+                            if answer_open {
                                 "Collapse answer"
                             } else {
                                 "Expand answer"
                             },
                         )
-                        .debug_selector("rail-expand-reply")
-                        .text_size(TextSize::XSmall)
-                        .h(px(24.0))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.user_message_rail.reply_expanded =
-                                !this.user_message_rail.reply_expanded;
+                            this.user_message_rail.toggle_answer();
                             cx.stop_propagation();
                             cx.notify();
                         })),
-                    ),
-                );
-            }
+                    )
+                });
         }
 
-        let images = (preview.images > 0).then(|| match preview.images {
-            1 => "1 image".to_owned(),
-            n => format!("{n} images"),
-        });
-        if preview.diff.is_some() || preview.tool_calls > 0 || images.is_some() {
-            card = card.child(
+        let prompt = div()
+            .debug_selector(|| "user-message-rail-card-prompt".into())
+            .flex()
+            .flex_none()
+            .w_full()
+            .items_start()
+            .gap(px(6.))
+            .p(px(8.))
+            .rounded(Radius::MD)
+            .bg(theme.wash(Ink::Text, 0.05))
+            .child(
+                gpui::svg()
+                    .data(card::REQUEST_ICON)
+                    .text_color(theme.TEXT_DIM)
+                    .size(px(15.))
+                    .flex_none(),
+            )
+            .child(
                 div()
-                    .debug_selector(|| "user-message-rail-card-stats".into())
-                    .w_full()
+                    .flex_1()
                     .min_w_0()
-                    .overflow_hidden()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .text_size(TextSize::XSmall.px())
-                    .line_height(px(14.0))
-                    .whitespace_nowrap()
-                    .children(preview.diff.map(|(added, removed)| {
-                        div()
-                            .flex()
-                            .flex_none()
-                            .gap(px(4.0))
-                            .font_family(theme.mono_family())
-                            .child(div().text_color(theme.OK).child(format!("+{added}")))
-                            .child(div().text_color(theme.ERROR).child(format!("−{removed}")))
-                    }))
-                    .when(preview.diff.is_some() && preview.tool_calls > 0, |el| {
-                        el.child(div().flex_none().text_color(theme.TEXT_FAINT).child("·"))
-                    })
-                    .when(preview.tool_calls > 0, |el| {
-                        el.child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(theme.TEXT_FAINT)
-                                .child(if preview.tool_calls == 1 {
-                                    "1 tool call".to_owned()
-                                } else {
-                                    format!("{} tool calls", preview.tool_calls)
-                                }),
-                        )
-                    })
-                    .when_some(images, |el, images| {
-                        el.when(preview.diff.is_some() || preview.tool_calls > 0, |el| {
-                            el.child(div().flex_none().text_color(theme.TEXT_FAINT).child("·"))
-                        })
-                        .child(
-                            div()
-                                .debug_selector(|| "user-message-rail-card-images".into())
-                                .flex_none()
-                                .text_color(theme.TEXT_FAINT)
-                                .child(images),
-                        )
-                    }),
+                    .text_color(theme.TEXT)
+                    .text_size(TextSize::Small.px())
+                    .line_height(px(16.))
+                    .child(prompt),
             );
-        }
+        card = card
+            .child(prompt)
+            .when(clipped, |card| {
+                card.child(
+                    card::disclosure(
+                        "rail-expand-prompt",
+                        if request_open {
+                            "Collapse request"
+                        } else {
+                            "Expand request"
+                        },
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_rail_prompt(cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    })),
+                )
+            })
+            .child(Divider::horizontal());
 
         let meta = div()
             .debug_selector(|| "user-message-rail-card-meta".into())
@@ -1008,55 +808,14 @@ impl Panel {
                             .and_then(|effort| crate::effort_icon::icon(&effort, 12.0))
                             .map(|icon| div().flex_none().child(icon)),
                     ),
-            )
-            .children(time.map(|time| div().flex_none().text_color(theme.TEXT_FAINT).child(time)));
-
-        // One hint per row, so the pair never runs past the card's edge.
-        let hint = |selector: &'static str, keys: &'static str, label: &'static str| {
-            div()
-                .debug_selector(move || selector.into())
-                .w_full()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .child(KeybindingBadge::new(keys))
-                .child(div().min_w_0().truncate().child(label))
-        };
-        let hints = div()
-            .debug_selector(|| "user-message-rail-card-hints".into())
-            .w_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .text_size(px(HINT_TEXT_SIZE))
-            .line_height(px(16.0))
-            .text_color(theme.TEXT_FAINT)
-            .child(hint(
-                "user-message-rail-card-hint-bookmark",
-                bookmark_hint_key(),
-                if bookmarked {
-                    "click to remove bookmark"
-                } else {
-                    "click to bookmark"
-                },
-            ))
-            .child(hint(
-                "user-message-rail-card-hint-step",
-                step_hint_key(),
-                "scroll by markers",
-            ));
-
+            );
+        card = card.child(meta);
         // Popover occludes what is behind it, its own parent included, so the
         // pointer and key listeners live on the content inside it.
-        let focus = self.user_message_rail.focus.clone();
         let body = card
-            .when_some(focus.clone(), |el, focus| el.track_focus(&focus))
+            .track_focus(&focus)
             .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
-                if let Some(focus) = &focus {
-                    window.focus(focus, cx);
-                }
+                window.focus(&focus, cx);
             })
             .on_key_down(cx.listener(Self::on_rail_card_key))
             .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, _| {
@@ -1074,10 +833,7 @@ impl Panel {
                     this.schedule_rail_close(cx);
                 }
             }))
-            .child(Divider::horizontal())
-            .child(meta)
-            .child(Divider::horizontal())
-            .child(hints);
+            .child(card::footer(preview, bookmarked));
         div()
             .debug_selector(|| "user-message-rail-card".into())
             .id("user-message-rail-card-hitbox")
@@ -1381,6 +1137,9 @@ mod tests {
             card.size.width <= px(428.) && card.size.width < viewport.size.width * 0.65,
             "the preview obscures the transcript: {card:?} in {viewport:?}"
         );
+        let answer = vcx.debug_bounds("user-message-rail-card-summary").unwrap();
+        let request = vcx.debug_bounds("user-message-rail-card-prompt").unwrap();
+        assert!(answer.bottom() < request.top());
         for (selector, prompt, reply) in [
             ("rail-expand-prompt", true, false),
             ("rail-expand-prompt", false, false),
@@ -1390,8 +1149,8 @@ mod tests {
             let button = vcx.debug_bounds(selector).expect(selector);
             assert_inside(button, card, selector);
             assert!(
-                button.size.width < card.size.width / 2.0,
-                "{selector} must be compact"
+                button.size.width >= card.size.width - px(36.),
+                "{selector} must span the content width"
             );
             assert!(button.size.height <= px(24.0), "{selector} must be compact");
             vcx.simulate_mouse_move(button.center(), None, Modifiers::none());
@@ -1532,12 +1291,19 @@ mod tests {
         let (panel, vcx) = rail_panel(cx, 320., 600., 3, 40);
         panel.update(vcx, |panel, cx| {
             panel.items[0] = Item::User("long request words ".repeat(50).into());
+            panel.user_times.insert(0, 1_700_000_000_000);
             cx.notify();
         });
         vcx.run_until_parked();
         let dash = marker_bounds(vcx, 0);
         vcx.simulate_mouse_move(dash.center(), None, Modifiers::none());
         vcx.run_until_parked();
+        let preview = vcx.debug_bounds("user-message-rail-card").unwrap();
+        assert_inside(
+            vcx.debug_bounds("user-message-rail-card-time").unwrap(),
+            preview,
+            "time",
+        );
         let button = vcx.debug_bounds("rail-expand-prompt").expect("expand");
         vcx.simulate_mouse_move(button.center(), None, Modifiers::none());
         vcx.simulate_click(button.center(), Modifiers::none());
@@ -1631,8 +1397,7 @@ mod tests {
             "{card:?}"
         );
         assert_inside(card, viewport, "card in viewport");
-        // Every row, the two hint rows included, truncates inside the card's
-        // padding, and the hints stack instead of sharing one line.
+        // Keep the hints on one line when there is enough space.
         let content = Bounds::new(
             point(card.left() + px(12.0), card.top()),
             size(card.size.width - px(24.0), card.size.height),
@@ -1655,7 +1420,8 @@ mod tests {
         let step = vcx
             .debug_bounds("user-message-rail-card-hint-step")
             .unwrap();
-        assert!(step.top() >= bookmark.bottom(), "{bookmark:?} {step:?}");
+        assert_eq!(bookmark.center().y, step.center().y);
+        assert!(bookmark.right() <= step.left());
 
         // The end dash offers a one-row "Jump to End" tooltip centered on it.
         vcx.simulate_mouse_move(point(x, end.center().y), None, Modifiers::none());

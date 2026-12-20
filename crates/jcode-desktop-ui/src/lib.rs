@@ -655,7 +655,7 @@ unsafe extern "C-unwind" fn activate(
                         || std::env::var_os("JCODE_DESKTOP_SCREENSHOT_SEARCH").is_some()
                         || matches!(
                             std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref(),
-                            Ok("btw-normal" | "btw-clean-expanded" | "mermaid")
+                            Ok("btw-normal" | "btw-clean-expanded" | "mermaid" | "rail")
                         );
                     let _ = cx.update(|window, cx| {
                         window.refresh();

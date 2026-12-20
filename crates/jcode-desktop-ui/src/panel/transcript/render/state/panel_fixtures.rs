@@ -589,6 +589,25 @@ pub(super) fn demo_items(fixture: Option<&str>) -> Vec<Item> {
             Item::Assistant("Working through the plan.".into()),
         ];
     }
+    if crate::harness::screenshot_mode() && fixture.as_deref() == Some("rail") {
+        return vec![
+            Item::User("Review the changes".into()),
+            Item::Assistant("The focused tests passed.".into()),
+            Item::User("When I hover over a marker on the right, show the answer above my original request. Keep the request visually distinct and let me expand either text without losing my place in the transcript. Include the model and the local date and time for that turn.".into()),
+            Item::Tool {
+                call_id: "rail-preview-edit".into(),
+                name: "edit".into(),
+                input: r#"{"file_path":"card.rs","old_string":"request()","new_string":"answer()\nrequest()\nmetadata()"}"#.into(),
+                output: "Edited card.rs".into(),
+                done: true,
+                error: None,
+                ask: None,
+            },
+            Item::Assistant("The preview now opens beside the selected marker. It starts with the answer, followed by your request and the turn details. Long sections expand independently. The keyboard shortcuts for bookmarks and moving between markers remain available when the card is expanded.".into()),
+            Item::User("What about a narrow split?".into()),
+            Item::Assistant("The hints wrap onto separate lines.".into()),
+        ];
+    }
     if crate::harness::screenshot_mode() && fixture.as_deref() == Some("prompts") {
         return prompt::fixture_items();
     }

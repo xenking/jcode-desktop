@@ -74,6 +74,8 @@ use todo_card::*;
 use tool_summary::*;
 #[path = "panel/transcript/render/panel_items.rs"]
 mod items;
+#[path = "panel/transcript/render/rail_card.rs"]
+mod rail_card;
 #[path = "panel/transcript/render/panel_render.rs"]
 mod render;
 #[path = "panel/transcript/cards/integrations/panel_todoist.rs"]
