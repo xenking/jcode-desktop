@@ -157,7 +157,10 @@ pub(crate) const REGISTERED_COMMANDS: &[RegisteredCommand] = &[
         "Show whether swarm tools are on (effort Swarm is the auto-fan-out mode)",
     ),
     RegisteredCommand::public("/overnight", "Run a supervised overnight coordinator"),
-    RegisteredCommand::public("/context", "Show the full session context snapshot"),
+    RegisteredCommand::public(
+        "/context",
+        "Show the session context snapshot and token breakdown",
+    ),
     RegisteredCommand::public(
         "/skills",
         "Show loaded skills and jcode-endorsed recommendations",

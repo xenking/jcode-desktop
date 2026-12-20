@@ -43,6 +43,21 @@ impl Panel {
             return;
         }
         match command.as_str() {
+            _ if command.split_whitespace().next() == Some("/context") => {
+                panel.update(app, |this, cx| {
+                    let mut args = command.split_whitespace().skip(1);
+                    if matches!(
+                        (args.next(), args.next()),
+                        (None | Some("status" | "show" | "stats"), None)
+                    ) {
+                        if !this.context_usage.is_open() {
+                            this.toggle_context_usage(window, cx);
+                        }
+                    } else {
+                        this.workspace_command_notice("Usage: /context [status|show|stats]", cx);
+                    }
+                });
+            }
             "/applets" => window.dispatch_action(Box::new(ui_actions::OpenAppletShowcase), app),
             "/onboarding-sim" | "/onboarding-preview" => {
                 window.dispatch_action(Box::new(ui_actions::ToggleOnboardingSimulator), app);

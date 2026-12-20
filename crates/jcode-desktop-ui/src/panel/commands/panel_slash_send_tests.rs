@@ -76,6 +76,31 @@ fn escape_keeps_a_command_prefix_literal(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn enter_on_snapshot_description_opens_context_without_dumping_json(cx: &mut TestAppContext) {
+    let (vcx, commands) = composer(cx);
+    vcx.simulate_input("/sna");
+    assert!(vcx.debug_bounds("slash-command-overlay").is_some());
+    vcx.simulate_keystrokes("enter");
+    assert!(vcx.debug_bounds("context-usage").is_some());
+    assert!(!commands.try_iter().any(|command| matches!(
+        command,
+        Command::Send { .. } | Command::RuntimeCommand { .. }
+    )));
+}
+
+#[gpui::test]
+fn context_opens_the_native_breakdown(cx: &mut TestAppContext) {
+    let (vcx, commands) = composer(cx);
+    vcx.simulate_input("/context");
+    vcx.simulate_keystrokes("enter");
+    assert!(vcx.debug_bounds("context-usage").is_some());
+    assert!(!commands.try_iter().any(|command| matches!(
+        command,
+        Command::Send { .. } | Command::RuntimeCommand { .. }
+    )));
+}
+
+#[gpui::test]
 fn leading_space_prevents_command_execution(cx: &mut TestAppContext) {
     assert_literal(cx, " /compact", false, false);
 }
