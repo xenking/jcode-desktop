@@ -21,8 +21,6 @@ fn stable_lookup_benchmark() {
     use std::hint::black_box;
     use std::time::Instant;
 
-    // Keep the original implementation here, including its transition
-    // branch, so both paths are measured with the same compiler/profile.
     #[inline(never)]
     fn original_global() -> &'static Palette {
         let target = ACTIVE_THEME.load(Ordering::Relaxed);
@@ -62,7 +60,6 @@ fn stable_lookup_benchmark() {
     let mut old = [0.0; ROUNDS];
     let mut new = [0.0; ROUNDS];
     for round in 0..ROUNDS {
-        // Alternate order to reduce warmup/thermal/order bias.
         if round % 2 == 0 {
             old[round] = measure(original_global, COUNT);
             new[round] = measure(stable_global, COUNT);
@@ -113,7 +110,6 @@ fn animated_selection_preserves_frames_and_returns_to_fast_path() {
     {
         let mut transition = transition_state().lock().unwrap();
         assert_eq!(transition.as_ref().unwrap().0, 0);
-        // Place the fade safely in its interior without sleeping.
         transition.as_mut().unwrap().1 =
             std::time::Instant::now() - std::time::Duration::from_millis(90);
     }
@@ -480,8 +476,6 @@ fn glass_is_the_only_translucent_palette_and_keeps_text_readable() {
         assert_eq!(theme.prompt_background(age), theme.USER_BG);
         assert_eq!(theme.prompt_background(age).a, 1.0);
     }
-    // Worst case for light text: a bright wallpaper blurred behind every
-    // translucent layer.
     for role in [
         theme.PANEL_BG,
         theme.HEADER_BG,

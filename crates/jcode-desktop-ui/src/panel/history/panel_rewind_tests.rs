@@ -293,7 +293,6 @@ fn escape_does_not_request_a_stop_when_the_panel_is_not_running(cx: &mut gpui::T
         window.focus(&panel.read(cx).input_focus_handle(cx), cx);
     });
     panel.update(vcx, |panel, cx| {
-        // A transport disconnect is not an indication that a turn is active.
         panel.connection_lost("disconnected", cx);
     });
     vcx.simulate_keystrokes("escape");

@@ -27,7 +27,6 @@ impl SidePanelRoutingState {
         }
         let mut pages = HashMap::new();
         for page in &snapshot.pages {
-            // Match the router's first-record-wins handling of duplicate IDs.
             pages.entry(page.id.clone()).or_insert_with(|| {
                 let mut writer = HashWriter(Sha256::new());
                 serde_json::to_writer(&mut writer, page).expect("side panel page serializes");
@@ -444,8 +443,6 @@ mod tests {
             "snapshot omits locally closed document"
         );
 
-        // A real UI reload creates a new Workspace, unlike restoring into the
-        // original entity, whose routing history could mask this regression.
         let restored = vcx.update(|_, cx| {
             cx.new(|cx| {
                 let mut w = Workspace::for_test(learning::Coach::new(), cx);
@@ -577,7 +574,7 @@ mod tests {
             w.apply(event("owner", state.clone()), cx);
             w.set_active(0, cx);
             state.pages.remove(0);
-            state.focused_page_id = Some("second".into()); // Core chooses a fallback when the first record is deleted.
+            state.focused_page_id = Some("second".into());
             w.apply(event("owner", state.clone()), cx);
             assert_eq!(
                 w.active, 0,
@@ -1022,7 +1019,6 @@ mod tests {
             }
         }
         let (_, vcx) = cx.add_window_view(|_, _| HostRoot);
-        // Native host handles retain their original root type even after activation.
         let workspace = vcx.update(|window, cx| {
             window.replace_root(cx, |_, cx| {
                 let mut w = Workspace::for_test(learning::Coach::new(), cx);

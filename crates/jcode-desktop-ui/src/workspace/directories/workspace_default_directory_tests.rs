@@ -136,7 +136,6 @@ fn default_directory_panel_can_focus_move_resize_and_close_like_chat(
                 .is_focused(window)
         );
     });
-    // The picker stays mounted and does not block another chat's input.
     assert!(vcx.debug_bounds("default-directory-panel").is_some());
     vcx.simulate_keystrokes("c h a t");
     vcx.simulate_keystrokes(&platform_chord("super-right"));
@@ -479,8 +478,6 @@ fn ordinary_open_folder_resets_default_mode_and_still_spawns(cx: &mut gpui::Test
     let selected = tempfile::tempdir().unwrap();
     let (workspace, vcx, commands) = setup(cx, prior.path());
     open_picker(&workspace, vcx);
-    // Invoke the ordinary action with default mode still active. This catches
-    // a sticky mode bit even if cancellation happens to reset it correctly.
     vcx.update(|window, cx| window.dispatch_action(Box::new(OpenFolder), cx));
     vcx.run_until_parked();
     workspace.read_with(vcx, |workspace, cx| {
@@ -591,9 +588,6 @@ fn invalid_typed_default_path_confirm_click_keeps_escape_working(cx: &mut gpui::
     });
     assert_no_command(&commands);
 
-    // A full pointer click used to move focus from the search to the workspace
-    // behind the modal, leaving its Escape callback unreachable after an error.
-    // Do not restore focus or call close_folder_picker directly in this test.
     vcx.simulate_keystrokes("escape");
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("folder-picker-overlay").is_none());

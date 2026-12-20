@@ -556,7 +556,6 @@ fn remote_worker_routes_every_native_operation_and_namespaces_outputs() {
         .unwrap();
     commands.send(SessionCommand::Fork).unwrap();
     commands.send(SessionCommand::Transfer).unwrap();
-    // Cancel while idle is intentionally a no-op.
     for expected in [
         "clear",
         "compact",
@@ -842,7 +841,6 @@ fn restored_remote_address_reconnects_to_same_host_without_blocking_local_worker
         )
     });
 
-    // The same raw ID on the local host remains independent and responsive.
     let (local_client, local_server) = Server::new();
     let (local_commands, local_rx) = channel();
     let (local_tx, local_updates) = update_channel();
@@ -934,7 +932,6 @@ fn session_usage_queries_the_owning_daemon_on_attach_after_usage_and_on_reconnec
 fn remote_metadata_never_reads_matching_local_files() {
     let home = tempfile::tempdir().unwrap();
     let id = remote::namespace("desktop", "same-id");
-    // Deliberately populate the exact path a naive home.join(id) would read.
     let path = home.path().join("sessions").join(format!("{id}.json"));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, r#"{"status":"crashed"}"#).unwrap();
@@ -1334,7 +1331,6 @@ fn set_model_during_active_turn_defers_until_turn_done_without_blocking_stream()
     assert!(matches!(server.next(), ApiRequest::GetRuntimeInfo { .. }));
     wait_update(&updates, |u| matches!(u, Update::SessionConnected { .. }));
 
-    // Start a turn.
     commands
         .send(SessionCommand::Send {
             resume_cache_pause: false,
@@ -1374,7 +1370,6 @@ fn set_model_during_active_turn_defers_until_turn_done_without_blocking_stream()
         )
     });
 
-    // Finish the turn; only the latest requested model should now be sent.
     server.event(crate::synthetic_turn_done("same-id"));
     assert!(matches!(
         server.next(),

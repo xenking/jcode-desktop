@@ -109,7 +109,6 @@ impl Panel {
                 self.pending_model = None;
                 if let Some(model) = model {
                     self.note_explicit_account(model);
-                    // The chip names the model the session runs now.
                     self.model = Some(model.to_owned());
                 }
                 let target = model
@@ -287,7 +286,6 @@ mod tests {
                 panel.items
             );
 
-            // A later move nobody asked for is still announced.
             panel.apply(&decision("claude:claude-otter"), cx);
             assert!(
                 panel
@@ -369,7 +367,6 @@ mod tests {
                 "a switch is not an assistant message"
             );
 
-            // The daemon reports the new identity, then that the switch landed.
             panel.apply(&identity("s", "gpt-6.2-sol"), cx);
             panel.apply(&switch(ModelSwitchState::Applied, Some("gpt-6.2-sol")), cx);
             assert_eq!(panel.model.as_deref(), Some("gpt-6.2-sol"));

@@ -92,14 +92,11 @@ pub(super) fn sync_sidebar_session_layout(
         let shared = old_len.min(new_len);
         state.splice(shared..old_len, new_len - shared);
     }
-    // A changed row can also add/remove the next row's heading or divider.
-    // Appending/removing history also moves the final row's bottom padding.
     let changed = previous.iter().zip(&next).position(|(old, new)| old != new);
     let boundary = (old_len != new_len).then(|| old_len.min(new_len).saturating_sub(1));
     if let Some(first) = changed.into_iter().chain(boundary).min() {
         state.remeasure_items(first..new_len);
     }
-    // Hints give the scrollbar a useful initial size without measuring history.
     state.clone().with_uniform_item_height(px(46.0));
     *previous = next;
 }
@@ -115,8 +112,6 @@ pub(super) fn sidebar_session_title_with_open_title(
     let id = harness::display_session_id(&session.session_id);
     let animal = jcode_core::id::extract_session_name(&id);
     let icon = animal.map(jcode_core::id::session_icon).unwrap_or("💫");
-    // An open panel owns the tab title, including provisional first-prompt titles
-    // that have not reached the session catalog yet.
     let title = open_title
         .or(session.title.as_deref())
         .or(session.agent_label.as_deref())
@@ -197,8 +192,6 @@ pub(super) fn same_session_catalog(
     if a.len() != b.len() || !a.iter().zip(b).all(|(a, b)| same_session_row(a, b)) {
         return false;
     }
-    // Only timestamps changed. Avoid invalidating views unless their stable
-    // newest-first order changes. Compare borrowed rows, not transcript data.
     let mut a: Vec<_> = a.iter().collect();
     let mut b: Vec<_> = b.iter().collect();
     a.sort_by_key(|session| std::cmp::Reverse(sidebar_activity_ms(session)));

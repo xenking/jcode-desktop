@@ -204,8 +204,6 @@ def main():
         app = launch(label, [str(binary)] + (["--hot-reload", str(plugin)] if args.hot_reload else ["--no-hot-reload"]))
         wait(label + " initial frame", lambda: navigation(state_path))
         ui.native("search", "--sync", "--onlyvisible", "--class", "^jcode-desktop$", "windowactivate", "--sync")
-        # Every fresh process starts with the beta notice owning keyboard focus.
-        # Dismiss it through native input before asserting changelog focus.
         key("Escape")
         wait(label + " activation", lambda: state_with(expected_count))
 
@@ -241,7 +239,6 @@ def main():
         words = capture("versioned-history", expected=("UTC", "Unreleased"))
         phrase_bounds(words, "UTC")
         phrase_bounds(words, "Unreleased")
-        # Plain arrow keys switch views without leaving the read-only panel.
         key("Right")
         words = capture("build-details", expected=("Development build snapshot",))
         phrase_bounds(words, "Development build snapshot")
@@ -251,12 +248,8 @@ def main():
         marker = root / "changelog-last-seen-build"
         identity = wait("first launch acknowledges build", lambda: marker.read_text() if marker.exists() else None)
         quit_app()
-        # A development launch activates the linked UI and then performs an
-        # actual startup plugin reload. The existing policy intentionally
-        # opens notes on every reload, even with the same build identity.
         expected = 1 if args.hot_reload else 0
         start("same-build", expected)
-        # Observe settled startup for longer than the startup/plugin activation.
         time.sleep(1.5)
         assert state_with(expected), "same-build startup violated the launch/reload policy"
         capture("same-build-reload-opens" if args.hot_reload else "same-build-stays-closed", args.hot_reload)

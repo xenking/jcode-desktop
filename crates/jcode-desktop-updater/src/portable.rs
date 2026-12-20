@@ -102,7 +102,6 @@ impl Portable {
             Ok(())
         })();
         if let Err(error) = result {
-            // Put the previous version back exactly as it was.
             let mut restored = true;
             for live in placed.iter().rev() {
                 let name = live.file_name().unwrap_or_default();
@@ -210,7 +209,6 @@ mod tests {
             for name in archive::files(&target) {
                 assert_eq!(fs::read(dir.join(name)).unwrap(), b"new", "{name}");
             }
-            // The previous files are set aside, not lost, until cleanup.
             let aside = fs::read_dir(dir)
                 .unwrap()
                 .filter(|entry| {
@@ -219,7 +217,6 @@ mod tests {
                 .count();
             assert_eq!(aside, 5);
 
-            // The same process asking again learns the update is already on disk.
             let again = crate::install_with(
                 &environment(target, executable.clone(), None),
                 &running,
@@ -238,7 +235,7 @@ mod tests {
                 dir: dir.to_path_buf(),
             }
             .cleanup();
-            assert_eq!(fs::read_dir(dir).unwrap().count(), 7); // 5 files, version, lock
+            assert_eq!(fs::read_dir(dir).unwrap().count(), 7);
         }
     }
 
@@ -296,7 +293,6 @@ mod tests {
         let (_root, executable) = bundle(target, b"old");
         let dir = executable.parent().unwrap();
         let staged = tempfile::tempdir().unwrap();
-        // Only some of the new files exist, so the swap fails part way.
         for name in &archive::UNIX_FILES[..2] {
             fs::write(staged.path().join(name), b"new").unwrap();
         }

@@ -116,7 +116,6 @@ impl Workspace {
                         eprintln!("global voice: denied by session check");
                         this.global_voice.held = false;
                     }
-                    // A release before resolution was a tap too short to record.
                     Some((session, true)) if this.global_voice.held => {
                         this.start_cli_capture(session, cx)
                     }
@@ -127,7 +126,6 @@ impl Workspace {
     }
 
     fn start_cli_capture(&mut self, session_id: String, cx: &mut Context<Self>) {
-        // Replaces any lingering result pill from an earlier hold.
         self.global_voice.cli = None;
         self.global_voice.overlay().close(cx);
         let attempt = Arc::new(AtomicBool::new(false));
@@ -142,12 +140,10 @@ impl Workspace {
             finished_at: None,
             send_task: None,
         };
-        // Prove a visible indicator exists before opening the microphone.
         if !self.global_voice.show_overlay(capture.snapshot(), cx) {
             return;
         }
         voice::timing::begin();
-        // Command/Subscription have no streaming handle and return Unavailable.
         match NariRecording::start_configured(attempt) {
             Ok(recording) => {
                 eprintln!("global voice: recording for a focused Jcode CLI");
@@ -202,8 +198,6 @@ impl Workspace {
             };
             finished = drain();
             if finished.is_none() && recording.is_finished() {
-                // Re-check after observing worker completion so a final event
-                // published just after the first drain is not lost.
                 finished = Some(drain().unwrap_or(Err(VoiceError::CaptureFailed)));
             }
         }
@@ -270,7 +264,6 @@ impl Workspace {
         let snapshot = capture.snapshot();
         let shown = self.global_voice.show_overlay(snapshot, cx);
         if !shown {
-            // Never keep recording without a visible indicator.
             self.global_voice.cli = None;
             self.global_voice.overlay().hide(cx);
         }

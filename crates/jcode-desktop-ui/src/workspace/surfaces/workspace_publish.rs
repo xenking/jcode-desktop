@@ -203,7 +203,6 @@ mod tests {
             assert!(vcx.debug_bounds(selector).is_some(), "{selector}");
         }
 
-        // Pressing again while it starts refocuses instead of racing a second run.
         vcx.update(|window, cx| {
             workspace.update(cx, |w, cx| {
                 w.set_active(0, cx);
@@ -220,7 +219,6 @@ mod tests {
         });
         assert!(commands.try_recv().is_err());
 
-        // Creation renames the session and sends the staged pipeline prompt.
         workspace.update(vcx, |w, cx| {
             w.apply(
                 Update::SessionCreated {

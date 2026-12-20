@@ -65,7 +65,6 @@ fn a_paired_machine_with_many_tabs_still_syncs_and_creates() {
         let host = work.host();
         let transports = transport::RemoteTransports::default();
 
-        // Every tab keeps its own session stream, even when idle.
         let mut open = Vec::new();
         let mut refused = Vec::new();
         let results = std::thread::scope(|scope| {
@@ -91,7 +90,6 @@ fn a_paired_machine_with_many_tabs_still_syncs_and_creates() {
         }
         eprintln!("tabs attached: {} of {tabs}", open.len());
 
-        // The Desktop state link that keeps the laptop's WORK tabs equal to WORK's.
         let (sender, updates) = update_channel();
         let mut links = MachineLinks::new(sender);
         let (transports_for_link, link_host) = (transports.clone(), host.clone());

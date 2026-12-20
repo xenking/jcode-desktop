@@ -135,7 +135,6 @@ def main():
         return path
 
     def check_draft(name, phrase):
-        # Real native draft content, observed in rendered pixels rather than an internal stub.
         path = capture(name)
         text = subprocess.check_output(["tesseract", str(path), "stdout", "--psm", "11"],
                                        env=env, stderr=subprocess.DEVNULL, timeout=30).decode()

@@ -90,7 +90,6 @@ pub(super) fn model_efforts(
     if !details.contains_key(spec) {
         return Vec::new();
     }
-    // The same inference the session applies when the pair is submitted.
     crate::effort::ladder(None, Some(spec))
 }
 

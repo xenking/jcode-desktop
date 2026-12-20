@@ -503,7 +503,6 @@ mod tests {
             assert_eq!(input.read(cx).content.as_ref(), "stt-rt-chosen");
         });
 
-        // An empty model is shown as the backend default, not as a blank.
         assert_eq!(
             model_label(StreamingBackend::Soniox, ""),
             "stt-rt-v6 (default)"

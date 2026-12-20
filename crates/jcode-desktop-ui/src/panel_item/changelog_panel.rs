@@ -24,8 +24,6 @@ const PROSE_FONT: &str = "Segoe UI";
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const PROSE_FONT: &str = "Inter";
 
-// One sentence per row with a quiet bullet. No bold leads: they made every
-// row compete for attention.
 fn update_entries(entries: Vec<String>) -> gpui::Div {
     let theme = Theme::global();
     div()
@@ -270,7 +268,6 @@ impl ChangelogPanel {
                                 .flex()
                                 .flex_col()
                                 .gap_8()
-                                // The version leads as the main title, followed by the editorial headline.
                                 .child(running_build(overview.headline))
                                 .children(overview.sections.into_iter().map(|section| {
                                     if section.label == "Themes" {
@@ -391,8 +388,6 @@ impl ChangelogPanel {
                     }
                 }
             }))
-            // One quiet row: title, view switch, close. Keyboard hints live in
-            // the shortcut overlay rather than a permanent footer.
             .child(
                 div()
                     .px_5()
@@ -444,8 +439,6 @@ impl ChangelogPanel {
             )
             .child(
                 div()
-                    // Separate scroll state per view avoids landing halfway down
-                    // the summary when returning from a long release history.
                     .id(match self.view {
                         View::Latest => "updates-scroll-latest",
                         View::History => "updates-scroll-history",

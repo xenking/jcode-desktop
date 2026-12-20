@@ -272,7 +272,6 @@ mod socket_tests {
             better_runtime_dir(scratch.path(), &candidates, socket_live),
             Some(darwin.path().to_path_buf())
         );
-        // A healthy inherited dir is left alone.
         assert_eq!(
             better_runtime_dir(darwin.path(), &candidates, socket_live),
             None

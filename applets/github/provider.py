@@ -27,7 +27,6 @@ BASE_FIELDS = "number,title,repository,author,updatedAt,url,labels,commentsCount
 # `gh search issues` has no isDraft field.
 SEARCH_FIELDS = {"prs": BASE_FIELDS + ",isDraft", "issues": BASE_FIELDS}
 
-# Inbox sections: id -> (label, gh subcommand, filter args).
 SECTIONS = {
     "review": ("Review requested", "prs", ["--review-requested=@me", "--state=open"]),
     "prs": ("My PRs", "prs", ["--author=@me", "--state=open"]),
@@ -163,10 +162,6 @@ def fetch_detail(url: str) -> dict:
     return json.loads(gh("issue", "view", url, "--json", ISSUE_FIELDS))
 
 
-# ---------------------------------------------------------------------------
-# View building
-# ---------------------------------------------------------------------------
-
 
 def text(value: str, style: str = "body", tone: str = "default", max_lines: int | None = None) -> dict:
     node = {"type": "text", "text": value, "style": style, "tone": tone}
@@ -258,8 +253,6 @@ class App:
             except Exception:  # noqa: BLE001 - only hides Approve on own PRs
                 self._viewer = ""
         return self._viewer
-
-    # -- rendering ----------------------------------------------------------
 
     def mount(self) -> None:
         with self.lock:
@@ -453,8 +446,6 @@ class App:
                 "its comments, find the relevant code in this workspace, and propose a fix. Do not post "
                 "anything to GitHub without asking me.")
 
-    # -- background work ------------------------------------------------------
-
     def spawn(self, fn, *args) -> None:
         threading.Thread(target=fn, args=args, daemon=True).start()
 
@@ -542,8 +533,6 @@ class App:
                 send({"type": "busy", "instance": instance, "busy": False})
 
         self.spawn(run)
-
-    # -- host messages --------------------------------------------------------
 
     def handle(self, message: dict) -> None:
         kind = message.get("type")

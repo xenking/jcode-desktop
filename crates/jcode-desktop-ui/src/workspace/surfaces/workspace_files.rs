@@ -200,8 +200,6 @@ impl Workspace {
             None
         } else {
             Some(cx.spawn(async move |workspace, cx| {
-                // Poll directory metadata, not directory entries. Only paths in the
-                // expanded tree are watched, and the task is dropped with the pane.
                 let executor = cx.background_executor().clone();
                 let mut previous = None;
                 loop {
@@ -477,7 +475,6 @@ impl Workspace {
                         self.files_pane.unfolding.insert(path);
                     }
                     self.file_tree.borrow_mut().revision += 1;
-                    // A notify issued mid-render is dropped; redraw after it.
                     cx.spawn(async move |workspace, cx| {
                         let _ = workspace.update(cx, |_, cx| cx.notify());
                     })

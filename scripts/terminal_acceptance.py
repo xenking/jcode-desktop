@@ -76,7 +76,6 @@ def fixture_worker(root):
         proof["colors"] = colors
         accent = (b"\x1b[38;2;20;90;30m" if sum(colors["11"]) > 384
                   else b"\x1b[38;2;255;210;40m")
-        # Absolute cursor addressing, truecolor, erase-in-line, and overwrite.
         emit(b"\x1b[?25l\x1b[2J\x1b[H"
              b"TERMINAL ACCEPTANCE\r\n"
              + accent + b"ANSI COLOR\x1b[0m\r\n"
@@ -102,8 +101,6 @@ def fixture_worker(root):
             elif key == b"i":
                 emit(kitty_packet())
             elif key == b"h":
-                # This runs after all layout/debug checks. Never resize once
-                # these anchored text and image rows enter scrollback.
                 emit(b"\x1b[2J\x1b[H" + kitty_packet()
                      + b"\x1b[11;20H\x1b[38;2;255;180;40mHISTORY ANCHOR\x1b[0m")
             elif key == b"s":
@@ -147,8 +144,6 @@ class Harness:
                 if line.startswith("navigation="):
                     return json.loads(line.split("=", 1)[1])
         except (FileNotFoundError, json.JSONDecodeError):
-            # Workspace diagnostics are opt-in but written in place per frame.
-            # A partial read is a retry, not a terminal or acceptance failure.
             pass
         return {}
 
@@ -178,8 +173,6 @@ class Harness:
                                 env=self.env, capture_output=True, text=True,
                                 check=True, timeout=20)
         path.with_suffix(".txt").write_text(result.stdout)
-        # This fixture contains no digit markers. Tesseract occasionally reads
-        # the narrow monospace O as 0 even at 3x, especially in the word OK.
         return " ".join(result.stdout.upper().replace("0", "O").split())
 
     def expect_text(self, label, phrases, absent=()):
@@ -230,7 +223,6 @@ def verify_image_history(h):
         path = h.capture(label)
         result = {"screenshot": path.name, **pixel_region(path),
                   "anchor": pixel_region(path, (HISTORY_TEXT_COLOR,))}
-        # Write evidence before assertions, including failing screenshots.
         h.report["checks"][label] = result
         return path, result
 
@@ -256,7 +248,6 @@ def verify_image_history(h):
         raise AssertionError(f"Image and anchor did not wholly enter history: {live}")
     up_steps = 0
     revealed = None
-    # One native wheel notch per frame avoids assuming engine wheel line size.
     for step in range(h.proof()["rows"] * 2):
         wheel(4)
         up_steps += 1
@@ -304,8 +295,6 @@ def verify_image_history(h):
         raise AssertionError("Wheel down did not hide history image")
     if not clipped:
         raise AssertionError("Native wheel did not exercise partial image clipping")
-    # Return to live bottom without any geometry changes, delete while the
-    # placement is offscreen, and revisit the exact same text history.
     for _ in range(up_steps + 2):
         wheel(5)
     h.key("d")
@@ -350,7 +339,6 @@ def verify(harness, kitty, require_debug_state=False):
         path = h.capture(label)
         with Image.open(path) as image:
             image = image.convert("RGB")
-            # Avoid the clicked cell at y=850, which correctly gains selection.
             return image.getpixel((500, 800)), image.getpixel((1100, 800))
 
     inactive, active = surfaces("focus-terminal-active")

@@ -72,9 +72,6 @@ def comparison(reference_path, actual_path, crop):
     )
     pixels = reference.width * reference.height
 
-    # Mermaid's full-color image should have meaningful chroma. A stretched
-    # tab emoji occupying the diagram rectangle changes both this count and the
-    # exact crop by far more than the small tolerance below.
     def colorful(image):
         raw = image.tobytes()
         return sum(
@@ -243,7 +240,6 @@ def main():
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait()
-            # Preserve diagnostics even on failure.
             for source in (app_log_file, xvfb_log_file, root / "logs/jcode-desktop/jcode-desktop.log"):
                 destination = output / ("desktop.log" if source.name == "jcode-desktop.log" else source.name)
                 if source.exists() and not destination.exists():

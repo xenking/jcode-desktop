@@ -50,8 +50,6 @@ pub(super) fn update_offer(
             ReleaseStatus::Newer { version } if !source_build => {
                 offer("Update", format!("{} available", version_tag(version)))
             }
-            // Source builds, up-to-date builds, unchecked builds and release
-            // errors all have nothing to install.
             _ => None,
         },
     }
@@ -382,7 +380,6 @@ mod tests {
             );
         }
 
-        // Settings → About is where the build is named.
         workspace.update(vcx, |w, cx| {
             w.show_sidebar = true;
             w.sidebar_view = SidebarView::Settings;

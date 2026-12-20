@@ -328,8 +328,6 @@ impl Workspace {
             return;
         }
         self.attach_needed_machines();
-        // A new composer's name is fixed the first time it is seen, so it
-        // outlives the panel's own draft id, which a restart replaces.
         let unnamed: Vec<_> = self
             .slots
             .iter()
@@ -378,7 +376,6 @@ impl Workspace {
             }
         }
         self.machine_sync.typing = typing;
-        // Removals are noticed while a machine is down too.
         let hosts: Vec<Option<String>> = std::iter::once(None)
             .chain(self.space_hosts.iter().cloned().map(Some))
             .collect();
@@ -464,8 +461,6 @@ impl Workspace {
                 self.remotes.listing_failed.remove(&host);
                 self.refresh_open_panel_profiles(&listed, cx);
                 self.remotes.machine_sessions.insert(host.clone(), listed);
-                // Replace the machine's rows, keeping sessions open as panels
-                // that the (bounded) listing did not name.
                 let open: std::collections::HashSet<String> = self
                     .slots
                     .iter()
@@ -559,8 +554,6 @@ impl Workspace {
                             .is_some_and(|v| v.get("working_dir").is_some())
                 });
                 if with_dir && machine.dirs {
-                    // A daemon from before compose directories refuses the
-                    // field: leave it out for this machine and write again.
                     machine.dirs = false;
                 } else {
                     // Nothing was stored and the same write cannot succeed:
@@ -611,8 +604,6 @@ impl Workspace {
         for k in remote
             .keys()
             .chain(local.keys())
-            // A key neither side holds any more is agreed absent. A fingerprint
-            // kept for it would make reopening it here look like a removal there.
             .chain(machine.applied.keys())
             .cloned()
             .collect::<BTreeSet<_>>()
@@ -634,7 +625,6 @@ impl Workspace {
         {
             plan.push.push((shared::LAYOUT.into(), Some(repaired)));
         }
-        // A removal the daemon no longer holds is done.
         machine.removed.retain(|key| remote.contains_key(key));
         machine.first = false;
         let may_push = machine.in_flight.is_none();
@@ -651,8 +641,6 @@ impl Workspace {
                 .get_mut(&key)
                 .expect("present above");
             for k in &plan.adopt {
-                // A panel closed for the machine leaves on the next frame, so
-                // it still reads as open here. Agree on its absence now.
                 let value = if k.starts_with("panel/") && !remote.contains_key(k) {
                     None
                 } else {

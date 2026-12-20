@@ -198,8 +198,6 @@ def main():
             return session_id
 
         def seed(environment, session_id):
-            # Empty native sessions are provisional. Persist context without
-            # requesting inference before testing full-process restoration.
             p = subprocess.Popen([str(cli), "--no-update", "api", "--stdio"], env=environment, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             processes.append(p)
             frames = [dict(v=1, id=1, req="hello", min_version=1, max_version=1, client="desktop-real-ssh-acceptance"), dict(v=1, id=2, req="attach_session", session_id=session_id), dict(v=1, id=3, req="send_message", session_id=session_id, content="Acceptance context only, no model response requested", no_reply=True)]
@@ -299,7 +297,7 @@ def main():
             for session in remote_ids:
                 seed(remote_env, unquote(session.split("/", 3)[3]))
             capture("two-real-remote-panels")
-            time.sleep(1)  # Allow the normal crash-recovery checkpoint to flush.
+            time.sleep(1)
             app.terminate()
             app.wait(timeout=10)
             Path(env["JCODE_DESKTOP_STATE"]).unlink(missing_ok=True)
@@ -337,7 +335,6 @@ def main():
             command("xdotool", "key", "--clearmodifiers", "super+n")
             wait("switching default back creates local panel", lambda: len(ids()) == 6 and sum(not i.startswith("ssh://") for i in ids()) == 2 and all(not i.startswith("startup://") for i in ids()))
             machines("local-default-with-remote-panels")
-            # Local now shows Default, leaving the remote card as the only Set.
             click("Set")
             wait("remote preference explicitly persisted", lambda: preference() == "jcode-test")
             command("xdotool", "key", "--clearmodifiers", "super+n")

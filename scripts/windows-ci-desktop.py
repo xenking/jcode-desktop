@@ -56,7 +56,7 @@ def run_child(kernel, command, desktop, timeout):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
         status = kernel.WaitForSingleObject(process.hProcess, timeout * 1000)
-        if status == 258:  # WAIT_TIMEOUT. Only our own test child is terminated.
+        if status == 258:
             kernel.TerminateProcess(process.hProcess, 1)
             kernel.WaitForSingleObject(process.hProcess, 10000)
             raise TimeoutError(f"Native UI test exceeded {timeout}s")
@@ -92,7 +92,7 @@ def run(command, evidence, timeout=900):
     original_thread = user.GetThreadDesktop(kernel.GetCurrentThreadId())
     if not original_thread:
         raise ctypes.WinError(ctypes.get_last_error())
-    original_input = user.OpenInputDesktop(0, False, 0x100)  # DESKTOP_SWITCHDESKTOP
+    original_input = user.OpenInputDesktop(0, False, 0x100)
     if not original_input:
         raise ctypes.WinError(ctypes.get_last_error())
     private = None
@@ -101,7 +101,7 @@ def run(command, evidence, timeout=900):
     result = None
     try:
         name = f"JcodeAcceptance_{os.getpid()}_{time.monotonic_ns()}"
-        private = user.CreateDesktopW(name, None, None, 0, 0x10000000, None)  # GENERIC_ALL
+        private = user.CreateDesktopW(name, None, None, 0, 0x10000000, None)
         if not private:
             raise ctypes.WinError(ctypes.get_last_error())
         report["desktop"] = name

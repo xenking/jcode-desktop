@@ -65,11 +65,8 @@ def main():
                 while not (root / 'state').exists():
                     assert processes[-1].poll() is None and time.monotonic() < deadline, 'App startup failed'
                     time.sleep(.1)
-                # Let the real beta countdown dismiss itself, without Escape closing the notes.
                 time.sleep(4)
                 ui = NativeUI(output / 'notes.png', env, root)
-                # At narrow widths the active folder tab fills the canvas.
-                # Locate text across it instead of assuming a half-width pane.
                 crop = (240, 40, args.width - 15, 980)
 
                 def locate(label, phrase):

@@ -16,7 +16,6 @@ def verify(output, env, root):
         subprocess.run(["xdotool", *args], env=env, cwd=root, check=True, timeout=10)
         time.sleep(.4)
 
-    # Distribute the four real fixture panels across the four workspaces.
     for slot in (1, 2, 3):
         x = dict(nav()["tab_targets"])[slot] + 276
         native("mousemove", str(round(x)), "34", "click", "1")
@@ -44,7 +43,6 @@ def verify(output, env, root):
 
     select_workspace(1)
     ui.wait_frame("workspace-2-expanded", lambda image: visible_group(image, 1, "workspace-2-expanded"))
-    # The first collapsed marker sits in the upper-left of the first list row.
     native("mousemove", "20", "106", "click", "1")
     native("mousemove", "270", "400")
     assert nav()["active_row"] == 1, "disclosure must not navigate"
@@ -55,10 +53,8 @@ def verify(output, env, root):
     select_workspace(2)
     ui.wait_frame("workspace-3-expanded", lambda image: visible_group(image, 2, "workspace-3-expanded"))
 
-    # Scroll the history far beyond the inline workspace headings.
     native("mousemove", "130", "400", "click", "--repeat", "70", "--delay", "15", "5")
     checks = []
-    # The compact footer remains reachable after scrolling the history.
     for row in (0, 2, 1, 3):
         select_workspace(row)
         current = nav()

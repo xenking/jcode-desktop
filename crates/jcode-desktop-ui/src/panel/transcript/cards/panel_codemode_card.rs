@@ -405,7 +405,6 @@ impl Panel {
                         "codemode-result"
                     },
                     format!("codemode-result-{index}"),
-                    // Under its disclosure the label is already on screen.
                     (!compact).then_some(heading),
                     body,
                     window,
@@ -458,7 +457,6 @@ impl Panel {
             .when_some(error, |el, error| {
                 el.child(self.render_wrapper_error(index, "Codemode error", error, window, cx))
             })
-            // A single swarm call is the swarm card itself: no list repeats it.
             .children(
                 summary
                     .filter(|summary| single_swarm(summary).is_none())
@@ -639,7 +637,6 @@ impl Panel {
         let key = format!("codemode-call:{call_id}:{ordinal}");
         let expanded = self.expanded_regions.contains(&key);
         let duration = settled_elapsed(Duration::from_millis(call.duration_ms));
-        // The group header already shows the time of day its call started.
         let header_time = self
             .tool_wall_times
             .get(call_id)

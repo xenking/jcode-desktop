@@ -51,8 +51,6 @@ def verify(output, env, root):
         if width < 1100:
             assert current["canvas_width"] >= width - 72, current
             before = current["canvas_width"]
-            # The 28px compact menu follows the variable-width version pill.
-            # The tab row starts 6px below the header, with a 4px left inset.
             native("mousemove", current["version_header_width"] + 18,
                    current["header_height"] + 20, "click", 1)
             opened = wait_for(lambda n: n["sidebar_overlay"])
@@ -73,11 +71,8 @@ def verify(output, env, root):
             native("key", "super+b")
             shortcut_closed = wait_for(lambda n: not n["sidebar_overlay"])
             assert shortcut_closed["keyboard_panel"] == original["focused_slot"], shortcut_closed
-            # Tabs remain a pointer-accessible way to reach every conversation.
             for slot in [0, 1]:
                 current = nav()
-                # Native tab targets are canvas-relative. Folder mode reserves
-                # a 12px right margin and puts tabs in the top row, not at y=45.
                 canvas_left = width - 12 - current["canvas_width"]
                 x = canvas_left + dict(current["tab_targets"])[slot]
                 native("mousemove", round(x), current["header_height"] + 26, "click", 1)

@@ -175,7 +175,6 @@ pub(super) fn tool_output_token_badge(output: &str) -> (String, gpui::Rgba) {
     use jcode_core::util::{
         ApproxTokenSeverity, approx_tool_output_token_severity, format_approx_token_count,
     };
-    // Family-neutral, like the TUI badge: a result is shown before any model reads it.
     let tokens = estimate_text(TokenFamily::default(), output).max(usize::from(!output.is_empty()));
     let theme = Theme::global();
     let color = match approx_tool_output_token_severity(tokens) {

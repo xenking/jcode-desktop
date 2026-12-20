@@ -39,8 +39,6 @@ impl Theme {
             return &palettes[active];
         }
         let mut transition = transition_state().lock().unwrap();
-        // Reload under the selection lock, never pairing an old target with a
-        // concurrently selected source palette.
         let target = ACTIVE_THEME.load(Ordering::Relaxed) & !TRANSITIONING;
         if let Some((from, started)) = *transition {
             let progress = started.elapsed().as_secs_f32() / 0.18;

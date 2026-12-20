@@ -6,7 +6,6 @@ use gpui::{
 };
 
 const EDGE: f32 = 8.;
-// One-pixel borders and p_1 (four pixels) on both vertical sides.
 const CHROME: f32 = 10.;
 /// Room for a group header and about three model rows.
 const MIN_ABOVE: f32 = 200.;
@@ -133,8 +132,6 @@ impl Element for Popup {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        // This out-of-flow marker follows the full composer's current layout,
-        // not cached bounds from the previous frame (stale during resizing).
         let mut style = Style::default();
         style.position = Position::Absolute;
         style.size.width = relative(1.).into();
@@ -175,8 +172,6 @@ impl Element for Popup {
         };
         let below_list = if stacked { available * 0.4 } else { px(0.) };
         let available = available - below_list;
-        // max_h_full on the popup resolves against this definite space. Its
-        // flex/min_h_0 scroll subtree shrinks without hiding borders or rows.
         let measured = self.child.layout_as_root(
             size(
                 AvailableSpace::Definite(width),
@@ -263,8 +258,6 @@ impl Element for Popup {
                     [anchor, popup.main, popup.side.unwrap_or(popup.main)],
                     dismiss,
                 ),
-                // The main composer is the positioning reference, not part of
-                // this popover's interactive surface.
                 Anchor::Composer | Anchor::ComposerRight => {
                     crate::popover::dismiss_outside(window, [popup.main], dismiss)
                 }
@@ -360,10 +353,8 @@ mod tests {
     fn suggestions_open_upward_unless_the_composer_hugs_the_top() {
         let viewport = size(px(1000.), px(880.));
         let composer = |top: f32| Bounds::new(point(px(0.), px(top)), size(px(800.), px(200.)));
-        // More room below than above, but plenty for a scrolling list.
         assert!(available_side(composer(380.), viewport, px(4.)).0);
         assert!(available_side(composer(220.), viewport, px(4.)).0);
-        // Pinned near the top: there is no usable space above.
         assert!(!available_side(composer(60.), viewport, px(4.)).0);
     }
 

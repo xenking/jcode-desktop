@@ -188,8 +188,6 @@ def main():
         subprocess.run(['xdotool', 'search', '--sync', '--onlyvisible', '--class',
                         '^jcode-desktop$', 'windowactivate', '--sync'],
                        env=env, check=True, timeout=10)
-        # Exercise the real first-launch controls, rather than leaving a beta
-        # overlay or release-notes panel in front of the editor being measured.
         key('Escape')
         time.sleep(.2)
         if any(p.get('focused') and p.get('session') == 'desktop://changelog'
@@ -217,9 +215,6 @@ def main():
                 subprocess.run(['xdotool', 'type', '--clearmodifiers', '--delay', '0', text],
                                env=env, check=True, timeout=10)
                 if index == 0 and args.verify_early_input:
-                    # The timing above ends at render-state construction. Give
-                    # the normal 150ms layout animation time to present before
-                    # taking independent pixel evidence, still before attach.
                     time.sleep(.25)
                     assert any(p.get('focused') and p['session'] == focused['session']
                                for p in panels(navigation(state_path))), 'Attached before pending capture'

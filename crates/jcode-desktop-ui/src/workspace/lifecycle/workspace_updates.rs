@@ -180,8 +180,6 @@ impl Workspace {
             if same_session_catalog(&self.sessions, sessions)
                 && !(self.seed_sidebar_past && !sessions.is_empty())
             {
-                // Keep exact recency metadata for future changes without
-                // redrawing a catalog whose rows and order are unchanged.
                 std::mem::swap(&mut self.sessions, sessions);
                 return false;
             }
@@ -348,8 +346,6 @@ impl Workspace {
                 }
                 let label = machines::machine_label(&host);
                 let key = machines::new_session_host(&host).to_owned();
-                // A typed paired failure carries its own one-line sentence. Other
-                // failures show the runtime's message, prefixed by the machine.
                 let (line, notice) = match (&failure, failed) {
                     (Some(failure), true) => {
                         let summary = failure.summary(&label);
@@ -445,8 +441,6 @@ impl Workspace {
                 self.sync_swarm_strips(cx);
             }
             Update::CatalogTodos(mut todos) => {
-                // Local refreshes know nothing about paired machines. Preserve
-                // their last successful snapshots until the next remote read.
                 for item in &self.unfinished_sessions {
                     if crate::harness::is_remote_session(&item.session_id)
                         && !todos.rows.contains_key(&item.session_id)
@@ -572,8 +566,6 @@ impl Workspace {
                             });
                         }
                     } else {
-                        // The user closed the draft during startup. Do not
-                        // reopen it or steal focus when creation finishes.
                         self.pending_collection_drafts
                             .retain(|(draft, _)| Some(draft.as_str()) != request_id.as_deref());
                         self.bridge.send(Command::Unwatch {
@@ -582,8 +574,6 @@ impl Workspace {
                     }
                     return true;
                 }
-                // A brand-new panel is only a local draft until its first prompt.
-                // The persisted/runtime session refresh adds it after activity.
                 let inserted = self.open_session(session, cx);
                 self.set_active(inserted, cx);
                 self.focus_pending = true;
@@ -618,8 +608,6 @@ impl Workspace {
                 session,
                 question,
             } => {
-                // A side question answers inside the source chat's card. It is
-                // never a tab of its own and never touches the source session.
                 if let Some(index) = self.slots.iter().position(|slot| {
                     !slot.closing && slot.panel.session_id(cx) == parent_session_id
                 }) {
@@ -789,16 +777,12 @@ impl Workspace {
                     return false;
                 }
                 if let jcode_sdk::ApiEvent::FocusRequested { .. } = &event {
-                    // Another session (an agent) asked the user to look at this
-                    // one: select its tab and bring the app forward.
                     return self.raise_session(&session_id, cx);
                 }
                 if let jcode_sdk::ApiEvent::SidePanelState { snapshot, .. } = &event {
                     return self.apply_side_panel(&session_id, snapshot, cx);
                 }
                 if let jcode_sdk::ApiEvent::AppletState { snapshot, .. } = &event {
-                    // Keyed by the panel's session id, which for remote
-                    // hosts is namespaced, so instances land in that panel.
                     return crate::applet_runtime::get(cx).sync_agent(&session_id, snapshot);
                 }
                 self.forward_tool_call(&session_id, &event, cx);
@@ -818,8 +802,6 @@ impl Workspace {
                     .iter_mut()
                     .find(|session| session.session_id == session_id)
                 {
-                    // Keep active work near the top like the TUI picker, but
-                    // use message, tool and turn boundaries instead of tokens.
                     let now = unix_now_ms();
                     if session.updated_at_ms.is_none_or(|previous| previous < now) {
                         session.updated_at_ms = Some(now);
@@ -863,8 +845,6 @@ impl Workspace {
                         .find(|session| session.session_id == session_id)
                     && session.title.as_ref() != Some(&display_title)
                 {
-                    // SessionInfo carries the effective display title, so keep
-                    // the sidebar's cached copy in sync with the live panel.
                     session.title = Some(display_title);
                     changed = true;
                     if session.parent_session_id.is_some() {
@@ -987,7 +967,6 @@ impl Workspace {
                         break;
                     }
                 }
-                // Undo the optimistic sidebar state from a pin click.
                 self.bridge.send(Command::RefreshSessions);
             }
             Update::TodoState { session_id, state } => {

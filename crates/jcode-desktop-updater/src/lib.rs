@@ -553,7 +553,6 @@ pub(crate) mod tests {
             &checkout.path().join("dist/jcode-desktop")
         ));
         assert!(!is_source_build(Path::new("/usr/bin/jcode-desktop")));
-        // A managed install staged by an acceptance test under target/.
         assert!(!is_source_build(&checkout.path().join(
             "target/ui-review/home/.local/opt/jcode-desktop/0.5.0/jcode-desktop"
         )));

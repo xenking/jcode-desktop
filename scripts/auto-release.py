@@ -190,8 +190,6 @@ def main():
     if not tags:
         raise ValueError("Bootstrap the first release manually before enabling automatic releases")
     latest_tag = max(tags, key=version_key)
-    # Full history is mandatory. Refuse divergence instead of releasing an old
-    # branch or inventing a new baseline after a history rewrite.
     subprocess.run(["git", "merge-base", "--is-ancestor", latest_tag, commit], check=True)
     automatic = git("for-each-ref", "--format=%(contents)", f"refs/tags/{latest_tag}").startswith(AUTO_MARKER + "\n")
     latest_at = int(git("for-each-ref", "--format=%(creatordate:unix)", f"refs/tags/{latest_tag}"))

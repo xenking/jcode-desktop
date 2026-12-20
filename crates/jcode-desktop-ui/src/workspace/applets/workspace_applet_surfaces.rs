@@ -21,9 +21,6 @@ impl Workspace {
         let Some(runtime) = cx.try_global::<crate::applet_runtime::Runtime>() else {
             return Vec::new();
         };
-        // Scope strings are only read synchronously. Borrow them instead of
-        // copying both on every sidebar/overlay/settings render, including
-        // frames where there are no matching applets.
         let active = self
             .slots
             .get(self.active)

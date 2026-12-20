@@ -30,7 +30,6 @@ impl PullPreview {
             if target == 0.0 {
                 self.motion.set(0.0, now);
             } else {
-                // Follow fingers directly. Only a released pull eases home.
                 self.motion =
                     AnimatedValue::new(target, transition::policy(Transition::Row).duration);
             }
@@ -148,7 +147,6 @@ mod tests {
         assert!((preview + 0.01).abs() < 0.0001);
         assert!(cx.debug_bounds("panel-0").unwrap().origin.y > panel.origin.y);
         assert!((f32::from(active.origin.y - neighbor.origin.y - active.size.height)).abs() < 1.0);
-        // The moving row must not drag the dot in the opposite direction.
         let resting_center =
             f32::from(active.origin.y) + (0.5 + preview) * f32::from(active.size.height);
         let dot_travel = f32::from(reticle.center().y) - resting_center;

@@ -219,7 +219,6 @@ impl Workspace {
                         figure.clone()
                     };
                     let mut tooltip = crate::panel::usage::quota_card(account, &chip);
-                    // The daemon's icon for the login wins over the default.
                     let reported_icon = chip
                         .report_index
                         .and_then(|i| account.usage_reports.get(i))
@@ -259,7 +258,6 @@ impl Workspace {
                         .role(gpui::Role::Button)
                         .aria_label(label)
                         .flex()
-                        // Keep every chip whole and scroll the strip when needed.
                         .flex_none()
                         .items_center()
                         .gap_1()

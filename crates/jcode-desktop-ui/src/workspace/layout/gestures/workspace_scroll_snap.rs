@@ -98,7 +98,6 @@ impl Workspace {
             self.camera_touch_pan[row] = false;
             self.camera_dirty[row] = false;
         }
-        // Keep focus on a panel the snapped view shows completely.
         let active_visible = panels.iter().any(|&(index, _)| index == self.active)
             && panel_fully_visible(&panels, self.active, target, viewport_w);
         if !active_visible && owner != self.active {
@@ -157,13 +156,10 @@ mod tests {
     #[test]
     fn snaps_to_the_nearest_panel_edge() {
         let panels = [(0, 500.0), (1, 500.0), (2, 500.0), (3, 500.0)];
-        // Just past the first boundary: back to panels 1 and 2 filling the view.
         let (x, _) = snap_target(&panels, 520.0, 1000.0).unwrap();
         assert!((x - 500.0).abs() < 2.0, "{x}");
-        // Just before it: also settles there rather than staying offset.
         let (x, _) = snap_target(&panels, 470.0, 1000.0).unwrap();
         assert!((x - 500.0).abs() < 2.0, "{x}");
-        // Most of the way to the next boundary: forward.
         let (x, _) = snap_target(&panels, 900.0, 1000.0).unwrap();
         assert!((x - 1000.0).abs() < 1.0, "{x}");
     }

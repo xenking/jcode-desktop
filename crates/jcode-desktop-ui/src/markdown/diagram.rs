@@ -41,7 +41,6 @@ pub(super) fn render_math_svg(source: &str) -> Result<RenderedMath, String> {
         let width = (display_list.width * font_size + padding * 2.0) as f32;
         let height =
             ((display_list.height + display_list.depth) * font_size + padding * 2.0) as f32;
-        // currentColor allows one cached SVG to follow live theme changes.
         let svg = ratex_svg::render_to_svg(&display_list, &options)
             .replace("rgba(0,0,0,1)", "currentColor");
         Ok::<_, String>(RenderedMath {
@@ -71,8 +70,6 @@ pub(super) fn math_block(
     let shell = div()
         .debug_selector(|| "md-math".into())
         .w_full()
-        // Equations are transcript content, not code cards. Keep the SVG
-        // transparent and let ordinary block spacing separate display math.
         .my_2()
         .text_color(Theme::global().TEXT);
 
@@ -219,8 +216,6 @@ pub(super) fn mermaid_diagram(
     let theme = mermaid_theme(Theme::selected());
     if let Ok(rendered) = render_mermaid_scene(body, theme.clone()) {
         let navigation = on_preview.unwrap_or_default();
-        // Source and palette identity keep gestures stable across cache eviction
-        // and concurrent scene preparation, but reset state for streamed edits.
         let diagram_key = format!("{key}-{}", hash(&format!("{body}\0{theme:?}"))).into();
         return div()
             .id(key)
@@ -338,5 +333,3 @@ pub(super) fn mermaid_display_line(line: &str) -> Option<String> {
     }
     Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
-
-// --- Rendering -------------------------------------------------------------

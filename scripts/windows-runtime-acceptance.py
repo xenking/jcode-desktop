@@ -299,7 +299,6 @@ def run(package, output, timeout):
         wait_until(lambda: not any(p["ProcessId"] == killed_pid for p in processes(package)),
                    15, "injected bridge termination")
         passed("failure injection terminated the live bridge", killed_pid=killed_pid)
-        # Desktop, not the test, must revive the bridge. No CLI is manually started.
         api = wait_until(connect, timeout, "Desktop revives killed bridge")
         new_daemon, new_bridge = runtime_processes(package)
         if new_daemon["ProcessId"] != daemon["ProcessId"] or new_bridge["ProcessId"] == killed_pid:

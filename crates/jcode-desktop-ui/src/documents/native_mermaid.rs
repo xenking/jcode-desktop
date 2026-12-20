@@ -47,7 +47,6 @@ struct NativeClip {
     mesh: Option<Vec<Triangle>>,
 }
 
-// Positive winding in scene coordinates keeps the clip interior on the same side of each edge.
 type Triangle = [Point<Pixels>; 3];
 
 struct NativePath {
@@ -334,7 +333,6 @@ fn clip_geometry(path: &[Triangle], clip: &[Triangle]) -> Vec<Triangle> {
                     if (distance >= 0.) != (previous_distance >= 0.) {
                         let fraction = previous_distance / (previous_distance - distance);
                         let mut crossing = previous + (current - previous) * fraction;
-                        // Keep axis-aligned clip edges exact after interpolation.
                         if edge.x == px(0.) {
                             crossing.x = a.x;
                         }

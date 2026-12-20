@@ -286,7 +286,6 @@ fn reconnect_restores_wakes_missed_while_away_once_and_in_order(cx: &mut gpui::T
             .collect();
         assert_eq!(shape, ["answer", "Build · exit 0", "woken reply"]);
 
-        // A missed wake and its reply before newer prompts keep history order.
         stored.push(wake("Tests · exit 0", 2_000));
         stored.extend(history(&[
             ("assistant", "tests reply"),

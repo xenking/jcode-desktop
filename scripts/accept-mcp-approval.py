@@ -29,7 +29,7 @@ JCODE_ACCEPT = importlib.util.spec_from_file_location(
 TYPED = importlib.util.module_from_spec(JCODE_ACCEPT)
 JCODE_ACCEPT.loader.exec_module(TYPED)
 
-ALLOW, DENY = 1, 0  # option order of the card: Deny, Allow once, Always allow this tool, Always allow every tool on this server
+ALLOW, DENY = 1, 0
 CARD_OPTIONS = ["Deny", "Allow once", "Always allow this tool", "Always allow every tool on this server"]
 
 
@@ -81,7 +81,6 @@ class Fixture(VERIFY.Instance):
         approval = question.get("approval") or {}
         assert approval.get("tool") == "write-item" and approval.get("server") == "fixture", approval
         assert approval.get("arguments") == {"n": index}, approval
-        # The card lands on Allow once.
         assert ask["cursor_option"] == ALLOW, ask["cursor_option"]
         self.screenshot(f"approval-{index}-{label}.png")
         # Automation may not click a human approval; answer with the keys a

@@ -127,9 +127,8 @@ impl PdfViewer {
         };
         self.busy = true;
         self.error = None;
-        self.image = None; // Never label a previous page's image with the new page number.
+        self.image = None;
         let page = self.state.page;
-        // A single bounded, high-resolution page at a time, not an entire PDF in GPU memory.
         let work = cx.background_executor().spawn(async move {
             let bytes = document.render_page(page, RENDER_EDGE)?;
             let reader = image::ImageReader::with_format(

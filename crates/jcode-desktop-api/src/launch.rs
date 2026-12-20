@@ -154,7 +154,6 @@ mod tests {
     fn single_panel_windows_always_share_a_host() {
         assert!(LaunchMode::shared_single_panel(["--single-panel"]));
         assert!(LaunchMode::shared_single_panel(["--resume"]));
-        // `--new-process` is ignored rather than spawning an isolated host.
         assert!(LaunchMode::shared_single_panel([
             "--single-panel",
             "--new-process"

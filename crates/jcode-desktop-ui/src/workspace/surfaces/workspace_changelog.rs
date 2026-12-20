@@ -84,7 +84,6 @@ impl Workspace {
             chat.animated_width.set(DEFAULT_WIDTH, Instant::now());
             chat.restore_fraction = None;
         }
-        // Explicit updates should surface their notes even from overview mode.
         self.overview = false;
         self.overview_progress.set(0.0, Instant::now());
         self.hints_overlay = false;
@@ -130,7 +129,6 @@ impl Workspace {
             restore_fraction: None,
         });
         if self.slots.len() == 1 {
-            // Nothing to stay on: the notes are the only panel.
             self.active = 0;
             self.retarget_camera();
         }
@@ -197,8 +195,6 @@ mod tests {
                 assert_eq!(w.slots[5].width_fraction, 0.75);
                 assert_eq!(w.previous, Some(source));
 
-                // Reopening an existing panel brings it back to the left edge,
-                // without duplicating it or losing the focused chat identity.
                 let notes = w.slots.remove(0);
                 w.slots.push(notes);
                 w.active = 4;
@@ -313,7 +309,6 @@ mod tests {
             w
         });
         vcx.run_until_parked();
-        // Travel to the last panel of the first row and let the camera settle.
         workspace.update_in(vcx, |w, window, cx| {
             w.set_active(3, cx);
             w.focus_active(window, cx);
@@ -368,8 +363,6 @@ mod tests {
             "reload must not move the viewport: {before_bounds:?} -> {after_bounds:?}"
         );
 
-        // A saved slot that restore drops (an old preview) must not shift
-        // the user onto a neighbouring panel.
         snapshot.slots[0].panel.session_id = "preview://old-generation/1".into();
         workspace.update_in(vcx, |w, window, cx| {
             w.apply_snapshot(snapshot, cx);

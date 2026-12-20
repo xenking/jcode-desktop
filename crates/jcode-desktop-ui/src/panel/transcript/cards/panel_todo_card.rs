@@ -437,7 +437,6 @@ pub(super) fn todo_sections(todos: &[TodoCardItem], compact: bool) -> Vec<TodoSe
             section.active = Some(index) == active;
         }
         if let Some(active) = active {
-            // Work in hand leads, so the cap never hides it behind finished groups.
             sections[..=active].rotate_right(1);
         }
         for section in &mut sections {
@@ -580,8 +579,6 @@ pub(super) fn render_todo_card_with_style(
     };
 
     let sections = todo_sections(&payload.todos, compact);
-    // shortcut: row heights are estimated (the body scrolls, so its true height is
-    // not known here); upgrade to the scroll handle's max offset if this misjudges.
     let overflows = compact
         && sections
             .iter()
@@ -739,8 +736,6 @@ pub(super) fn render_todo_card_with_style(
     } else {
         crate::transcript_scroll::vertical(body).into_any_element()
     };
-    // The cap cuts the last row wherever it falls; fade it into the paper rather
-    // than show half a row.
     let body = if overflows {
         let paper = Theme::global().prompt_background(0);
         div()
@@ -762,7 +757,6 @@ pub(super) fn render_todo_card_with_style(
                             gpui::linear_color_stop(paper.opacity(0.), 1.),
                         ),
                     ))
-                    // Solid over the sliver of the next row the ramp alone leaves legible.
                     .child(div().h(px(PINNED_TODO_FADE_SOLID)).bg(paper)),
             )
             .into_any_element()
@@ -787,7 +781,6 @@ pub(super) fn render_todo_card_with_style(
                     .gap_1()
                     .text_size(px(12.0))
                     .when_some(payload.plan.understands_user_intent, |line, state| {
-                        // Mirror the TUI: "Intent clear: <intention>".
                         line.child(
                             div()
                                 .debug_selector(|| "pinned-todo-intent-state".into())
@@ -835,7 +828,6 @@ pub(super) fn render_todo_card_with_style(
                             .text_size(px(10.5))
                             .text_color(Theme::global().TEXT_DIM)
                             .child({
-                                // Cancelled work is not outstanding progress.
                                 let active = payload
                                     .todos
                                     .iter()

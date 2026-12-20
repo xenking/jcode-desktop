@@ -100,7 +100,6 @@ def socket_ready(path):
     try:
         if not stat.S_ISSOCK(path.stat().st_mode):
             return False
-        # Connect then close without sending a command. Do not Show/Reload a host.
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.settimeout(.5)
             client.connect(str(path))

@@ -869,8 +869,6 @@ mod tests {
             let (stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut request = String::new();
-            // Read the request head: a blank line ends the headers, and the GET
-            // carries no body.
             loop {
                 request.clear();
                 match reader.read_line(&mut request) {

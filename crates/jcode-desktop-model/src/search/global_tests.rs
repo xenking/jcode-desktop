@@ -87,7 +87,6 @@ fn an_assistant_badge_names_its_model() {
 
 #[test]
 fn a_hit_time_is_absolute_and_relative() {
-    // 2026-11-15T10:40:00Z, three hours before "now".
     let timestamp = 1_763_193_600_000;
     let label = time_label(timestamp, timestamp + 3 * 3_600_000);
     assert!(label.ends_with("· 3h"), "{label}");
@@ -114,7 +113,6 @@ fn reveal_needle_prefers_the_fragment_holding_the_match() {
         Role::Assistant,
         "first fragment about nothing …  the needle\n\n  is here  … trailing words",
     );
-    // Offset inside the second fragment ("the needle is here").
     message.highlights = vec![Highlight { start: 34, end: 40 }];
     assert_eq!(
         reveal_needle(&message),
@@ -122,7 +120,6 @@ fn reveal_needle_prefers_the_fragment_holding_the_match() {
         "whitespace is collapsed and the matching fragment wins"
     );
 
-    // With no ellipses the whole snippet is contiguous.
     let mut whole = hit("s", "t", Role::User, "a plain snippet");
     whole.highlights = vec![Highlight { start: 0, end: 1 }];
     assert_eq!(reveal_needle(&whole), "a plain snippet");
@@ -342,7 +339,6 @@ fn term_ranges_mark_every_case_insensitive_occurrence() {
     let marked: Vec<&str> = ranges.iter().map(|range| &text[range.clone()]).collect();
     assert_eq!(marked, vec!["Walrus", "walrus", "Ёжик", "ежик"]);
     assert!(term_ranges(text, &[]).is_empty());
-    // Overlapping terms keep the longer match and never overlap ranges.
     let ranges = term_ranges("rollout", &query_terms("roll rollout"));
     assert_eq!(ranges, vec![0..7]);
 }

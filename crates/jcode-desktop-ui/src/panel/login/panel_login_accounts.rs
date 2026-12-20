@@ -202,8 +202,6 @@ fn usage_summary(report: &UsageReport) -> (Option<String>, Option<String>) {
             .join(" · ");
         return (Some(usage), plan);
     }
-    // A period with no dollar figure (unpriced model, no recording) is left out
-    // rather than shown as "n/a".
     let period = |key: &str| {
         let text = value(key)?;
         let amount = if text.starts_with("No recorded usage") {
@@ -560,7 +558,6 @@ pub(super) fn offline_data() -> AccountsData {
         reset_in: Some(reset.into()),
     };
     let banked = |provider, label: &str, count, limit_reached, next: Option<&str>| {
-        // "soon" means about 3h from now, so screenshots read realistically.
         let next = next.map(|next| match next {
             "soon" => {
                 let at =
@@ -901,7 +898,6 @@ fn httpdate_rfc3339(at: std::time::SystemTime) -> String {
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    // Civil-from-days (Howard Hinnant).
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -1495,14 +1491,12 @@ mod tests {
             state.provider.is_none()
                 && state.accounts.default_key.as_deref() == Some("openai:openai-fox")
         }));
-        // Out of rotation: drop on the Manual group.
         drag(
             vcx,
             "login-provider-openai-openai-fox",
             "login-group-manual",
         );
         assert!(!pooled(vcx).contains(&"openai:openai-fox".to_string()));
-        // Move back by dropping onto the Auto-switch section, without a toggle pill.
         assert!(vcx.debug_bounds("login-move-openai:openai-fox").is_none());
         drag(
             vcx,
@@ -1567,7 +1561,6 @@ mod tests {
             .debug_bounds("login-credit-bar-openai:openai-fox")
             .expect("the workspace seat's credit bar");
         assert!(bar.size.width > px(0.) && bar.size.height > px(0.));
-        // A login with no credit allowance draws no credit bar.
         assert!(
             vcx.debug_bounds("login-credit-bar-openai:openai-otter")
                 .is_none()
@@ -1690,8 +1683,6 @@ mod tests {
                     .iter_mut()
                     .find(|account| account.id == "claude")
                     .unwrap();
-                // As `jcode usage --json` reports it: no session reset on offer,
-                // the limit not reached, saved grants as counted.
                 account.usage_reports[0].banked_reset = Some(BankedReset {
                     provider: ResetProvider::Claude,
                     account_label: Some("claude-otter".into()),
@@ -1707,13 +1698,11 @@ mod tests {
             });
             vcx.run_until_parked();
         };
-        // Saved but none usable: nothing to show or click.
         set_reset(vcx, 3, 0);
         assert!(
             vcx.debug_bounds("login-reset-claude:claude-otter")
                 .is_none()
         );
-        // One reported usable: the chip appears and asks for the review.
         set_reset(vcx, 1, 1);
         let chip = vcx
             .debug_bounds("login-reset-claude:claude-otter")
@@ -1788,7 +1777,6 @@ mod tests {
             usage_summary(&local).0.as_deref(),
             Some("45001.54 credits left · $3.10 today")
         );
-        // An unknown balance is not a figure, and no data is no line.
         let unknown = Credits {
             known: false,
             summary: "unknown".into(),
@@ -1906,7 +1894,6 @@ mod tests {
         // no session reset on offer. The count is what the click will spend.
         let saved = reset(ResetProvider::Claude, 1, Some(1), Some(false));
         assert_eq!(reset_pill_label(&saved), "Use saved reset (1)");
-        // Saved but none usable now (paused, cooling down): nothing to click.
         assert_eq!(
             reset(ResetProvider::Claude, 3, Some(0), Some(false)).usable(),
             0
@@ -1915,7 +1902,6 @@ mod tests {
             reset(ResetProvider::Claude, 0, Some(0), Some(false)).usable(),
             0
         );
-        // The weekly session reset counts as one when it is on offer.
         assert_eq!(
             reset(ResetProvider::Claude, 1, Some(0), Some(true)).usable(),
             1

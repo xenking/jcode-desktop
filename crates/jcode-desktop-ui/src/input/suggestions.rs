@@ -22,8 +22,6 @@ pub(super) fn command_suggestions_with_efforts(
     if !trimmed.starts_with('/') || trimmed.contains('\n') {
         return Vec::new();
     }
-    // Keep the command in the composer, so typing `/models` remains possible.
-    // Model rows replace the command rows in the same suggestion area.
     if trimmed == "/model" || trimmed.starts_with("/model ") {
         let query = trimmed
             .split_once(' ')
@@ -152,7 +150,5 @@ pub(super) fn accepted_command_submission(
     selection: usize,
 ) -> Option<String> {
     let suggestion = suggestions.get(selection.min(suggestions.len().saturating_sub(1)))?;
-    // Matching includes descriptions, not only command-name prefixes. Enter
-    // must select the highlighted result for either kind of search.
     (suggestion.toggle.is_none() && suggestion.action.is_none()).then(|| suggestion.value.clone())
 }

@@ -210,7 +210,6 @@ def main():
                     raise RuntimeError('Binary lacks history diagnostics. Use --history-signal ocr or rebuild with diagnostics.')
                 wait(lambda: (p if (p := selected()) and history_ready(p, args.messages) else None))
                 diagnostic_ms = (time.perf_counter() - started) * 1000
-            # Pixel evidence is always required, even when diagnostics are available.
             def marker_visible():
                 lines, captured = capture(f'history-{index}.png')
                 return captured if any(MARKER.lower() in line['text'].lower() and line['x'] > 264 for line in lines) else None

@@ -389,7 +389,6 @@ fn diff_line_ids(old: &[usize], new: &[usize]) -> Vec<Op> {
             (a == 1 && b == 1).then_some((i, j))
         })
         .collect();
-    // Longest increasing subsequence of the unique lines' new positions.
     let mut tails: Vec<usize> = Vec::new();
     let mut previous = vec![None; pairs.len()];
     for (i, &(_, j)) in pairs.iter().enumerate() {
@@ -541,7 +540,6 @@ fn snippet_diff(old_text: &str, new_text: &str) -> Vec<DiffHunk> {
             }
         }
     }
-    // Record cursors once. Avoid rescanning the prefix for each separated hunk.
     let mut positions = Vec::with_capacity(ops.len() + 1);
     let (mut a, mut b) = (0, 0);
     positions.push((a, b));
@@ -622,7 +620,6 @@ pub fn replacement_pairs(
     added: &[usize],
 ) -> Vec<(usize, usize)> {
     const LOOKAHEAD: usize = 16;
-    // Trim indentation once per line, not once per candidate comparison.
     let indexed = |indices: &[usize], kind| {
         indices
             .iter()
@@ -650,7 +647,6 @@ pub fn replacement_pairs(
     let mut result = Vec::with_capacity(shorter.len());
     let mut cursor = 0;
     for (at, &(short_index, short_text)) in shorter.iter().enumerate() {
-        // Leave at least one candidate for every remaining shorter-side line.
         let surplus = longer.len() - cursor - (shorter.len() - at);
         let last = cursor + surplus.min(LOOKAHEAD);
         let mut best = cursor;
@@ -921,7 +917,6 @@ fn unified_patch(patch: &str, partial_last_line: bool) -> Option<DiffPreview> {
     let mut i = 0;
     while i < lines.len() {
         let raw = lines[i];
-        // Inside a declared hunk, --- and +++ may be literal changed lines.
         if let (Some(file), Some(p)) = (current.as_mut(), position.as_mut()) {
             if raw == NO_NEWLINE {
                 if let Some(hunk) = file.hunks.last_mut() {
@@ -960,7 +955,6 @@ fn unified_patch(patch: &str, partial_last_line: bool) -> Option<DiffPreview> {
             invalid_hunk |= p.old_left != 0 || p.new_left != 0;
             incomplete_hunk(file, &mut position);
         }
-        // Body text streams immediately. Metadata waits for its line ending.
         if partial_last_line && i + 1 == lines.len() {
             break;
         }
@@ -1053,7 +1047,6 @@ fn unified_patch(patch: &str, partial_last_line: bool) -> Option<DiffPreview> {
             } else if raw.starts_with("old mode ") || raw.starts_with("new mode ") {
                 note(file, raw);
             } else if raw.starts_with(['+', '-', ' ']) && !file.hunks.is_empty() {
-                // Keep malformed/truncated preview content, but never invent positions.
                 note(file, "Incomplete or malformed unified hunk.");
                 invalid_hunk = true;
                 unpositioned_line(file, raw);
@@ -1089,7 +1082,6 @@ fn unpositioned_line(file: &mut DiffFile, raw: &str) {
 }
 
 fn header_path(text: &str) -> String {
-    // Unified timestamps are separated by a tab. Spaces belong to the path.
     if text.starts_with('"') {
         quoted_token(text)
             .map(|(p, _)| p)
@@ -1149,8 +1141,6 @@ fn quoted_token(text: &str) -> Option<(String, usize)> {
 }
 
 fn git_paths(text: &str) -> Option<(String, String)> {
-    // Equal unquoted paths have a unique midpoint even when the filename
-    // itself contains ` b/`. Checking that split once avoids quadratic scans.
     if !text.starts_with('"') {
         let middle = text.len().saturating_sub(1) / 2;
         if let (Some(a), Some(b)) = (text.get(..middle), text.get(middle..))

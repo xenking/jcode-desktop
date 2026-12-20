@@ -57,8 +57,6 @@ pub(crate) fn render_document(
 ) -> Option<AnyElement> {
     let runtime = crate::applet_runtime::get(app);
     let mounted = runtime.instance(instance)?;
-    // The cache is moved out while rendering so the global is not borrowed
-    // across element construction, then moved back.
     let granted = runtime.effective(&mounted.instance.applet);
     let assets = std::cell::RefCell::new(std::mem::take(app.default_global::<AssetCache>()));
     let render_cx = RenderCx {

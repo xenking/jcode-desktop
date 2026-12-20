@@ -45,7 +45,6 @@ fn the_real_tool_output_shape_titles_items_by_name() {
         Some(jcode_base::todo::IntentUnderstanding::Clear)
     );
     assert_eq!(payload.goals.len(), 1);
-    // Snapshots and older outputs keep `content`.
     let legacy = parse_todo_tool_output(r#"[{"content":"Old","status":"pending"}]"#).unwrap();
     assert_eq!(legacy.todos[0].content, "Old");
 }
@@ -348,7 +347,6 @@ fn dragging_the_grip_resizes_the_plan_within_the_window(cx: &mut gpui::TestAppCo
     );
     drag_grip(vcx, -60.);
     assert!((dock_height(vcx) - (grown - 60.)).abs() <= 1.);
-    // A drag far past either edge clamps, leaving the composer reachable.
     drag_grip(vcx, 2000.);
     let max = f32::from(*crate::panel::todo_dock::dock_bounds(900.).end());
     assert!((dock_height(vcx) - max).abs() <= 1.);
@@ -407,7 +405,6 @@ fn keyboard_collapses_restores_and_resizes_from_the_composer(cx: &mut gpui::Test
         (dock_height(vcx) - (open + 32.)).abs() <= 1.,
         "restores its size"
     );
-    // Shrinking past the floor collapses, growing restores.
     for _ in 0..40 {
         vcx.simulate_keystrokes("ctrl-shift-up");
         vcx.run_until_parked();

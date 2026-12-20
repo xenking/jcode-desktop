@@ -175,8 +175,6 @@ impl WakeRow {
     pub(super) fn label(&self) -> &str {
         let label = self.divider.label();
         if self.kinds == jcode_session_types::WakeKind::DecisionAnswered.into() {
-            // The wake's first line identifies the request to the model, not the owner.
-            // Keep it in the payload for replay and expansion, not in the divider label.
             return label.split_once(" · ").map_or(label, |(title, _)| title);
         }
         label

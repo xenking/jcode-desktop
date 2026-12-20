@@ -27,7 +27,6 @@ fn route(model: &str, provider: &str, method: &str, count: u64) -> ModelRouteInf
 
 fn fixture() -> Vec<ModelRouteInfo> {
     let mut routes = Vec::new();
-    // Deliberately shuffled, with the newest generation least used.
     for (n, model) in [
         "gpt-5.5",
         "gpt-6-sol",

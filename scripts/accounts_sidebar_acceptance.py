@@ -12,7 +12,6 @@ def verify(output, env, root):
         ui.native("mousemove", 58, 20)
 
         def find_accounts(image):
-            # The section menu opens beside the 224px sidebar.
             words = ui.words(image, (228, 0, 448, 300), "accounts-menu", psm=11)
             return phrase_bounds(words, "accounts")
 
@@ -43,7 +42,6 @@ def verify(output, env, root):
         ui.native("mousemove", 1200, 700)
 
         def find_dialog(image):
-            # The dialog is centred. Crop to it so the dimmed backdrop is not OCR noise.
             box = (image.width // 4, image.height // 3, image.width * 3 // 4, image.height * 2 // 3)
             words = ui.words(image, box, "usage-reset-dialog", psm=6)
             bounds = {label: phrase_bounds(words, label)

@@ -229,16 +229,12 @@ def main():
             point_and_click(CENTER)
             assert_page("Learn", label + ": centered folder after wheel was not Learn")
 
-        # Diagnose event delivery through a blank part of the parent and through
-        # the centered tab itself. Both are part of the 52px header hit target.
         wheel_to_learn(HEADER_BLANK, "02-wheel-blank-browsed-learn")
         point_and_click(PREVIOUS)
         point_and_click(CENTER)
         assert_page("Sessions", "reset after blank-header wheel")
         wheel_to_learn(CENTER, "03-wheel-tab-browsed-learn")
 
-        # Clicking the wheel-centered Learn folder above activated it. Arrows browse
-        # all subsequent pages without activation until their center is clicked.
         point_and_click(CENTER)
         assert_page("Learn", "centered Learn remains active")
         capture("03b-clicked-learn", "learn")
@@ -255,8 +251,6 @@ def main():
             assert_page(page, f"centered {page} activation")
             capture(f"{number:02d}b-clicked-{center}", center)
 
-        # Theme is index 4. Seven next clicks traverse action folders without invoking
-        # them and wrap index 11 back to Sessions.
         for _ in range(7):
             point_and_click(NEXT)
             assert sidebar_state(state_path) == ("FolderTabs", "Theme"), \

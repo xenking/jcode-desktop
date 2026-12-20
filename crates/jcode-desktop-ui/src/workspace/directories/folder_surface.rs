@@ -150,7 +150,6 @@ mod tests {
         assert_eq!(bounds.origin, point(px(264.), px(48.)));
         assert_eq!(bounds.size, gpui::size(px(1136.), px(936.)));
         assert_eq!(radius, px(8.));
-        // A short selected tab keeps a pill-like end instead of overlapping corners.
         assert_eq!(sheet(rect(0., 0., 120., 10.)).unwrap().1, px(5.));
         assert!(sheet(rect(10., 10., 10., 40.)).is_none());
         assert!(sheet(rect(10., 40., 50., 30.)).is_none());

@@ -56,7 +56,6 @@ def main():
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     results = {}
-    # Keep all generated files beside the requested screenshot artifacts.
     with tempfile.TemporaryDirectory(prefix="native-mermaid-ocr-", dir=args.light.parent) as tmp:
         scratch = Path(tmp)
         for name, path, expected_size in (("light", args.light, (1920, 1080)),

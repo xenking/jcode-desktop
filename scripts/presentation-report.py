@@ -98,7 +98,6 @@ def summarize(samples, records, clocks):
             lo, hi = sample['frame_origin_monotonic_ns']
             if lo > hi:
                 raise ValueError('invalid monotonic bounds')
-            # Insist the entire request/submit span fits for *every* possible origin.
             i = bisect.bisect_left(starts, begin + hi)
             hits = records[i:bisect.bisect_right(starts, end + lo)]
             counts['frames'] += 1

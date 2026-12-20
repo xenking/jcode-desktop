@@ -26,9 +26,6 @@ from PIL import Image
 from screenshot import isolated_env
 
 
-# workspace.rs: sidebar 264 + connector 12, right margin 12, STRUT .58,
-# GAP 0, STRIP_PADDING_Y 16, FOLDER_CONTENT_INSET 32, CORNER_RADIUS 6.
-# These are acceptance coordinates, not inferred from the pixels under test.
 WIDTH, HEIGHT = 1440, 1000
 LEFT, CANVAS_WIDTH = 276, 1152
 PANEL_WIDTH = (CANVAS_WIDTH - 2 * 0.58) / 3
@@ -200,7 +197,7 @@ def run_theme(binary, theme, output, scratch, driver, timeout):
             launch("openbox", ["openbox", "--sm-disable", "--config-file", str(wm_config)])
             time.sleep(0.5)
             launch("app", [str(binary)])
-            wait_state(1)  # The fixture initially focuses the middle panel.
+            wait_state(1)
             rendered_frame(artifact / "initial.png", 1)
             for focus in range(3):
                 x = round(sum(bounds(focus)) / 2)

@@ -186,7 +186,6 @@ def main():
     def capture(label, slot, repeat=1):
         for frame in range(repeat):
             settled(slot)
-            # Also allow width animation/font rasterization and presentation to finish.
             time.sleep(0.45)
             healthy()
             image_path = root / f"{label}-{frame + 1}.png"
@@ -198,9 +197,6 @@ def main():
             if checkpoints:
                 previous = checkpoints[-1]["screen_tab_targets"]
                 motion = max(abs(points[i] - previous[i]) for i in range(6))
-                # These are exposed-label centers, not tab origins. Jumping
-                # over a tab changes its exposed side as well as its origin:
-                # at most 12px of geometry plus the 12px overlapping lip.
                 assert motion <= 24.1, f"tabs followed the panel camera: {motion}px"
             joined_pair = None
             if label == "middle-right":
@@ -295,8 +291,6 @@ def main():
             item["after"] = after
             capture(f"click-{step}-tab-{slot}", slot, repeat=2)
         assert {0, 5}.issubset({item["slot"] for item in clicks if item["was_offscreen"]})
-        # Two sessions per workspace: current tabs stay prominent, other rows
-        # form smaller groups on the numerically correct side with real gaps.
         for slot, row in ((4, 2), (5, 2), (2, 1), (3, 1)):
             x = round(tab_targets(settled())[slot])
             native("mousemove", str(x), str(TAB_Y), "click", "1")
@@ -311,7 +305,6 @@ def main():
             native("mousemove", str(x), str(TAB_Y), "click", "1")
             nav = settled(slot)
             time.sleep(.45)
-            # Move hover off the header before comparing raster colors.
             native("mousemove", "280", "500")
             time.sleep(.45)
             image_path = root / f"workspace-group-focus-{slot}.png"

@@ -36,8 +36,6 @@ impl Render for Panel {
                 motion.sample(now);
                 !reduce_motion && motion.is_animating()
             });
-            // Virtualized rows cache their geometry. Repaint during motion and
-            // remeasure once more when the exiting card is finally removed.
             self.transcript_measurements.invalidate();
             if !self.tool_detail_motion.is_empty() {
                 window.request_animation_frame();
@@ -288,8 +286,6 @@ impl Render for Panel {
                 TranscriptRowSource::Owned(_) => false,
             })
         });
-        // The publish tracker replaces the collapsible todo summary with
-        // fixed, always-visible pipeline stages fed by the same snapshot.
         let publish_tracker = if clean_chat {
             None
         } else {
@@ -300,8 +296,6 @@ impl Render for Panel {
         let has_pinned_todo = pinned_todo.is_some() || publish_tracker.is_some();
         // Pinned chrome resizes the transcript viewport when it changes.
         let tail_header = tail_headers[usize::from(publish_tracker.is_some())];
-        // A separate virtual row keeps activity below text, reasoning, and tools.
-        // Only the small Spinner entity ticks, never the transcript itself.
         let show_turn_activity = self.shows_transcript_activity();
         let row_count = rows.len() + usize::from(show_turn_activity);
         // Derive the empty state from session content, not the draft. Typing,
@@ -321,9 +315,6 @@ impl Render for Panel {
         {
             layout.committed = true;
         }
-        // The ordinary composer floats over the bottom of the transcript, so
-        // earlier history scrolls beneath its translucent veil instead of
-        // being cut off at a hard edge. The list pads its end by the dock.
         let docked_composer =
             !fresh_session && self.startup_layout.is_none() && !self.transcript_only;
         let dock_pad = if docked_composer {
@@ -407,14 +398,10 @@ impl Render for Panel {
         if row_count > 0
             && let Some((_, y)) = self.pending_history_scroll.take()
         {
-            // Restore relative to the first row, not the scrollbar's
-            // partially measured total. The virtual list measures and
-            // clamps this logical position while laying out the history.
             self.transcript_list.scroll_to(gpui::ListOffset {
                 item_ix: 0,
                 offset_in_item: px((-y).max(0.0)),
             });
-            // Scrollbar geometry is available after this layout pass.
             window.request_animation_frame();
         }
         let startup_preview = self.startup_prompt_preview();
@@ -427,7 +414,6 @@ impl Render for Panel {
             self.tail_glide.reset();
             self.transcript_list.scroll_to(gpui::ListOffset::default());
         } else if self.stick_to_bottom {
-            // Ease wrapped-line growth of live text instead of jumping a line.
             self.follow_transcript_tail(
                 instant_motion,
                 tail_header,
@@ -492,7 +478,6 @@ impl Render for Panel {
         } else if row_count == 0 {
             transcript_shell.into_any_element()
         } else {
-            // Capture before List mutably borrows its state during row rendering.
             let response_viewport_height = (self.transcript_list.viewport_bounds().size.height
                 - px(dock_pad + prompt::PROMPT_TOP_PADDING))
             .max(px(1.));
@@ -513,9 +498,6 @@ impl Render for Panel {
                     list(
                         self.transcript_list.clone(),
                         move |row_index, window, cx| {
-                            // The last row carries the floating composer's
-                            // height as padding, so the live end scrolls clear
-                            // of it while history passes beneath its veil.
                             let end_pad = if row_index + 1 == row_count {
                                 dock_pad
                             } else {
@@ -540,7 +522,6 @@ impl Render for Panel {
                             let row = &list_rows[row_index];
                             panel.update(cx, |panel, cx| {
                                 let item = row.source.item(&panel.items);
-                                // Keep message boundaries airy, but pack consecutive tool calls.
                                 let follows_tool =
                                     row_index.checked_sub(1).is_some_and(|previous| {
                                         let previous = list_rows[previous].source.item(&panel.items);
@@ -672,8 +653,6 @@ impl Render for Panel {
                 .into_any_element()
         };
 
-        // After the first submitted message, keep the composer at the footer.
-        // The transcript takes all available space without adding blank rows.
         let transcript = if !fresh_session {
             if let Some(layout) = &self.startup_layout {
                 div()
@@ -783,7 +762,6 @@ impl Render for Panel {
                 }
                 cx.stop_propagation();
             }))
-            // Attach images and videos inline, reference other files by path.
             .when(!self.transcript_only && !self.demo, |el| {
                 el.drag_over::<gpui::ExternalPaths>(|style, _, _, _| {
                     style.bg(Theme::global().SELECTION)
@@ -870,8 +848,6 @@ impl Render for Panel {
                     cx.stop_propagation();
                 }
             }))
-            // Remote is a normal state, shown by the machine chip beside the
-            // composer. Only a lost connection earns a full-width notice.
             .children(self.remote_lost_notice().map(|notice| {
                 div()
                     .debug_selector(|| "panel-remote-lost".into())
@@ -1034,12 +1010,7 @@ impl Render for Panel {
                             },
                         ))
                     })
-                    // Above the scrollbar's wide invisible hit target, so the
-                    // stack keeps the pointer over its dashes; it stays clear of
-                    // the painted thumb, and the strip is only as tall as the stack.
                     .children(user_message_rail)
-                    // Float catch-up activity above the composer, centered in the
-                    // transcript rather than tucked into the scrollbar corner.
                     .when(show_jump_chip, |el| {
                         el.child(
                             div()
@@ -1107,7 +1078,6 @@ impl Render for Panel {
                 el.children(self.render_voice_overlay(window, cx))
                     .children(self.render_preview_badge(cx))
             })
-            // The docked composer floats over the transcript body above.
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|this, _event, window, cx| {
@@ -1137,7 +1107,6 @@ impl Render for Panel {
             .children(self.render_login_picker(window, cx))
             .into_any_element();
 
-        // Inline mode retains the existing chat layout and event ancestry.
         if !self.image_pane_open {
             return chat;
         }

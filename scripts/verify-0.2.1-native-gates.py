@@ -141,7 +141,6 @@ def observe(deadline=None):
         pages = gh_json(f"{endpoint}/attempts/{ATTEMPT}/jobs?per_page=100",
                         deadline, paginate=True)
         jobs_ready = validate_jobs(pages, before, run_id)
-        # Detect reruns or changes while jobs were fetched. Never combine attempts.
         after = gh_json(endpoint, deadline)
         after_ready = validate_run(after, run_id)
         unchanged = all(before.get(key) == after.get(key)

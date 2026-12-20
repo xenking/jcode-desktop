@@ -11,7 +11,6 @@ def hover_actions(ui):
     navigation = json.loads(next(line.removeprefix("navigation=") for line in state.splitlines()
                                  if line.startswith("navigation=")))
     image = ui.capture("tab-actions-initial")
-    # The single-tab fixture's native layout target, not a debug selector.
     left = image.width - 12 - navigation["canvas_width"]
     center = left + navigation["tab_targets"][0][1]
     rename = (round(center + 53), 16, round(center + 73), 36)

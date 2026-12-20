@@ -91,6 +91,10 @@
 - In a hot-reload desktop session, use the application's **Ctrl+R** rebuild-and-reload action after verification. Treat a successful rebuild and reload as part of completion, not as an optional follow-up. Do not use `selfdev build`, which rebuilds the Jcode CLI rather than Jcode Desktop.
 - If rebuilding or reloading fails, diagnose and fix it before reporting the change complete. Do not silently leave the running application on stale code.
 
+## Code comments
+
+Do not add narrative comments, banners, commented-out code or explanations of our own control flow. Use descriptive names, types and tests. Keep license notices, SAFETY and other soundness requirements, tool directives, public API contracts, CLI help and text consumed as data. Preserve non-obvious constraints imposed by external dependencies, platforms or protocols, including relevant issue and RFC links. Leave generated files and vendored code alone.
+
 ## Fork notes (xenking/jcode-desktop, keep at end for clean upstream merges)
 - The [shared fork ledger](https://github.com/xenking/jcode/blob/master/docs/FORK_LEDGER.md) (`../jcode/docs/FORK_LEDGER.md` locally) records deliberate removals, replacement owners and pending changes. Keep the retired upstream workflows, standalone session search, project dock and in-process Bedrock SDK out of Desktop. `/resume`, project headers and daemon provider routing remain.
 - Before publishing an upstream sync, run `../jcode/scripts/check_fork_removals.py desktop . HEAD` on the candidate commit, even after a clean merge. `../jcode/scripts/xk-upstream-sync.sh` enforces this even with `--skip-checks`, including after a late merge from origin.

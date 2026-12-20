@@ -195,8 +195,6 @@ impl Panel {
     }
 
     pub(crate) fn control_state(&self, window: &Window, cx: &App) -> serde_json::Result<Value> {
-        // Bounds refer to the last laid-out frame. Do not associate stale row
-        // descriptors with a newer transcript after an event, before repaint.
         let visible = self
             .transcript_derived
             .as_ref()

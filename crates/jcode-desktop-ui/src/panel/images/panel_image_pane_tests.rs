@@ -595,7 +595,6 @@ fn image_pane_selection_tracks_image_when_earlier_tool_result_arrives(
         assert_eq!(panel.image_pane_selected, Some(4));
         assert_eq!(panel.selected_session_image_index(), Some(4));
         assert!(matches!(&panel.items[4], Item::Image(image) if image.label.as_deref() == Some("second.png")));
-        // Replayed results do not shift the selection a second time.
         panel.insert_rendered_image(incoming("early-read"));
         assert_eq!(panel.image_pane_selected, Some(4));
         assert_eq!(panel.session_image_indices(), vec![1, 2, 4]);
@@ -651,7 +650,6 @@ fn image_pane_snapshot_roundtrip_preserves_open_and_draft_but_follows_latest(
         panel.image_pane_selected = Some(1);
         let json = serde_json::to_value(panel.snapshot(cx)).unwrap();
         assert_eq!(json["image_pane_open"], true);
-        // Item indices are not stable across history reconstruction.
         assert!(json.get("image_pane_selected").is_none());
         let snapshot: PanelSnapshot = serde_json::from_value(json).unwrap();
         assert!(snapshot.image_pane_open);
@@ -778,7 +776,6 @@ fn image_pane_narrow_and_wide_geometry_keeps_toggle_and_composer_visible(
         panel.update(vcx, |panel, cx| panel.set_image_pane_open(false, cx));
         vcx.run_until_parked();
         click(vcx, "panel-images");
-        // The layout observer schedules the responsive orientation update.
         panel.update(vcx, |_, cx| cx.notify());
         vcx.run_until_parked();
         for selector in [

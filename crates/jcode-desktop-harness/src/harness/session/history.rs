@@ -16,8 +16,6 @@ const RETRY_INTERVAL: Duration = Duration::from_millis(20);
 pub(super) struct HistoryRecovery {
     next: Option<Instant>,
     retries: u32,
-    // The flag suppresses *rendering* only. A covered prompt still starts a
-    // turn and supersedes an automatic retry on this connection.
     buffered: VecDeque<(ApiEvent, bool)>,
 }
 

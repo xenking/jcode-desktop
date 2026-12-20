@@ -103,7 +103,6 @@ fn the_row_shows_the_skill_and_its_reason_on_one_line(cx: &mut gpui::TestAppCont
             "{part}"
         );
     }
-    // A long reason is cut, not wrapped, and keeps every button in the row.
     panel.update(vcx, |panel, cx| {
         panel.apply_event(
             &advice(
@@ -151,12 +150,10 @@ fn dismiss_and_mute_send_the_contract_request_and_hide_at_once(cx: &mut gpui::Te
         let (panel, vcx, commands) = open(cx);
         let bounds = vcx.debug_bounds(button).unwrap();
         vcx.simulate_click(bounds.center(), Default::default());
-        // Hidden before any reply or new snapshot arrives.
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("skill-suggestion").is_none(), "{button}");
         assert_eq!(sent(&commands), vec![expected], "{button}");
         assert_eq!(draft(&panel, vcx), "Keep this draft");
-        // The reply is the new snapshot and adds nothing to the transcript.
         let items = panel.read_with(vcx, |panel, _| panel.items.len());
         panel.update(vcx, |panel, cx| {
             panel.apply_event(
@@ -227,7 +224,6 @@ fn run_accepts_through_the_daemon_and_keeps_the_pinned_mode(cx: &mut gpui::TestA
         "Keep this draft",
         "the draft is untouched"
     );
-    // A plain skill leaves the pinned set as it was.
     accept_reply(
         &panel,
         vcx,
@@ -248,7 +244,6 @@ fn run_accepts_through_the_daemon_and_keeps_the_pinned_mode(cx: &mut gpui::TestA
     assert!(panel.read_with(vcx, |panel, _| {
         panel.skill_suggestion.mode_state("flow-mode").is_some()
     }));
-    // The next plain message carries no skill that could replace the pins.
     vcx.update(|window, app| window.focus(&panel.read(app).input_focus_handle(app), app));
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
@@ -332,7 +327,6 @@ fn a_busy_refusal_brings_the_row_back_and_a_stale_reply_hides_it(cx: &mut gpui::
         "back for a retry"
     );
     while commands.try_recv().is_ok() {}
-    // Retry; this time the id went stale. Nothing starts and the row stays hidden.
     let run = vcx.debug_bounds("skill-suggestion-run").unwrap();
     vcx.simulate_click(run.center(), Default::default());
     vcx.run_until_parked();
@@ -353,7 +347,6 @@ fn a_busy_refusal_brings_the_row_back_and_a_stale_reply_hides_it(cx: &mut gpui::
 
 #[gpui::test]
 fn every_action_is_reachable_from_the_keyboard(cx: &mut gpui::TestAppContext) {
-    // Alt+S takes the row, arrows move like option rows, Enter presses.
     let (panel, vcx, commands) = open(cx);
     vcx.simulate_keystrokes("alt-s");
     vcx.run_until_parked();
@@ -383,7 +376,6 @@ fn every_action_is_reachable_from_the_keyboard(cx: &mut gpui::TestAppContext) {
     vcx.update(|window, app| assert!(panel.read(app).input.read(app).is_focused(window)));
     assert_eq!(draft(&panel, vcx), "Keep this draft");
 
-    // Single keys on the row: `m` mutes, `d` dismisses.
     for (key, expected) in [
         ("m", vec!["dismiss", "sug-3", "--mute"]),
         ("d", vec!["dismiss", "sug-3"]),
@@ -395,7 +387,6 @@ fn every_action_is_reachable_from_the_keyboard(cx: &mut gpui::TestAppContext) {
         assert_eq!(draft(&panel, vcx), "Keep this draft", "{key} types nothing");
     }
 
-    // Space on Run accepts.
     let (_, vcx, commands) = open(cx);
     vcx.simulate_keystrokes("alt-s");
     press(vcx, "space");
@@ -471,7 +462,6 @@ fn mode_states_update_inside_the_picker_without_resizing_the_footer(cx: &mut gpu
     assert!(vcx.debug_bounds("panel-mode-state-glyph-check").is_some());
     assert!(vcx.debug_bounds("panel-mode-state-quiet-mode").is_none());
 
-    // The next snapshot replaces the states; an empty one restores the bar.
     panel.update(vcx, |panel, cx| {
         panel.apply_event(&advice(serde_json::json!({"mode_states": []})), cx);
     });

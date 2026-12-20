@@ -280,7 +280,6 @@ mod tests {
         sel.marked = Some(0..3);
         assert_eq!(sel.replacement_range(text, None), 0..3);
         assert_eq!(sel.replacement_range(text, Some(&(1..2))), 3..6);
-        // Stale ranges split characters or run past the end.
         sel.marked = Some(1..400);
         assert_eq!(sel.replacement_range(text, None), 0..11);
         #[allow(clippy::reversed_empty_ranges)]
@@ -336,7 +335,6 @@ mod tests {
         assert_eq!(next_word_boundary(text, 14), 18, "a newline is whitespace");
         assert_eq!(previous_word_boundary(text, 18), 14);
         assert_eq!(previous_word_boundary(text, 14), 0);
-        // Mid-word offsets move to the word's edges.
         assert_eq!(next_word_boundary(text, 4), 14);
         assert_eq!(previous_word_boundary(text, 4), 0);
         assert_eq!(next_word_boundary("   ", 0), 3);

@@ -76,8 +76,6 @@ def run_case(root, fixture, binary, plugin, reloads):
 <maximized>yes</maximized></application></applications></openbox_config>''')
     diagnostics = root / "logs/jcode-desktop/jcode-desktop.log"
     state = root / "state"
-    # Distinct from all fixtures. Avoid random hexadecimal suffixes because
-    # OCR legitimately confuses 0/O and 1/l, obscuring the reload assertion.
     marker = "reloadproof"
     prompt = "Unique reload prompt preserved" if fixture == "tool-streaming" else None
     results = []
@@ -94,7 +92,6 @@ def run_case(root, fixture, binary, plugin, reloads):
 
     def capture(generation, expected_count, attempt=0):
         stem = f"generation-{generation}" + (f"-attempt-{attempt}" if attempt else "")
-        # Capture even a bad frame, so failures leave useful visual evidence.
         time.sleep(.6)
         image = root / f"{stem}.png"
         subprocess.run(["import", "-window", "root", str(image)],
@@ -129,8 +126,6 @@ def run_case(root, fixture, binary, plugin, reloads):
         try:
             check_evidence(text, panel, expected_count, marker, fixture, prompt)
         except AssertionError:
-            # At most three independently captured animation frames. Never
-            # retry lost rows/markers/prompts, only ambiguous tool-label OCR.
             exact_state = (panel["history_items"] == expected_count
                            and normalized(text).count(marker) == 1
                            and (not prompt or normalized(text).count(normalized(prompt)) == 1))
@@ -178,8 +173,6 @@ def run_case(root, fixture, binary, plugin, reloads):
             time.sleep(1)
             native("key", "--clearmodifiers", "Escape")
             before = read_panel(state)["history_items"]
-            # Unknown slash commands append a local Error item even while an
-            # answer streams. They do not send requests or stop the live text.
             submit("/" + marker)
             wait_for(lambda: (read_panel(state) or {}).get("history_items") == before + 1, app)
             if prompt:

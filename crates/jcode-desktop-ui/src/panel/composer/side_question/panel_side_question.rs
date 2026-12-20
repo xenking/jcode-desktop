@@ -20,7 +20,6 @@ pub(super) mod inline;
 mod overlay_tests;
 
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
-// Resize handle (9), action row (23), gap (4), bottom padding (8), borders (2).
 const HEADER_HEIGHT: f32 = 46.;
 const FOLLOW_UP_ROOM: f32 = 46.;
 

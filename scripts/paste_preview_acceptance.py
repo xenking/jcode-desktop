@@ -117,7 +117,6 @@ for line in sys.stdin:
                 error = clipboard.stderr.read().decode() if clipboard.poll() is not None else "timeout"
                 raise AssertionError("GTK image clipboard failed: " + error)
             time.sleep(.03)
-        # Native clicks select the desired panel and its real composer.
         if side == "compact":
             window = command("xdotool", "getactivewindow").stdout.decode().strip()
             command("xdotool", "windowstate", "--remove", "MAXIMIZED_VERT", window)
@@ -129,7 +128,6 @@ for line in sys.stdin:
         left, right = (276, 850) if side == "right" else ((0, 800) if side == "compact" else (855, 1430))
         command("xdotool", "mousemove", str(x), "950", "click", "1")
         time.sleep(.5)
-        # Leave the caret separated from the final letter for deterministic OCR.
         command("xdotool", "type", "--delay", "0", DRAFT + "  ")
         command("xdotool", "mousemove", "20", "980")
         time.sleep(.3)
@@ -201,7 +199,6 @@ for line in sys.stdin:
         print(f"Paste preview acceptance passed: {side} preview, {len(frames)} native frames, flight, preserved draft and panel geometry, thumbnail {width}x{height}")
     finally:
         output.with_suffix(".paste-evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
-        # Keep captured evidence even if an assertion interrupted frame sampling.
         if not evidence.get("passed"):
             for index, (elapsed, image, _) in enumerate(frames):
                 save(image, f"failure-{index:02d}-{elapsed:.3f}s")

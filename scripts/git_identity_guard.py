@@ -40,8 +40,6 @@ def check_push(lines):
             continue
         revisions = [local_oid]
         if set(remote_oid) != {"0"}:
-            # A remote tip need not exist locally. In that case scan all history
-            # reachable from the pushed tip rather than failing open.
             known = subprocess.run(
                 ["git", "cat-file", "-e", f"{remote_oid}^{{commit}}"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

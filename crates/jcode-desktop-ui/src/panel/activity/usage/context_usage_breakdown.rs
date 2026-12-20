@@ -293,7 +293,6 @@ pub(super) fn on_demand_note(
     in_request: Option<u64>,
 ) -> Option<String> {
     let Some(waiting) = snapshot.on_demand_tools else {
-        // Only a zero is ambiguous. Without a count there is nothing to explain.
         return in_request
             .is_some_and(|tokens| tokens == 0)
             .then(|| "On-demand tools: not reported by this session.".into());

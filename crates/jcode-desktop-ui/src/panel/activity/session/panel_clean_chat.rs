@@ -11,10 +11,6 @@ pub(super) fn conversation_item(item: &Item) -> bool {
             jcode_sdk::RenderedImageSource::Other { role } => role == "assistant",
         },
         Item::Applet(_) => true,
-        // Pending asks already live in the interactive card. A successful
-        // open/update/list call is only a receipt, not another decision.
-        // A resolved AskRecord (including a decline) or a failure belongs
-        // in the conversation; full history still contains every trace row.
         Item::Tool {
             name,
             done: true,
@@ -25,7 +21,6 @@ pub(super) fn conversation_item(item: &Item) -> bool {
         } if name == "ask" => {
             ask.is_some() || error.is_some() || !decision::management_receipt(input)
         }
-        // The agent's answer travels as a tool call, yet it is the reply itself.
         Item::Tool {
             name,
             input,
@@ -64,7 +59,6 @@ pub(super) fn conversation_item(item: &Item) -> bool {
 pub(super) fn active_error(items: &[Item]) -> Option<usize> {
     for (index, item) in items.iter().enumerate().rev() {
         match item {
-            // A dismissed error is gone from the pinned blockers too.
             item if item.dismissed() => {}
             Item::Error(_) | Item::Stopped(_) => return Some(index),
             Item::User(_) if conversation_item(item) => break,
@@ -973,8 +967,6 @@ mod tests {
             panel
         });
         vcx.run_until_parked();
-        // Clean chat hides ordinary tool rows, so the visible answer is the
-        // first rendered assistant row of the turn.
         assert!(vcx.debug_bounds("turn-header").is_some());
         assert!(vcx.debug_bounds(model_selector()).is_some());
     }

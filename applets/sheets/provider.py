@@ -29,7 +29,7 @@ TOOLS = ("info", "read", "write", "append", "clear", "create", "add_tab")
 MAX_ROWS = 200
 MAX_COLS = 12
 MAX_CELL = 80
-WINDOW = "A1:Z60"  # what "show tab" reads when the call named no cells
+WINDOW = "A1:Z60"
 
 VERBS = {
     "info": "Looking at",
@@ -66,8 +66,6 @@ def manifest() -> dict:
         "capabilities": ["open_url"],
     }
 
-
-# -- call parsing ---------------------------------------------------------------
 
 
 def resolve(tool: str, raw_input) -> tuple[str, dict] | None:
@@ -116,8 +114,6 @@ def spreadsheet_from(args: dict, output: str) -> str | None:
                 continue
     return None
 
-
-# -- cells ----------------------------------------------------------------------
 
 _CELL = re.compile(r"^\$?([A-Za-z]{1,3})\$?(\d*)$")
 
@@ -173,8 +169,6 @@ def table(values: list, first_row: int, first_col: int, header: list | None) -> 
     return {"type": "table", "columns": ["#"] + columns, "rows": rows}
 
 
-# -- cards ----------------------------------------------------------------------
-
 
 class Card:
     """One tool call's card."""
@@ -200,8 +194,6 @@ class Card:
         self.load_error: str | None = None
         self.loading = False
         self.loaded_at = 0.0
-
-    # -- state
 
     def update(self, name: str, args: dict, output: str | None, error: str | None, done: bool) -> None:
         with self.lock:
@@ -257,8 +249,6 @@ class Card:
             with self.lock:
                 self.loading, self.load_error = False, str(error)
         self.mount()
-
-    # -- rendering
 
     def title(self) -> str:
         if self.meta and self.meta.get("title"):

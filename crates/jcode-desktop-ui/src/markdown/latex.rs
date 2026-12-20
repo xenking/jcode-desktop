@@ -44,10 +44,6 @@ pub(super) fn latex_to_text(source: &str) -> String {
         ("\\,", " "),
         ("\\!", ""),
     ];
-    // Preserve the structure of commands whose arguments matter before the
-    // simple command replacement pass removes braces. In particular, merely
-    // stripping `\frac` and braces produced mangled output such as
-    // `x=\frac-b±√b²-4ac2a`.
     let mut text = expand_latex_groups(source.trim());
     // Layout-only commands have no useful textual representation. Models
     // commonly put `\displaystyle` at the start of inline formulas, and

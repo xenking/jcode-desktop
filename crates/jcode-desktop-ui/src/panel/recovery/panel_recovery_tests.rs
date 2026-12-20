@@ -742,7 +742,6 @@ fn every_error_card_dismisses_and_a_stopped_failure_goes_with_it(cx: &mut gpui::
         failed_turn(panel, refused, cx);
     });
     vcx.run_until_parked();
-    // Sending the same request again is refused the same way: no Retry.
     assert!(vcx.debug_bounds("recovery-retry").is_none());
     let dismiss = vcx
         .debug_bounds("recovery-dismiss")

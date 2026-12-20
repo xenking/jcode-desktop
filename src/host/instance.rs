@@ -275,7 +275,6 @@ mod platform {
                 commands.recv_timeout(Duration::from_secs(1)).unwrap(),
                 Command::OpenWindow(launch)
             );
-            // A malformed or oversized request is dropped without killing the listener.
             let mut stream = UnixStream::connect(&path).unwrap();
             stream.write_all(&[OPEN_WINDOW]).unwrap();
             stream
@@ -534,7 +533,6 @@ mod platform {
                     let mut byte = [0];
                     stream.read_exact(&mut byte).unwrap();
                     assert_eq!(byte, [expected_byte]);
-                    // Old hosts simply close an unknown command connection.
                 });
                 assert!(notify(&path, command).is_err());
                 server.join().unwrap();
@@ -629,7 +627,6 @@ mod platform {
         pub fn cleanup(&self) {
             self.stopped.store(true, Ordering::SeqCst);
             if let Some(name) = self.name.lock().unwrap().take() {
-                // Wake the accept loop so it observes `stopped` and exits.
                 let _ = OpenOptions::new().read(true).write(true).open(&name);
             }
         }
@@ -701,8 +698,6 @@ mod platform {
         }
         let first = match create_instance(&name, true) {
             Ok(handle) => handle,
-            // Another host owns the name but is still starting. Give it a
-            // moment to accept before starting a second, independent host.
             Err(error) if error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => {
                 for _ in 0..20 {
                     thread::sleep(Duration::from_millis(25));

@@ -265,8 +265,6 @@ pub(super) fn inline_result_files(name: &str, input: &str, output: &str) -> Arc<
             return files.clone();
         }
         let mut files = tool_diffs(name, input);
-        // Keep file identity/order aligned with the full-review action while
-        // using the same minimal snippet comparison as the detailed viewer.
         if let Some(preview) =
             crate::diff_model::from_tool_result(name, input, output).filter(|preview| {
                 preview.files.len() == files.len()
@@ -324,9 +322,6 @@ pub(super) fn inline_result_files(name: &str, input: &str, output: &str) -> Arc<
             }
         }
         let files = Arc::new(files);
-        // Keep at most eight small calls or one oversized call. Re-parsing a
-        // large write on every countdown frame is much costlier than retaining
-        // its already-resident transcript arguments until another tool arrives.
         while !cache.is_empty()
             && (cache.len() >= 8
                 || cache
@@ -828,7 +823,6 @@ mod tests {
             click_count: 1,
         });
         vcx.run_until_parked();
-        // Verify keyboard copy retains selection focus, not only copy-on-release.
         vcx.update(|_, cx| {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()))
         });
@@ -919,7 +913,6 @@ mod tests {
                     panel.transcript_selection.read(cx).is_dragging()
                 }));
             }
-            // End a drag from preceding text inside the card's selectable path.
             let before = vcx.debug_bounds("selectable-text-0-0").unwrap();
             let path = vcx
                 .debug_bounds("selectable-text-tool-edit-selection-edit-0-path")

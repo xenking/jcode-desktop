@@ -96,8 +96,6 @@ pub fn observe(mode: LaunchMode, bounds: WindowBounds, window: &mut Window, cx: 
     let path = placements.path(mode);
     let initial = placement(bounds, display_uuid(window, cx));
     let observer = cx.new(|cx| {
-        // Observe from a host-owned entity, not HostFallback, whose root is
-        // dropped as soon as the UI plugin activates.
         cx.observe_window_bounds(window, |observer: &mut Observer, window, cx| {
             observer.capture(window, cx);
             observer.pending = Some(window.spawn(cx, async move |cx| {

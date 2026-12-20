@@ -47,7 +47,6 @@ pub(super) fn steps(progress: Progress) -> Vec<(StepKind, StepStatus)> {
             current,
         )
     } else {
-        // Completion clears the prompt, so check it first.
         let current = if progress.complete {
             4
         } else if progress.authorized {
@@ -519,7 +518,6 @@ mod tests {
         assert_eq!(statuses(progress), [Done, Active, Pending, Pending]);
         progress.prompt = true;
         assert_eq!(statuses(progress), [Done, Done, Active, Pending]);
-        // A manual code submission is still being checked, not yet approved.
         progress.busy = true;
         assert_eq!(statuses(progress), [Done, Done, Active, Pending]);
         progress.authorized = true;

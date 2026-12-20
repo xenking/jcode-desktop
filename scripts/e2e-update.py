@@ -95,7 +95,6 @@ def scenario_tarball(root, binary, old, expect):
     output = update(entry, env)
     assert f"Installed Jcode Desktop {expect} (portable)" in output, output
     assert version_of(entry, env) == expect
-    # Every published file was replaced, not just the desktop.
     for name in FILES[1:]:
         assert (folder / name).read_bytes() != b"placeholder companion, replaced by the update\n", name
     return {"entry": str(entry), "version_after": version_of(entry, env)}
@@ -116,7 +115,6 @@ def scenario_managed(root, binary, old, expect):
     assert os.readlink(launcher).endswith(f"jcode-desktop/{expect}/jcode-desktop"), os.readlink(launcher)
     assert (install / "jcode-desktop").is_file(), "previous version must be kept for running windows"
     assert version_of(launcher, env) == expect
-    # A stale shortcut naming the old version directory also runs the new build.
     assert version_of(install / "jcode-desktop", env) == expect
     return {"entry": str(launcher), "launcher": os.readlink(launcher)}
 
@@ -129,14 +127,12 @@ def scenario_system(root, binary, old, expect):
     shutil.copy2(binary, entry)
     for name in FILES[1:3]:
         (system / name).write_bytes(b"system companion\n")
-    # A system package is not writable by the user.
     system.chmod(0o555)
     try:
         assert version_of(entry, env) == old
         output = update(entry, env)
         assert f"Installed Jcode Desktop {expect} (linux_system)" in output, output
         assert entry.read_bytes() == binary.read_bytes(), "the system copy must not be modified"
-        # Launching the system copy (its menu entry runs /usr/bin) now runs the update.
         assert version_of(entry, env) == expect
         launcher = home / ".local/bin/jcode-desktop"
         assert version_of(launcher, env) == expect
@@ -173,7 +169,7 @@ def main():
         try:
             results[name] = {"ok": True, **SCENARIOS[name](root, binary, old, expect)}
             print(f"PASS {name}")
-        except Exception as error:  # report every scenario, then fail
+        except Exception as error:
             results[name] = {"ok": False, "error": str(error)}
             failed.append(name)
             print(f"FAIL {name}: {error}")

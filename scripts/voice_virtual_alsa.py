@@ -77,7 +77,7 @@ class VirtualAlsa:
                     now = time.monotonic()
                     if now >= next_at:
                         try:
-                            data = os.read(self.fd, 3528)  # 10 ms, below PIPE_BUF
+                            data = os.read(self.fd, 3528)
                         except BlockingIOError:
                             data = b""
                         if data:

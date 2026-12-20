@@ -161,7 +161,6 @@ pub(crate) fn marker(
 }
 
 pub(crate) fn is_selector(selector: &str) -> bool {
-    // A `right:` prefix turns the same target into a secondary click.
     let selector = selector.strip_prefix("right:").unwrap_or(selector);
     selector == "swarm-status"
         || selector.starts_with("spawn-grant:")
@@ -171,7 +170,6 @@ pub(crate) fn is_selector(selector: &str) -> bool {
             "clean-chat-on" | "clean-chat-off" | "hover:clean-chat-on" | "hover:clean-chat-off"
         )
         || matches!(selector, "transcript-activity" | "recovery-cache-resume")
-        // A machine's workspace pill, to move between machines' spaces.
         || selector.starts_with("space-workspace-")
         || selector.starts_with("session-status-")
         || selector == "openrig-section-menu"
@@ -182,13 +180,18 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || selector.starts_with("work-row:")
         || selector.starts_with("build-row:")
         || (selector.starts_with("openrig-chat:") && selector.ends_with(":open"))
-        || matches!(selector, "finished-workers" | "finished-tasks" | "active-work-resize-drag")
+        || matches!(
+            selector,
+            "finished-workers" | "finished-tasks" | "active-work-resize-drag"
+        )
         || selector == "hover:panel-cache"
-        || matches!(selector, "worker-limits" | "extend-tools" | "extend-time" | "extend-requests")
+        || matches!(
+            selector,
+            "worker-limits" | "extend-tools" | "extend-time" | "extend-requests"
+        )
         || (matches!(selector, "panel-mode" | "panel-mode-first")
             && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref() == Ok("mode-picker"))
         || selector == "panel-model-pending"
-        // The composer's model chip: the only way to open the picker on a live session.
         || selector == "panel-model"
         || selector == "hover:panel-openrig"
         || selector == "hover:panel-context-meter"
@@ -213,19 +216,23 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || selector.starts_with("routing-gate-row-")
         || selector == "routing-gate-model"
         || selector == "routing-chip"
-        // The account icon and the routing panel's controls.
         || selector == "panel-model-account-icon"
         || selector.starts_with("routing-panel-")
         || selector.starts_with("status-worker:")
         || selector.starts_with("background-job:")
         || selector.starts_with("agent-message:")
         || selector == "side-question-promote"
-        // The skill suggestion row's Run, Dismiss and Mute buttons.
         || selector.starts_with("skill-suggestion-")
         || (side_questions() && selector.starts_with("side-question-"))
-        || matches!(selector, "sidebar-resize-drag" | "sidebar-resize-narrow" | "sidebar-resize-up")
+        || matches!(
+            selector,
+            "sidebar-resize-drag" | "sidebar-resize-narrow" | "sidebar-resize-up"
+        )
         || (ask_fixture()
-            && matches!(selector, "ask-resize-drag" | "ask-resize-up" | "ask-resize-reset"))
+            && matches!(
+                selector,
+                "ask-resize-drag" | "ask-resize-up" | "ask-resize-reset"
+            ))
         || ((voice_recording() || voice_soniox()) && selector == "composer.voice")
         || (model_speed_picker()
             && (selector.starts_with("model-speed:")
@@ -233,7 +240,10 @@ pub(crate) fn is_selector(selector: &str) -> bool {
                 || selector.starts_with("model-visibility:")
                 || matches!(
                     selector,
-                    "panel-model-effort" | "panel-model-speed" | "model-picker-filter" | "model-source-favorites"
+                    "panel-model-effort"
+                        | "panel-model-speed"
+                        | "model-picker-filter"
+                        | "model-source-favorites"
                 )))
         || (draft_session()
             && (selector.starts_with("draft-model-row:")
@@ -275,11 +285,15 @@ pub(crate) fn is_selector(selector: &str) -> bool {
             && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref() == Ok("memory")
             && matches!(
                 selector,
-                "memory-divider" | "memory-recall-card" | "memory-save-card"
-                    | "memory-update-card" | "memory-forget-card"
+                "memory-divider"
+                    | "memory-recall-card"
+                    | "memory-save-card"
+                    | "memory-update-card"
+                    | "memory-forget-card"
             ))
         || (enabled()
-            && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref() == Ok("operation-groups")
+            && std::env::var("JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT").as_deref()
+                == Ok("operation-groups")
             && selector.starts_with("operation-group:"))
         || selector.starts_with("wake-divider:")
         || selector.starts_with("hover:response-time:")
@@ -290,8 +304,12 @@ pub(crate) fn is_selector(selector: &str) -> bool {
         || (gallery_navigation()
             && matches!(
                 selector,
-                "gallery-nav:lines" | "gallery-nav:first" | "gallery-nav:last"
-                    | "gallery-nav:gap" | "gallery-nav:picture" | "gallery-nav:history"
+                "gallery-nav:lines"
+                    | "gallery-nav:first"
+                    | "gallery-nav:last"
+                    | "gallery-nav:gap"
+                    | "gallery-nav:picture"
+                    | "gallery-nav:history"
             ))
         || (transcript_scroll_fixture()
             && matches!(
@@ -382,8 +400,6 @@ pub(crate) fn dispatch(selector: &str, session: &str, window: &mut Window, cx: &
         return false;
     };
     if let Some(held) = selector.strip_prefix("sidebar-resize-") {
-        // Grab the handle level with the docked composer, beside the usage
-        // strip, and drag it right; `up` releases where the handle now is.
         let grab = point(position.x, window.viewport_size().height - px(40.));
         let mouse_down = |window: &mut Window, cx: &mut App| {
             window.dispatch_event(

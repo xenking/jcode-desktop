@@ -60,7 +60,6 @@ fn remote_session_the_machine_does_not_have_is_reported_gone_once() {
     let worker = std::thread::spawn(move || {
         session_worker_with_connector(worker_id, rx, tx, None, |_| {
             attempts += 1;
-            // The attach, then one probe connection for the list. No third.
             assert!(attempts <= 2, "a gone session must not reconnect");
             Ok(unknown_session_machine(&[]))
         });

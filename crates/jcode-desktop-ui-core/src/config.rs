@@ -942,7 +942,6 @@ fn edit_config_at(
     text.push('\n');
     match parse(&text, standalone) {
         Ok(_) => {}
-        // Still the pre-existing duplicate, and Desktop's own tables parse.
         Err(error)
             if tolerated_duplicate
                 && is_duplicate_table(&error)
@@ -995,7 +994,6 @@ fn edit_section_value(
             let span = values[key].span();
             if let Some(value) = value {
                 tail.replace_range(span, value);
-                // `split`, not `lines`: retain blank lines before the next table.
                 lines.splice(index..end, tail.split('\n').map(str::to_owned));
             } else {
                 let mut following = tail[span.end..].split('\n');

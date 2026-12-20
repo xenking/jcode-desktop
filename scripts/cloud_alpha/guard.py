@@ -213,7 +213,6 @@ def run_guard(ec2, ddb, env, now=None):
         version = previous["version"] if previous is not None else 0
         if type(version) is not int or version < 0 or (previous is not None and version == 0):
             raise ValueError("invalid state version")
-        # Bracket the observation because its actual snapshot time is unknown.
         observation_started = utc(now if now is not None else datetime.now(UTC))
         response = ec2.describe_instances(InstanceIds=[instance_id])
         now = utc(now if now is not None else datetime.now(UTC))

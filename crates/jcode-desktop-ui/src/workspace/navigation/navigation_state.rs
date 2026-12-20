@@ -56,8 +56,6 @@ impl Workspace {
             })
             .collect();
         let mut progress = self.row_progress;
-        // Strips scroll independently, so X is the active strip's own camera
-        // and only Y travels between rows.
         let map_camera = (
             self.camera_x[self.active_row],
             if self.outgoing_row.is_some() {

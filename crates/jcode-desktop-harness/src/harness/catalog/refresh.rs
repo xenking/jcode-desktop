@@ -47,8 +47,6 @@ pub(super) fn run_session_refreshes(
 ) {
     while requests.recv().is_ok() {
         std::thread::sleep(debounce);
-        // A wake during the debounce is covered by this read. A wake during
-        // the read is retained for one trailing refresh, never dropped.
         match requests.try_recv() {
             Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
             _ => refresh(),

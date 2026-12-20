@@ -241,8 +241,6 @@ impl Panel {
         let panel = cx.weak_entity();
         let open = self.swarm_list_open;
         let workers = tally.running + tally.waiting;
-        // Quiet ink unless something needs a look: a failed worker or a
-        // stalled job reads ERROR or WARN.
         let failed = self
             .swarm_workers
             .iter()
@@ -418,9 +416,6 @@ impl Panel {
                         cx,
                     )
                 });
-                // One line carries the identity: the animal stands in for the
-                // name, the row's tooltip spells the name out, then the model,
-                // what it has spent and what it is doing.
                 let tooltip = worker.tooltip();
                 let tooltip_name = worker.name.clone();
                 let model = worker.model_label();
@@ -510,13 +505,10 @@ impl Panel {
                         .gap(px(3.0))
                         .child(provider)
                         .child(div().min_w_0().truncate().child(model))
-                        // Same circle as the composer pill, right after the
-                        // model it applies to.
                         .children(effort.map(|effort| {
                             div()
                                 .debug_selector(move || format!("swarm-list-effort-{index}"))
                                 .flex_none()
-                                // A drawn rung in its own heat tint.
                                 .child(effort)
                         }))
                 }))
@@ -947,7 +939,6 @@ mod tests {
             let after = vcx.debug_bounds("session-status").unwrap();
             assert_eq!(after.size.height, bar, "{expected} keeps the bar height");
             assert_eq!(after.top(), before.top());
-            // Every state is a square mark; the words live in the tooltip.
             assert!(vcx.debug_bounds("session-status-label").is_none());
             assert_eq!(after.size.width, bar, "{expected} is a square mark");
         }
@@ -1224,7 +1215,6 @@ mod tests {
             ("panel-model-effort", PickerKind::Effort),
             ("panel-mode", PickerKind::Context),
         ] {
-            // Effort opens its Thinking Effort menu; mode opens a search.
             let is_open = |panel: &Panel, _app: &App| {
                 if kind == PickerKind::Effort {
                     panel.effort_menu.is_some()
@@ -1338,7 +1328,7 @@ mod tests {
         assert!(panel.read_with(vcx, offset) < px(0.));
         press(vcx, "down");
         assert_eq!(panel.read_with(vcx, offset), px(0.));
-        press(vcx, "up"); // wrap to the last worker and reveal it
+        press(vcx, "up");
         let last = panel.read_with(vcx, |panel, _| panel.swarm_picker_rows[29].clone());
         assert!(vcx.update(|window, _| last.is_focused(window)));
         assert!(panel.read_with(vcx, offset) < px(0.));
@@ -1672,8 +1662,6 @@ mod tests {
             vcx.debug_bounds("session-status-waiting").is_none(),
             "no await, no waiting status"
         );
-        // kangaroo is not in the reloaded worker list at all, so nothing says
-        // it finished; fox finished before the reload.
         panel.update(vcx, |panel, cx| {
             panel.set_swarm_workers(vec![worker("fox", "ready")], cx);
             panel.set_pending_awaits(
@@ -1704,7 +1692,6 @@ mod tests {
             "a parked coordinator is waiting, not idle"
         );
 
-        // The wake delivered: the mark goes away with the registration.
         panel.update(vcx, |panel, cx| panel.set_pending_awaits(Vec::new(), cx));
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("session-status-waiting").is_none());
@@ -1836,12 +1823,9 @@ mod tests {
             assert!(vcx.debug_bounds(selector).is_some(), "{selector}");
         }
         assert!(vcx.debug_bounds("swarm-list-cost-0").is_some());
-        // The row is one line: the model is to the right of the task label and
-        // the state is the last cell.
         let label = vcx.debug_bounds("swarm-list-model-0").unwrap();
         let state = vcx.debug_bounds("swarm-list-state-0").unwrap();
         assert!(label.right() <= state.left(), "model sits before the state");
-        // The reasoning rung rides directly after the model it belongs to.
         let effort = vcx.debug_bounds("swarm-list-effort-0").unwrap();
         assert!(
             label.left() < effort.left() && effort.right() <= state.left(),
@@ -1909,7 +1893,6 @@ mod tests {
             panel.read_with(vcx, |panel, _| panel.test_swarm_indicator_count()),
             3
         );
-        // The old segment bar is gone: no text-ish blocks after the number.
         for gone in [
             "composer-workers-bar",
             "composer-workers-done",

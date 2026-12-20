@@ -102,7 +102,6 @@ pub(crate) fn speakable(markdown: &str) -> String {
             match c {
                 '`' | '*' | '_' | '~' => {}
                 '[' => {
-                    // Keep link text, drop the target.
                     let label: String = chars.by_ref().take_while(|c| *c != ']').collect();
                     clean.push_str(&label);
                     if chars.peek() == Some(&'(') {
@@ -251,7 +250,6 @@ impl Panel {
             return false;
         };
         let speaking = session.speech.as_ref().is_some_and(|s| !s.is_idle());
-        // Never hear our own reply, and do not stack requests on a busy turn.
         session.recording.set_suppressed(speaking);
         session.level = session.recording.audio_level();
         let mut send = None;
@@ -307,7 +305,6 @@ impl Panel {
         }
         if let Some(text) = send {
             let session = self.jarvis.session.as_mut().expect("session checked");
-            // Barge-in: a new request interrupts any reply being read.
             if let Some(player) = &session.speech {
                 player.cancel();
             }

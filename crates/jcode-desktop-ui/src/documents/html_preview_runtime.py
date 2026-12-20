@@ -229,7 +229,6 @@ def run(display):
     def dirty():
         if state['ready'] and state['timer'] is None:
             state['timer'] = GLib.timeout_add(16, snapshot)
-        # Short bursts capture DOM changes/transitions, then idle at zero paints.
         state['until'] = time.monotonic() + 1.0
 
     def apply_style():

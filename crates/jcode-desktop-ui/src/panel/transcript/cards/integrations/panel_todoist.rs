@@ -151,8 +151,6 @@ impl Panel {
             state.selected_project.clone(),
             window.viewport_size(),
         );
-        // Repaint after layout, including asynchronous loads, filtering and resize.
-        // Never poll for geometry on every idle frame.
         if state.scroll_layout.as_ref() != Some(&layout) {
             state.scroll_layout = Some(layout);
             let panel = cx.weak_entity();

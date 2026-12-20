@@ -69,8 +69,6 @@ impl Workspace {
                         .child("Back to chat"),
                 ),
             )
-            // Fork: the version and update check live in Settings → About,
-            // which render_settings already includes; there is no footer.
             .child(div().flex_1().min_h_0().child(self.render_settings(cx)))
     }
 }

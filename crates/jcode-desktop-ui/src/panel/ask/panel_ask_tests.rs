@@ -178,7 +178,6 @@ fn long_option_text_keeps_the_row_width(cx: &mut gpui::TestAppContext) {
     let panel = workspace
         .read_with(vcx, |workspace, _| workspace.test_panel(0))
         .unwrap();
-    // Verbatim from the session journal of the ask that collapsed.
     let value = serde_json::json!({
         "ev": "ask_request", "session_id": "session-a", "request_id": "ask-1",
         "tool_call_id": "toolu_1",
@@ -341,7 +340,6 @@ fn option_labels_paint_the_lines_they_were_laid_out_for(cx: &mut gpui::TestAppCo
     let panel = workspace
         .read_with(vcx, |workspace, _| workspace.test_panel(0))
         .unwrap();
-    // The ask from the report: one question, three long descriptions.
     let event = serde_json::from_value(serde_json::json!({
         "ev": "ask_request", "session_id": "session-a", "request_id": "ask-htpc",
         "tool_call_id": "toolu_htpc", "questions": [{

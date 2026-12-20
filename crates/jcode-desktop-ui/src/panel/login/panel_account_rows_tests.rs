@@ -139,9 +139,7 @@ fn only_a_login_with_a_usable_saved_reset_offers_one() {
             .and_then(|row| row.banked.as_ref())
             .map_or(0, |reset| reset.usable())
     };
-    // One of two grants is spent: the account reports one saved, one usable.
     assert_eq!(usable("claude-otter"), 1);
-    // Three saved but only one reported usable: the click spends one.
     assert_eq!(usable("claude-fox"), 1);
     assert_eq!(usable("claude-panda"), 0);
     assert_eq!(usable("openai-otter"), 0);

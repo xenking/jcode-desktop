@@ -193,7 +193,6 @@ fn narrow_short_panels_keep_composer_and_footer_controls_visible(cx: &mut gpui::
             let trailing = vcx.debug_bounds("composer-trailing").unwrap();
             assert!(clean_chat.top() >= input.bottom());
             assert!(clean_chat.left() >= footer.left() && clean_chat.right() <= trailing.left());
-            // Two explicit display modes in one bar-height segmented control.
             assert_eq!(clean_chat.size.height, px(22.));
             for segment in ["clean-chat-mode-full", "clean-chat-mode-clean"] {
                 let bounds = vcx.debug_bounds(segment).unwrap();

@@ -43,7 +43,6 @@ def verify(output, env, root):
     def dialog(image, label):
         words = center_words(image, label)
         heading = phrase_bounds(words, "Rename session")
-        # Restrict controls below the heading to avoid matching shortcut hints.
         controls = [word for word in words if word["y"] > heading[3] + 35]
         cancel = phrase_bounds(controls, "Cancel")
         save = phrase_bounds(controls, "Save")

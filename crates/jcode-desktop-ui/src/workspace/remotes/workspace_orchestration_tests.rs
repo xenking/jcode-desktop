@@ -82,7 +82,6 @@ fn shortcut_opens_one_orchestration_panel_and_reuses_it(cx: &mut gpui::TestAppCo
     assert!(vcx.debug_bounds("orchestration-list").is_some());
     assert!(vcx.debug_bounds("orchestration-status-0-running").is_some());
     assert!(vcx.debug_bounds("orchestration-status-1-idle").is_some());
-    // The panel is a normal slot and restores from the workspace snapshot.
     let snapshot = panel.read_with(vcx, |panel, cx| panel.snapshot(cx));
     assert_eq!(snapshot.session_id, SESSION_ID);
 }

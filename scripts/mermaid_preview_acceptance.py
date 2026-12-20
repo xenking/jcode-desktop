@@ -93,7 +93,6 @@ def verify(output, env, root):
         raise AssertionError(f"Mermaid inline {suffix} failed: {detail}; screenshot={path}")
 
     before, initial = capture("-settled", lambda _: True)
-    # One Ctrl-wheel step changes the same inline viewport as normal images.
     mouse("mousemove", *initial.point, "keydown", "ctrl", "click", "4", "keyup", "ctrl")
     zoom_frame, zoomed = capture("-inline-zoomed", lambda actual: not restored(initial, actual)
                                  and actual.height > initial.height * 1.05)
@@ -106,7 +105,6 @@ def verify(output, env, root):
     assert abs(panned.bounds[3] - zoomed.bounds[3] + 10) <= 2, (zoomed.bounds, panned.bounds)
     mouse("mousemove", *initial.point, "click", "5")
     _, wheel_panned = capture("-inline-wheel-panned", lambda actual: not restored(panned, actual))
-    # Zooming back down clamps to Fit and restores every diagram pixel.
     mouse("mousemove", *initial.point, "keydown", "ctrl", "click", "--repeat", "12", "--delay", "30", "5", "keyup", "ctrl")
     capture("-inline-fit", lambda actual: restored(initial, actual))
     mouse("mousemove", *initial.point, "click", "1", "mousemove", "16", "400")

@@ -86,7 +86,6 @@ fn hidden_strip_sampling_preserves_visible_rows_and_natural_deadlines(
         assert!(workspace.camera_started[2].is_none());
         assert_eq!(workspace.camera_x[2], 102.0);
 
-        // Once a row transition ends, its outgoing row becomes hidden too.
         workspace.outgoing_row = None;
         workspace.advance_hidden_strip_animations(start + Duration::from_secs(1), false);
         assert!(!workspace.slots[1].animated_width.is_animating());

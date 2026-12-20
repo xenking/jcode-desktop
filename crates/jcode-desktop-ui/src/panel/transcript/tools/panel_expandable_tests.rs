@@ -1082,8 +1082,6 @@ fn recovery_error_reveals_the_raw_provider_message(cx: &mut gpui::TestAppContext
 
 #[test]
 fn every_truncated_class_shares_one_budget_shape() {
-    // Each class cuts at a character or line budget and reports the cut, so the
-    // toggle wording and the state key are the only per-site differences.
     for budget in [
         expandable::TITLE,
         expandable::ERROR,

@@ -82,7 +82,6 @@ fn email_field_sends_offline_code_and_start_over_returns(cx: &mut gpui::TestAppC
         assert!(matches!(w.account_sign_in.stage, Stage::Welcome));
         assert_eq!(w.account_sign_in.primary_label(), "Sign in with email");
     });
-    // Empty and malformed emails stay on the field with a message.
     click(vcx, "account-sign-in-primary");
     assert!(vcx.debug_bounds("account-sign-in-error").is_some());
     type_into_field(vcx, "not-an-email");
@@ -189,10 +188,8 @@ fn choice(workspace: &Entity<Workspace>, vcx: &mut gpui::VisualTestContext) -> O
 #[gpui::test]
 fn keyboard_tab_shift_tab_and_enter_follow_visible_choices(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = setup(cx);
-    // Left column top to bottom: the email field and its button first.
     vcx.simulate_keystrokes("tab");
     assert_eq!(choice(&workspace, vcx), Some(Choice::Field));
-    // Tab puts the caret in the field, so typing and Enter go to it.
     vcx.simulate_input("me@example.com");
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
@@ -248,7 +245,6 @@ fn detected_logins_import_by_default_and_skip_per_row(cx: &mut gpui::TestAppCont
     workspace.read_with(vcx, |w, _| {
         assert_eq!(w.account_sign_in.selected_imports(), vec![0, 1])
     });
-    // Each row has its own Import/Skip slider, and clicking it again restores it.
     click(vcx, "account-import-toggle-0");
     workspace.read_with(vcx, |w, _| {
         assert_eq!(w.account_sign_in.selected_imports(), vec![1]);
@@ -258,7 +254,6 @@ fn detected_logins_import_by_default_and_skip_per_row(cx: &mut gpui::TestAppCont
     workspace.read_with(vcx, |w, _| {
         assert_eq!(w.account_sign_in.selected_imports(), vec![0, 1])
     });
-    // Keyboard toggles the focused row too.
     workspace.update(vcx, |w, cx| {
         let index = w
             .account_sign_in
@@ -313,7 +308,6 @@ fn demo_composer_shows_model_from_logins_and_imports(cx: &mut gpui::TestAppConte
         });
         panel.read_with(vcx, |p, _| (p.provider.clone(), p.model.clone()))
     };
-    // Nothing connected or detected: no invented identity.
     workspace.update(vcx, |w, cx| {
         w.accounts = Vec::new();
         cx.notify();
@@ -385,7 +379,6 @@ fn theme_swatches_apply_and_onboarding_has_no_telemetry_or_subscribe(
         Theme::active_preset(),
         crate::theme::ThemePreset::ALL[target]
     );
-    // Telemetry keeps its default, and there is no Subscribe upsell here.
     assert!(vcx.debug_bounds("account-telemetry-menu").is_none());
     assert!(vcx.debug_bounds("account-sign-in-subscribe").is_none());
     workspace.read_with(vcx, |w, _| assert!(w.account_sign_in_visible));
@@ -474,7 +467,6 @@ fn clicking_a_detected_email_sends_it_the_code(cx: &mut gpui::TestAppContext) {
         )
     });
     vcx.run_until_parked();
-    // Detected addresses replace the field until "Use another email".
     assert!(vcx.debug_bounds("account-email-1").is_some());
     assert!(vcx.debug_bounds("account-sign-in-field").is_none());
     click(vcx, "account-email-1");
@@ -483,7 +475,6 @@ fn clicking_a_detected_email_sends_it_the_code(cx: &mut gpui::TestAppContext) {
         assert_eq!(w.account_sign_in.picked_email, Some(1));
     });
     assert!(vcx.debug_bounds("account-emails").is_none());
-    // Back from the code step offers the addresses again.
     click(vcx, "account-sign-in-back");
     assert!(vcx.debug_bounds("account-email-0").is_some());
     // Keyboard: the addresses are the first stops, Enter sends.
@@ -577,7 +568,6 @@ fn email_sign_in_lives_in_the_left_column_and_the_demo_is_untouched(cx: &mut gpu
         assert!(panel.demo);
         assert!(!panel.items.is_empty(), "the replay is actively streaming");
     });
-    // The code step replaces the picker in the same spot.
     click(vcx, "account-email-0");
     assert!(vcx.debug_bounds("account-emails").is_none());
     let sent = vcx.debug_bounds("account-sign-in-sent").unwrap();
@@ -590,7 +580,6 @@ fn email_sign_in_lives_in_the_left_column_and_the_demo_is_untouched(cx: &mut gpu
 #[gpui::test]
 fn typing_anywhere_goes_to_the_left_email_field(cx: &mut gpui::TestAppContext) {
     let (workspace, vcx) = setup(cx);
-    // Typing with nothing focused keeps the keystroke in the email field.
     window_focus(&workspace, vcx);
     vcx.simulate_keystrokes("m e");
     workspace.read_with(vcx, |w, cx| {
@@ -629,7 +618,6 @@ fn error_and_complete_render_without_credentials(cx: &mut gpui::TestAppContext) 
     });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("account-sign-in-error").is_some());
-    // Typing clears the message.
     type_into_field(vcx, "a");
     assert!(vcx.debug_bounds("account-sign-in-error").is_none());
     workspace.update(vcx, |w, cx| {
@@ -692,7 +680,6 @@ fn compact_360px_card_and_controls_stay_within_window(cx: &mut gpui::TestAppCont
             card.top() >= px(0.) && card.bottom() <= px(800.),
             "{card:?}"
         );
-        // The email controls scroll with the left column and never overflow it.
         for selector in [
             "account-sign-in-panel",
             "account-sign-in-primary",
@@ -1011,7 +998,6 @@ fn logins_split_into_in_jcode_and_importable(cx: &mut gpui::TestAppContext) {
         assert!(!w.account_sign_in.choices().contains(&Choice::Login(0)));
     });
 
-    // Once everything detected is already in Jcode, nothing is offered.
     workspace.update(vcx, |w, cx| {
         w.accounts = accounts::parse(
             r#"{"providers":[

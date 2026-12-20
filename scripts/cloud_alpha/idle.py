@@ -236,8 +236,6 @@ def runtime_environment(rows, jcode_pids, uid):
 
 def api_sessions(home=HOME, timeout=5, runtime_env=None):
     """Bounded diagnostic only. Never create or attach an agent session."""
-    # Verify the existing native endpoint before invoking CLI, which otherwise
-    # auto-starts the daemon. A concurrent daemon exit still fails safe.
     if runtime_env is None:
         raise ValueError("API probe requires a discovered live runtime")
     with socket.socket(socket.AF_UNIX) as connection:
@@ -373,7 +371,6 @@ def main(argv=None):
                 try:
                     state, result = evaluate(load_state(path))
                     if result["would_poweroff"]:
-                        # Re-scan work after decision, immediately before shutdown.
                         state, result = evaluate(state)
                     save_state(path, state)
                     result["action"] = "keep_running"

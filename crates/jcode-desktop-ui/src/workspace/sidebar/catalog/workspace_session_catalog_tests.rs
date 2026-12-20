@@ -145,9 +145,6 @@ fn interaction_latency_profile(cx: &mut gpui::TestAppContext) {
     });
     vcx.run_until_parked();
 
-    // Prove every timed key pair mutates the intended state before trusting
-    // its distribution. This prevents a broken binding or edge no-op from
-    // looking implausibly fast and being reported as a latency improvement.
     let initial_active = workspace.read_with(vcx, |workspace, _| workspace.active);
     vcx.simulate_keystrokes("super-h");
     assert_ne!(
@@ -799,7 +796,6 @@ fn worker_isolation_is_an_icon_in_a_single_line_row(cx: &mut gpui::TestAppContex
     ];
     for width in [1300.0, 900.0, 420.0] {
         vcx.simulate_window_resize(window, gpui::size(px(width), px(700.0)));
-        // The docked sidebar, then the compact drawer at both narrow widths.
         workspace.update(vcx, |workspace, cx| {
             workspace.compact_sidebar_open = width < 1100.0;
             cx.notify();
@@ -929,7 +925,6 @@ fn identical_sdk_session_snapshots_do_not_invalidate_the_sidebar(cx: &mut gpui::
     assert_eq!(panel_updates.get(), 0);
     assert_eq!(crate::render_stats::snapshot(), before);
 
-    // Recency still matters when it actually changes the displayed order.
     sessions[0].updated_at_ms = Some(i64::MAX);
     workspace.update(vcx, |workspace, cx| {
         assert!(workspace.apply(Update::Sessions { sessions }, cx));
@@ -1219,8 +1214,6 @@ fn sidebar_spins_for_daemon_running_sessions_without_open_panels(cx: &mut gpui::
     assert!(vcx.debug_bounds(spinner(row).leak()).is_some());
     assert!(vcx.debug_bounds(spinner(1 - row).leak()).is_none());
 
-    // Idle rows give the title the full width: the spinner sits at the
-    // far right and no hidden actions reserve space.
     let row_name = format!("sidebar-session-{row}");
     let row_bounds = vcx.debug_bounds(row_name.clone().leak()).unwrap();
     let spin_bounds = vcx.debug_bounds(spinner(row).leak()).unwrap();
@@ -1231,7 +1224,6 @@ fn sidebar_spins_for_daemon_running_sessions_without_open_panels(cx: &mut gpui::
         vcx.debug_bounds(format!("sidebar-pin-{row}").leak())
             .is_none()
     );
-    // No todo progress known yet: nothing in the details line.
     assert!(
         vcx.debug_bounds(format!("sidebar-todos-{row}").leak())
             .is_none()
@@ -1243,7 +1235,6 @@ fn sidebar_spins_for_daemon_running_sessions_without_open_panels(cx: &mut gpui::
     assert!(title.right() <= spin_bounds.left());
     assert!(row_bounds.right() - spin_bounds.right() < px(crate::scrollbar::GUTTER + 12.0));
 
-    // Hovering swaps the spinner for the row actions.
     vcx.simulate_mouse_move(row_bounds.center(), None, gpui::Modifiers::default());
     vcx.run_until_parked();
     assert!(vcx.debug_bounds(spinner(row).leak()).is_none());
@@ -1258,8 +1249,6 @@ fn sidebar_spins_for_daemon_running_sessions_without_open_panels(cx: &mut gpui::
     );
     vcx.run_until_parked();
     assert!(vcx.debug_bounds(spinner(row).leak()).is_some());
-    // Working rows no longer show a timer: the spinner already says it,
-    // and the details line stays compact. Todo progress takes that spot.
     assert!(
         vcx.debug_bounds(format!("sidebar-todos-{row}").leak())
             .is_none()
@@ -1330,7 +1319,6 @@ fn sidebar_mark_shows_only_while_open_session_is_active(cx: &mut gpui::TestAppCo
         workspace
     });
     vcx.run_until_parked();
-    // Idle open sessions show no orb: a frozen mark reads as "running".
     assert!(vcx.debug_bounds("sidebar-session-spinner-0").is_none());
     assert!(vcx.debug_bounds("sidebar-session-spinner-1").is_none());
     assert!(vcx.debug_bounds("sidebar-session-spinner-2").is_none());
@@ -1572,7 +1560,6 @@ fn sidebar_title_lengths_keep_normal_font_size_and_equal_row_heights(
         cx.notify();
     });
     vcx.run_until_parked();
-    // Long titles truncate at the same line height as short titles.
     for selector in [
         "sidebar-session-title-0",
         "sidebar-session-title-1",

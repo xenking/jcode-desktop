@@ -279,8 +279,6 @@ impl Panel {
                                                 .child(relative_time(updated, now)),
                                         )
                                     });
-                                // One memory is its text, then its chips, set
-                                // apart from the next memory.
                                 section =
                                     section.child(div().flex().flex_col().gap_1().child(row).when(
                                         !memory.chips.is_empty(),

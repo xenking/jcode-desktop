@@ -497,8 +497,6 @@ impl Panel {
         let accounts_task = cx.background_executor().spawn(async move {
             use jcode_base::auth::account_pool::{labelled_key_logins, oauth_logins};
 
-            // A default chosen elsewhere (model picker, /account, CLI
-            // login) before this sync existed still reorders the list.
             let default_route = jcode_base::config::Config::load().provider.default_provider;
             if let Some(route) = default_route.as_deref()
                 && let Err(error) =
@@ -848,7 +846,6 @@ impl Panel {
     /// in on behalf of the chat it was opened from.
     fn login_target_session(&self) -> Option<String> {
         if let Some(source) = self.session_id.strip_prefix("accounts://") {
-            // Drafts, settings pages and remote sessions have no local runtime.
             return (!source.is_empty() && !source.contains("://")).then(|| source.to_string());
         }
         self.can_refresh_account_runtime()
@@ -905,7 +902,7 @@ impl Panel {
                                     Ok(result) => {
                                         panel.complete_login(result.validation_warning, cx)
                                     }
-                                    Err(_) if state.busy && !exchanging => {} // Manual submission owns completion.
+                                    Err(_) if state.busy && !exchanging => {}
                                     Err(error) => {
                                         state.busy = false;
                                         state.error = Some(error.to_string());
@@ -1542,7 +1539,6 @@ mod tests {
         // The bar carries no method pill: provider switching lives in the
         // sidebar's quota row and the Accounts page.
         assert!(vcx.debug_bounds("panel-login").is_none());
-        // Workspace tests exercise the footer opening a separate adjacent panel.
         panel.update(vcx, |panel, cx| panel.open_login_picker(cx));
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("login-dialog").is_some());
@@ -1680,7 +1676,6 @@ mod tests {
             commands.try_recv().is_err(),
             "opening the model picker is not a switch or resend"
         );
-        // Nothing live behind a draft, settings page or remote host.
         for source in ["startup://draft", "ssh://host/session", ""] {
             panel.update(vcx, |panel, _| {
                 panel.session_id = format!("accounts://{source}");

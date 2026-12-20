@@ -63,7 +63,6 @@ fn stored_transcript_paints_before_attach_and_identical_reply_is_a_no_op(
     let reply = stored.clone();
     panel.update(vcx, |panel, cx| {
         panel.prefetch_history_with(move || Ok(stored), cx);
-        // No new-chat prompt flashes while the stored copy is read.
         assert!(panel.awaiting_persisted);
     });
     vcx.run_until_parked();
@@ -93,7 +92,6 @@ fn authoritative_history_replaces_a_stale_stored_copy_and_keeps_local_echo(
         panel.prefetch_history_with(move || Ok(stored), cx)
     });
     vcx.run_until_parked();
-    // A prompt echoed locally after the provisional paint stays at the end.
     panel.update(vcx, |panel, _| {
         let index = panel.items.len();
         panel.items.push(Item::User("typed while loading".into()));

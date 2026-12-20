@@ -636,7 +636,6 @@ fn exhaustive_small_diffs_reconstruct_both_inputs_and_are_minimal() {
                 }
             }
             assert_eq!((ai, bi), (old.len(), new.len()));
-            // Independent brute-force common-subsequence oracle.
             let longest = (0usize..1 << old.len())
                 .filter_map(|mask| {
                     let subseq = old
@@ -974,8 +973,6 @@ fn replacement_pairs_and_emphasis_are_unicode_safe() {
             assert!(line.text.get(range.clone()).is_some());
         }
     }
-    // Different indentation is genuinely part of the intraline change,
-    // even though it is deliberately excluded from replacement scoring.
     assert!(lines[0].text[lines[0].emphasis.clone().unwrap()].contains('猫'));
     assert!(lines[2].text[lines[2].emphasis.clone().unwrap()].contains('犬'));
     assert!(replacement_similarity("日本語🦀.古い()", "日本語🦀.新しい()") > 0);

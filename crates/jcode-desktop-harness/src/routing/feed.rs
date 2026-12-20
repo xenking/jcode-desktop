@@ -222,8 +222,6 @@ pub fn fixture() -> RoutingView {
         ],
         api_keys: vec![RoutingApiKeyView {
             provider: "opencode-go".into(),
-            // The same two keys, readings and serving key as the offline
-            // Accounts fixture.
             keys: vec![
                 key(
                     "opencode-go:oliviadilan",

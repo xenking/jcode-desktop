@@ -18,10 +18,6 @@ pub struct Destination {
     pub working_dir: String,
 }
 
-// Labels of paired machines, so every surface names one by what the owner
-// called it and never by its internal `paired:<id>`. Per thread: the UI thread
-// publishes and reads them all, and a process-wide list let parallel tests
-// overwrite each other's machines.
 thread_local! {
     static LABELS: std::cell::RefCell<Vec<(String, String)>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -469,7 +465,6 @@ mod tests {
             set_test_token(&work.id, "tok-work-SECRET");
             set_test_token(&lab.id, "tok-lab-SECRET");
             write_all(&[work.clone(), lab.clone()]).unwrap();
-            // A restart reads the store from disk again.
             let listed = list().unwrap();
             assert_eq!(listed, vec![work.clone(), lab.clone()]);
             assert_ne!(work.host(), lab.host());
@@ -530,7 +525,6 @@ mod tests {
             // Even then a remote host must be HTTPS.
             assert!(Destination::new("http://work.example", "Work", "/work").is_err());
         });
-        // The allowance ends with the scope that enabled it.
         with_home(|_| assert!(Destination::new("http://127.0.0.1:7643", "Work", "/work").is_err()));
     }
 

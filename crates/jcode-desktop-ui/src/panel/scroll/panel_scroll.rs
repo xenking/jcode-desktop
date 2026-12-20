@@ -97,8 +97,6 @@ impl Panel {
             && self.transcript_wheel_glide.toward_history()
             && self.history_paging.as_ref().is_some_and(|p| p.in_flight)
         {
-            // A page boundary is temporary. Hold up to one screen of the
-            // current gesture while the daemon fetches the preceding rows.
             if self.transcript_wheel_glide.await_history(
                 elapsed,
                 f32::from(self.transcript_list.viewport_bounds().size.height),

@@ -202,7 +202,6 @@ impl State {
         let lifetime = std::sync::Arc::downgrade(&state.event_lifetime);
         std::thread::spawn(move || {
             let mut delay = 1;
-            // Reads time out every 15 s, so a closed pane ends this thread promptly.
             while lifetime.upgrade().is_some() {
                 let mut received = false;
                 let result = subscribe_events(

@@ -367,12 +367,9 @@ pub(in crate::harness) fn session_worker_loop(
 
     let mut pending = VecDeque::new();
     let mut pending_model: Option<String> = None;
-    // Mode pins picked while a turn holds the session, replayed once it ends.
     let mut held_pins = VecDeque::new();
     let mut held_pins_retry_at = std::time::Instant::now();
     let mut reported_disconnected_events = false;
-    // Survives reconnects: a retry scheduled before a dropped connection
-    // fires once the replacement transport is attached.
     let mut turn_retry = jcode_sdk::TurnRetry::new(turn_retry_policy());
     let mut background_output = None;
     let mut watch_routing_view = false;
@@ -659,9 +656,6 @@ pub(in crate::harness) fn session_worker_loop(
                 let command = match next_worker_command(&commands, &mut pending) {
                     WorkerCommand::Command(command) => command,
                     WorkerCommand::Idle => break,
-                    // Hot reload drops the old bridge and all of its command
-                    // senders. Do not leave one busy event loop behind for
-                    // every panel from every retained UI generation.
                     WorkerCommand::Disconnected => return,
                 };
                 match command {
@@ -1077,7 +1071,6 @@ pub(in crate::harness) fn session_worker_loop(
                             continue;
                         }
                         recovery.supersede();
-                        // New input starts its own request and retry budget.
                         if turn_retry.user_sent() == jcode_sdk::RetryDecision::Cancelled {
                             send_retry_phase(&updates, &session_id, String::new());
                         }
@@ -1131,8 +1124,6 @@ pub(in crate::harness) fn session_worker_loop(
                                 client_id.as_deref(),
                             )
                         } else {
-                            // Collection instructions ride along hidden on every
-                            // new turn, read fresh so edits apply immediately.
                             let reminder = collection_reminder(&session_id);
                             client.notify(jcode_sdk::api::ApiRequest::SendMessage {
                                 session_id: real_id.to_owned(),
@@ -1221,10 +1212,6 @@ pub(in crate::harness) fn session_worker_loop(
                             });
                             continue;
                         }
-                        // The child fork inherits the full agent prompt, tools
-                        // included. Steer it to answer from the conversation
-                        // without starting work, and keep that steer hidden so
-                        // the promoted transcript reads as the question alone.
                         let result = client.send_message_with_reminder(
                             real_id,
                             &question,
@@ -1546,8 +1533,6 @@ pub(in crate::harness) fn session_worker_loop(
                             is_pin.then(|| SessionCommand::RuntimeCommand(command, args.clone()));
                         let accepting = crate::skill_advice::accepted_id(command, &args);
                         let extension = command == budget_command && !args.is_empty();
-                        // Route through the session's own client and native id,
-                        // including remote transports, never the local runtime.
                         match client.runtime_command(real_id, command, args) {
                             Ok(mut output) => {
                                 if command == budget_command {
@@ -1596,7 +1581,6 @@ pub(in crate::harness) fn session_worker_loop(
                                     },
                                 });
                             }
-                            // A refused accept brings its suggestion back.
                             Err(error) => {
                                 let _ = updates.send(match accepting {
                                     Some(suggestion_id) => Update::SkillAcceptRefused {
@@ -1824,8 +1808,6 @@ pub(in crate::harness) fn session_worker_loop(
                 }
             }
 
-            // Update the visible countdown while waiting, not just when the
-            // error arrives. A frozen "in 3s" label looks like a stalled retry.
             if let Some(phase) = retry_countdown_phase(&turn_retry, std::time::Instant::now()) {
                 if retry_countdown.as_ref() != Some(&phase) {
                     send_retry_phase(&updates, &session_id, phase.clone());
@@ -1846,9 +1828,6 @@ pub(in crate::harness) fn session_worker_loop(
                 });
             }
 
-            // A transient turn failure scheduled an automatic continuation.
-            // The failed prompt is already in the transcript, so resume the
-            // session with a hidden reminder rather than resending it.
             if !history.has_buffered()
                 && !turn_active
                 && unaccepted_sends.is_empty()
@@ -1885,9 +1864,6 @@ pub(in crate::harness) fn session_worker_loop(
                 }
             }
 
-            // A failed bootstrap read is not a turn failure. Retry just the
-            // read with a bounded budget, leaving commands/events live between
-            // attempts instead of silently keeping an empty transcript forever.
             if history.due(std::time::Instant::now()) && !client.is_closed() {
                 history.load(&client, &events, real_id, &session_id, pinned, &updates);
             }
@@ -2009,9 +1985,6 @@ pub(in crate::harness) fn session_worker_loop(
                     recovery.supersede();
                 }
                 if recover_async_busy(&event, &mut unaccepted_sends, &mut pending) {
-                    // send_message is fire-and-forget, so its busy rejection
-                    // arrives here, not in its Result. Replay the intact prompt
-                    // through steering before accepting another composer send.
                     turn_active = true;
                     processing.set(true);
                     continue;
@@ -2087,8 +2060,6 @@ pub(in crate::harness) fn session_worker_loop(
                     held_pins_retry_at = std::time::Instant::now();
                     tab_wait.refresh(&client, real_id, &session_id, &updates);
                 }
-                // The panel clears its phase when a turn ends, so announce
-                // the pending retry after forwarding the closing event.
                 match retry_decision {
                     jcode_sdk::RetryDecision::GaveUp {
                         attempts,

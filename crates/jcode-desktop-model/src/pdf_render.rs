@@ -73,7 +73,6 @@ pub struct PdfDocument {
 impl PdfDocument {
     pub fn from_base64(payload: &str) -> Result<Self> {
         ensure!(!payload.is_empty(), "PDF payload is empty");
-        // Check encoded length before allocating the decoded buffer.
         ensure!(
             payload.len() <= MAX_PDF_BYTES.div_ceil(3) * 4,
             "PDF exceeds the 20 MiB limit"
@@ -264,7 +263,6 @@ fn run_poppler(
             thread::sleep(Duration::from_millis(20));
         }
     })();
-    // Reap on every failure, not only on timeout.
     if result.is_err() {
         let _ = child.kill();
         let _ = child.wait();
@@ -298,8 +296,6 @@ mod tests {
 
     #[test]
     fn rejects_zero_page_and_password_protected_documents() {
-        // Build structurally complete PDFs with a real xref, so rejection tests
-        // exercise page/encryption handling rather than a missing trailer.
         fn pdf(objects: &[&str], trailer_fields: &str) -> String {
             let mut pdf = String::from("%PDF-1.4\n");
             let mut offsets = vec![0];

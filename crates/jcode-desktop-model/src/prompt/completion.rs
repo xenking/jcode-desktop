@@ -323,7 +323,6 @@ mod tests {
             Some(" bug in input.rs")
         );
         assert_eq!(g.visible("fix the", true), None);
-        // Nothing visible: Tab falls through.
         assert_eq!(g.accept("fix the", true), None);
     }
 
@@ -345,7 +344,6 @@ mod tests {
         g.on_response(generation, " δοκιμές input");
         assert_eq!(g.on_edit("πρόσθεσε δ", true), None);
         assert_eq!(g.visible("πρόσθεσε δ", true), Some("οκιμές input"));
-        // Diverging text hides the ghost and asks again.
         assert!(g.on_edit("πρόσθεσε δξ", true).is_some());
         assert_eq!(g.visible("πρόσθεσε δξ", true), None);
     }

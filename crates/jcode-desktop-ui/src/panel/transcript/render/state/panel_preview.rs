@@ -22,7 +22,6 @@ impl Panel {
         panel.streaming_text.clear();
         panel.streaming_reasoning.clear();
         panel.seed_preview(state, cx);
-        // All input routes, including directly constructed panels, use the guarded dispatcher.
         let entity = cx.entity();
         cx.defer(move |cx| Self::connect_input(&entity, cx));
         panel
@@ -162,8 +161,6 @@ impl Panel {
     }
 
     pub(super) fn handle_preview_command(&mut self, content: &str, cx: &mut Context<Self>) -> bool {
-        // Only simulated login and local model-picker UI are permitted. Never forward
-        // arbitrary commands to the normal dispatcher (terminal/files/integrations).
         if !self.login_command(content.trim(), cx) {
             if matches!(content.trim(), "/model" | "/models") {
                 self.open_model_picker_deferred(cx);

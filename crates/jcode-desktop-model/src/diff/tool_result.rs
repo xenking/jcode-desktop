@@ -7,8 +7,6 @@ pub(super) fn from_result(name: &str, input: &str, output: &str) -> Option<DiffP
         .strip_prefix("functions.")
         .unwrap_or(name.trim());
     let mut preview = super::from_tool(name, input)?;
-    // Tool output is persisted in history and delivered by ToolDone. Never read
-    // today's working tree to invent positions for an older edit.
     let mut applied = Vec::new();
     let mut lines = output.lines();
     while let Some(line) = lines.next() {

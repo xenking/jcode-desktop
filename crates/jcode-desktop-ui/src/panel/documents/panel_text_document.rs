@@ -125,8 +125,6 @@ impl TranscriptTextDocument {
             {
                 continue;
             }
-            // The low bits carry the disclosure flags so a settled row
-            // skipped above still notices when it is expanded or collapsed.
             let fingerprint = ((fingerprint(item, open, display.screenshot_mode, codemode)
                 ^ json_state)
                 & !Open::MASK)
@@ -795,16 +793,13 @@ mod tests {
         let tools = HashSet::new();
         let rows_now = rows(&items);
         assert!(cache.sync(&items, &rows_now, &tools).is_some());
-        // Same transcript: nothing to replace.
         assert!(cache.sync(&items, &rows_now, &tools).is_none());
-        // An in-place edit bumps the revision, so the changed row is seen.
         if let Some(Item::Assistant(text)) = items.get_mut(1) {
             *text = "second".into();
         }
         let doc = cache.sync(&items, &rows(&items), &tools).unwrap();
         assert!(doc.iter().any(|(_, text)| text.contains("second")));
         assert!(!doc.iter().any(|(_, text)| text.contains("first")));
-        // Live text is an owned row and is always compared.
         let mut live = rows(&items);
         live.push(TranscriptRenderRow {
             index: 2,
@@ -887,7 +882,6 @@ mod tests {
         let mut items: Transcript = vec![tool(), Item::Assistant("Answer".into())].into();
         let mut tools = HashSet::new();
         let original = cache.sync(&items, &rows(&items), &tools).unwrap();
-        // A settled replacement with different hidden output retains the document.
         if let Item::Tool { output, .. } = &mut items[0] {
             *output = "replacement hidden output".into();
         }
@@ -904,7 +898,6 @@ mod tests {
         reordered.reverse();
         let doc = cache.sync(&items, &reordered, &tools).unwrap();
         assert_eq!(doc[0].0, "1-0");
-        // A disclosure change is retained even for a row with no detail leaves.
         if let Item::Tool { name, .. } = &mut items[0] {
             *name = "todo".into();
         }

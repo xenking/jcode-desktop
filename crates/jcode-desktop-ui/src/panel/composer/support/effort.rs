@@ -352,13 +352,11 @@ mod tests {
             ["none", "low", "high", "max"]
         );
         assert_eq!(ladder(None, Some("cursor-grok-4.6-fast")), ["low", "high"]);
-        // A route that says nothing keeps the inferred ladder.
         assert_eq!(
             ladder(None, Some("deepseek-v4-pro")),
             jcode_provider_core::DEEPSEEK_SELECTABLE_EFFORTS.to_vec()
         );
         assert!(ladder(Some("Cursor"), Some("composer-2.5")).is_empty());
-        // A new catalog replaces the old one.
         note_route_efforts(&[listed_route("composer-2.5", None)]);
         assert_eq!(
             ladder(None, Some("cursor-grok-4.6-fast")),
@@ -461,12 +459,10 @@ mod tests {
         assert_eq!(step(&ladder, Some("medium"), -1), Some("low"));
         assert_eq!(step(&ladder, Some("high"), 1), None);
         assert_eq!(step(&ladder, Some("low"), -1), None);
-        // Unset or unknown effort steps from medium.
         assert_eq!(step(&ladder, None, 1), Some("high"));
         assert_eq!(step(&ladder, None, -1), Some("low"));
         assert_eq!(step(&ladder, Some("bogus"), 1), Some("high"));
         assert_eq!(step(&[], Some("low"), 1), None);
-        // A ladder without medium starts from its first rung.
         assert_eq!(step(&["low", "high"], None, 1), Some("low"));
     }
 

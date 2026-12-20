@@ -55,7 +55,6 @@ def ipc(path, kind=4, payload=''):
 
 
 def desktop_node(tree, pid):
-    # PID binds evidence to our fresh process, never another application.
     if (tree.get('pid') == pid and tree.get('app_id') and tree.get('visible')
             and tree.get('rect', {}).get('width', 0) > 0):
         return tree
@@ -136,7 +135,6 @@ def run_sample(root, index, args, binary, jcode, driver):
                                                    if p.is_socket()), None), 'Wayland socket')
         wait(lambda: ipc(env['SWAYSOCK'], 3), 'headless output')
         baseline = capture('baseline.png')
-        # Cold private companion is spawned by Desktop through the isolated shim.
         started = time.perf_counter()
         app = children.launch('desktop', [str(binary), '--no-hot-reload'] +
                               (['--single-panel'] if args.single_panel else []))

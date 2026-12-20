@@ -14,7 +14,6 @@ fn help_session_prompt_carries_docs_instruction_and_visible_hints() {
 /// the bindings the user actually presses, not the handlers directly.
 #[gpui::test]
 fn real_keystrokes_teach_the_jump_shortcut_when_the_user_grinds(cx: &mut gpui::TestAppContext) {
-    // A user who knows super-h/l well but has never used super-home/end.
     let now = learning::now();
     let mut coach = learning::Coach::new();
     for step in 0..8 {
@@ -42,7 +41,6 @@ fn real_keystrokes_teach_the_jump_shortcut_when_the_user_grinds(cx: &mut gpui::T
         })
         .unwrap();
 
-    // Start at the right-hand end of the strip.
     cx.simulate_keystrokes(*window, "super-end");
     window
         .update(cx, |workspace, _, _| {
@@ -100,8 +98,6 @@ fn every_taught_shortcut_is_reachable_by_its_advertised_keys(cx: &mut gpui::Test
         cx.update(crate::bind_workspace_keys);
         let (workspace, vcx) = cx.add_window_view(|window, cx| {
             let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
-            // Enough panels that no shortcut is a no-op, and a second strip
-            // populated so cross-strip navigation is meaningful.
             for name in ["one", "two", "three", "four"] {
                 workspace.push_test_panel(name, cx);
             }
@@ -118,7 +114,6 @@ fn every_taught_shortcut_is_reachable_by_its_advertised_keys(cx: &mut gpui::Test
         });
         vcx.run_until_parked();
 
-        // focus_previous needs somewhere to return to.
         if *skill_id == "focus_previous" {
             vcx.simulate_keystrokes("super-l");
             vcx.run_until_parked();
@@ -161,8 +156,6 @@ fn advertised_keys_match_the_real_keymap(cx: &mut gpui::TestAppContext) {
     });
     vcx.run_until_parked();
 
-    // Each advertised chord paired with the action it should invoke. A skill
-    // that shows two chords (left/right) maps each to its own action.
     let expected: Vec<(&str, &str, Box<dyn gpui::Action>)> = vec![
         ("focus_left_right", "super-h", Box::new(FocusLeft)),
         ("focus_left_right", "super-l", Box::new(FocusRight)),
@@ -264,7 +257,6 @@ fn clicking_a_neighbouring_panel_is_recorded_as_a_missed_shortcut(cx: &mut gpui:
     });
     cx.run_until_parked();
 
-    // Focus starts on the first panel; the second is its neighbour.
     workspace.update(cx, |workspace, _| {
         assert_eq!(workspace.test_focus_position(), Some(0));
         assert_eq!(workspace.test_coach().effort_wasted, 0);
@@ -546,7 +538,6 @@ fn the_update_chip_paints_only_while_the_updater_has_something_to_say(
         cx.run_until_parked();
     };
 
-    // A current app says nothing at all.
     updates::set(updates::UpdateState::Idle);
     draw(cx);
     assert_ne!(
@@ -559,7 +550,6 @@ fn the_update_chip_paints_only_while_the_updater_has_something_to_say(
         "a current app should not paint an update chip"
     );
 
-    // A download in flight is visible while it happens.
     updates::set(updates::UpdateState::Available {
         version: "0.1.0-beta.15".to_owned(),
     });
@@ -576,7 +566,6 @@ fn the_update_chip_paints_only_while_the_updater_has_something_to_say(
         "the chip should stay inside the workspace instead of spilling outside the window"
     );
 
-    // And the staged build keeps offering the restart that applies it.
     updates::set(updates::UpdateState::ReadyToRestart {
         version: "0.1.0-beta.15".to_owned(),
     });
@@ -665,7 +654,6 @@ fn moving_to_a_populated_strip_is_credited(cx: &mut gpui::TestAppContext) {
             cx.new(|cx| {
                 let mut workspace = Workspace::for_test(learning::Coach::new(), cx);
                 workspace.push_test_panel("top", cx);
-                // A panel on the strip below.
                 workspace.active_row = 1;
                 workspace.push_test_panel("below", cx);
                 workspace.active_row = 0;
@@ -723,8 +711,6 @@ fn pressing_into_empty_strips_clears_the_lesson_without_teaching(cx: &mut gpui::
         "the strip lesson should start incomplete"
     );
 
-    // Down onto an empty strip, and up against the top edge: both are
-    // no-ops as navigation, both are the user producing the chord.
     vcx.simulate_keystrokes("super-j super-k super-k");
     vcx.run_until_parked();
     workspace.update(vcx, |workspace, _| {
@@ -815,7 +801,6 @@ fn overview_restore_and_new_panel_keep_mounted_focus(cx: &mut gpui::TestAppConte
         workspace.update(cx, |workspace, cx| {
             let mut snapshot = workspace.snapshot(window, cx).unwrap();
             snapshot.overview = true;
-            // Older generations could persist a detached panel handle.
             snapshot.focus = FocusSnapshot::Panel(1);
             workspace.apply_snapshot(snapshot, cx);
             workspace.restore_focus(window, cx);
@@ -895,8 +880,6 @@ fn navigation_keys_move_once_after_rebinding(cx: &mut gpui::TestAppContext) {
             })
         });
         vcx.run_until_parked();
-        // Test every destination, both boundaries, and rapid reversals from
-        // the real focused composer rather than invoking handlers directly.
         for (chord, expected) in [
             (right, 3),
             (right, 4),
@@ -967,8 +950,6 @@ fn vertical_keys_animate_and_restore_each_strips_focus(cx: &mut gpui::TestAppCon
     });
     vcx.run_until_parked();
 
-    // Moving down initially preserves column position. The incoming strip
-    // starts below the outgoing strip, proving the visible direction.
     vcx.simulate_keystrokes("super-j");
     vcx.run_until_parked();
     workspace.update(vcx, |workspace, _| {
@@ -987,7 +968,6 @@ fn vertical_keys_animate_and_restore_each_strips_focus(cx: &mut gpui::TestAppCon
         "moving down should bring the new strip in from below"
     );
 
-    // Give the lower strip a distinct remembered position, then round-trip.
     vcx.simulate_keystrokes("super-h super-k");
     vcx.run_until_parked();
     workspace.update(vcx, |workspace, _| {
@@ -1158,8 +1138,6 @@ fn moving_a_panel_between_strips_animates_and_stops_at_boundaries(cx: &mut gpui:
     let incoming = vcx.debug_bounds("row-transition-incoming").unwrap();
     assert!(incoming.origin.y > outgoing.origin.y);
 
-    // Repeated moves stop at the fourth strip without corrupting focus or
-    // starting a transition for the impossible fifth move.
     vcx.simulate_keystrokes("super-shift-j super-shift-j");
     vcx.run_until_parked();
     workspace.update(vcx, |workspace, _| assert_eq!(workspace.active_row, 3));
@@ -1197,7 +1175,6 @@ fn a_keypress_that_does_nothing_changes_no_belief(cx: &mut gpui::TestAppContext)
         })
         .unwrap();
 
-    // One panel: every navigation key is a no-op.
     cx.simulate_keystrokes(*window, "super-h super-l super-j super-k");
     window
         .update(cx, |workspace, _, _| {
@@ -1259,13 +1236,10 @@ fn real_keystrokes_build_recognized_mastery(cx: &mut gpui::TestAppContext) {
 
 #[test]
 fn catalog_chord_parsing_handles_pairs_and_ranges() {
-    // The keymap check is only as good as its reading of the catalog's
-    // human-facing key strings, so pin that reading down.
     assert!(advertises("super-h / super-l", "super-h"));
     assert!(advertises("super-h / super-l", "super-l"));
     assert!(!advertises("super-h / super-l", "super-j"));
     assert!(advertises("super-tab", "super-tab"));
-    // Ranges stand for every key they span, and nothing outside it.
     assert!(advertises("super-1 .. super-4", "super-1"));
     assert!(advertises("super-1 .. super-4", "super-4"));
     assert!(!advertises("super-1 .. super-4", "super-5"));
@@ -1274,17 +1248,13 @@ fn catalog_chord_parsing_handles_pairs_and_ranges() {
 
 #[test]
 fn a_short_click_hop_is_read_as_plain_navigation() {
-    // Clicking the neighbour is what super-h/l would have done.
     assert_eq!(click_skill(1, 1, 5), "focus_left_right");
     assert_eq!(click_skill(2, 2, 5), "focus_left_right");
-    // A long hop that stops mid-strip is still ordinary navigation: no
-    // single "jump" key would have landed there.
     assert_eq!(click_skill(4, 4, 9), "focus_left_right");
 }
 
 #[test]
 fn a_long_click_hop_to_an_end_is_read_as_a_missed_jump() {
-    // Crossing the strip to its far end is what super-end exists for.
     assert_eq!(click_skill(4, 4, 5), "focus_first_last");
     assert_eq!(click_skill(3, 0, 5), "focus_first_last");
 }

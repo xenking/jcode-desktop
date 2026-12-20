@@ -257,7 +257,6 @@ impl RenderOnce for Pill {
         if let Some(selector) = self.selector {
             el = el.debug_selector(move || selector.to_string());
         }
-        // Caller adjustments win over the variant's metrics.
         el.style().refine(&self.style);
 
         if semantics.focusable {

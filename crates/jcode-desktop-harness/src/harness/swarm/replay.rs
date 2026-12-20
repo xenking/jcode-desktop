@@ -145,7 +145,6 @@ impl Timeline {
             .filter(|(t, _)| *t >= first)
             .cloned()
             .collect();
-        // Existing server metadata takes precedence over matching saved receipts.
         let recorded = flights.len();
         let mut matched = HashSet::new();
         for e in &events {
@@ -266,7 +265,6 @@ impl Timeline {
                     }
                 }
             }
-            // Sample intermediate state once per display frame, never lose a spawn.
             if milestone || t - last_frame >= 1. / 60. {
                 replay.frames.push((t, Arc::from(nodes.clone())));
                 last_frame = t;

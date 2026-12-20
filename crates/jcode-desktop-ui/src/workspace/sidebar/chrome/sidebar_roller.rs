@@ -32,7 +32,6 @@ fn distance(index: usize, center: f32) -> f32 {
     (index as f32 - center + COUNT as f32 / 2.0).rem_euclid(COUNT as f32) - COUNT as f32 / 2.0
 }
 
-// Retain the internal name so workspace state wiring stays compatible.
 #[derive(Default)]
 pub(super) struct Roller {
     target: f32,
@@ -79,7 +78,6 @@ impl Workspace {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A pointer move, not a repaint during startup/reload or a drag.
         if event.pressed_button.is_none() && !self.sidebar_roller.expanded {
             self.sidebar_roller.expanded = true;
             self.sidebar_roller.remainder = 0.0;
@@ -93,8 +91,6 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // One wheel notch is one option. Precise touchpads accumulate smaller
-        // movements instead of racing through the choices on every event.
         let delta = match event.delta {
             gpui::ScrollDelta::Lines(delta) => {
                 let delta = if delta.x.abs() > delta.y.abs() {
@@ -170,8 +166,6 @@ impl Workspace {
         if self.sidebar_roller.rows.is_empty() {
             self.sidebar_roller.rows = (0..COUNT).map(|_| cx.focus_handle()).collect();
         }
-        // Restore from the existing sidebar view, including after a hot reload.
-        // Scrolling previews pages live, but never launches an action.
         if self.sidebar_roller.view != Some(self.sidebar_view) {
             let index = TABS
                 .iter()
@@ -181,8 +175,6 @@ impl Workspace {
             self.sidebar_roller.move_to(target);
             self.sidebar_roller.view = Some(self.sidebar_view);
         }
-        // Keep the existing scroll selection semantics, without projecting tabs
-        // around a cylinder. The current page stays legible while browsing actions.
         let (id, label, _) = TABS
             .iter()
             .copied()
@@ -208,7 +200,6 @@ impl Workspace {
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                // Only this button owns section hover and wheel navigation.
                 .occlude()
                 .on_mouse_move(cx.listener(Self::hover_sidebar_roller))
                 .on_scroll(cx.listener(Self::scroll_sidebar_roller))
@@ -356,8 +347,6 @@ impl Workspace {
                     .child(toggle),
             )
             .when(self.sidebar_roller.expanded, |el| {
-                // Deferred paint keeps the pop-out above the sidebar body
-                // without moving it or changing the workspace's geometry.
                 el.child(gpui::deferred(self.render_roller_popout(fullscreen, cx)))
             })
             .into_any_element()
@@ -715,7 +704,6 @@ mod tests {
             let current_body = vcx.debug_bounds("sidebar-tab-body").unwrap();
             assert_eq!(current_body, body);
             assert_eq!(vcx.debug_bounds("sidebar-navigation-tabs"), Some(bar));
-            // One unified sidebar: no Swarm/Worktrees mode switch in any view.
             assert!(vcx.debug_bounds("sidebar-workflow-switch").is_none());
             assert!(
                 commands.try_recv().is_err(),

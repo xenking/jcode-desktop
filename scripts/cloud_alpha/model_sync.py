@@ -329,8 +329,6 @@ def toml_value(value):
 
 
 def toml_document(config):
-    # Inline tables allow lossless semantic preservation of arbitrary remote
-    # configuration, including arrays of tables, without copying local hooks.
     return ("\n".join(json.dumps(k, ensure_ascii=False) + " = " + toml_value(v) for k, v in config.items()) + "\n").encode()
 
 
@@ -416,7 +414,6 @@ def apply_snapshot(home, payload, refresh=None):
                     dest.update(payload["settings"][section])
                 staged.append((data_fd, "config.toml", toml_document(config)))
                 ledger["settings"] = checksum
-            # Validate every destination before publishing any changes.
             for fd, name, _ in staged:
                 read_at(fd, name)
             for fd, name, content in staged:
@@ -524,7 +521,6 @@ def sync_personal_alpha(config, *, home=None, environ=None, runner=None, verify=
     try:
         snapshot = collect(home, environ)
         validate(snapshot)
-        # Target/config/helper/pin changes invalidate even an otherwise warm hit.
         target = {k: config[k] for k in ("account_id", "instance_id", "profile", "region")}
         if not re.fullmatch(r"i-[0-9a-f]{8,17}", target["instance_id"]) or not re.fullmatch(r"[0-9]{12}", target["account_id"]):
             raise SyncError("Invalid personal-cloud target identity.")

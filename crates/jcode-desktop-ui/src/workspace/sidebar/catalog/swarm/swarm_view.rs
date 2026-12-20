@@ -508,7 +508,6 @@ fn provider_label(key: &str) -> &str {
 /// Token counts as a row has room for them: `842`, `12k`, `4.5M`.
 fn short_tokens(count: u64) -> String {
     let short = jcode_desktop_harness::swarm_usage::format_tokens(count);
-    // `3.0k` wastes a character on nothing: the row says `3k`.
     short
         .strip_suffix(".0k")
         .map(|whole| format!("{whole}k"))
@@ -557,8 +556,6 @@ pub fn compact_model(model: &str) -> String {
     let mut version: Vec<&str> = Vec::new();
     let mut variants: Vec<&str> = Vec::new();
     for token in tokens {
-        // Digits before any word are the version; anything after a word is a
-        // variant (`flash`, `mini`, `preview`).
         if variants.is_empty() && is_version(token) {
             version.push(token);
         } else {
@@ -587,8 +584,6 @@ pub fn compact_model(model: &str) -> String {
         .filter(|_| !version.is_empty())
         .map(|token| format!(" {token}"))
         .unwrap_or_default();
-    // A family with no version keeps its first word instead: `kimi-k2-0905`
-    // reads `kimi k2`, not `kimi 0905`.
     let tail = if version.is_empty() {
         variants
             .iter()
@@ -1034,7 +1029,6 @@ mod tests {
             WorkerState::Stopped
         );
 
-        // No record at all: the snapshot is all there is.
         assert_eq!(resolve_worker_state(&s, None, now), WorkerState::Stopped);
     }
 
@@ -1100,7 +1094,6 @@ mod tests {
         let indicator = Indicator::from_workers(&mixed).unwrap();
         assert_eq!(indicator.count(), 3);
         assert_eq!(indicator.glyph(), Glyph::Spinner);
-        // Running first, then the paused one.
         let names = indicator
             .workers
             .iter()
@@ -1116,7 +1109,6 @@ mod tests {
 
     #[test]
     fn sidebar_keeps_live_workers_and_only_the_latest_finished() {
-        // Spawn order is stable, oldest first.
         let rows = ["oldest", "fourth", "third", "second", "fresh", "live"]
             .into_iter()
             .zip(["ready", "ready", "failed", "ready", "ready", "running"])
@@ -1129,11 +1121,8 @@ mod tests {
             .collect::<Vec<_>>();
         let (shown, hidden) = visible_workers(&rows, |w| w, |w| w.depth);
         let names = shown.iter().map(|w| w.name.as_str()).collect::<Vec<_>>();
-        // The two oldest finished workers fold away; the newest three and the
-        // live worker stay, in sidebar order.
         assert_eq!(names, ["third", "second", "fresh", "live"]);
         assert_eq!(hidden, 2);
-        // Every live worker is visible however recent the finished ones are.
         let (all, none) = visible_workers(&rows[..5], |w| w, |w| w.depth);
         assert_eq!((all.len(), none), (3, 2));
     }
@@ -1145,7 +1134,6 @@ mod tests {
         let mut rows = (0..10)
             .map(|n| worker(&format!("w{n}"), Some("ready")))
             .collect::<Vec<_>>();
-        // Oldest spawn first, the order the sidebar supplies.
         let (shown, hidden) = visible_workers(&rows, |w| w, |w| w.depth);
         let names = shown.iter().map(|w| w.name.as_str()).collect::<Vec<_>>();
         assert_eq!(
@@ -1220,7 +1208,6 @@ mod tests {
         assert_eq!(worker.model_label().as_deref(), Some("ds-4.1f"));
         assert_eq!(worker.tokens_text().as_deref(), Some("↑12k ↓3.1k"));
         assert_eq!(worker.icon, Some(jcode_core::id::session_icon("poodle")));
-        // A running worker on a tool reads the tool, not "running".
         assert_eq!(worker.state_text(), "bash");
         assert_eq!(worker.status_text(), "bash 26m");
         let tooltip = worker.tooltip();
@@ -1272,7 +1259,6 @@ mod tests {
         );
         assert_eq!(echoed.effort_level().as_deref(), Some("low"));
 
-        // A mode is orchestration, not a rung: it keeps its word.
         let swarm = with_meta(
             "bee",
             Some("running"),
@@ -1280,7 +1266,6 @@ mod tests {
         );
         assert_eq!(swarm.effort_level().as_deref(), Some("swarm"));
 
-        // No record, or an empty one, shows no circle at all.
         assert_eq!(worker("rose", Some("running")).effort_level(), None);
         let blank = with_meta(
             "rose",
@@ -1315,7 +1300,6 @@ mod tests {
         let blocked = with_meta("rose", Some("blocked"), WorkerMeta::default());
         assert_eq!(blocked.status_text(), "waiting 26m");
 
-        // No record at all: the lifecycle word is all there is to say.
         assert_eq!(
             worker("rose", Some("running")).status_text(),
             "running 0s",
@@ -1395,7 +1379,6 @@ mod tests {
             ..WorkerMeta::default()
         };
         let worker = with_meta("rose", Some("running"), meta);
-        // `with_meta` ages against 1_000_000 + 26m, so the newer record is 1m.
         assert_eq!(worker.status_text(), "running 1m");
     }
 

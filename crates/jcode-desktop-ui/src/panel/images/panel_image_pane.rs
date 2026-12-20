@@ -495,8 +495,6 @@ impl Panel {
                 px(8.)
             })
             .overflow_hidden()
-            // The workspace handles gestures in capture, before a scrolling Div.
-            // Exclude its hitbox here even when the gallery is already at an edge.
             .occlude()
             .child(
                 div()

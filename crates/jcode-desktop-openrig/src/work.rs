@@ -84,7 +84,6 @@ pub fn fetch_work(base: &str) -> Work {
 
 impl Work {
     pub fn fixture() -> Self {
-        // The live lists were empty. This separate example exercises inspector and filter states.
         Self {
             hosts: vec![HostWork {
                 host: "local".into(),

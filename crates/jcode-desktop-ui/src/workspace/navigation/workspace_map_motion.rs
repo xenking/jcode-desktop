@@ -22,8 +22,6 @@ impl Workspace {
         self.row_origin = if self.outgoing_row.is_some() {
             self.map_row_position(progress)
         } else {
-            // Continue from the resisted pull already on screen, rather than
-            // snapping home before starting the committed row transition.
             self.active_row as f32 + self.workspace_pull.take(now)
         };
         self.gesture.clear_pull();
@@ -58,7 +56,6 @@ mod tests {
             w
         });
         vcx.run_until_parked();
-        // Settle the top row scrolled to its focused right-most panel.
         let top_camera = workspace.update(vcx, |w, cx| {
             w.camera_x[0] = w.camera_target[0];
             w.camera_started[0] = None;

@@ -226,7 +226,6 @@ impl DisplayLine {
         if tokens.is_empty() {
             return vec![run(total, theme.CODE_TEXT)];
         }
-        // Source byte -> char column -> display byte.
         let mut byte_to_column = Vec::with_capacity(source.len() + 1);
         for (column, ch) in source.chars().enumerate() {
             byte_to_column.extend(std::iter::repeat_n(column, ch.len_utf8()));
@@ -467,8 +466,6 @@ impl CodeEditor {
             .max(1)
     }
 
-    // ---- Mouse -----------------------------------------------------------
-
     /// Document offset under a window position, clamped to the visible lines.
     fn offset_for_point(&self, position: Point<Pixels>) -> Option<usize> {
         let layout = self.layout.as_ref()?;
@@ -548,7 +545,6 @@ impl CodeEditor {
         let delta = event.delta.pixel_delta(px(LINE_HEIGHT));
         self.scroll.y -= f32::from(delta.y);
         self.scroll.x -= f32::from(delta.x);
-        // Clamped against the content size at the next prepaint.
         let _ = window;
         cx.stop_propagation();
         cx.notify();
@@ -908,8 +904,6 @@ impl EntityInputHandler for CodeEditor {
     }
 }
 
-// ---- Element ----------------------------------------------------------------
-
 struct EditorElement {
     editor: Entity<CodeEditor>,
 }
@@ -994,7 +988,6 @@ impl Element for EditorElement {
             let gutter_width = char_width * digits as f32 + px(28.0);
             let text_width = (bounds.size.width - gutter_width).max(px(0.0));
 
-            // Keep the caret on screen after keyboard input.
             let selection = buffer.selection();
             let (cursor_line, cursor_column) = buffer.position(selection.head);
             let height = f32::from(bounds.size.height);
@@ -1047,7 +1040,6 @@ impl Element for EditorElement {
                 lines.push(top);
             }
 
-            // Horizontal scroll: reveal the caret, clamp to the widest line.
             let cursor_x = (cursor_line >= first_line && cursor_line <= last_line).then(|| {
                 let (shaped, display) = &layout_lines[cursor_line - first_line];
                 shaped.x_for_index(display.byte_for_column(cursor_column))
@@ -1071,7 +1063,6 @@ impl Element for EditorElement {
                 .clamp(0.0, max_x.max(editor.scroll.x.min(max_x)));
             let text_left = bounds.left() + gutter_width + px(8.0) - px(editor.scroll.x);
 
-            // Selection rectangles per visible line.
             let range = selection.range();
             let mut selections = Vec::new();
             if !range.is_empty() {
@@ -1090,7 +1081,6 @@ impl Element for EditorElement {
                     let to = if line == end_line {
                         shaped.x_for_index(display.byte_for_column(end_column))
                     } else {
-                        // Show the selected line break.
                         shaped.width() + char_width
                     };
                     if to > from {
@@ -1180,7 +1170,6 @@ impl Element for EditorElement {
             if let Some(cursor) = prepaint.cursor {
                 window.paint_quad(fill(cursor, to_hsla(theme.ACCENT)));
             }
-            // The gutter covers horizontally scrolled text.
             window.paint_quad(fill(
                 Bounds::new(
                     bounds.origin,
@@ -1279,7 +1268,6 @@ mod tests {
         cx.run_until_parked();
         assert!(!editor.read_with(cx, |editor, _| editor.is_dirty()));
 
-        // Clicking the last line moves the caret there.
         let text = cx.debug_bounds("code-editor-text").unwrap();
         let line_three = point(text.left() + px(200.0), text.top() + px(LINE_HEIGHT * 2.5));
         cx.simulate_click(line_three, gpui::Modifiers::none());
@@ -1310,7 +1298,6 @@ mod tests {
             "the refusal is explained in the status bar"
         );
         assert!(editor.update(cx, |editor, cx| editor.confirm_close(cx)));
-        // Editing again re-arms the guard.
         cx.simulate_input("c");
         cx.run_until_parked();
         assert!(!editor.update(cx, |editor, cx| editor.confirm_close(cx)));
@@ -1349,7 +1336,6 @@ mod tests {
         let font = gpui::font(theme.FONT_MONO);
         let source = "\tlet ğ = 1;";
         let display = DisplayLine::new(source);
-        // "let" keyword and "1" number, as byte ranges of the source.
         let one = source.find('1').unwrap();
         let tokens = vec![(1..4, 1u8), (one..one + 1, 4u8)];
         let runs = display.runs(source, &tokens, &font, theme);

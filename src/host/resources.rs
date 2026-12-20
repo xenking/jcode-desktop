@@ -278,9 +278,6 @@ unsafe extern "C-unwind" fn terminal_read(
     if capacity != 0 && destination.is_null() {
         return TerminalRead::default();
     }
-    // ID zero is never allocated. This tagged, zero-capacity probe lets a new
-    // UI distinguish transport-only hosts from older hosts that answer queries.
-    // Ordinary EOF remains a boolean, including for older UI generations.
     if id == 0 && cursor == 0 && capacity == 0 {
         return TerminalRead {
             next_cursor: TERMINAL_ENGINE_REPLIES,

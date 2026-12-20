@@ -139,7 +139,6 @@ fn sidebar_virtual_history_keeps_scroll_across_updates(cx: &mut gpui::TestAppCon
         cx.notify();
     });
     vcx.run_until_parked();
-    // The directory becomes a project header above the row.
     let header = vcx.debug_bounds("sidebar-project-0").unwrap();
     assert!(header.bottom() <= vcx.debug_bounds("sidebar-session-0").unwrap().top());
     workspace.update(vcx, |workspace, cx| {
@@ -370,7 +369,6 @@ fn sidebar_gutter_scrolls_sessions_and_files_without_moving_tabs(cx: &mut gpui::
                             &format!("session_fox_gutter_{index}"),
                             Some("previous work"),
                         );
-                        // Same project as the open panel, so history stays expanded.
                         session.working_dir = Some(project.path().display().to_string());
                         session
                     })
@@ -409,8 +407,6 @@ fn sidebar_gutter_scrolls_sessions_and_files_without_moving_tabs(cx: &mut gpui::
                     .find_map(|i| vcx.debug_bounds(format!("sidebar-session-{i}").leak()))
                     .unwrap();
                 let canvas = vcx.debug_bounds("workspace-canvas").unwrap();
-                // The sheet is flush with the sidebar, so the thumb stays
-                // inside the sidebar between the tabs and the canvas.
                 assert!(scrollbar.left() >= tab.right());
                 assert!(scrollbar.right() <= canvas.left());
             }
@@ -508,7 +504,6 @@ fn right_files_panel_browses_the_active_session_without_covering_canvas(
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("code-file-contents").is_some());
     assert!(vcx.debug_bounds("right-file-tree-main.rs").is_some());
-    // A single-folder chain opens as one compact row in one click.
     let github = vcx.debug_bounds("right-file-tree-.github").unwrap();
     vcx.simulate_click(github.center(), gpui::Modifiers::default());
     vcx.run_until_parked();
@@ -564,7 +559,6 @@ fn sidebar_files_reserve_a_stable_scrollbar_gutter(cx: &mut gpui::TestAppContext
         cx.notify();
     });
     vcx.run_until_parked();
-    // The overlay reads the scroll bounds from the preceding layout pass.
     workspace.update(vcx, |_, cx| cx.notify());
     vcx.run_until_parked();
     let list = vcx.debug_bounds("sidebar-file-list").unwrap();
@@ -596,9 +590,6 @@ fn sidebar_todos_button_spawns_a_persistent_movable_panel(cx: &mut gpui::TestApp
             workspace.slots[workspace.active].panel.session_id(cx),
             "unfinished-work"
         );
-        // Leaving the navigation popup repaints the workspace while the
-        // panel surface is cached. Repaint that entity so this frame's
-        // debug-selector map includes its descendants before inspecting it.
         workspace.slots[workspace.active]
             .panel
             .update(cx, |_, cx| cx.notify());
@@ -896,9 +887,6 @@ fn clicking_scrolled_history_rows_reliably_activates_the_displayed_session(
         vcx.run_until_parked();
         for target in [30, 50, 20, 60] {
             workspace.update(vcx, |workspace, cx| {
-                // Place the target at the top. Bottom-edge reveal relies on
-                // estimated heights for rows not measured yet, which changes
-                // with the fixed workflow switch and sidebar viewport size.
                 workspace.sidebar_sessions_list.scroll_to(gpui::ListOffset {
                     item_ix: target,
                     offset_in_item: px(0.0),
@@ -1104,7 +1092,6 @@ fn jcode_account_row_shows_daily_limits_and_upgrade_pill(cx: &mut gpui::TestAppC
             "https://plans.example.com/pricing".into()
         ))
     );
-    // Below the hint threshold `jcode usage` omits Upgrade and no pill renders.
     workspace.update(vcx, |w, cx| {
         w.accounts[0].usage_reports[0]
             .extra_info
@@ -1167,8 +1154,6 @@ fn accounts_oauth_history_renders_named_periods_and_unavailable_state(
     let row = vcx.debug_bounds("account-openai").unwrap();
     let first = vcx.debug_bounds("account-openai-history-report-0").unwrap();
     let second = vcx.debug_bounds("account-openai-history-report-1").unwrap();
-    // Each login is one short line. Verbose token counts and caveats moved
-    // to the tooltip, so the sidebar row stays compact.
     assert!(vcx.debug_bounds("account-openai-estimate-note").is_none());
     assert!(first.size.height <= px(14.0), "{first:?}");
     assert!(first.bottom() <= second.top());

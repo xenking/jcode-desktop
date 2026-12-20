@@ -9,8 +9,6 @@ impl Workspace {
         pinned: bool,
         cx: &mut Context<Self>,
     ) {
-        // Optimistic, so the row moves at once. SessionSaved confirms it, and
-        // a failure is reported while the next catalog refresh restores truth.
         if let Some(session) = self
             .sessions
             .iter_mut()
@@ -68,7 +66,6 @@ mod tests {
             "history rows render"
         );
 
-        // The older session sits second; pin it from the sidebar.
         let row = vcx.debug_bounds("sidebar-session-1").unwrap();
         vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
         vcx.run_until_parked();
@@ -94,7 +91,6 @@ mod tests {
             assert!(order[0].saved);
         });
 
-        // Clicking again unpins.
         vcx.run_until_parked();
         let pin = vcx
             .debug_bounds("sidebar-pin-1")

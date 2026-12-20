@@ -76,8 +76,6 @@ class ModelPickerPixelTests(unittest.TestCase):
         words = [word("openai:atlas-10", x=600, y=500)]
         with self.assertRaisesRegex(AssertionError, "visibly highlighted"):
             acceptance.selected_row(image, bounds, words, "openai:atlas-10")
-        # The old selection color was identical to the menu surface. It must
-        # not count as visible selection evidence.
         ImageDraw.Draw(image).rectangle((541, 490, 1159, 525), fill=(48, 43, 39))
         with self.assertRaisesRegex(AssertionError, "visibly highlighted"):
             acceptance.selected_row(image, bounds, words, "openai:atlas-10")

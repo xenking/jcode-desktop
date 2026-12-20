@@ -1,6 +1,6 @@
 //! Inline card for the `ask` tool: the agent blocks on the user's answers.
 //!
-// Each question owns its free-answer editor and each selected option its comment.
+
 use super::chrome::{CardActionTooltip, embedded_reply_frame};
 use super::*;
 use crate::choice_keys::{self, ChoiceKey, Chord, MAX_NUMBERED, Scope, shown_label};
@@ -651,9 +651,6 @@ fn presentation_clocks(text: &str) -> Vec<(usize, usize)> {
             return true;
         }
         if index != 0 {
-            // A label inside prose: `Tech call, 18:57:43. Alex: ...` or
-            // `Part 2, 20:15:47, about Django modules. ...`. The clock follows a
-            // comma and ends its clause. `Deploy at 19:57?` does not.
             let follows_comma = raw
                 .get(index - 1)
                 .is_some_and(|previous| previous.trim_end().ends_with(','));
@@ -1296,8 +1293,6 @@ impl Panel {
     }
 }
 
-// Keys: one map for every list answered from the keyboard (`choice_keys`).
-
 impl Panel {
     pub(super) fn handle_ask_key(
         &mut self,
@@ -1343,7 +1338,6 @@ impl Panel {
                 _ => false,
             };
         }
-        // The card's own selectable text (its question) takes focus when clicked.
         let keys_here = self.focus_handle.is_focused(window)
             || [&self.transcript_selection, &self.applet_selection]
                 .iter()
@@ -1769,7 +1763,6 @@ impl Panel {
             .items_center()
             .gap_1()
             .overflow_hidden();
-        // One question is a card with a title, not a strip with one numbered tab.
         if card.tab_count() == 1 {
             let title = card
                 .questions
@@ -1784,7 +1777,6 @@ impl Panel {
                     div()
                         .debug_selector(|| "ask-title".into())
                         .min_w_0()
-                        // As tall as the discard button beside it, like the tab strip.
                         .min_h(px(26.))
                         .flex()
                         .items_center()
@@ -1968,10 +1960,6 @@ impl Panel {
             .cursor_pointer()
             .when(!selected, |el| el.hover(|el| el.bg(theme.INPUT_BG)))
             .child(
-                // The label is a stretched block with the indicator and the
-                // comment button pinned in its margins. As a shrinking flex item the
-                // installed app laid it out as one line yet painted it one
-                // letter per line.
                 div()
                     .relative()
                     .min_w_0()
@@ -2109,7 +2097,6 @@ impl Panel {
             )
             .rounded(if editor.is_some() { px(12.) } else { px(16.) })
             .when(selected, |el| el.bg(theme.ACCENT_DIM))
-            // Focus changes the outline, not the width used to wrap the options.
             .border_1()
             .when(
                 self.focus_handle.is_focused(window) && card.cursor_option == o,
@@ -2205,8 +2192,6 @@ impl Panel {
         }
         let theme = Theme::global();
         let (bounds, automatic) = self.ask_height(window);
-        // A cap, never a height: the card is as tall as its content up to it, so a
-        // remembered drag taller than the content leaves no blank area.
         let height = self.ask_resize.content_cap(automatic, &bounds);
         let measured = Rc::new(Cell::new(height));
         let drag_height = measured.clone();

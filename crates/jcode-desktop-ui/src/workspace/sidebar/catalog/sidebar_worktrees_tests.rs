@@ -112,7 +112,6 @@ fn one_sidebar_without_modes_groups_threads_by_branch_under_their_project(
         !text(vcx, "sidebar-project-1"),
         "a worktree belongs to its repository's project"
     );
-    // Checkouts follow their newest session.
     let ids = workspace.read_with(vcx, |w, _| {
         w.sidebar_session_layout
             .iter()
@@ -326,7 +325,6 @@ fn worktree_create_runs_real_git_and_the_new_branch_joins_its_project(
             Some(created.as_str())
         );
     });
-    // The new thread appears under the same project on its own branch row.
     workspace.update(vcx, |_, cx| cx.notify());
     vcx.run_until_parked();
     assert!(!text(vcx, "sidebar-project-1"));
@@ -432,15 +430,12 @@ fn render_frames_probe_filesystem_counts(cx: &mut gpui::TestAppContext) {
         assert_eq!(expired.0, 0, "an expired TTL refreshes in the background");
         assert!(expired.1 > 0, "an expired TTL queues a background refresh");
         assert_eq!((after_expiry.0, after_expiry.1), (0, 0));
-        // The session host answers: mentions of real files are links, the rest are text.
         host.settle(|| vcx.run_until_parked());
         assert!(text(vcx, "markdown-link:docs/report.md"));
         assert!(text(vcx, "markdown-link:docs/notes.txt:12"));
         assert!(!text(vcx, "markdown-link:docs/draft.md"));
         assert!(text(vcx, "sidebar-project-0"));
         assert!(text(vcx, "sidebar-checkout-0"));
-        // Branch headers came from the background probe: the linked worktree
-        // starts its own checkout group.
         let headers = workspace.read_with(vcx, |w, _| {
             w.sidebar_session_layout
                 .iter()

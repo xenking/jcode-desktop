@@ -101,7 +101,6 @@ class Fixture(VERIFY.Instance):
         (home / "config.toml").write_text(
             "[server]\nmobile_push = false\n"
             "[provider]\ndefault_provider = \"claude\"\nanthropic_cache_ttl_1h = true\n"
-            # Each user message is one turn, so the run stays inside its budget.
             "[features]\nauto_poke = false\n"
         )
         self.auth_hashes = {}
@@ -231,7 +230,7 @@ class Fixture(VERIFY.Instance):
             self.drive("set_composer", {"text": text})
             self.drive("send")
             end = self.wait_turn(before, proof["answered_asks"])
-            self.watch(25)  # the judge runs after the turn, on its own task
+            self.watch(25)
             panel = self.panel()
             proof["turns"].append({"turn": index, "prompt": text, "end": end,
                                    "active_modes": panel["active_modes"], "advice": panel["skill_advice"],

@@ -811,8 +811,6 @@ impl Panel {
                                 .measured_at_ms
                                 .zip(panel.context_usage.estimate_at_ms)
                                 .is_some_and(|(measured, estimated)| measured <= estimated),
-                            // Historical, local and unknown snapshots all
-                            // describe content the compaction replaced.
                             _ => true,
                         };
                         if meter.state == ContextMeterState::Live
@@ -959,7 +957,6 @@ impl Panel {
         // does not carry (for example server-side web search), so name it
         // instead of hiding it.
         let unmatched = used.and_then(|used| material_residual(used, sum));
-        // Keep any unmatched occupancy neutral. If estimates overshoot, scale them to fit.
         let category_extent = used.map_or(sum, |used| sum.max(used));
         let residual_color = gpui::rgb(0x9e8b76);
         let mut segments = Vec::new();
@@ -1121,8 +1118,6 @@ impl Panel {
                     )
             }))
             .children(headroom.map(|share| {
-                // Room left before the runtime compacts, in the same hue as
-                // the accent but quieter than anything already used.
                 div()
                     .debug_selector(|| "context-usage-headroom".into())
                     .w(relative(share))
@@ -1131,8 +1126,6 @@ impl Panel {
                     .bg(gpui::Rgba { a: 0.35, ..accent })
             }));
         let handle = threshold_fraction.map(|offset| {
-            // A zero-width anchor at the limit keeps the marker's position
-            // exact; the grabbable handle hangs centered on it.
             let editable = self.context_threshold_editable();
             let owner = cx.weak_entity();
             div()
@@ -1658,13 +1651,9 @@ mod residual_threshold_tests {
 
     #[test]
     fn only_material_provider_side_content_is_surfaced() {
-        // 2.4% of 41k: below the 8% band and below the 4k floor.
         assert_eq!(material_residual(41_000, 40_000), None);
-        // 39% of 41k: named instead of hidden.
         assert_eq!(material_residual(41_000, 25_000), Some(16_000));
-        // 7% of 100k is under the 8k floor for that size.
         assert_eq!(material_residual(100_000, 93_000), None);
-        // 8.5% of 200k clears both the band and the floor.
         assert_eq!(material_residual(200_000, 183_000), Some(17_000));
         // An estimate that overshoots has no provider-side content to name.
         assert_eq!(material_residual(41_000, 50_000), None);
@@ -1748,7 +1737,6 @@ mod threshold_drag_tests {
         let Ok(Command::ReadContextBreakdown { reply, .. }) = commands.try_recv() else {
             panic!("the completed compaction did not refresh the meter");
         };
-        // The daemon's saved occupancy still names the replaced prompt.
         reply
             .try_send(crate::harness::ContextInspection {
                 breakdown: Some(snapshot(402_000)),
@@ -1764,9 +1752,6 @@ mod threshold_drag_tests {
             );
         });
 
-        // A reconnect replays the stored occupancy, which still names the
-        // pre-compaction prompt because native compaction is not a stored
-        // replay event.
         panel.update(vcx, |panel, cx| {
             panel.apply(
                 &ApiEvent::ContextOccupancy {
@@ -1828,7 +1813,6 @@ mod threshold_drag_tests {
         reply.try_send(inspection()).unwrap();
         vcx.run_until_parked();
 
-        // The breakdown folds and unfolds between its dividers.
         assert!(vcx.debug_bounds("context-usage-breakdown").is_some());
         let toggle = vcx.debug_bounds("context-usage-breakdown-toggle").unwrap();
         vcx.simulate_click(toggle.center(), gpui::Modifiers::default());
@@ -1879,9 +1863,7 @@ mod mcp_accounting_tests {
 
     #[test]
     fn estimates_past_the_reported_total_are_named_only_beyond_noise() {
-        // The owner's screen: 384.7K of estimates against 352.2K reported.
         assert_eq!(material_overshoot(352_200, 384_709), Some(32_509));
-        // Under 8% and under the 4k floor is estimator rounding.
         assert_eq!(material_overshoot(100_000, 104_000), None);
         assert_eq!(material_overshoot(30_000, 33_900), None);
         // An estimate below the total is provider-side content, not overshoot.
@@ -1931,7 +1913,6 @@ mod mcp_accounting_tests {
         );
         breakdown.on_demand_tools = waiting(1, 0, 900);
         assert!(note(&breakdown, Some(0)).unwrap().contains("1 MCP tool."));
-        // Nothing waiting is a fact, not a gap: no line at all.
         breakdown.on_demand_tools = waiting(0, 0, 0);
         assert_eq!(note(&breakdown, Some(0)), None);
         // A session that does not report the count cannot claim zero is the whole story.
@@ -2000,7 +1981,6 @@ mod mcp_accounting_tests {
             vcx.debug_bounds("context-usage-count-MCP & dynamic tools-0")
                 .is_some()
         );
-        // The bar stays inside its track even though the rows sum past the total.
         let bar = vcx.debug_bounds("context-usage-bar").unwrap();
         let occupied = vcx.debug_bounds("context-usage-occupied").unwrap();
         assert!(occupied.size.width <= bar.size.width);
@@ -2009,9 +1989,6 @@ mod mcp_accounting_tests {
         let conversation = vcx
             .debug_bounds("context-usage-segment-Conversation")
             .unwrap();
-        // Estimates are scaled to the reported total, not drawn past it:
-        // Conversation is 363.3K of the 384.7K estimated. Slivers keep a
-        // minimum width, so allow a few pixels either way.
         let scaled = conversation.size.width / occupied.size.width;
         assert!((scaled - 0.944).abs() < 0.02, "conversation share {scaled}");
         assert!(conversation.right() <= occupied.right() + gpui::px(12.));
@@ -2021,7 +1998,6 @@ mod mcp_accounting_tests {
     fn an_unreported_zero_and_a_consistent_total_stay_quiet(cx: &mut gpui::TestAppContext) {
         let mut legacy = breakdown_view::mcp_on_demand_fixture();
         legacy.on_demand_tools = None;
-        // Rows that add up to the reported total need no overshoot note.
         for category in &mut legacy.categories {
             if category.kind == jcode_sdk::api::ContextBreakdownKind::Conversation {
                 category.tokens = Some(352_200 - 1_600 - 9_700 - 10_000 - 109);

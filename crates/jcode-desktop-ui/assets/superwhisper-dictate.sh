@@ -26,7 +26,6 @@ grace="${SUPERWHISPER_STOP_GRACE:-45}"
 [ -d "$dir" ] || { echo "SuperWhisper recordings folder not found: $dir" >&2; exit 1; }
 latest() { ls -1 "$dir" 2>/dev/null | grep -E '^[0-9]+$' | sort -n | tail -1; }
 before="$(latest || true)"
-# Print the transcript of the recording made since start, if it is ready.
 emit() {
   now="$(latest || true)"
   if [ -n "$now" ] && [ "$now" != "$before" ] && [ -f "$dir/$now/meta.json" ]; then

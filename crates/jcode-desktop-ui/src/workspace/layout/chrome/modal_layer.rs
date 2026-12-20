@@ -134,7 +134,6 @@ impl ModalLayer {
         let Some(active) = self.active.take() else {
             return;
         };
-        // Someone who clicked elsewhere already moved focus. Leave it there.
         if let Some(previous) = active.previous_focus
             && active.focus.contains_focused(window, cx)
         {

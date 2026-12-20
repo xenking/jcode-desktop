@@ -81,7 +81,6 @@ fn forward_shortcut(
         }
         _ => {}
     }
-    // Coalesce redundant shows, but preserve ordered voice hold edges.
     if event == ShortcutEvent::Activate && state.activation_pending.swap(true, Ordering::Relaxed) {
         return;
     }
@@ -215,7 +214,7 @@ mod tests {
         assert_eq!(receiver.try_recv(), Ok(ShortcutEvent::Activate));
         pending.activation_pending.store(false, Ordering::Relaxed);
         drop(receiver);
-        forward_shortcut(press, &sender, &pending); // Shutdown is harmless.
+        forward_shortcut(press, &sender, &pending);
         assert!(!pending.activation_pending.load(Ordering::Relaxed));
     }
 

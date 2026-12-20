@@ -135,8 +135,6 @@ impl Palette {
         ];
         let tint = rgb(RAINBOW[RAINBOW.len() - 1 - distance.min(RAINBOW.len() - 1)]);
         let strength = self.PROMPT_TINT_STRENGTH * (-0.4 * distance as f32).exp();
-        // Prompt cards cover transcript text, including with custom RGBA themes.
-        // Blend a light tint into opaque paper, never into a translucent layer.
         let mut paper = self.USER_BG;
         paper.a = 1.0;
         paper.blend(tint.opacity(strength))
@@ -234,7 +232,6 @@ impl Palette {
         }
     }
 
-    // Warm neutral: charcoal and stone surfaces, ivory type, restrained sandstone focus.
     pub(super) fn defaults() -> Self {
         Self {
             BG: rgb_c(0x1c1a18),

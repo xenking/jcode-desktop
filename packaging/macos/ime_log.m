@@ -116,8 +116,6 @@ static void install_view_hooks(void) {
     hook(view, @selector(setMarkedText:selectedRange:replacementRange:), (IMP)set_marked, &original_mark);
     hook(view, @selector(unmarkText), (IMP)unmark, &original_unmark);
     hook(view, @selector(doCommandBySelector:), (IMP)command, &original_command);
-    // Modifier edges (Shift down/up) and key codes are the missing link when
-    // an input source reverts: they show whether the reset followed Shift.
     hook(view, @selector(keyDown:), (IMP)key_down, &original_key_down);
     hook(view, @selector(flagsChanged:), (IMP)flags_changed, &original_flags_changed);
     installed = YES;

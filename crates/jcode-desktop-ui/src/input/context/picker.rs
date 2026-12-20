@@ -445,8 +445,6 @@ impl PromptInput {
                     Action::Mcp,
                 ));
             }
-            // Groups carry no titles: modes, then tools, then the long skill
-            // list, each after a separator.
             for row in head.iter_mut().chain(skills.iter_mut()) {
                 row.header = None;
             }
@@ -545,8 +543,6 @@ impl PromptInput {
                     contents: contents.to_string(),
                 }
             }
-            // A mode pins; any other skill becomes a chip for the next message.
-            // Alt takes the other one.
             Action::Skill(name)
                 if (self.current_modes.contains(&name)
                     || crate::mode_catalog::is_mode(&name, self.mode_catalog.get(&name)))

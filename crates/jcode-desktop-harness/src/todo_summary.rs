@@ -50,7 +50,6 @@ pub fn aggregate(goals: &[TodoGoal]) -> Option<TodoGoal> {
         // One impossible lane does not make every other lane impossible. Only
         // carry this stop signal when every lane provides a nonempty reason.
         cannot_complete: combined_text(goals, |goal| goal.cannot_complete.as_deref()),
-        // Histories from different lanes are not an overall time series.
         ..TodoGoal::default()
     };
     // Terminal maturity variants are different stopping reasons, not ordered

@@ -187,7 +187,6 @@ fn outside_click_dismisses_only_modes_that_allow_it(cx: &mut gpui::TestAppContex
         let composer = composer_focus(&workspace, vcx);
         open_mode(mode, &workspace, vcx);
         let shown = vcx.debug_bounds(dialog(mode)).expect("mode must render");
-        // Left of every dialog and the beta card, clear of the title bar.
         let outside = gpui::point(px(4.0), px(400.0));
         if !matches!(mode, Mode::FolderPicker) {
             // The folder picker names its full-window scrim.
@@ -215,8 +214,6 @@ fn outside_click_dismisses_only_modes_that_allow_it(cx: &mut gpui::TestAppContex
 fn root_typing_is_not_redirected_to_the_composer_while_a_mode_is_open(
     cx: &mut gpui::TestAppContext,
 ) {
-    // Control: with nothing open, typing at the root reaches the composer, so a
-    // blocked redirect below is the mode's doing and not a dead test.
     let (workspace, vcx) = setup(cx);
     vcx.update(|window, cx| {
         let focus = workspace.read(cx).focus_handle.clone();

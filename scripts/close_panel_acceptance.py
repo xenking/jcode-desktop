@@ -45,7 +45,6 @@ def verify(output, env, root, *, layout_mode):
         subprocess.run(["xdotool", *args], env=env, cwd=root, check=True, timeout=10)
 
     def read_nav():
-        # The app truncates and rewrites this diagnostic file each render.
         try:
             line = next(line for line in state.read_text().splitlines()
                         if line.startswith("navigation="))
@@ -89,8 +88,6 @@ def verify(output, env, root, *, layout_mode):
     try:
         initial = wait_for("initial", lambda nav: len(panels(nav)) == 6)
         ids = [panel["id"] for panel in panels(initial)]
-        # The fixture packs six narrow columns onto the screen. Exercise the
-        # ordinary half-width survivor used by real multi-panel workspaces.
         native("key", "--clearmodifiers", "super+Home")
         wait_for("left-edge", lambda nav: nav["focused_slot"] == panels(nav)[0]["slot"])
         native("key", "--clearmodifiers", "super+2")
@@ -98,7 +95,6 @@ def verify(output, env, root, *, layout_mode):
         native("key", "--clearmodifiers", "super+End")
         wait_for("right-edge", lambda nav: nav["focused_slot"] == panels(nav)[-1]["slot"]
                  and not nav["camera_motion"])
-        # Only the throwaway Xvfb server is changed, never the user's keyboard.
         subprocess.run(["xset", "r", "rate", "60", "10"], env=env, cwd=root, check=True, timeout=10)
 
         def close_burst(count, already_closed):

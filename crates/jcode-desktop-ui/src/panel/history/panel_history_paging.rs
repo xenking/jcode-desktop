@@ -436,8 +436,6 @@ impl Panel {
         let new_rows = self.transcript_render_rows().len();
         let added_rows = new_rows.saturating_sub(old_rows);
         self.shift_rewind_selection(prefix_len, added_rows);
-        // Inserting into ListState, rather than appending the count during
-        // render, keeps the previously visible row at the same pixel offset.
         if self.transcript_row_count == old_rows + usize::from(self.shows_transcript_activity()) {
             self.transcript_list.splice(0..0, added_rows);
             self.transcript_row_count += added_rows;
@@ -910,7 +908,6 @@ mod tests {
             assert!(panel.rail_bookmarks.toggle(0));
             assert!(panel.handle_slash_command("/cls", cx));
             assert!(panel.items.is_empty());
-            // A new prompt lands on the index the bookmark used to hold.
             panel.items.push(Item::User("second".into()));
             assert!(
                 !panel.rail_bookmarks.contains(0),
@@ -989,8 +986,6 @@ mod tests {
             cx.add_window_view(|_, cx| Panel::new("rail-pages".into(), None, None, bridge, cx));
         let handle = vcx.update(|window, _| window.window_handle());
         vcx.simulate_window_resize(handle, gpui::size(px(600.), px(500.)));
-        // Long replies make every turn taller than the viewport, so a jump
-        // really moves the list instead of clamping to its top.
         let answer = "answer line\n\n".repeat(40);
         let page = |prompts: &[&str], before: Option<&str>, offset: usize| {
             let mut values = Vec::new();
@@ -1024,8 +1019,6 @@ mod tests {
         };
         let top = |panel: &Panel| panel.transcript_list.logical_scroll_top().item_ix;
 
-        // Latest page: two prompts plus a background notice, which is not an
-        // owner turn and must not take a dash.
         panel.update(vcx, |panel, cx| {
             let mut latest = page(&["p4", "p5"], Some("c2"), 4);
             latest
@@ -1038,14 +1031,12 @@ mod tests {
             let rows = panel.transcript_render_rows();
             let index = panel.rail_index(&rows);
             assert_eq!((index.unloaded(), index.len()), (4, 6));
-            // Latest: already loaded, no page request.
             panel.jump_to_rail_turn(5, cx);
         });
         vcx.run_until_parked();
         panel.read_with(vcx, |panel, _| assert_eq!(top(panel), row_of(panel, "p5")));
         assert!(requested(&commands).is_empty());
 
-        // First: pages through the middle page, then lands on the oldest turn.
         panel.update(vcx, |panel, cx| panel.jump_to_rail_turn(0, cx));
         assert_eq!(requested(&commands), vec![Some("c2".to_owned())]);
         panel.update(vcx, |panel, cx| {
@@ -1065,13 +1056,11 @@ mod tests {
             assert_eq!(panel.rail_index(&rows).len(), 6, "pages never double count");
         });
 
-        // Middle: loaded now, a direct scroll.
         panel.update(vcx, |panel, cx| panel.jump_to_rail_turn(3, cx));
         vcx.run_until_parked();
         panel.read_with(vcx, |panel, _| assert_eq!(top(panel), row_of(panel, "p3")));
         assert!(requested(&commands).is_empty());
 
-        // A live prompt is one more turn, after every paged one.
         panel.update(vcx, |panel, _| panel.items.push(Item::User("live".into())));
         panel.read_with(vcx, |panel, _| {
             let rows = panel.transcript_render_rows();
@@ -1101,8 +1090,6 @@ mod tests {
             assert_eq!(panel.history_paging.as_ref().unwrap().rail_jump, Some(0));
             panel.load_bounded_history_page(Err("boom".into()), cx);
             assert_eq!(panel.history_paging.as_ref().unwrap().rail_jump, None);
-            // A count the page contradicts (fewer turns than promised) ends
-            // the jump instead of paging forever.
             panel.jump_to_rail_turn(0, cx);
             panel.load_bounded_history_page(
                 Ok(crate::harness::BoundedHistoryPage {
@@ -1171,7 +1158,6 @@ mod tests {
             touch_phase: gpui::TouchPhase::Moved,
         });
         vcx.run_until_parked();
-        // Request before the first frame, while we are still a row from the seam.
         let top = |panel: &Panel, _: &App| panel.transcript_list.logical_scroll_top().item_ix;
         assert_eq!(panel.read_with(vcx, top), 1);
         assert!(matches!(

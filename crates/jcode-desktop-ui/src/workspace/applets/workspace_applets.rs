@@ -131,8 +131,6 @@ impl Workspace {
                 .apply(SHOWCASE_ID, message)
                 .expect("showcase is valid");
         }
-        // Agent placements in the fixture chat: an end-of-transcript card, a
-        // composer strip, and a corner overlay.
         let agent: jcode_applet_types::AgentApplets = serde_json::from_value(serde_json::json!({
             "instances": [
                 {"id": "deploy", "applet": "jcode.agent",
@@ -413,8 +411,6 @@ pub(crate) fn install(workspace: &Entity<Workspace>, window: &mut Window, app: &
                         crate::applet_runtime::get(app).persist(&executor);
                         workspace.update(app, |workspace, cx| {
                             workspace.sync_applet_panels(window, cx);
-                            // Transcript, sidebar and overlay placements
-                            // render from the runtime, so repaint them.
                             workspace.repaint_chats(cx);
                             cx.notify();
                         });

@@ -28,7 +28,7 @@ pub(crate) fn bind_keys(cx: &mut gpui::App) {
 #[path = "panel_voice_overlay.rs"]
 mod overlay;
 pub(crate) use jcode_desktop_voice::tag;
-// The button's keycap, tooltip, labels and crossfade hold no panel state.
+
 use jcode_desktop_voice::chrome::*;
 
 #[cfg(test)]
@@ -353,8 +353,6 @@ impl Panel {
         cx.spawn(async move |this, cx| {
             let mut last_level = Instant::now();
             loop {
-                // Wake as soon as the recording publishes an event (the final
-                // transcript above all), not on the next meter tick.
                 let ready = this
                     .read_with(cx, |panel, _| panel.voice.event_ready())
                     .ok()
@@ -403,8 +401,6 @@ impl Panel {
             }
         }
         if self.voice.capture_finished() {
-            // Re-check after observing worker completion so a final event
-            // published just after the first drain is not lost.
             while let Some(event) = self.voice.next_event() {
                 self.apply_voice_event(event, cx);
                 if !self.voice_active() || self.voice.phase() == Phase::Routing {
@@ -412,7 +408,6 @@ impl Panel {
                 }
             }
             voice_log(format_args!("worker exited without a result"));
-            // finish_voice keeps any words already transcribed.
             self.finish_voice(Err(VoiceError::CaptureFailed), cx);
             return false;
         }
@@ -522,7 +517,6 @@ impl Panel {
             TranscriptMode::Replace => self.input.update(cx, |input, cx| {
                 input.replace_dictation(&tag::wrap(text), cx)
             }),
-            // `send` is handled before this point; never silently send here.
             TranscriptMode::Send => self
                 .input
                 .update(cx, |input, cx| input.insert_dictation(text, cx)),
@@ -664,9 +658,6 @@ impl Panel {
                     cx.notify();
                     return;
                 }
-                // `[dictation] mode` decides. Only an explicit `send` submits:
-                // voice is an input method, so the default leaves the words in
-                // the composer at the caret for the user to edit and send.
                 if mode != jcode_base::protocol::TranscriptMode::Send {
                     self.keep_voice_in_draft_with(&text, mode, cx);
                     return;
@@ -918,9 +909,6 @@ impl Panel {
                 .into()
             })
             .on_click(cx.listener(|panel, _, window, cx| {
-                // All controls use the same action path. Workspace captures
-                // this before the panel fallback to stop the existing owner,
-                // even if this button belongs to another conversation.
                 panel.focus_input(window, cx);
                 window.dispatch_action(Box::new(ToggleVoice), cx);
                 cx.stop_propagation();

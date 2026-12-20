@@ -156,12 +156,9 @@ impl Panel {
         if position >= self.transcript_list.item_count() {
             return false;
         }
-        // Landing on a message while the transcript is pinned to the bottom
-        // would snap straight back to the newest row on the next stream event.
         self.stick_to_bottom = false;
         self.cancel_transcript_momentum();
         let clearance = (self.transcript_list.viewport_bounds().size.height / 3.).min(px(160.));
-        // Keep the start of the match below the sticky prompt, including for tall rows.
         self.transcript_list.scroll_to(gpui::ListOffset {
             item_ix: position,
             offset_in_item: -clearance,

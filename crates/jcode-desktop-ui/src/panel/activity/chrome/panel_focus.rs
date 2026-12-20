@@ -63,9 +63,6 @@ impl Panel {
             || self.is_side_document()
             || self.applet.is_some()
         {
-            // Read-only panels do not render their prompt input. Focusing that
-            // detached handle prevents workspace actions such as FocusLeft from
-            // bubbling through the rendered panel tree.
             self.focus_handle.clone()
         } else {
             self.input.read(cx).editor_focus()

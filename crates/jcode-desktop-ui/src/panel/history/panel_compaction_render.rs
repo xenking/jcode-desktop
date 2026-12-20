@@ -131,7 +131,6 @@ impl super::Panel {
         let mut line = div()
             .relative()
             .children(crate::fixture_control_targets::marker(
-                // Wake rows repeat, so the control addresses each one by index.
                 || match kind {
                     Divider::Wake => format!("{selector}:{index}"),
                     _ => selector.into(),
@@ -167,8 +166,6 @@ impl super::Panel {
             });
         line = line.child(div().flex_1().h(px(1.)).bg(theme.PANEL_BORDER));
 
-        // Only a divider with a body is clickable, and `id`/`on_click` turn the
-        // element stateful, so erase it before wrapping it in the column.
         let line = if row.has_detail() {
             let entity = cx.entity().downgrade();
             crate::keyboard::button(line.id((selector, index)))
@@ -211,8 +208,6 @@ impl super::Panel {
         kind: Divider,
         screenshot_mode: bool,
     ) -> bool {
-        // `items` derefs mutably, which bumps the transcript revision, so the
-        // cached transcript documents are rebuilt after a toggle.
         let row = match kind {
             Divider::Wake => {
                 let Some(Item::Wake(row)) = self.items.get_mut(index) else {
@@ -263,8 +258,6 @@ impl super::Panel {
             *existing = completed;
             return;
         }
-        // No running row (the compaction started before this client attached):
-        // append the finished divider so it is not lost.
         self.items.push(Item::Compaction(completed));
     }
 

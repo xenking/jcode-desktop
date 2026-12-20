@@ -172,8 +172,6 @@ mod tests {
             Some("/home/jeremy/jcode-desktop"),
         );
 
-        // User submits a prompt with an image while the session is dead and sees
-        // a provisional disconnect banner before the runtime confirms unknown_session.
         workspace.update(vcx, |w, cx| {
             w.slots[0].panel.update_chat(cx, |panel, cx| {
                 panel.submit_or_queue(
@@ -188,7 +186,6 @@ mod tests {
         vcx.run_until_parked();
         while commands.try_recv().is_ok() {}
 
-        // Runtime reports unknown_session -> panel heals into a fresh session.
         workspace.update(vcx, |w, cx| {
             w.apply(
                 Update::SessionMissing {
@@ -224,7 +221,6 @@ mod tests {
         assert!(Panel::is_pending_session_id(&request_id));
         assert_eq!(created_dir.as_deref(), Some("/home/jeremy/jcode-desktop"));
 
-        // Provisional disconnect banner and unaccepted local echo were cleaned up.
         workspace.read_with(vcx, |w, cx| {
             let panel = w.slots[0].panel.read_chat(cx).unwrap();
             assert_eq!(panel.session_id, request_id);
@@ -239,7 +235,6 @@ mod tests {
             );
         });
 
-        // Replacement session attaches and reports empty history -> rescued prompt auto-sends.
         workspace.update(vcx, |w, cx| {
             w.apply(
                 Update::SessionCreated {

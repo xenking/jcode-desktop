@@ -236,8 +236,6 @@ pub(crate) fn code_block_with_selection(
 pub(crate) fn flatten_highlights(
     highlights: &[(std::ops::Range<usize>, HighlightStyle)],
 ) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
-    // Most inline emphasis and syntax tokens are already ordered and disjoint.
-    // Avoid sorting endpoints and rescanning every range for every segment.
     if highlights.iter().all(|(range, _)| range.start <= range.end)
         && highlights
             .windows(2)

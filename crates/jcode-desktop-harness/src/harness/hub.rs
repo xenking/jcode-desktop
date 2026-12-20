@@ -85,7 +85,6 @@ fn run_loop(
     let mut edit_watch = EditWatch::new();
     let mut machine_links = MachineLinks::new(updates.clone());
 
-    // Per-session workers, keyed by session id.
     let mut workers: HashMap<String, Sender<SessionCommand>> = HashMap::new();
     let mut watched_sessions = HashSet::new();
 
@@ -233,8 +232,6 @@ fn run_loop(
                                     if updates.send(status).is_err() || !retry {
                                         break;
                                     }
-                                    // Keep the startup draft usable across a daemon
-                                    // restart without requiring a desktop restart.
                                     std::thread::sleep(Duration::from_millis(500));
                                 }
                             }

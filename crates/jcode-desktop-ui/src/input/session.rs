@@ -93,7 +93,6 @@ impl PromptInput {
     ) {
         let mut snapshot = self.snapshot();
         let cursor = text.floor_char_boundary(cursor.min(text.len()));
-        // Text this replaces stays one Up-arrow away.
         if snapshot.content != text {
             keep_in_history(&mut snapshot.history, &snapshot.content);
         }
@@ -388,8 +387,6 @@ impl PromptInput {
                 .as_ref()
                 .is_some_and(|picked| picked.prompts != prompts)
             {
-                // Sessions loaded after the composer appeared. Start the new
-                // example from its first letter rather than mid-word.
                 state.epoch = now;
             }
             state.prompts = Some(PickedPrompts {
@@ -708,7 +705,6 @@ impl PromptInput {
                 && !raw_content.contains(['\n', '\r'])
                 && crate::commands::is_fork_hidden(&content)
             {
-                // Don't send a disabled command as a prompt or activate a same-name skill.
                 if self.pending_session {
                     self.set_transient_notice(
                         crate::commands::unknown_command_message(&content),
@@ -725,8 +721,6 @@ impl PromptInput {
             }
             let suggestions = self.command_suggestions();
             let embedded = self.embedded_command_token();
-            // The first visible row is already selected. Embedded slash tokens
-            // still need an explicit choice so ordinary prose stays literal.
             let leading_menu = !queued
                 && raw_content
                     .strip_prefix('/')
@@ -1129,7 +1123,6 @@ impl PromptInput {
                 content.push(' ');
             }
             content.push_str(&marker);
-            // The recalled prompt already contains the original path.
             self.attachments.push(Attachment {
                 label: marker.into(),
                 payload: AttachmentPayload::File {

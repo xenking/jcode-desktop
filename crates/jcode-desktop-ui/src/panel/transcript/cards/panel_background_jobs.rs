@@ -81,7 +81,6 @@ impl Panel {
             .as_ref()
             .is_some_and(|id| state.started.contains_key(id));
         state.tasks.clone_from(&snapshot.tasks);
-        // Keep running jobs reachable when there is a long history of completed tasks.
         state.tasks.sort_by_key(|job| job.status != Status::Running);
         state
             .row_focus
@@ -391,8 +390,6 @@ impl Panel {
                 .flex_none()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    // The cancel button disappears when the task stops. Keep focus in
-                    // the list instead of blurring and closing the final log.
                     if let Some(focus) = this.background_jobs.row_focus.get(&task_id) {
                         window.focus(focus, cx);
                     } else {

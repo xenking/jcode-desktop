@@ -145,7 +145,6 @@ mod tests {
         assert!(applets[0].autostart);
         assert_eq!(ensure(&root, "gmail").unwrap(), Outcome::Current);
 
-        // An older bundled copy (marker matches its contents) is refreshed.
         let provider = root.join("gmail/provider.py");
         std::fs::write(&provider, "# old build\n").unwrap();
         let old = installed_digest(&BUNDLED[0], &root.join("gmail")).unwrap();
@@ -157,7 +156,6 @@ mod tests {
                 .contains("jcode.applet/1")
         );
 
-        // A user edit makes the marker stale, so the copy is left alone.
         std::fs::write(&provider, "# mine\n").unwrap();
         assert_eq!(ensure(&root, "gmail").unwrap(), Outcome::UserModified);
         refresh_installed(&root);

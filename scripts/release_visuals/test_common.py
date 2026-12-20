@@ -31,7 +31,7 @@ class ComparisonTests(unittest.TestCase):
         scene['internal'] = 'ignored mutation'
         im = Image.new('RGB', (140, 80), '#333333')
         im.info['comment'] = 'never-export'
-        im.putpixel((0, 0), (len(self.calls), 0, 0))  # Irrelevant clock outside the crop.
+        im.putpixel((0, 0), (len(self.calls), 0, 0))
         if side == 'after':
             im.paste('#330033', (25, 20, 35, 30))
             im.paste('#330033', (90, 56, 105, 64))

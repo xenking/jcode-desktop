@@ -8,7 +8,7 @@ use crate::accounts::{Account, UsageLimit};
 
 /// Subscription quota shown when hovering the composer's method pill.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(dead_code)] // hover card of the method pill, which left the composer bar
+#[allow(dead_code)]
 pub(crate) enum LimitsSummary {
     Limits(Vec<UsageLimit>),
     Unavailable(String),
@@ -17,7 +17,7 @@ pub(crate) enum LimitsSummary {
 
 /// Hover card for the method pill: the credential name plus one bar per
 /// quota window with its reset time.
-#[allow(dead_code)] // see LimitsSummary
+#[allow(dead_code)]
 #[derive(Clone)]
 pub(crate) struct LimitsTooltip {
     /// The login's icon, first on the card, when the card names a login.
@@ -232,7 +232,6 @@ pub(crate) fn quota_card(account: &Account, chip: &QuotaChip) -> LimitsTooltip {
         && let Some(reset) = credits.resets_at.as_deref()
     {
         notes.push(billing_cycle_note(reset, credits.resets_estimated));
-        // The note states the reset with its date, so the bar need not repeat it.
         if let Some(credit) = credit.as_mut() {
             credit.reset = None;
         }
@@ -255,7 +254,6 @@ pub(crate) fn quota_card(account: &Account, chip: &QuotaChip) -> LimitsTooltip {
         notes.push("Cached usage".into());
     }
     LimitsTooltip {
-        // The caller names the login's icon where it tells logins apart.
         icon: None,
         method,
         summary,
@@ -421,8 +419,6 @@ fn quota_chips_with(accounts: &[Account], show_used: bool) -> Vec<QuotaChip> {
                 let summary = cycle.clone().unwrap_or_else(|| credits.summary.clone());
                 let mut lines = vec![summary.clone()];
                 if cycle.is_some() {
-                    // The CLI's own line also states what is left, any bonus and
-                    // the on-demand pool. Keep those, drop the figure repeated above.
                     lines.extend(
                         credits
                             .summary
@@ -550,7 +546,6 @@ fn ring_path(
     };
     let mut builder = gpui::PathBuilder::fill();
     if fraction >= 0.999 {
-        // Two half arcs per circle: a single full-turn arc is degenerate.
         builder.move_to(at(outer, 0.));
         builder.arc_to(
             gpui::point(px(outer), px(outer)),
@@ -744,7 +739,6 @@ impl Panel {
     pub(super) fn session_api_cost(&self) -> Option<(f64, usize)> {
         let source = metered_source_key(self.provider.as_deref(), self.auth_method.as_deref())?;
         let model = self.model.as_deref()?;
-        // Probe once so unpriced routes fall back to limits, not "$0.00".
         jcode_base::provider::pricing::metered_usage_cost_usd(&source, model, 0, 0, 0, 0)?;
         let mut total = 0.;
         let mut turns = 0;
@@ -813,7 +807,7 @@ impl Panel {
         )
     }
 
-    #[allow(dead_code)] // session spend no longer sits in the bar
+    #[allow(dead_code)]
     pub(super) fn render_usage_meters(&self) -> Option<gpui::Div> {
         if self.model.is_none() && self.provider.is_none() {
             return None;
@@ -827,8 +821,6 @@ impl Panel {
             .gap_2()
             .flex_nowrap()
             .overflow_hidden();
-        // Subscription quota lives in the method pill's hover card. Only
-        // per-token spend stays inline.
         if let Some((cost, turns)) = self.session_api_cost() {
             let account = serving_account_label(
                 self.provider.as_deref(),
@@ -889,12 +881,9 @@ impl Panel {
         if let Some(limits) = limits.filter(|limits| !limits.is_empty()) {
             return Some(LimitsSummary::Limits(limits.to_vec()));
         }
-        // Per-token routes without quota have no limits to show.
         if metered {
             return None;
         }
-        // A subscription login whose quota fetch failed says so rather than
-        // silently omitting its meters.
         account
             .and_then(Account::active_report)
             .and_then(crate::accounts::UsageReport::usage_error)
@@ -1503,8 +1492,6 @@ mod tests {
         );
         assert!(vcx.debug_bounds("context-usage-value-41K / 200K").is_some());
         assert!(vcx.debug_bounds("context-usage-threshold-label").is_some());
-        // The bar shows the ring alone: a 14pt gauge centered on a square
-        // 22pt button, tagged with the reading the tooltip spells out.
         let reading = vcx.debug_bounds("context-meter-value-63%").unwrap();
         let ring = vcx.debug_bounds("panel-context-ring").unwrap();
         let meter = vcx.debug_bounds("panel-context-meter").unwrap();
@@ -1966,8 +1953,6 @@ mod tests {
             workspace.push_test_panel("restored-context", cx);
             workspace.test_panel(0).unwrap().update(cx, |panel, cx| {
                 panel.provider = Some("anthropic".into());
-                // The daemon replays this when the panel attaches after a
-                // restart, so the ring is filled before the next turn.
                 panel.apply(
                     &ApiEvent::ContextOccupancy {
                         session_id: "restored-context".into(),
@@ -2023,16 +2008,12 @@ mod tests {
         assert_eq!(chips[0].percent, Some(25.0));
         assert_eq!(chips[1].account.as_deref(), Some("second"));
         assert_eq!(chips[1].percent, Some(60.0));
-        // A real unlabelled quota remains visible and no labelled report means
-        // the standalone local tally remains unchanged.
         accounts[0].usage_reports[0].limits.push(UsageLimit {
             name: "Weekly".into(),
             usage_percent: 10.0,
             reset_in: None,
         });
         assert_eq!(quota_chips_with(&accounts, false).len(), 3);
-        // A non-finite reading is not drawable, but its report still carries a
-        // quota and must not be mistaken for a synthetic spend-only report.
         accounts[0].usage_reports[0].limits[0].usage_percent = f32::NAN;
         assert_eq!(quota_chips_with(&accounts, false).len(), 3);
         accounts[0].usage_reports.truncate(1);
@@ -2288,7 +2269,6 @@ mod tests {
         vcx.run_until_parked();
         let bounds = vcx.debug_bounds("panel-context-meter").unwrap();
         assert!(bounds.size.width > px(0.) && bounds.size.height > px(0.));
-        // Quota bars live in the method pill's hover card, not the pill row.
         assert!(vcx.debug_bounds("panel-limit-0").is_none());
         let summary = workspace.update(vcx, |workspace, cx| {
             workspace.test_panel(0).unwrap().read(cx).limits_summary(cx)
@@ -2310,7 +2290,6 @@ mod tests {
         workspace.update(vcx, |workspace, cx| {
             workspace.test_panel(0).unwrap().update(cx, |panel, cx| {
                 panel.auth_method = Some("api key".into());
-                // No catalog (static or cached) prices this id.
                 panel.model = Some("unpriced-desktop-test-model".into());
                 cx.notify();
             });

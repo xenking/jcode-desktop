@@ -103,7 +103,6 @@ def verify(artifact, target):
         arch = subprocess.check_output(["dpkg-deb", "--field", str(artifact), "Architecture"], text=True).strip()
         if arch != TARGETS[target][2]:
             raise ValueError(f"Debian Architecture {arch!r} does not match {target}")
-        # Stream the payload instead of buffering all three release binaries.
         command = ["dpkg-deb", "--fsys-tarfile", str(artifact)]
         with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
             try:

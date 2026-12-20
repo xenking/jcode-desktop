@@ -80,10 +80,7 @@ fn real_coordinator_workers_nest_under_it_with_swarm_status() {
         workers, 45,
         "every spawned worker is owned by the coordinator"
     );
-    // The coordinator itself is a user session, not nested under its own
-    // transcript parent.
     assert_eq!(by_id(MICROBE).parent_session_id, None);
-    // Live swarm snapshot status wins over the transcript lifecycle.
     assert_eq!(
         by_id("session_badger").swarm_status.as_deref(),
         Some("running")
@@ -93,7 +90,6 @@ fn real_coordinator_workers_nest_under_it_with_swarm_status() {
         by_id("session_crab").agent_label.as_deref(),
         Some("queued-msg-wait")
     );
-    // Workers absent from the snapshot keep no swarm status.
     assert_eq!(by_id("session_rose").swarm_status, None);
 }
 
@@ -198,8 +194,6 @@ fn an_archived_spawner_stays_out_and_leaves_its_worker_at_the_top_level() {
         let rows = merge_persisted_sessions(page, Some(home.path()));
         let get = |id| rows.iter().find(|row| row.session_id == id);
         assert!(get("archived-lead").is_none());
-        // The worker keeps its true owner, so the sidebar shows it as an
-        // orphan root, the same as the bridge's `include_archived: false` page.
         assert_eq!(
             get("worker").unwrap().parent_session_id.as_deref(),
             Some("archived-lead")
@@ -409,8 +403,6 @@ fn persisted_sessions_fill_sidebar_in_last_interaction_order_without_duplicates_
     assert_eq!(merged[1].working_dir.as_deref(), Some("/new"));
     assert!(merged[1].transcript_bytes.is_some());
 
-    // Interacting with an older-created session rewrites its transcript and
-    // should move it ahead of sessions created later.
     std::thread::sleep(Duration::from_millis(20));
     std::fs::write(
         sessions_dir.join("older.json"),

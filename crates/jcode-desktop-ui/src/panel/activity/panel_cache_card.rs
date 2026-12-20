@@ -48,9 +48,6 @@ impl CacheTelemetry {
             ..
         } = event
         {
-            // Absence comes from the event's own fields. Normalized counters
-            // can be unknown for a request that did report input, which is not
-            // an interrupted attempt.
             let reported = input.is_some()
                 || output.is_some()
                 || cache_read_input.is_some()
@@ -68,8 +65,6 @@ impl CacheTelemetry {
                 return;
             }
             if !reported {
-                // No cache reading arrived: keep the last measured rate and the
-                // rewrite reading the footer carries over from before it.
                 return;
             }
             self.before_last = before;
@@ -147,7 +142,6 @@ impl CacheTelemetry {
 
     pub(in crate::panel) fn last_hit_rate(&self) -> Option<f32> {
         if self.last_rewrite.is_some() {
-            // Not the 0% of a rewrite: the request before it, else the session.
             return self
                 .before_last
                 .and_then(Tokens::percent)
@@ -617,7 +611,6 @@ fn usage_row(
     theme: &Palette,
 ) -> gpui::Div {
     let pct = tokens.and_then(Tokens::percent);
-    // An expected rewrite is no 0% to alarm over: say what it was, in a neutral tone.
     let value = match rewrite {
         Some(phrase) => phrase.into(),
         None => pct.map_or_else(|| NOT_REPORTED.into(), rate_label),
@@ -662,7 +655,6 @@ fn amount(value: Option<u64>) -> String {
 }
 
 fn cache_color(percent: f32, theme: &Palette) -> gpui::Rgba {
-    // Thresholds match the TUI's kv_cache_optimal_color, with Desktop theme tones.
     match percent.round() as u8 {
         0..=24 => theme.ERROR,
         25..=59 => theme.WARN,

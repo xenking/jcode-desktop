@@ -422,7 +422,6 @@ pub(super) fn render(
                 .into_any_element()
         }
         View::Thread { messages, .. } => {
-            // Keep the newest messages visible, hiding the oldest middle ones.
             let hidden = if expanded || messages.len() <= THREAD_COLLAPSED + 1 {
                 0
             } else {

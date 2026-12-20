@@ -66,14 +66,12 @@ def main():
     shutil.copy(args.nari_env, root / 'jcode/config/jcode/nari.env')
     host_env = dict(os.environ)
     env = isolated_env(root)
-    # Production path: no screenshot fixture, but still private dirs and sockets.
     env.pop('JCODE_DESKTOP_SCREENSHOT')
     state_file = root / 'state'
     env.update(PATH=path, WLR_BACKENDS='headless', WLR_RENDERER='pixman',
                WLR_LIBINPUT_NO_DEVICES='1', WLR_HEADLESS_OUTPUTS='1',
                XDG_SESSION_TYPE='wayland', JCODE_NO_TELEMETRY='1',
                TMPDIR=str(root / 'tmp'), JCODE_DESKTOP_STATE=str(state_file),
-               # logind is consulted over the system bus, like production.
                XDG_SESSION_ID=host_env.get('XDG_SESSION_ID', ''))
     drivers = list(Path('/usr/share/vulkan/icd.d').glob('lvp_icd*.json'))
     if drivers:
@@ -166,7 +164,6 @@ def main():
         return bool(target) and target[0].get('focused')
 
     try:
-        # 1. Isolated virtual microphone.
         modules.append(subprocess.check_output(['pactl', 'load-module', 'module-null-sink', f'sink_name={SINK}',
                                                 'rate=16000', 'channels=1'], text=True).strip())
         modules.append(subprocess.check_output(['pactl', 'load-module', 'module-remap-source', f'master={SINK}.monitor',
@@ -213,7 +210,7 @@ def main():
         ipc('[app_id="e2e-foreign-app"] focus')
         ipc('[app_id="e2e-foreign-app"] fullscreen enable')
         wait(foreign_focused, 'foreign app focused')
-        time.sleep(3.5)  # let Jcode's inactive heartbeat publish; last-focused still wins
+        time.sleep(3.5)
         before = panel()['draft_chars']
         check('foreign app focused before press', foreign_focused())
         # 5. Hold Copilot, speak, release.
@@ -230,7 +227,7 @@ def main():
         time.sleep(.3)
         speech = subprocess.Popen(['paplay', f'--device={SINK}', str(args.speech)])
         time.sleep(1.5)
-        capture('listening')  # mid-phrase, so the meter shows live levels
+        capture('listening')
         check('foreign app kept focus while listening', foreign_focused())
         speech.wait(timeout=30)
         time.sleep(.6)
@@ -257,7 +254,6 @@ def main():
         capture('closed')
         check('app still running', app.poll() is None)
 
-        # 6. Focused chat: the in-panel pill is the only live indicator.
         ipc('[app_id="jcode-desktop"] focus') if any(n.get('app_id') == 'jcode-desktop' for n in walk(ipc('-t', 'get_tree'))) \
             else ipc('[app_id="e2e-foreign-app"] kill')
         wait(lambda: not foreign_focused(), 'jcode focused')

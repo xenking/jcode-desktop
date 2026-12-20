@@ -18,9 +18,6 @@ impl Panel {
         if self.continuing_after_reload && self.activity_active() && self.status != "compacting" {
             return "Interrupted by update, continuing…".into();
         }
-        // Memory recall runs before the model request, so while it works its
-        // step is the most specific thing this session is doing. Streaming,
-        // reasoning and running tools take over as soon as they start.
         if self.activity_active()
             && !matches!(
                 self.status.as_str(),

@@ -138,7 +138,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-shift-down", ShrinkEditor, Some("PromptInput")),
         KeyBinding::new(search_key(ChoiceKey::Dismiss), Clear, Some("PromptInput")),
         KeyBinding::new("ctrl-s", Stash, Some("PromptInput")),
-        // Falls through (propagates) unless ghost text is showing.
         KeyBinding::new(
             search_key(ChoiceKey::Complete),
             AcceptCompletion,
@@ -150,9 +149,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-end", End, Some("PromptInput")),
         KeyBinding::new(search_key(ChoiceKey::Confirm), Submit, Some("PromptInput")),
         KeyBinding::new("shift-enter", InsertNewline, Some("PromptInput")),
-        // Outranks the ChatPanel shift-space jump. With a draft it types a
-        // space (Shift is often still held mid-sentence), otherwise it
-        // propagates so an empty composer still jumps to latest.
         KeyBinding::new("shift-space", ShiftSpace, Some("PromptInput")),
         KeyBinding::new("ctrl-enter", Queue, Some("PromptInput")),
     ]);

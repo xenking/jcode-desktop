@@ -152,7 +152,6 @@ fn runtime_info_backlog_collapses_to_newest_per_session_in_order() {
             updates.try_send(Update::Status(index.to_string())).unwrap();
         }
     }
-    // Catalog payloads are already bounded before any consumer runs.
     assert_eq!(bridge.updates.len(), 7);
     let first = bridge.updates.try_recv().unwrap();
     let batch = bridge.extend_batch(vec![first], 127);
@@ -188,7 +187,6 @@ fn runtime_info_backlog_collapses_to_newest_per_session_in_order() {
             "status 4000"
         ]
     );
-    // The last catalogs follow every status update that preceded them.
     let last_status = seen.iter().rposition(|s| s.starts_with("status")).unwrap();
     let last_a = seen.iter().rposition(|s| s == "runtime a4999").unwrap();
     assert!(last_a > last_status);

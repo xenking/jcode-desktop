@@ -284,7 +284,6 @@ impl PromptInput {
             self.expanded_model_groups.insert(key.clone());
         }
         self.suggestions_revision += 1;
-        // Keep focus on the disclosure when rows appear or disappear above it.
         if let Some(index) = self
             .command_suggestions()
             .iter()
@@ -389,8 +388,6 @@ impl PromptInput {
             let favorites = crate::config::favorite_models();
             models.retain(|model| favorites.contains(model));
         }
-        // A source picked in the Sources pane narrows the list to its group,
-        // fully expanded. Its header is pinned above the list instead.
         let source = self
             .model_two_pane()
             .then(|| self.model_sources.group())
@@ -433,8 +430,6 @@ impl PromptInput {
                 .value
                 .strip_prefix("/model ")
                 .is_some_and(|spec| Some(spec) == current);
-            // Enter switches model and effort together: the row carries the
-            // level picked with the effort keys (or the one in force).
             let action = row.value.strip_prefix("/model ").map(|spec| {
                 model_stage::StageStep::Submit(match self.row_effort(spec) {
                     Some(effort) => {
@@ -770,9 +765,6 @@ impl PromptInput {
         if self.command_scroll.bounds_for_item(index).is_some() {
             self.command_scroll.scroll_to_reveal_item(index);
         } else {
-            // A distant item's estimated height is not its measured height.
-            // Anchor by identity instead of an estimated pixel bottom, which
-            // can leave the selected row just outside the virtual viewport.
             self.command_scroll.scroll_to(gpui::ListOffset {
                 item_ix: index,
                 offset_in_item: px(0.),
@@ -902,9 +894,6 @@ impl PromptInput {
         let model = suggestion.value.strip_prefix("/model ");
         let mode = suggestion.value.strip_prefix("/mode ");
         let speed = crate::speed_icon::command_tier(&suggestion.value);
-        // Name-and-description rows (modes, skills, tools, commands): one fixed
-        // line, proportional type, and a selection that lightens the row
-        // instead of inverting it.
         let lean = grid || mode.is_some() || suggestion.context_action.is_some();
         let theme = Theme::global();
         let (fill, ink) = row_paint(lean, selected, mode.is_some(), theme);
@@ -1363,9 +1352,6 @@ impl PromptInput {
                             window.focus(&this.focus_handle, cx);
                             if let Some(action) = suggestion.context_action.clone() {
                                 this.command_selection = index;
-                                // These swap the whole list. Done on press, the list
-                                // shrinks under the held button and the release lands
-                                // outside the popup, which dismisses it. They run on release.
                                 if !changes_the_list(&action) {
                                     this.apply_context_action(
                                         action,
@@ -1422,7 +1408,6 @@ impl PromptInput {
     ) -> gpui::Div {
         let logo_svg = provider_logo;
         if header.is_empty() {
-            // A bare divider between groups, no label.
             return div()
                 .debug_selector(move || format!("picker-separator-{index}"))
                 .px_2()
@@ -1454,8 +1439,6 @@ impl PromptInput {
         let label = header.clone();
         let label_tooltip = header;
         let detail = self.model_details.get(model);
-        // The account's icon leads its group, and the group the session
-        // runs on says so in words.
         let icon = detail.and_then(model_menu::ModelDetails::account_icon);
         let in_use = detail.is_some_and(|detail| {
             detail.account.is_some() && detail.account == self.current_account

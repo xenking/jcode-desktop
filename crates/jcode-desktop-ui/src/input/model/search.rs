@@ -185,8 +185,6 @@ impl QueryWord {
         if best.is_some() {
             return best;
         }
-        // Version numbers are never typos: `atlas-0007` must not match
-        // `atlas-0001`, nor `opus 4.8` match `opus 4.6`.
         let digits_present = self
             .text
             .split(|c: char| !c.is_ascii_digit())
@@ -250,7 +248,6 @@ pub(super) fn rank_matches<'a, 'd>(
             (model, total)
         })
         .collect();
-    // Stable sort: equal scores keep the caller's usage ranking.
     kept.sort_by_key(|(_, total)| std::cmp::Reverse(*total));
     kept
 }

@@ -198,7 +198,6 @@ if(blocked===5)document.body.style.background='rgb(0,255,0)';
     def test_font_sampler_runs_and_slider_changes_rendering(self):
         self.browser.send(type='load', html=(ROOT / 'assets/previews/font-pairings.html').read_text())
         before = self.browser.frame()
-        # Slider location is stable at the initial 800 CSS px viewport.
         self.browser.click(210, 111)
         after = self.browser.frame(lambda i: i.tobytes() != before.tobytes())
         self.assertEqual(before.size, after.size)

@@ -73,7 +73,6 @@ fn showcase_action_icon(action: &str) -> &'static [u8] {
         "Maximize or restore panel" => icon!(
             r#"<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/>"#
         ),
-        // Showcase enabled, and a neutral visual for future actions.
         _ => icon!(
             r#"<rect x="3" y="3" width="18" height="14" rx="2"/><path d="m10 7 5 3-5 3V7m2 10v4m-4 0h8"/>"#
         ),
@@ -308,8 +307,6 @@ impl Workspace {
         } else {
             -6.0 * (1.0 - progress)
         };
-        // The chip shows one line of the hint. Clicking it wraps the whole
-        // sentence in place instead of leaving the rest to the tooltip.
         let key = expandable::Key::toast(hint.skill_id);
         let expanded = self.expanded_lines.contains(&key);
         let truncated = expandable::preview(label, expandable::NOTICE).is_some();

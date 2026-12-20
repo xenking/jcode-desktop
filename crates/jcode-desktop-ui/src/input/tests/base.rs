@@ -1211,8 +1211,6 @@ fn pinyin_composition_after_cjk_text_does_not_panic(cx: &mut TestAppContext) {
             assert!(input.sel.marked.is_none());
             assert_eq!(input.sel.range, input.content.len()..input.content.len());
 
-            // Stale marked text and ranges that split characters or run
-            // past the end are clamped, never sliced blindly.
             input.sel.marked = Some(1..400);
             input.replace_and_mark_text_in_range(None, "zh", Some(2..2), window, cx);
             assert_eq!(input.content.as_ref(), "zh");

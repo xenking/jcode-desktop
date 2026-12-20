@@ -52,8 +52,6 @@ def verify(output, env, root):
         bounds, editor_words = editor(image, label)
         queue_words = ui.words(image, (280, bounds[3], image.width - 12, image.height - 16),
                                label + "-queue", psm=11)
-        # The small monospace u can OCR as v. Restrict this tolerance to
-        # the caption, while requiring the complete prompt and action exactly.
         assert any(caption in text(queue_words) for caption in ("queued", "queved")), text(queue_words)
         require(queue_words, "sends when connected")
         require(queue_words, PROMPT)
@@ -62,8 +60,6 @@ def verify(output, env, root):
         if draft:
             require(editor_words, draft)
         else:
-            # The caret overlaps the T and can make OCR read H. Require
-            # only this known placeholder variant, never arbitrary empty OCR.
             assert text(editor_words) in ("typesomething", "hypesomething"), text(editor_words)
         return words(image, label + "-panel")
 
@@ -93,7 +89,6 @@ def verify(output, env, root):
         ui.wait_frame(stage, entered)
         record(stage)
 
-        # No click after Enter: typing proves the real editor retains focus.
         type_text(DRAFT)
         stage = "focus-retained-after-enter"
         ui.wait_frame(stage, lambda image: queued(image, stage, DRAFT))

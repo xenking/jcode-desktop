@@ -95,8 +95,6 @@ fn every_replayed_ask_stays_answerable_in_order(cx: &mut gpui::TestAppContext) {
         }))
         .unwrap()
     };
-    // A reconnect replays every pending question: an earlier `ask` and a
-    // computer-use consent prompt that were both waiting on the owner.
     let team = ask("ask-team", "team", "Teams");
     let consent = ask("ask-computer-consent", "consent", "Computer use");
     panel.update(vcx, |panel, cx| {
@@ -129,7 +127,6 @@ fn every_replayed_ask_stays_answerable_in_order(cx: &mut gpui::TestAppContext) {
         .collect();
     assert_eq!(answered, ["ask-team", "ask-computer-consent"]);
 
-    // A finished tool retires its queued question without showing it.
     let first = ask("ask-one", "one", "One");
     let second = ask("ask-two", "two", "Two");
     panel.update(vcx, |panel, cx| {
@@ -758,7 +755,6 @@ fn real_ask_request_event_renders_card_and_submits(cx: &mut gpui::TestAppContext
     let panel = workspace
         .read_with(vcx, |workspace, _| workspace.test_panel(0))
         .expect("panel exists");
-    // The composer (and the ask card above it) docks over a real transcript.
     panel.update(vcx, |panel, cx| panel.test_settled_conversation(40, cx));
     vcx.run_until_parked();
     for _ in 0..120 {

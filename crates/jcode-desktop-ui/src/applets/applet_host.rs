@@ -182,8 +182,6 @@ impl AppletHost {
                         decided.is_none_or(|decided| !decided.contains(capability))
                     })
                     .collect();
-                // An applet that was already asked is only prompted again for
-                // capabilities it newly requests after the decision.
                 let fresh = match decided {
                     None => asked,
                     Some(_) => Vec::new(),
@@ -542,7 +540,6 @@ impl AppletHost {
         true
     }
 
-    // Placement queries used by transcript and sidebar hosts.
     #[allow(dead_code)]
     pub fn state(&self, instance: &str, key: &str) -> Option<&Value> {
         self.instances
@@ -590,7 +587,6 @@ impl AppletHost {
             },
             host_action::SEND_PROMPT if allowed(C::SendPrompt) => Effect::SendPrompt {
                 session_id: arg("session_id"),
-                // `text` was taught by an early tool description.
                 prompt: Some(arg("prompt"))
                     .filter(|prompt| !prompt.is_empty())
                     .unwrap_or_else(|| arg("text")),
@@ -703,8 +699,6 @@ impl AppletHost {
     }
 }
 
-// The runtime outlives individual applets and document patches. Keep recent
-// encoded payloads reusable, but don't pin every image a panel ever displayed.
 const ASSET_CACHE_BYTES: usize = 8 * 1024 * 1024;
 const ASSET_CACHE_ENTRIES: usize = 128;
 

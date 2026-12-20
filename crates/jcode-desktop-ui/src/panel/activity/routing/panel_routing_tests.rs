@@ -518,8 +518,6 @@ fn the_route_badge_shows_only_for_a_warning_or_after_a_move(cx: &mut gpui::TestA
         "no routing control before the runtime reports routing"
     );
 
-    // Running on the one account with nothing to say: the route control
-    // shows, without a badge, and no separate chip repeats the account.
     panel.update(vcx, |panel, cx| {
         panel.apply(&decision("claude:team", &[], None), cx)
     });
@@ -1514,7 +1512,6 @@ fn escape_returns_focus_to_the_icons_trigger(cx: &mut gpui::TestAppContext) {
         "Enter on the focused icon reopens the panel"
     );
 
-    // Space is the trigger's other activation key.
     vcx.simulate_keystrokes("escape");
     vcx.run_until_parked();
     assert!(
@@ -1566,7 +1563,6 @@ fn gate_facts_stay_on_one_line_at_wide_and_narrow_panel_widths(cx: &mut gpui::Te
         let card = vcx
             .debug_bounds("routing-gate-card")
             .expect("the gate card paints");
-        // p_2 padding, the 120pt key column and gap_3 between key and value.
         let remaining = card.size.width - px(16.) - px(120.) - px(12.);
         let mut previous_top = None;
         for index in 0..6 {

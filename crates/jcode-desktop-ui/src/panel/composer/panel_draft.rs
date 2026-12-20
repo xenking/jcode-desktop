@@ -117,8 +117,6 @@ impl Panel {
         previous: &str,
         cx: &mut Context<Self>,
     ) {
-        // No valid remote host is empty. Local choices use that key rather than
-        // a label that could also name a real remote.
         let previous = remote_draft_host(previous).unwrap_or_default();
         let destination = remote_draft_host(&self.session_id).unwrap_or_default();
         let draft = &mut self.draft_config;
@@ -187,10 +185,7 @@ impl Panel {
             self.draft_config.effort = None;
             self.reasoning_effort = None;
         }
-        // The runtime reports the bare id once it serves the model. Show the
-        // same name now, without the picker's route prefix.
         self.model = Some(chosen_model_label(model));
-        // Deferred: `/model` runs inside the composer's own submit callback.
         let input = self.input.clone();
         let current = Some(model.to_owned());
         cx.defer(move |cx| input.update(cx, |input, cx| input.set_current_model(current, cx)));

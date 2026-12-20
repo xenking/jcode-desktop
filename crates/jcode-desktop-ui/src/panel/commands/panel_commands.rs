@@ -468,7 +468,6 @@ fn git_read(directory: &str, diff: bool, staged: bool) -> Result<String, String>
     // Bound the transcript payload without truncating inside a UTF-8 character.
     let clipped = output.chars().take(64_000).collect::<String>();
     let truncated = clipped.len() < output.len();
-    // Indented code safely displays content containing Markdown fence characters.
     let code = clipped
         .lines()
         .map(|line| format!("    {line}"))

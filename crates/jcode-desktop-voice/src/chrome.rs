@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub const VOICE_SHORTCUT: &str = "Copilot key";
-// Registered globally by the host (RegisterHotKey), so it works unfocused too.
 #[cfg(target_os = "windows")]
 pub const VOICE_SHORTCUT: &str = "Ctrl+Shift+Space";
 #[cfg(target_os = "macos")]
@@ -171,9 +170,6 @@ impl VoiceSwap {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let epoch = cx.background_executor().now();
         let id = cx.entity_id();
-        // The clock sleeps through the holds and ticks while the faces move.
-        // It only notifies this view by id: updating it would count as a
-        // change for the panel around it, and build that again every tick.
         let clock = cx.spawn(async move |this, cx| {
             loop {
                 let now = cx.background_executor().now();
@@ -253,7 +249,6 @@ fn voice_swap_frame(t: f32, shortcut: bool) -> (f32, f32) {
         let x = x.clamp(0., 1.);
         x * x * (3. - 2. * x)
     };
-    // 0 shows the microphone, 1 the shortcut.
     let (mix, rising) = if t < 0.5 - FADE {
         (0., true)
     } else if t < 0.5 {
@@ -264,7 +259,6 @@ fn voice_swap_frame(t: f32, shortcut: bool) -> (f32, f32) {
         (1. - ease((t - (1. - FADE)) / FADE), false)
     };
     let visible = if shortcut { mix } else { 1. - mix };
-    // Faces enter from below and leave upward.
     let offset = if shortcut == rising {
         (1. - visible) * RISE
     } else {
@@ -339,7 +333,6 @@ mod tests {
         assert_eq!(voice_swap_idle(0.47), 0.);
         assert!((voice_swap_idle(0.5) - (0.5 - VOICE_SWAP_FADE)).abs() < 1e-6);
         assert_eq!(voice_swap_idle(0.97), 0.);
-        // Faces are exactly still wherever the scheduler sleeps.
         for (t, still) in [
             (0., 0.2),
             (0.1, 0.2),
@@ -360,7 +353,6 @@ mod tests {
 
     #[test]
     fn voice_button_alternates_microphone_and_shortcut() {
-        // Mostly one face at a time, with a brief crossfade at each swap.
         let (mic, _) = voice_swap_frame(0.1, false);
         let (key, _) = voice_swap_frame(0.1, true);
         assert_eq!((mic, key), (1., 0.));
@@ -372,7 +364,6 @@ mod tests {
             let (key, _) = voice_swap_frame(t, true);
             assert!((mic + key - 1.).abs() < 1e-5, "t={t}");
         }
-        // The cycle loops seamlessly.
         assert_eq!(voice_swap_frame(0., false), voice_swap_frame(1., false));
     }
 }

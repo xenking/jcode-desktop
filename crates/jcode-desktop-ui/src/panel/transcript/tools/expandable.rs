@@ -272,12 +272,10 @@ mod tests {
             preview(&"x".repeat(301), ERROR),
             Some("x".repeat(300).as_str())
         );
-        // Never split a multi-byte character.
         let unicode = "🦀日本語".repeat(200);
         let prefix = preview(&unicode, ERROR).unwrap();
         assert_eq!(prefix.chars().count(), 300);
         assert!(unicode.starts_with(prefix));
-        // Line budgets count wrapped source lines, not characters.
         assert_eq!(preview("1\n2\n3\n4\n5", ERROR), Some("1\n2\n3\n4"));
         assert_eq!(preview("only\ntwo", NOTICE), None);
         assert_eq!(preview("a\nb\nc", NOTICE), Some("a\nb"));

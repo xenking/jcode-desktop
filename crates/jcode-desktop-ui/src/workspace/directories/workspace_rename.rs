@@ -69,8 +69,6 @@ impl Rename {
         let target = self.target.clone();
         let sent = (self.send_title)(&target, title, cx);
         match sent {
-            // SessionRenamed is authoritative and updates both tabs and history.
-            // Transport failures use the existing visible session error path.
             Some(Ok(())) | None => cx.emit(DismissEvent),
             Some(Err(error)) => {
                 self.error = Some(error.into());

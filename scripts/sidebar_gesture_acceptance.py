@@ -53,7 +53,6 @@ def verify(output, env, root):
 
     initial = settled("initial")
     assert live(initial) == {"screenshot-fixture", "screenshot-fixture-1"}, initial
-    # Put the second session on another workspace, then return to the first.
     ui.native("key", "super+shift+j")
     moved = settled("moved-down")
     assert moved["active_row"] == 1, moved
@@ -71,7 +70,6 @@ def verify(output, env, root):
     elsewhere = ui.capture("sidebar-close-other-row")
 
     def ink(image, row_y):
-        # The close cell lives after the truncated title and before the gutter.
         crop = image.crop((214, row_y - 9, 236, row_y + 10))
         pixels = list(crop.getdata())
         background = Counter(pixels).most_common(1)[0][0]
@@ -92,7 +90,6 @@ def verify(output, env, root):
         assert live(state) == live(before), (label, state)
         assert active(state) == "screenshot-fixture", (label, state)
 
-    # A real click still navigates and returns focus to the composer.
     ui.native("mousemove", 100, y, "click", 1)
     clicked = settled("clicked-lower")
     assert active(clicked) == "screenshot-fixture-1", clicked

@@ -412,7 +412,6 @@ mod tests {
 
     #[test]
     fn footer_clock_includes_seconds_and_uses_the_message_record() {
-        // 2026-11-15T05:21:14Z rendered in a fixed +11:00 zone.
         let zone = chrono::FixedOffset::east_opt(11 * 3600).unwrap();
         assert_eq!(
             response_clock(1_794_720_074_000, &zone).as_deref(),

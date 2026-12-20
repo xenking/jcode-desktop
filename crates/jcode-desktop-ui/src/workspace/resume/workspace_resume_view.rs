@@ -103,7 +103,6 @@ impl Workspace {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&scroll);
-        // Name each source once results span more than this machine.
         let grouped = matches
             .iter()
             .any(|session| session_source(&session.session_id).is_some());
@@ -747,7 +746,6 @@ pub(super) fn highlighted_snippet(
     hit: &global_search::SearchHit,
     theme: &crate::theme::Palette,
 ) -> gpui::StyledText {
-    // Highlights are character offsets; styled text wants byte ranges.
     let byte_at = |chars: u32| {
         hit.snippet
             .char_indices()

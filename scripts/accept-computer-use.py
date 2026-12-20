@@ -165,7 +165,6 @@ class Run(CONSENT.Fixture):
 
 
 def baseline(run, peer):
-    # Do not answer the unexpected card. No native action follows.
     def show(call):
         run.card(peer, call)
 
@@ -189,7 +188,6 @@ def permissions_and_consent(run):
     if not screen:
         assert "System Settings > Privacy & Security > Screen & System Audio Recording" in guidance, guidance
 
-    # Never read from or write to the user's pasteboard. Prove refusal before grant.
     if run.manifest["deferred"]:
         run.decide_deferred("get_clipboard", "get_clipboard", CONSENT.CHOICES[0], "consent_deferred")
         run.decide_deferred("list_apps_requires_retry", "list_apps", CONSENT.CHOICES[2], "consent_saved")
@@ -249,7 +247,6 @@ def candidate(run):
     assert denied.get("code") == "desktop_unavailable", denied
     print("PASS direct non-daemon caller rejected", flush=True)
     ax, screen = permissions_and_consent(run)
-    # An invalid snapshot exercises the native guard without sending input.
     for verb, fields in (("set_value", {"value": "unused"}),
                          ("type", {"text": "unused"}), ("menu_path", {"menu_path": ["File", "Unused"]})):
         expected = "stale_ref" if ax else "accessibility_permission_required"

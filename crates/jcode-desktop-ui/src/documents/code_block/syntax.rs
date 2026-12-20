@@ -15,8 +15,6 @@ use syntect::{
 };
 
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
-// Encode semantic categories as tiny color IDs, not actual colors. Cached parse
-// results therefore survive palette changes and animated theme transitions.
 static SEMANTICS: LazyLock<SyntaxTheme> = LazyLock::new(|| {
     let mut theme = SyntaxTheme::default();
     theme.settings.foreground = Some(color_id(0));

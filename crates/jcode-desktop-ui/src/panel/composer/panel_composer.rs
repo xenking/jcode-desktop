@@ -128,8 +128,6 @@ impl Panel {
             if crate::effort::default_level(&ladder) == Some("persistent") {
                 Some("persistent".to_owned())
             } else {
-                // The draft owns its effort until its session attaches, also
-                // while the create request is in flight.
                 (self.is_pending_session() && self.model.is_some() && !ladder.is_empty())
                     .then(|| "default".to_owned())
             }
@@ -154,7 +152,6 @@ impl Panel {
         let rig_hud = self.render_rig_hud(cx);
         let activity_icon = self.render_session_status(cx);
         let image_toggle = self.render_image_pane_toggle(cx);
-        // Status group: what the session and its helpers are doing now.
         let meta = div()
             .debug_selector(|| "panel-meta".into())
             .flex_shrink(4.)
@@ -183,8 +180,6 @@ impl Panel {
                     .children(image_toggle),
             );
         let branch = self.composer_git_branch().map(str::to_owned);
-        // Without a folder there is nothing to inspect: the trigger goes
-        // straight to the folder picker instead of opening the popover.
         let picks_folder = can_switch_location
             && self
                 .working_dir
@@ -292,8 +287,6 @@ impl Panel {
             }));
         let display_modes = (!self.transcript_only && !self.is_pending_session())
             .then(|| self.render_clean_chat_toggle(cx));
-        // The left side yields first, but keeps room for the display modes
-        // and their divider: only the project label gives way.
         let left_min = display_modes.as_ref().map_or(px(TAB_HEIGHT), |modes| {
             modes.width()
                 + if has_location {
@@ -314,8 +307,6 @@ impl Panel {
                 el.child(bar_divider())
             })
             .children(display_modes);
-        // The project on the left gives way first; on the right the status
-        // text and mode label yield before the model, which keeps a readable minimum.
         let usage: Vec<gpui::AnyElement> = [
             self.render_context_meter(cx),
             cache_pill,
@@ -325,7 +316,6 @@ impl Panel {
         .flatten()
         .collect();
         let send = self.render_send_button(cx);
-        // Modes stand apart from the model, which keeps its effort beside it.
         let modes = self.render_mode_control(cx);
         let right = div()
             .debug_selector(|| "composer-trailing".into())
@@ -371,7 +361,6 @@ impl Panel {
         let approval = self.render_approval_group(window, cx);
         let ask = ask.into_iter().chain(approval).chain(routing);
         if self.routing_gate_wants_focus(window, cx) {
-            // Every composer layout shows the gate, so take the keyboard here.
             let panel = cx.entity().downgrade();
             window.defer(cx, move |window, cx| {
                 let Some(panel) = panel.upgrade() else { return };
@@ -515,7 +504,6 @@ impl Panel {
             .max_w(px(160.))
             .overflow_hidden()
             .when(names.is_empty(), |el| {
-                // No active mode: a square plus, like the effort trigger.
                 el.w(px(TAB_HEIGHT)).px_0().justify_center().child(
                     div()
                         .debug_selector(|| "composer-context-plus".into())
@@ -671,8 +659,6 @@ impl Panel {
                     .truncate()
                     .child(model_label),
             )
-            // Speed is chosen in the model picker; the bar only marks an
-            // accelerated tier beside the model name.
             .children({
                 let speed = self.visible_speed();
                 (speed != jcode_provider_core::SpeedMode::Standard).then(|| {
@@ -770,7 +756,6 @@ impl Panel {
         let send = (!running || has_draft).then(|| {
             let input = self.input.clone();
             IconButton::new("composer-send", "Send")
-                // Delta's send: an accent paper plane on an accent tint.
                 .button_style(if has_draft {
                     ButtonStyle::Accent
                 } else {
@@ -787,8 +772,6 @@ impl Panel {
                     "Send"
                 }))
                 .on_click(move |_, window, cx| {
-                    // While a turn runs this button promises "Queue message",
-                    // so it must queue rather than steer the draft into the turn.
                     input.update(cx, |input, cx| {
                         if running {
                             input.submit_queued(window, cx);
@@ -910,7 +893,6 @@ impl Panel {
                         |el| el.child(startup::input_marker(bounds)),
                     ),
             )
-            // Keep both popover inputs and results out of the measured dock.
             .children(overlays.into_iter().flatten().map(|overlay| {
                 gpui::deferred(
                     div()
@@ -949,12 +931,7 @@ impl Panel {
             .bottom_0()
             .flex()
             .flex_col()
-            // Do not let clicks reach transcript rows hidden under the veil,
-            // but keep wheel and touchpad scrolling the transcript.
             .block_mouse_except_scroll()
-            // Blocking the mouse also hides the press from the workspace, so
-            // take the keyboard here. The workspace highlights whichever
-            // panel owns the keyboard, which keeps the two in step.
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -993,8 +970,6 @@ impl Panel {
                 gpui::canvas(
                     |_, _, _| (),
                     move |bounds, _, _, cx| {
-                        // The fade also intercepts clicks. Keep the transcript
-                        // tail above the entire dock, not just the solid part.
                         let height = f32::from(bounds.size.height).round();
                         let panel = panel.clone();
                         cx.defer(move |cx| {
@@ -1171,7 +1146,6 @@ mod tests {
             "the effort pill exists once a model is known"
         );
 
-        // The runtime wins once it answers.
         let identity = panel.update(vcx, |panel, cx| {
             panel.model = Some("claude-opus-5-5".into());
             panel.reasoning_effort = Some("max".into());
@@ -1281,7 +1255,6 @@ mod tests {
             });
         }
 
-        // Effort opens the compact Thinking Effort menu, highlighted while open.
         let effort = vcx.debug_bounds("panel-model-effort").unwrap();
         vcx.simulate_click(effort.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
@@ -1303,7 +1276,6 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("effort-context-menu").is_none());
 
-        // Clicking toggles; the keyboard picks a level and closes the menu.
         vcx.simulate_click(effort.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("effort-context-menu").is_some());
@@ -1527,7 +1499,6 @@ mod tests {
                     vcx.debug_bounds("panel-meta"),
                 );
             }
-            // Right side order: context, mode, effort, model.
             assert!(
                 context.right() <= mode.left(),
                 "context leads mode at {width}"
@@ -1629,7 +1600,6 @@ mod tests {
         });
         vcx.update(|_, cx| Panel::connect_input(&panel, cx));
         panel.update(vcx, |panel, cx| {
-            // A queue snapshot marks the daemon queue as supported.
             let queued: jcode_sdk::ApiEvent = serde_json::from_value(serde_json::json!({
                 "ev": "queued_prompts",
                 "session_id": "composer-queue",
@@ -1820,7 +1790,6 @@ mod tests {
             }
         };
 
-        // No routing data and one account: the model alone, with its mark.
         panel.update(vcx, |panel, cx| {
             panel.provider = Some("OpenRouter".into());
             panel.model = Some("openai/gpt-6.2-sol".into());
@@ -1831,8 +1800,6 @@ mod tests {
         assert!(vcx.debug_bounds("panel-model-route").is_none());
         assert!(vcx.debug_bounds("panel-model-route-slash").is_none());
 
-        // Routing reported for this machine's session: the routing mark
-        // leads, then the slash.
         panel.update(vcx, |panel, cx| {
             panel.provider = Some("Claude".into());
             panel.model = Some("claude-opus-4-8".into());
@@ -1856,7 +1823,6 @@ mod tests {
         );
         assert!(vcx.debug_bounds("panel-model-account-icon").is_none());
 
-        // Several accounts: the account's icon joins the routing mark.
         panel.update(vcx, |panel, cx| {
             panel.input.update(cx, |input, cx| {
                 input.set_model_routes(

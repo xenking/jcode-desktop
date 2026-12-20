@@ -172,7 +172,6 @@ pub(super) fn preview_text(
         if ch.is_whitespace() {
             return index;
         }
-        // Avoid cutting a word in half. Keep a hard bound for very long tokens.
         text[..index]
             .rfind(char::is_whitespace)
             .filter(|&boundary| boundary > index / 2)

@@ -164,7 +164,6 @@ impl Block {
 }
 
 thread_local! {
-    // Bound immutable syntax and source bytes; each reveal prefix is a different source.
     static PARSED_SOURCES: RefCell<ParsedSources> = RefCell::default();
 }
 
@@ -233,9 +232,6 @@ pub(super) fn parse_document(
     let mut hard_break = false;
 
     let flush = |paragraph: &mut String, blocks: &mut Vec<Block>| {
-        // Each line was trim_start'ed before insertion, so only the end
-        // needs trimming. Transfer its buffer instead of allocating and
-        // copying every paragraph again during every visible-row render.
         paragraph.truncate(paragraph.trim_end().len());
         if !paragraph.is_empty() {
             blocks.push(Block::Paragraph(std::mem::take(paragraph)));
@@ -546,7 +542,6 @@ pub(super) fn inline_file_mentions(inline: &Inline) -> Vec<(Range<usize>, &str)>
 /// returning plain text plus highlight ranges (byte offsets into the plain
 /// text) and any link targets.
 pub(super) fn inline_spans(source: &str) -> Inline {
-    // Same-binary control is restricted to offline profiling, never live sessions.
     static SCALAR: LazyLock<bool> = LazyLock::new(|| {
         (crate::harness::screenshot_mode() || cfg!(test))
             && std::env::var("JCODE_DESKTOP_SCREENSHOT_SCALAR_INLINE").as_deref() == Ok("1")
@@ -610,7 +605,6 @@ pub(super) fn inline_spans_impl<const BULK_TEXT: bool>(source: &str) -> Inline {
             i += end + 4;
             continue;
         }
-        // Escapes: \* keeps the literal character.
         if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_punctuation() {
             plain.push(bytes[i + 1] as char);
             i += 2;
@@ -659,7 +653,6 @@ pub(super) fn inline_spans_impl<const BULK_TEXT: bool>(source: &str) -> Inline {
             i += marker.end;
             continue;
         }
-        // Links: [label](url) and bare <url>.
         if bytes[i] == b'['
             && let Some(close) = source[i..].find("](")
         {
@@ -778,8 +771,6 @@ pub(super) fn inline_spans_impl<const BULK_TEXT: bool>(source: &str) -> Inline {
             if !source[i..].starts_with(marker) {
                 continue;
             }
-            // Unterminated emphasis falls through and prints literally, so a
-            // response still reads correctly mid-stream.
             let after_open = &source[i + marker.len()..];
             let closing = (marker != "__" || underscore_can_open)
                 .then(|| {

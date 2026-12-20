@@ -843,7 +843,6 @@ fn read_provider(
             }
             Ok(_) if line.len() > MAX_LINE_BYTES => {
                 let _ = tx.send(Inbound::Invalid(applet.clone(), "message too large".into()));
-                // Discard the rest of the oversized line without buffering it.
                 loop {
                     let (done, used) = match reader.fill_buf() {
                         Ok([]) => (true, 0),
@@ -1071,9 +1070,6 @@ else:
                 .unwrap_or_default()
         };
         wait("inbox rows", &|r| doc(r).contains("acme/app#7"));
-        // The inbox document is filled in more than one update, so the second
-        // row's text arrives after the first: waiting for it keeps this from
-        // racing a slower machine or a busier parallel test binary.
         wait("review requested row", &|r| {
             doc(r).contains("Review requested 1")
         });
@@ -1397,12 +1393,10 @@ mod agent_tests {
         {
             let host = runtime.host.borrow();
             let mounted = host.instance(&id).unwrap();
-            // The panel's session id is authoritative for placement.
             assert!(host.tool_card("sess", "c1").is_some());
             assert!(matches!(&mounted.instance.scope,
                 jcode_applet_types::Scope::Session { session_id } if session_id == "sess"));
         }
-        // Local state survives an unchanged revision.
         runtime.set_state(&id, "q", json!("typed"));
         assert!(!runtime.sync_agent("sess", &snapshot(1, &["a", "b"])));
         assert_eq!(runtime.host.borrow().state(&id, "q"), Some(&json!("typed")));
@@ -1414,7 +1408,6 @@ mod agent_tests {
             if session_id == "sess" && instance == "a" && state["q"] == "typed")
         );
 
-        // Omitted instances disappear without echoing a close to the server.
         assert!(runtime.sync_agent("sess", &snapshot(2, &["a"])));
         assert!(
             runtime
@@ -1425,7 +1418,6 @@ mod agent_tests {
         );
         assert!(runtime.agent_outbox.borrow().is_empty());
 
-        // A user close is forwarded.
         runtime.close(&id);
         assert!(matches!(&runtime.agent_outbox.borrow()[..],
             [AgentOutbound::Close { session_id, instance }] if session_id == "sess" && instance == "a"));

@@ -24,8 +24,6 @@ impl Panel {
         if self.voice.is_global() && !window.is_window_active() {
             return None;
         }
-        // The sent prompt already appears in the transcript. Never add a
-        // boxy in-panel "Sent to agent" card on top of it.
         if self.voice.is_global()
             && self.voice.phase() == Phase::Idle
             && self.voice.error().is_none()
@@ -612,7 +610,6 @@ impl Panel {
                 questions,
                 answers,
                 candidates,
-                // Deterministic offline fixture values, never live measurements.
                 audio: Some(Duration::from_millis(3400)),
                 usage: routed.then_some(voice_intent::VoiceUsage {
                     input_tokens: 4_812,

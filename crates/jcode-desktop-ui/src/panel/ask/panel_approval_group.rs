@@ -505,8 +505,6 @@ impl Panel {
             let id = row.id.to_owned();
             let expanded = group.expanded.contains(row.id);
             let approval = row.question.approval.as_ref();
-            // One hook approval is a card of its own: the facts are the card,
-            // not a summary that hides them and a JSON copy of the same call.
             if row.kind == AskKind::HookApproval && !multiple {
                 list = list.child(
                     div()
@@ -584,7 +582,6 @@ impl Panel {
                         .child(description),
                 );
             }
-            // A single approval decides from the action row under the card.
             if multiple {
                 let selected_options = if row.id == selected {
                     &CHOICES[..]

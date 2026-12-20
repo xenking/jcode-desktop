@@ -47,8 +47,6 @@ fn stream_and_resize(
     let handle = vcx.update(|window, _| window.window_handle());
     vcx.simulate_window_resize(handle, gpui::size(px(widths[0]), px(1400.)));
 
-    // Separate deltas exercise the production streaming markdown path, including
-    // a fence which is initially incomplete, rather than constructing an element.
     for text in ["```mermaid\n", source, "\n```"] {
         panel.update(vcx, |panel, cx| {
             panel.apply(
@@ -86,8 +84,6 @@ fn stream_and_resize(
             assert_contains(frame, canvas, "all native content fits the Mermaid frame");
             assert_contains(response, frame, "Mermaid fits its assistant response");
 
-            // Independent layout oracle: shrink for available width or the chat
-            // height ceiling, but never stretch a naturally small diagram.
             let scale = (f32::from(frame.size.width) / natural_width)
                 .min(520. / natural_height)
                 .min(1.);
@@ -95,10 +91,6 @@ fn stream_and_resize(
                 (canvas.size.width - px(natural_width * scale)).abs() <= px(1.),
                 "unexpected canvas width at window {width}: {canvas:?}, natural={natural_width}x{natural_height}"
             );
-            // Layout snaps the narrow fitted width to device pixels before
-            // applying aspect ratio. For very tall diagrams a subpixel width
-            // adjustment becomes several vertical pixels, so derive height
-            // from the actual width rather than loosening aspect-ratio checks.
             let fitted_height = f32::from(canvas.size.width) * natural_height / natural_width;
             assert!(
                 (canvas.size.height - px(fitted_height)).abs() <= px(1.),

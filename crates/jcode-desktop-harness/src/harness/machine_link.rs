@@ -160,8 +160,6 @@ impl MachineLinks {
                 self.links.insert(host, link);
                 return;
             }
-            // The machine's own sessions, so its section lists what it has and
-            // not only what is open here. Failures are reported, not hidden.
             let discover = Discover {
                 host: paired,
                 connect: Arc::clone(&run.connect),
@@ -284,7 +282,6 @@ impl Run {
             if !unsupported {
                 return;
             }
-            // Not syncing, but worth asking again later without a restart.
             let until = Instant::now() + self.recheck;
             while Instant::now() < until && !self.stop.load(Ordering::Acquire) {
                 std::thread::sleep(Duration::from_millis(100));
@@ -444,8 +441,6 @@ impl Discover {
                         .swarm_status
                         .as_deref()
                         .is_some_and(|status| matches!(status, "active" | "running" | "working"));
-                    // A connected user client is presence, not progress: an agent
-                    // at work changes the session record, which is read anyway.
                     let active = session.user_connected || working;
                     if !working
                         && todo_versions.get(&session.session_id).is_some_and(

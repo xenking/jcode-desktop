@@ -211,8 +211,6 @@ impl Panel {
         visible: &[String],
         cx: &mut Context<Self>,
     ) {
-        // Picking up and releasing the same account is a no-op, not an
-        // implicit move to the end after filtering it out of `remaining`.
         if before == Some(key) {
             return;
         }
@@ -231,7 +229,6 @@ impl Panel {
             .unwrap_or(remaining.len());
         let visible: Vec<&str> = visible.iter().map(String::as_str).collect();
         state.accounts.pool.place(key, pooled, index, &visible);
-        // The first auto-switch account is the default for new sessions.
         let first = state
             .accounts
             .pool
@@ -538,7 +535,6 @@ impl AccountRowView<'_> {
         let label = row.label.clone();
         match pick {
             Some(PickerChoice::Current) => {
-                // The active account stands out: accent outline and fill.
                 element = element
                     .border_1()
                     .border_color(theme.ACCENT)
@@ -563,7 +559,6 @@ impl AccountRowView<'_> {
             None => {}
         }
         if pick.is_some_and(|pick| pick != PickerChoice::Switch) {
-            // Nothing to do: the row is already in use or has no route.
             return element.into_any_element();
         }
         element = element.on_click(cx.listener(move |this, _, window, cx| {

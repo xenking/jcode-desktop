@@ -187,8 +187,6 @@ class FreeBSDGPUICompatibilityTests(unittest.TestCase):
         self.assertEqual(outside.read_bytes(), FIXTURE)
 
     def test_isolated_fetch_and_patch_sequence(self):
-        # Only this synthetic test substitutes fixture digests. The optional
-        # real-source test below exercises the exact production digest pair.
         expected = helper.add_freebsd_cfg(FIXTURE)
         with patch.object(helper.subprocess, "run", side_effect=self.fetched_source):
             with patch.object(helper.subprocess, "check_output", return_value=helper.REVISION):

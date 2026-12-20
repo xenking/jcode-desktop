@@ -20,7 +20,6 @@ def header_pixels(image, height, minimap, version_width):
                if slot.getpixel((x, y)) != background]
     assert changed, "FPS text is missing"
     assert all(0 < x < slot.width - 1 and 0 < y < slot.height - 1 for x, y in changed), "FPS content is clipped"
-    # The new-session plus is always visible to the right of the tabs, before the minimap.
     plus = image.crop((right - 40 - 28, 6, right - 40, 34))
     assert any(pixel != plus.getpixel((0, 0)) for pixel in plus.getdata()), "tab plus is missing"
     return {"header_height": height, "text_pixels": len(changed), "background": background}

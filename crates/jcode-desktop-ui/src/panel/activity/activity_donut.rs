@@ -13,8 +13,6 @@ pub(super) fn draw_donut_into(size: f32, t: f32, out: &mut Frame) {
     out.clear();
     let size = sanitize_size(size);
     let t = if t.is_finite() { t } else { 0.0 };
-    // Keep the hole open, including at the 20px inline size. A diagonal tilt
-    // echoes the canonical Jcode mark rather than a face-on loading ring.
     let (tilt_sin, tilt_cos) = 0.65_f32.sin_cos();
     let (roll_sin, roll_cos) = (-0.48_f32).sin_cos();
     for around in 0..AROUND {

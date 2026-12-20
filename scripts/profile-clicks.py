@@ -167,7 +167,6 @@ def main():
                 if app.poll() is not None:
                     raise RuntimeError('App exited, see app.log')
                 if scenario == 'single':
-                    # One still click, then quiet, so every frame it caused is attributable.
                     xdo('mousemove', str(cx), str(cy))
                     xdo('click', '1')
                     step += 1

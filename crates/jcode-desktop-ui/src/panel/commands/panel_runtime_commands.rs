@@ -81,7 +81,6 @@ impl Panel {
                         name.clone()
                     }];
                 }
-                // The runtime applies a pin once the turn ends. Show it now.
                 if self.activity_active() {
                     self.show_pinned_modes(&args, cx);
                 }

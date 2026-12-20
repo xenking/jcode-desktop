@@ -49,7 +49,6 @@ class Driver:
         return _navigation(self.root)
 
     def focus_composer(self):
-        # The composer sits at the bottom of the focused panel.
         self.click((276 + self.width) / 2, self.height - 55, pause=0.3)
 
 
@@ -69,7 +68,6 @@ def _overview(d):
 
 
 def _map(d):
-    # Stack panels into rows through the real move shortcuts, then travel.
     d.key("super+u", pause=0.4)
     d.key("super+shift+j", pause=0.8)
     d.key("super+k", pause=0.8)
@@ -86,7 +84,6 @@ def _typing(d):
 
 
 def _spawn(d):
-    # Open fresh sessions beside the current ones and start typing in each.
     for prompt in ("Profile the slowest test", "Draft the release notes"):
         d.key("super+n", pause=0.9)
         d.type(prompt, pause=0.9)

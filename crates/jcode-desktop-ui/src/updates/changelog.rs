@@ -62,8 +62,6 @@ pub(crate) fn should_open(is_reload: bool) -> bool {
 }
 
 fn marker_path(state: Option<PathBuf>, state_dir: Option<PathBuf>) -> Option<PathBuf> {
-    // JCODE_DESKTOP_STATE is the workspace's debug dump *file*. Keep the marker
-    // beside it, never in the user's real state directory during isolated runs.
     if let Some(state) = state.filter(|path| !path.as_os_str().is_empty()) {
         return Some(state.parent().unwrap_or(Path::new(".")).join(MARKER));
     }
@@ -80,7 +78,6 @@ fn acknowledge(path: &Path, identity: &str, is_reload: bool) -> bool {
     let previous = fs::read_to_string(path).ok();
     let open = decision(previous.as_deref(), identity, is_reload);
     if open {
-        // Avoid making read-only installations or corrupt state fatal at startup.
         let parent = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())

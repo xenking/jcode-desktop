@@ -100,9 +100,6 @@ def main():
             assert len(set(sessions)) == 2
             evidence = {'host': args.host, 'sessions': sessions, 'distinct_sessions': True}
             if args.model_call:
-                # Untouched sessions are transient. Finish a real second-session
-                # turn before testing persistence. This checks ordinary saved
-                # conversations, not separate context-injection semantics.
                 clients[1].send('send_message', session_id=sessions[1],
                                 content='Reply with exactly READY. Do not call any tools.')
                 seed_deadline = time.monotonic() + 90

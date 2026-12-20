@@ -69,7 +69,6 @@ fn run(requested: bool) {
         RUNNING.store(false, Ordering::Release);
         return;
     };
-    // A finished download stays offered until the user restarts.
     if matches!(super::current(), UpdateState::ReadyToRestart { .. }) && !requested {
         RUNNING.store(false, Ordering::Release);
         return;
@@ -111,8 +110,6 @@ fn run(requested: bool) {
                 version: version.to_string(),
             }
         }
-        // Background failures stay quiet and retry later. A requested update
-        // explains what went wrong.
         Err(failure) if requested => UpdateState::Failed {
             message: format!("Jcode Desktop update failed: {failure}. Run /update to retry."),
         },

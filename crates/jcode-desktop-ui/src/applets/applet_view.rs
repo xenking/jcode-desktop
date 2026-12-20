@@ -220,15 +220,10 @@ fn node(
                 (Axis::Horizontal, Align::Between) => el.items_center().justify_between(),
             };
             if matches!(direction, Axis::Vertical) && matches!(align, Align::Start) {
-                // Vertical stacks stretch children to the column by default so
-                // text wraps. Explicit alignment opts out.
                 el = el.items_stretch();
             }
             let rendered = children(cx, kids, path, window, app);
             if matches!(direction, Axis::Horizontal) {
-                // Inputs have no intrinsic width, so in a row they collapse to
-                // a sliver and wrap their placeholder. Let them take the
-                // remaining space instead, wrapping below a readable minimum.
                 el.children(kids.iter().zip(rendered).map(|(kid, child)| {
                     if matches!(kid.kind, NodeKind::Input { .. }) {
                         div()
@@ -384,7 +379,6 @@ fn node(
             }
             if let Some(lines) = max_lines {
                 el = el.line_clamp((*lines).clamp(1, 200) as usize);
-                // Clamped text is laid out as a single styled run.
                 return el.child(text.clone()).into_any_element();
             }
             el.child(text_el(cx, key, text, *selectable, window, app))
@@ -922,7 +916,6 @@ fn stable_row(key: &str) -> usize {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     key.hash(&mut hasher);
-    // Keep clear of transcript row indices, which count up from zero.
     (hasher.finish() as usize) | (1 << (usize::BITS - 2))
 }
 
@@ -1180,7 +1173,6 @@ fn text_input(
             PromptInput::embedded_editor(icx, placeholder).text_only()
         } else {
             PromptInput::new(icx, placeholder, move |text, _, _, app| {
-                // Deferred: the field is still mid-update when Enter fires.
                 let emit = submit_emit.clone();
                 let bind = submit_bind.clone();
                 let then = on_submit.clone();
@@ -1231,7 +1223,6 @@ fn text_input(
     let field = div()
         .debug_selector(move || selector)
         .px_3()
-        // The inner editor already carries its own vertical padding.
         .py(px(if multiline { 6. } else { 0. }))
         .rounded(px(if multiline { 12. } else { 999. }))
         .bg(theme.INPUT_BG)

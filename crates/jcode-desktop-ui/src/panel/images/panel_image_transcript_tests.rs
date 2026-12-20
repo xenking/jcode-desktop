@@ -165,8 +165,6 @@ fn reconnect_history_keeps_user_images_at_their_original_prompt(cx: &mut gpui::T
         .collect::<Vec<_>>();
     panel.update(vcx, |panel, cx| {
         panel.load_history(messages.clone(), vec![], cx);
-        // Desktop echoed the queued attachments before the history reply
-        // reintroduced them with anchors and potentially lazy bytes.
         for _ in &ids {
             panel.items.insert(1, Item::Image(fixture.clone()));
         }

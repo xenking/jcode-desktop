@@ -387,8 +387,6 @@ impl DiffView {
         };
         let key: SharedString = format!("diff-{file}-{hunk}-{index}-{side}").into();
         let lang = source.path.rsplit('.').next().unwrap_or("text");
-        // Token spans are disjoint. Overlay intraline and selection spans in a linear
-        // merge rather than feeding a giant minified line into the quadratic flattener.
         let (plain, syntax) = line_highlights(line, lang);
         let clipped = plain.len() < line.text.len();
         let mut overlays = Vec::new();

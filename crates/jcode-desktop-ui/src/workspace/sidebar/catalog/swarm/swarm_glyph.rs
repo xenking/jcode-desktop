@@ -191,8 +191,6 @@ impl Render for MarkView {
                 Motion::Still => None,
             }
         };
-        // One pending tick per render: a mark that stops being drawn
-        // stops ticking on its own.
         if frame.is_some() && !self.tick_pending.replace(true) {
             let pending = self.tick_pending.clone();
             let id = cx.entity_id();

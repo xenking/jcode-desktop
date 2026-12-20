@@ -427,7 +427,6 @@ fn returning_to_bottom_resumes_following_streamed_output(cx: &mut gpui::TestAppC
 
 #[gpui::test]
 fn native_scrollbar_catch_up_resumes_following_streamed_output(cx: &mut gpui::TestAppContext) {
-    // Normal mouse-up, missed mouse-up recovered by hover, and track paging.
     for mode in 0..3 {
         let (panel, vcx) = cx.add_window_view(|_, cx| {
             Panel::new(
@@ -594,8 +593,6 @@ fn history_scrolls_beneath_floating_composer(cx: &mut gpui::TestAppContext) {
         viewport.bottom() >= input.bottom() - px(1.),
         "the transcript viewport extends beneath the composer: {viewport:?} {input:?}"
     );
-    // At the live end the last row's content clears the entire dock, including
-    // the veil that blocks clicks. The scroll gutter is outside the card.
     let last = vcx.debug_bounds("transcript-row-79").unwrap();
     let dock = vcx.debug_bounds("composer-dock").unwrap();
     assert!(
@@ -604,8 +601,6 @@ fn history_scrolls_beneath_floating_composer(cx: &mut gpui::TestAppContext) {
     );
     assert!(panel.read_with(vcx, |panel, _| panel.transcript_end_visible));
     assert!(vcx.debug_bounds("jump-to-latest").is_none());
-    // The dock's height is measured after paint, so the scrollbar settles
-    // on the frame after it.
     panel.update(vcx, |_, cx| cx.notify());
     vcx.run_until_parked();
     let thumb = vcx.debug_bounds("transcript-scrollbar").unwrap();
@@ -617,7 +612,6 @@ fn history_scrolls_beneath_floating_composer(cx: &mut gpui::TestAppContext) {
     panel.update(vcx, |panel, cx| panel.scroll_transcript_direct(400.0, cx));
     vcx.run_until_parked();
     scroll_momentum_tests::settle(vcx);
-    // Some history row now paints behind the composer instead of being cut.
     let rows_under = (0..80)
         .filter(|n| {
             let selector: &'static str = format!("transcript-row-{n}").leak();

@@ -147,7 +147,6 @@ fn opened_source_file_takes_focus_and_is_listed_once(cx: &mut gpui::TestAppConte
                     .is_focused(window)
             );
         });
-        // Opening the same file again activates the open panel.
         workspace.update(cx, |workspace, cx| {
             workspace.open_code_file(path.clone(), window, cx);
         });
@@ -199,6 +198,5 @@ fn opened_file_survives_hot_reload_snapshot(cx: &mut gpui::TestAppContext) {
             path.parent().and_then(|dir| dir.to_str())
         );
     });
-    // The restored panel loads its contents again.
     assert!(vcx.debug_bounds("code-editor-text").is_some());
 }

@@ -106,10 +106,6 @@ fn parse_base(base: &str) -> Option<(u32, u32, u32)> {
 }
 
 fn commit_offset(root: &Path, base: &str) -> Option<u32> {
-    // Keep commit distance in the prerelease component, never the release
-    // patch. Only reachable stable tags at or below the intended package base
-    // can anchor it. This handles a newly bumped minor with no tag of its own
-    // and ignores tags on other branches or for newer release lines.
     let base = parse_base(base)?;
     let tags = git(root, &["tag", "--merged", "HEAD"])?;
     for prefix in ["desktop-v", "v"] {
@@ -336,14 +332,14 @@ mod tests {
     fn dirty_status_does_not_change_number() {
         let repo = Fixture::new();
         fs::write(repo.0.join("tracked"), "one").unwrap();
-        assert!(repo.metadata().git_dirty); // untracked
+        assert!(repo.metadata().git_dirty);
         repo.run(&["add", "tracked"]);
-        assert!(repo.metadata().git_dirty); // staged
+        assert!(repo.metadata().git_dirty);
         assert_eq!(repo.metadata().display_version, "0.1.0-dev.1");
         repo.commit();
         assert!(!repo.metadata().git_dirty);
         fs::write(repo.0.join("tracked"), "two").unwrap();
-        assert!(repo.metadata().git_dirty); // unstaged
+        assert!(repo.metadata().git_dirty);
         assert_eq!(repo.metadata().display_version, "0.1.0-dev.2");
     }
 

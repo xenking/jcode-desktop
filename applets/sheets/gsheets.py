@@ -104,8 +104,6 @@ def split_range(a1: str) -> tuple[str | None, str | None]:
     return a1, None
 
 
-# -- operations -----------------------------------------------------------------
-
 
 def info(sid: str) -> dict:
     meta = gog("metadata", sid)

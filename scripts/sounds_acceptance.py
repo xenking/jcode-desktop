@@ -46,7 +46,6 @@ def verify(output, env, root):
     current = words("sounds-disabled")
     assert tomllib.loads(config.read_text())["sounds"]["enabled"] is False
     assert not any(word["text"].lower() == "preview" for word in current)
-    # Final screenshot demonstrates the discoverable preview and enabled state.
     ui.click(phrase_bounds(current, "Sound effects"))
     current = words("sounds-final")
     phrase_bounds(current, "Play preview")

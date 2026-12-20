@@ -103,7 +103,6 @@ fn native_small_pinch_deltas_accumulate_before_switching(cx: &mut gpui::TestAppC
         pinch(vcx, -0.05, phase);
         assert!(!workspace.read_with(vcx, |workspace, _| workspace.overview));
     }
-    // 0.95^3 > 0.82, but 0.95^4 < 0.82.
     pinch(vcx, -0.05, Moved);
     assert!(workspace.read_with(vcx, |workspace, _| workspace.overview));
     pinch(vcx, 0.0, Ended);
@@ -248,7 +247,6 @@ fn dragging_map_background_pans_cards_without_changing_active_session(
     finish_overview_animation(&workspace, vcx);
     let first = vcx.debug_bounds("overview-panel-0").unwrap();
     let canvas = vcx.debug_bounds("workspace-canvas").unwrap();
-    // Keep both points between the header and cards, inside the map surface.
     let start = gpui::point(canvas.left() + px(200.0), first.top() - px(8.0));
     let delta = gpui::point(px(-40.0), px(-12.0));
     let end = start + delta;

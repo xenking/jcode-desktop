@@ -198,7 +198,6 @@ fn ghost_completion_tab_accepts_escape_dismisses(cx: &mut TestAppContext) {
         })
         .unwrap();
 
-    // Typing a diverging character dismisses; moving the caret hides it.
     window
         .update(cx, |input, _, _| show_ghost(input, " now"))
         .unwrap();
@@ -435,7 +434,6 @@ fn tab_without_ghost_leaves_draft_alone(cx: &mut TestAppContext) {
     cx.simulate_input(*window, "hello");
     cx.simulate_keystrokes(*window, "tab");
     window
-        // Tab propagates to its pre-existing handling (plain text input).
         .update(cx, |input, _, _| {
             assert_eq!(input.content.trim_end(), "hello")
         })
@@ -645,7 +643,6 @@ fn model_groups_expand_with_enter_without_submitting_and_preserve_exact_routes(
             );
         })
         .unwrap();
-    // One Enter switches. No level is in force here, so none is forced.
     cx.simulate_keystrokes(*window, "enter");
     window
         .update(cx, |input, _, _| {
@@ -697,7 +694,6 @@ fn model_group_refresh_reveals_selected_choice_if_it_falls_below_top_three(
     };
     window
         .update(cx, |input, _, cx| {
-            // The current route is pinned first, then newest releases.
             input.set_model_routes(Vec::new(), &routes("atlas-1"), Some("atlas-1".into()), cx);
             input.set_content("/model".into(), cx);
             assert_eq!(
@@ -773,8 +769,6 @@ fn model_usage_ranking_preserves_the_highlighted_choice_on_refresh(cx: &mut Test
                 cx,
             );
             let suggestions = input.command_suggestions();
-            // The highlight follows the route, not the slot, when usage
-            // reorders the list.
             assert_eq!(suggestions[input.command_selection].value, "/model a-rare");
             assert_eq!(
                 suggestions[input.command_selection].action,
@@ -955,7 +949,6 @@ fn arrows_and_deletion_step_by_grapheme_cluster(cx: &mut TestAppContext) {
                 &input.content[input.sel.range.start..],
                 format!("e\u{301}{family}b")
             );
-            // Backspace after the family removes the whole cluster.
             input.right(&Right, window, cx);
             input.right(&Right, window, cx);
             input.backspace(&Backspace, window, cx);
@@ -976,8 +969,6 @@ fn ranges_from_the_platform_floor_inside_a_surrogate_pair(cx: &mut TestAppContex
             input.replace_text_in_range(None, "a😀b", window, cx);
             let mut actual = None;
             let text = input.text_for_range(0..2, &mut actual, window, cx);
-            // The composer used to round up to include the emoji. It now
-            // floors like the code editor and the login field do.
             assert_eq!(text.as_deref(), Some("a"), "offset 2 splits the emoji");
             assert_eq!(actual, Some(0..1));
             let text = input.text_for_range(1..99, &mut actual, window, cx);
@@ -999,7 +990,6 @@ fn gpui_ime_edits_report_selection_marked_text_and_reset_reversal(cx: &mut TestA
             assert!(selection.reversed);
             input.select_right(&SelectRight, window, cx);
             assert_eq!(input.sel.range, 8..13, "reversed selection shrinks");
-            // Marking over a selection replaces it and drops the reversal.
             input.replace_and_mark_text_in_range(None, "ü", Some(0..1), window, cx);
             assert_eq!(input.content.as_ref(), "héllo wü");
             assert_eq!(input.marked_text_range(window, cx), Some(7..8));
@@ -1251,7 +1241,6 @@ fn other_sessions_todos_never_become_composer_examples(cx: &mut TestAppContext) 
     assert!(motion::FALLBACK_PROMPTS.contains(&first.as_str()));
     assert!(motion::FALLBACK_PROMPTS.contains(&second.as_str()));
 
-    // A composer in another project falls back to the generic catalog.
     input.update(vcx, |input, cx| {
         input.set_working_dir(Some("/elsewhere"));
         cx.notify();

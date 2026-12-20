@@ -310,8 +310,6 @@ pub(super) fn render(
     cx: &App,
 ) -> AnyElement {
     let theme = Theme::global();
-    // A replaced draft collapses to one line. Clicking it shows the old
-    // version in full, still marked as superseded.
     if let Some(kind) = superseded
         && !expanded
     {
@@ -396,7 +394,6 @@ pub(super) fn render(
         .overflow_hidden()
         .text_size(px(13.0))
         .line_height(px(20.0))
-        // Header: what this is and where it stands.
         .child(
             div()
                 .flex()
@@ -459,7 +456,6 @@ pub(super) fn render(
                     )
                 }),
         )
-        // Envelope.
         .child(
             div()
                 .flex()
@@ -496,7 +492,6 @@ pub(super) fn render(
                     true,
                 )),
         )
-        // Body, the part worth reading.
         .when(!body.trim().is_empty() || writing, |el| {
             el.child(
                 div()
@@ -707,7 +702,6 @@ mod tests {
         let input = r#"{"action":"update_draft","draft_id":"r-1","body":"Shorter."}"#;
         let compose = parse("gmail", input).unwrap();
         assert_eq!(compose.draft_id, "r-1");
-        // While streaming, only the changed fields are known.
         assert!(merge_output(compose.clone(), "", false).to.is_empty());
         let merged = merge_output(compose, UPDATED, true);
         assert_eq!(merged.to, "sam@x.com");

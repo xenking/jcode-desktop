@@ -20,8 +20,6 @@ pub(super) fn tool_summary_full(input: &str) -> String {
         }
         input.split_whitespace().collect::<Vec<_>>().join(" ")
     } else {
-        // The name already identifies the tool. Do not fill its header with
-        // unfinished JSON while waiting for a useful argument to complete.
         String::new()
     }
 }

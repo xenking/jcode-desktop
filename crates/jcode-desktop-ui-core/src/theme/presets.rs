@@ -44,8 +44,6 @@ pub(super) fn builtin() -> [Palette; ThemePreset::ALL.len()] {
     light.HEADER_BG = rgb_c(0xe2dfda);
     light.TEXT = rgb_c(0x292724);
     light.TEXT_USER = rgb_c(0x201e1b);
-    // Small workspace labels also sit on the tinted, recessed header.
-    // Keep their contrast above 4.5:1 there, not just on the panel paper.
     light.TEXT_DIM = rgb_c(0x625d56);
     light.REASONING = light.TEXT_DIM;
     light.TEXT_FAINT = rgb_c(0x777169);
@@ -69,8 +67,6 @@ pub(super) fn builtin() -> [Palette; ThemePreset::ALL.len()] {
     light.CODE_NUMBER = rgb_c(0x7a542b);
     light.CODE_TYPE = rgb_c(0x4d587b);
     light.CODE_PUNCT = rgb_c(0x4e4a45);
-    // Status colors are also small foreground text in tool token badges.
-    // The inherited dark-theme pastels wash out against this light panel.
     light.OK = rgb_c(0x3f6848);
     light.WARN = rgb_c(0x7a542b);
     light.ERROR = rgb_c(0xa33b3b);
@@ -200,7 +196,6 @@ impl Seed {
     }
 }
 
-// Classic charcoal editor surfaces, with blue focus rather than a tinted UI.
 const GRAPHITE: Seed = Seed {
     bg: 0x181818,
     panel: 0x222222,
@@ -218,7 +213,6 @@ const GRAPHITE: Seed = Seed {
     warn: 0xddc18c,
 };
 
-// A softer dark option: slate-gray surfaces with quiet steel-blue details.
 const SLATE: Seed = Seed {
     bg: 0x23272c,
     panel: 0x2c3137,
@@ -236,7 +230,6 @@ const SLATE: Seed = Seed {
     warn: 0xe2c796,
 };
 
-// Clean white paper and blue links, without cream or rose surface tints.
 const PAPER: Seed = Seed {
     bg: 0xf0f1f3,
     panel: 0xffffff,
@@ -254,7 +247,6 @@ const PAPER: Seed = Seed {
     warn: 0x825d16,
 };
 
-// Low-glare cool gray, with graphite details and restrained syntax color.
 const SILVER: Seed = Seed {
     bg: 0xdfe3e8,
     panel: 0xf0f2f5,
@@ -272,7 +264,6 @@ const SILVER: Seed = Seed {
     warn: 0x785a1c,
 };
 
-// Ink-blue surfaces with periwinkle focus and cool syntax colors.
 const MIDNIGHT: Seed = Seed {
     bg: 0x111522,
     panel: 0x1a2032,
@@ -290,7 +281,6 @@ const MIDNIGHT: Seed = Seed {
     warn: 0xf0c592,
 };
 
-// Deep teal rather than another blue-gray dark theme.
 const OCEAN: Seed = Seed {
     bg: 0x102126,
     panel: 0x172d34,
@@ -308,7 +298,6 @@ const OCEAN: Seed = Seed {
     warn: 0xeac68e,
 };
 
-// Evergreen surfaces, sage focus, and warm gold literals.
 const FOREST: Seed = Seed {
     bg: 0x17201a,
     panel: 0x202e25,
@@ -326,7 +315,6 @@ const FOREST: Seed = Seed {
     warn: 0xe5c18c,
 };
 
-// Aubergine and mauve with a restrained rose accent.
 const PLUM: Seed = Seed {
     bg: 0x211924,
     panel: 0x2d2232,
@@ -344,7 +332,6 @@ const PLUM: Seed = Seed {
     warn: 0xeec396,
 };
 
-// Blush paper with dark berry accents, including accessible status colors.
 const ROSE_DAWN: Seed = Seed {
     bg: 0xf0e4e4,
     panel: 0xfff7f5,
@@ -362,14 +349,12 @@ const ROSE_DAWN: Seed = Seed {
     warn: 0x865b18,
 };
 
-// Warm cream paper, sepia ink, and olive details for daytime reading.
 const PARCHMENT: Seed = Seed {
     bg: 0xece2cc,
     panel: 0xfaf3e3,
     raised: 0xefe5cf,
     border: 0xc6b797,
     text: 0x3e3528,
-    // Includes small workspace labels on the tinted raised surface.
     muted: 0x6e6049,
     accent: 0x85602d,
     secondary: 0x49655f,

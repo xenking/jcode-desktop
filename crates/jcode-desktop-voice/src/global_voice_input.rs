@@ -66,7 +66,6 @@ struct Lock(File);
 impl Lock {
     fn take(path: &Path) -> io::Result<Self> {
         let f = private_file(path)?;
-        // Never block the UI thread.
         jcode_desktop_sys::flock(&f, libc::LOCK_EX | libc::LOCK_NB)?;
         Ok(Self(f))
     }
@@ -147,8 +146,6 @@ impl Registration {
         }
         let _guard = match Lock::take(&self.dir.join("routing.lock")) {
             Ok(guard) => guard,
-            // Another host is routing a press. Preserve a live hold and retry
-            // the heartbeat next poll rather than releasing on contention.
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(()),
             Err(e) => return Err(e),
         };
@@ -320,7 +317,6 @@ impl Decoder {
             return None;
         }
         let edge = match key {
-            // Bare Assistant, or its Super+Shift form, is the normal hold.
             ASSISTANT if shift == meta => Edge::Press,
             F23 if shift && meta && self.user_shift() => Edge::Spawn,
             F23 if shift && meta => Edge::Press,
@@ -642,7 +638,6 @@ impl Listener {
         }
         let paths: Vec<_> = self.devices.keys().cloned().collect();
         for path in paths {
-            // Bound UI work even under an endlessly repeating device.
             for _ in 0..256 {
                 let device = self.devices.get_mut(&path).expect("known device");
                 let event = match device.read() {
@@ -744,7 +739,6 @@ impl Listener {
                 }
             }
         }
-        // After draining, so a key-up during startup is already applied.
         self.adopt(&mut edges);
         edges
     }
@@ -766,7 +760,6 @@ mod tests {
         let mut d = Decoder::default();
         assert_eq!(d.event(1, F23 as u16, 1), None);
         d.event(1, F23 as u16, 0);
-        // Hardware order: synthetic Meta, then Shift, then F23.
         d.event(1, 125, 1);
         d.event(1, 42, 1);
         assert_eq!(d.event(1, F23 as u16, 1), Some(Edge::Press));
@@ -794,7 +787,6 @@ mod tests {
         assert_eq!(d.event(1, F23 as u16, 1), Some(Edge::Spawn));
         assert_eq!(d.event(1, 42, 0), None);
         assert_eq!(d.event(1, F23 as u16, 0), Some(Edge::Release));
-        // Right Shift is never synthesized.
         let mut d = Decoder::default();
         d.event(1, 125, 1);
         d.event(1, 42, 1);
@@ -809,7 +801,6 @@ mod tests {
             if held {
                 send(&mut writer, 1, 42, 1);
                 send(&mut writer, 1, 125, 1);
-                // Lost to the opener's routing lock, still physically down.
                 let routing = Lock::take(&dir.join("routing.lock")).unwrap();
                 send(&mut writer, 1, F23 as u16, 1);
                 assert!(listener.poll().is_empty());
@@ -940,7 +931,6 @@ mod tests {
     }
     fn fake_listener() -> (Listener, File, PathBuf) {
         let dir = temp();
-        // Only a private anonymous pipe, no devices.
         let (read, write) = jcode_desktop_sys::pipe().unwrap();
         jcode_desktop_sys::set_nonblocking(&read).unwrap();
         let (read, write) = (File::from(read), File::from(write));

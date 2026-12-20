@@ -187,7 +187,6 @@ fn model_picker_uses_the_panel_and_leaves_the_draft_and_mic_accessible(
     assert!(popup.bottom() <= editor.top() && !popup.contains(&mic.center()));
     assert_eq!(vcx.debug_bounds("voice-toggle"), Some(mic));
     assert_eq!(vcx.debug_bounds("composer-text-slot"), Some(editor));
-    // Hit-test the control itself without starting real microphone capture.
     vcx.update(|window, cx| window.simulate_mouse_move(mic.center(), cx));
     vcx.run_until_parked();
     vcx.executor()
@@ -207,7 +206,6 @@ fn composer_picker_inputs_and_lists_overlay_without_moving_the_chat(cx: &mut gpu
     let (panel, vcx) = chat(cx);
     let baseline = transcript(&panel, vcx);
     let editor = vcx.debug_bounds("composer-text-slot").unwrap();
-    // Effort opens a compact menu, not a search: it floats over the chat too.
     let effort = vcx.debug_bounds("panel-model-effort").unwrap().center();
     vcx.simulate_click(effort, Default::default());
     vcx.run_until_parked();

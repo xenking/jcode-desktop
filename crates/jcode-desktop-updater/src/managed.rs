@@ -190,8 +190,6 @@ impl Managed {
         }
         File::open(&self.root)?.sync_all()?;
         if self.owns_launcher() {
-            // A launcher is a convenience. The version directory is complete
-            // and redirects already find it, so a failure here is not fatal.
             if let Err(error) = self.switch_launcher(&destination) {
                 eprintln!("jcode-desktop update: could not update the launcher: {error:#}");
             }
@@ -242,7 +240,6 @@ pub(crate) fn redirect_target(
         return None;
     }
     let target = root.join(newest.to_string()).join(EXECUTABLE);
-    // Never redirect to yourself, whatever the version files claim.
     let same = fs::canonicalize(&target).ok()? == fs::canonicalize(executable).ok()?;
     (!same && secure_directory(&root).is_ok()).then_some(target)
 }
@@ -395,7 +392,6 @@ mod tests {
             redirect_target(home.path(), &executable, &running),
             Some(managed)
         );
-        // A newer system package wins over an older managed copy.
         assert_eq!(
             redirect_target(home.path(), &executable, &Version::parse("0.7.0").unwrap()),
             None
@@ -441,7 +437,6 @@ mod tests {
         let directory = home.path().join("dir");
         fs::create_dir(&directory).unwrap();
         fs::set_permissions(&directory, fs::Permissions::from_mode(0o775)).unwrap();
-        // Our own group: what umask 002 with per-user groups produces.
         assert!(secure_directory(&directory).is_ok());
         fs::set_permissions(&directory, fs::Permissions::from_mode(0o757)).unwrap();
         assert!(secure_directory(&directory).is_err());

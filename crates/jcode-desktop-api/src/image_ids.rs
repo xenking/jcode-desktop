@@ -28,7 +28,6 @@ impl Default for ImageIds {
 
 impl ImageIds {
     pub fn get(cx: &mut App) -> Self {
-        // Avoid enqueuing global notifications on every animated icon render.
         if !cx.has_global::<Self>() {
             cx.set_global(Self::default());
         }

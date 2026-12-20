@@ -46,7 +46,6 @@ _spec = importlib.util.spec_from_file_location('profile_live', Path(__file__).wi
 profile = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(profile)
 
-# Workspace shortcuts, as bound in crates/jcode-desktop-ui/src/lib.rs.
 NEW = 'super+n'
 CLOSE = 'super+q'
 FOCUS = {'left': 'super+h', 'right': 'super+l', 'down': 'super+j', 'up': 'super+k'}
@@ -79,7 +78,6 @@ def scenario_keys(name, rng):
     if name == 'overview':
         return [(OVERVIEW, settle)] * 8
     if name == 'stress':
-        # Everything at once, fast, in a reproducible random order.
         pool = [NEW, CLOSE, WIDTH, OVERVIEW] + list(FOCUS.values()) * 3 + list(MOVE.values())
         keys, open_panels = [], 0
         for _ in range(60):
@@ -100,8 +98,6 @@ def scenario_keys(name, rng):
 
 
 SCENARIOS = ('idle', 'spawn-close', 'navigate', 'rearrange', 'overview', 'stress')
-# The workspace a scenario starts from: how many fixture panels, and whether
-# they need a second strip to navigate between.
 SETUP = {'navigate': 'rows', 'rearrange': 'rows', 'stress': 'rows'}
 
 
@@ -172,8 +168,6 @@ def summarize(frames, before, after):
         seconds=round(seconds, 3),
         draws=draws,
         draws_per_second=draws / seconds if seconds else 0,
-        # Frames per second while animating, from presentation intervals. Idle
-        # time between animations is not counted as a slow frame.
         animation_fps=1000 / present_mean if present_mean else None,
         animation_frames=presents,
         animation_p95_max_ms=maximum('animation_present_p95_ms'),
@@ -187,15 +181,12 @@ def summarize(frames, before, after):
         input_max_ms=maximum('input_max_ms'),
         wake_lag_max_ms=maximum('ui_wake_lag_ms'),
         cpu_percent=cpu / elapsed * 100 if elapsed else None,
-        # The UI thread alone. Process CPU is dominated by the software
-        # rasterizer on Xvfb, which runs on the GPU on a real display.
         main_thread_cpu_percent=(
             (after['main_thread_ticks'] - before['main_thread_ticks'])
             / os.sysconf('SC_CLK_TCK') / elapsed * 100
             if elapsed and 'main_thread_ticks' in after else None
         ),
         rss_mb=after['rss_kb'] / 1024,
-        # Which views rebuilt their element trees, and what that cost.
         views=views,
         causes=causes,
     )
@@ -257,7 +248,7 @@ class CpuStacks:
                 if fd.readlink() == self.path:
                     return True
             except FileNotFoundError:
-                pass  # unrelated FD closed while inspecting our child
+                pass
         return False
 
     def _wait(self, stopped):
@@ -326,7 +317,6 @@ class App:
         env['JCODE_DESKTOP_SCREENSHOT_PANELS'] = str(panels)
         env['JCODE_DESKTOP_SCREENSHOT_TRANSCRIPT'] = transcript
         env['GPUI_VIEW_RETENTION'] = '1' if retention else '0'
-        # Pass through tracing switches for investigations.
         for name in ('GPUI_TRACE_NOTIFY', 'GPUI_TRACE_RENDERS', 'GPUI_TRACE_WRITES', 'GPUI_TRACE_UPDATES', 'RUST_BACKTRACE'):
             if name in os.environ:
                 env[name] = os.environ[name]
@@ -355,7 +345,6 @@ class App:
             raise
 
     def _prepare(self, rows, panels, panel_width):
-        # Dismiss the launch overlay, then give the first frames time to settle.
         self.keys('Escape')
         time.sleep(2)
         if panel_width is not None:
@@ -397,7 +386,6 @@ class App:
             if not nav or any(abs(p['width'] - panel_width) > 0.001 for row in nav['rows'] for p in row['panels']):
                 raise RuntimeError('Native width setup did not produce the requested fixture')
         if rows:
-            # A second strip to move up and down between.
             self.keys(MOVE['down'])
             time.sleep(0.6)
             self.keys(FOCUS['up'])
@@ -569,8 +557,6 @@ class App:
                 if sampler.poll() is not None:
                     raise RuntimeError(f'samply failed to attach, see {self.root / f"samply-{capture}.log"}')
             if self.display == 'wayland':
-                # A single virtual keyboard spans warmup, idle and active runs,
-                # and remains attached until AFTER the final process sample.
                 command = self._wtype(schedule)
                 command[1:3] = ['-s', '1000']
                 command += ['-s', str(round((seconds - sum(p for _, p in schedule) + 2) * 1000))]
@@ -702,7 +688,6 @@ def compare(current, baseline, tolerance):
         base = baseline.get(key)
         if not base:
             continue
-        # Lower is better for these; FPS is higher-is-better.
         for metric in ('draw_mean_ms', 'main_thread_cpu_percent'):
             now, then = result.get(metric), base.get(metric)
             if now is not None and then and now > then * (1 + tolerance) and now - then > 0.5:
@@ -898,7 +883,6 @@ def main():
 
 
 def interrupted(signum, frame):
-    # Let measure/close finally blocks flush the private child's CPU profile.
     raise KeyboardInterrupt(f'Performance suite interrupted by signal {signum}')
 
 

@@ -266,7 +266,6 @@ impl Groups {
 fn opens_object(source: &str, before: &Token) -> bool {
     match before.kind {
         Kind::Open(_) | Kind::Comma | Kind::Operator => {
-            // `=>` ends an arrow head, so its braces are a body.
             !source[before.range.clone()].starts_with('>')
         }
         Kind::Word => matches!(
@@ -283,7 +282,6 @@ fn layout(source: &str, tokens: &[Token], groups: &Groups) -> Option<Reflow> {
     let mut replacements = Vec::new();
     text.push_str(&source[..first.range.start]);
     text.push_str(&source[first.range.clone()]);
-    // Open brackets still unclosed, with the index of their opening token.
     let mut open: Vec<usize> = Vec::new();
     let mut indent = 0usize;
     for (index, token) in tokens.iter().enumerate() {

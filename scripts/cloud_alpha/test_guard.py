@@ -162,7 +162,6 @@ class GuardTests(unittest.TestCase):
         self.assertTrue(result["stop_requested"])
 
     def test_one_minute_schedule_detects_lease_within_one_minute(self):
-        # Deliberately offset the invocation phase from launch.
         self.run_at(BASE + timedelta(hours=1, minutes=59, seconds=37))
         self.assertFalse(self.ec2.stops)
         result = self.run_at(BASE + timedelta(hours=2, seconds=37))
@@ -388,7 +387,6 @@ class GuardTests(unittest.TestCase):
             def client(inner, name):
                 return {"ec2": self.ec2, "dynamodb": self.ddb}[name]
         with patch.dict(sys.modules, {"boto3": SDK()}), patch.dict(os.environ, ENV):
-            # Use a current launch so wall-clock handler test stays within lease.
             self.ec2.launch = datetime.now(UTC)
             result = guard.lambda_handler({"INSTANCE_ID": "i-other"}, None)
         self.assertEqual(result["instance_id"], ENV["INSTANCE_ID"])

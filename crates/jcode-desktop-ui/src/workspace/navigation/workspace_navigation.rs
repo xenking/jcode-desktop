@@ -8,8 +8,6 @@ impl Workspace {
         if index >= self.slots.len() {
             return;
         }
-        // Preserve the most recent chat when moving through several utility
-        // panels, rather than relying on only the immediately previous slot.
         if let Some(slot) = self.slots.get(self.active)
             && slot.panel.read_chat(cx).is_some_and(Panel::supports_voice)
         {
@@ -101,8 +99,6 @@ impl Workspace {
     }
 
     pub(super) fn retarget_camera(&mut self) {
-        // Camera target is resolved during render when the viewport width is
-        // known; setting a sentinel forces recomputation.
         self.camera_dirty[self.active_row] = true;
     }
 
@@ -112,9 +108,6 @@ impl Workspace {
     /// edge rather than centering it.
     pub(super) fn resolve_camera_target(&mut self, viewport: f32) {
         self.camera_dirty[self.active_row] = false;
-        // Target the settled layout, not the fading slot's old width. Closing
-        // the left panel should pull its successor into place, not pan right
-        // toward it and then reverse once the closing slot is removed.
         let surviving: Vec<_> = self
             .row_indices(self.active_row)
             .filter(|&index| !self.slots[index].closing)
@@ -220,7 +213,6 @@ impl Workspace {
             return;
         };
         if target_row != self.active_row {
-            // Another strip: the pointer is a reasonable way to get there.
             return;
         }
         let indices: Vec<_> = self.row_indices(self.active_row).collect();
@@ -573,7 +565,6 @@ impl Workspace {
         if !(0..self.row_count() as isize).contains(&target) {
             return;
         }
-        // A panel belongs to its machine's space and never moves into another's.
         if target as usize / ROWS_PER_SPACE != self.active_row / ROWS_PER_SPACE {
             return;
         }
@@ -791,14 +782,10 @@ impl Workspace {
             window.focus(&self.focus_handle, cx);
             return;
         }
-        // The session picker replaces every panel, so "the active panel" is
-        // not on screen while it is open. Focus belongs to its query field.
         if let Some(state) = &self.resume {
             window.focus(&state.search.focus_handle(cx), cx);
             return;
         }
-        // Overview cards contain copied content, not mounted panel views. Keep
-        // shortcuts on the workspace until the exit animation remounts them.
         if self.overview || self.overview_progress.is_animating() {
             window.focus(&self.focus_handle, cx);
             return;

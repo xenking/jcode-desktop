@@ -743,7 +743,6 @@ fn assert_side_question_reaches_hidden_fork(status: &str) {
         .unwrap();
     assert_eq!(child_host, "btw-host");
     assert_ne!(parent_index, child_index);
-    // The daemon names the fork after the connection that asked for it.
     let child_native = format!("fork-{parent_index}");
     let child_id = remote::namespace("btw-host", &child_native);
     until(&updates, |update| {
@@ -755,8 +754,6 @@ fn assert_side_question_reaches_hidden_fork(status: &str) {
                     && question == "why is the retry gone?"
         )
     });
-    // The child is archived so an unpromoted side question stays out of the
-    // session list, and the question carries its steering as a hidden reminder.
     let deadline = Instant::now() + Duration::from_secs(4);
     let mut archived = false;
     let mut submitted = false;
@@ -817,7 +814,6 @@ fn assert_side_question_reaches_hidden_fork(status: &str) {
             break;
         }
     }
-    // Dismissing drops the child connection without deleting the archived fork.
     commands
         .send(Command::DismissSideQuestion {
             session_id: child_id,

@@ -48,7 +48,6 @@ def verify(output, env, root):
         report["checks"]["automatically-dismisses"] = True
         ui.wait_frame("beta-dismissed", dismissed)
         report["checks"]["countdown-preserves-typing"] = True
-        # Re-render and change sidebar visibility without spawning another notice.
         ui.native("key", "--clearmodifiers", "super+b")
         ui.native("key", "--clearmodifiers", "super+b")
         ui.wait_frame("beta-stays-dismissed", dismissed)

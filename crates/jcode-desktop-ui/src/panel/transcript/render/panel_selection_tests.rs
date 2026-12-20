@@ -132,8 +132,6 @@ fn transcript_selection_stops_after_release_outside_panel(cx: &mut gpui::TestApp
                 click_count: 1,
             });
         }
-        // No button held: neither a delivered nor a missed mouse-up may leave
-        // a sticky selection that changes when merely hovering the transcript.
         vcx.simulate_event(gpui::MouseMoveEvent {
             position: start,
             pressed_button: None,
@@ -356,7 +354,6 @@ fn transcript_copy_across_memory_calls_obeys_screenshot_mode(cx: &mut gpui::Test
         for private in ["private saved note", "private recalled note"] {
             assert_eq!(copied.contains(private), !screenshot_mode, "{copied:?}");
         }
-        // Memory text is Markdown: the clipboard gets what the card shows.
         assert_eq!(
             copied.contains("Never skip clippy, read the docs"),
             !screenshot_mode,
@@ -498,8 +495,6 @@ fn pinned_task_selection_copies_without_collapsing_card(cx: &mut gpui::TestAppCo
         drag_copy(vcx, "selectable-text-pinned-todo-task-0-0"),
         "Make βeta selectable"
     );
-    // Group headers render uppercase (TUI style, be2bc0e); the copy is
-    // what is shown.
     assert_eq!(
         drag_copy(vcx, "selectable-text-pinned-todo-group-0"),
         "SELECTION"
@@ -690,7 +685,6 @@ fn finish_drag_copy(
         modifiers: Default::default(),
         click_count: 1,
     });
-    // Releasing the pointer copies without an explicit shortcut.
     let auto = vcx
         .update(|_, cx| cx.read_from_clipboard())
         .and_then(|item| item.text())
@@ -793,7 +787,6 @@ fn continuous_selection_spans_prompt_response_tool_and_final_answer(cx: &mut gpu
     vcx.run_until_parked();
     let first = vcx.debug_bounds("selectable-text-0-0").unwrap();
     let last = vcx.debug_bounds("selectable-text-3-0").unwrap();
-    // The tool name pill reads inline with its command.
     let expected =
         "Prompt βeta\nFirst paragraph.\nSecond paragraph.\nbash printf hello\nFinal answer.";
     begin_drag(vcx, point(first.left() + px(0.1), first.center().y), false);

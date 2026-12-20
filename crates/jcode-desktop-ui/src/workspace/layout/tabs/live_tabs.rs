@@ -121,8 +121,6 @@ fn fit_tabs(
         return Vec::new();
     }
     let visible = capacity(available - TAB_OVERFLOW_WIDTH).max(1);
-    // Keep the selected session and, where possible, a representative from
-    // each workspace. Fill the remaining slots with the nearest neighbours.
     let active_row = entries[selected].1;
     let mut keep: Vec<_> = (0..entries.len()).collect();
     keep.sort_unstable_by_key(|&index| {
@@ -323,8 +321,6 @@ impl TabLayout {
             .iter()
             .position(|group| group.contains(&selected))
             .unwrap();
-        // At normal sizes there is real air between workspaces, not merely an
-        // outline. On tiny tracks reserve most of the width for actual tabs.
         let label_width = group_label_width(available, groups.len());
         let max_machine_width = machine_label_width(available, groups.len());
         let spacing: Vec<_> = groups
@@ -876,8 +872,6 @@ impl Workspace {
             cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                 cx.stop_propagation();
                 window.prevent_default();
-                // An expanded tab can put its close button under the resting
-                // pointer. Treat that first press as tab selection, not close.
                 let collided = this.live_tabs.hover_origin.is_some_and(|origin| {
                     (event.position.x - origin.x).abs() <= px(3.0)
                         && (event.position.y - origin.y).abs() <= px(3.0)
@@ -953,7 +947,6 @@ impl Workspace {
                 cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     window.prevent_default();
-                    // Pointer route: coach the Super+J/K shortcut.
                     this.missed("focus_up_down", cx);
                     let row = this.next_workspace_row();
                     this.overview = false;
@@ -1170,9 +1163,6 @@ impl Workspace {
             && focused_panel.is_some_and(|slot| self.panel_metadata(slot, cx).can_rename);
         let mut entries = Vec::new();
         for row in 0..self.row_count() {
-            // Closing surfaces stay mounted for their fade, but their tabs
-            // must leave now. Otherwise selection first animates right in the
-            // old group, then reverses when the dismissed slot is retired.
             let mut targets = self
                 .row_indices(row)
                 .filter(|&index| {
@@ -1312,8 +1302,6 @@ impl Workspace {
             transition::policy(Transition::Focus).duration,
             Instant::now(),
         );
-        // Show the pop-out and its hit area in the same frame. Hover is not
-        // a layout transition and must not keep the Workspace animation ticking.
         if let Some(position) = hovered {
             let tab = layout[position];
             let mut popped = if position == selected {
@@ -1324,8 +1312,6 @@ impl Workspace {
             popped.height += TAB_HOVER_LIFT;
             geometry[position] = popped;
         }
-        // Never reserve width or squeeze the tabs for a hint. Check both the
-        // current and destination geometry so an incoming tab cannot cross it.
         let coach_left = coach_chip_left(available, &geometry, &layout);
         if coach_left.is_none() {
             self.coach.hover_hint(false, learning::now());
@@ -1370,9 +1356,6 @@ impl Workspace {
                 .blend(accent.opacity(if focused { 0.16 } else { 0.05 }));
             let current = geometry[position];
             let (exposed_left, visible) = visible_slots[position];
-            // The pointer target is the tab's resting slot, except while it is
-            // popped: then it is the whole popped body, so the actions at its
-            // right edge stay reachable. It always covers the resting slot.
             let (rest_left, rest_width) = resting_slots[position];
             let (slot_left, slot_width) = if hot {
                 (current.left, current.width)
@@ -1433,7 +1416,6 @@ impl Workspace {
             } else {
                 0.0
             };
-            // A stacked tab cannot draw a close cap on top of its neighbour.
             let close_index = suffix.map(|_| self.active).or(index).filter(|_| {
                 !compact && visible >= diameter + 24.0 && exposed_left + visible >= right - 0.01
             });
@@ -1446,8 +1428,6 @@ impl Workspace {
                 + if show_rename { TAB_RENAME_SIZE } else { 0.0 };
             let border_width = (current.width / 2.0).min(1.0);
             let title_inset = 2.0;
-            // Paint the title at the same width, but leave no visible text
-            // inside the action hitboxes when they are revealed.
             let title_cover = (actions_width + border_width - title_inset - padding).max(0.0);
             let fade_width = if short_title {
                 3.0
@@ -1566,8 +1546,6 @@ impl Workspace {
                     // stripe makes the top heavier and squares off the corners.
                     .border(px(border_width))
                     .border_color(match ring {
-                        // The ring paints the outline itself. Hide the static
-                        // border so progress reads as filling, not overlaying.
                         Some(_) => accent.opacity(0.0),
                         None if focused => accent,
                         None => accent.opacity(0.35),
@@ -1618,13 +1596,8 @@ impl Workspace {
                     .h(px(if hot { current.height } else { TAB_HEIGHT }))
                     .occlude()
                     .cursor_pointer()
-                    // The hit layer keeps actions reachable while the tab pops
-                    // over its neighbours. Use the painted body's current edge
-                    // and height, not the settled (pointer target) geometry.
                     .when_some(close_index.zip(close_focus), |el, (index, focus)| {
                         if !show_close {
-                            // Keep the Tab stop without reserving title width or
-                            // leaving an invisible pointer target over the title.
                             return el.child(
                                 crate::keyboard::tracked_button(
                                     div().id(("close-session-button", index)),
@@ -1702,9 +1675,6 @@ impl Workspace {
                     }),
             );
         }
-        // Workspace numbers belong behind the floating tab bodies. In
-        // particular, a hovered tab may cover another workspace's label.
-        // Keep interaction slots above both layers without repainting ink.
         let group_count = entries
             .iter()
             .filter(|(_, _, position)| *position == 0)

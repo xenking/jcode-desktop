@@ -421,7 +421,6 @@ fn sent_paste_opens_in_place_and_stays_with_its_message(cx: &mut gpui::TestAppCo
         next.top() >= content.bottom(),
         "the opened paste must be measured, not drawn under the next message: {content:?} {next:?}"
     );
-    // History arriving before the opened message moves it to another row.
     panel.update(vcx, |panel, cx| {
         panel.insert_transcript_item(0, Item::Assistant("earlier".into()));
         panel.transcript_measurements.invalidate();

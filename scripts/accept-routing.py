@@ -216,8 +216,6 @@ class Fixture(VERIFY.Instance):
         assert chip["account"] == "opencode-go:second", chip
         frames["chip"] = self.screenshot("chip.png")
 
-        # `/acct status` answers in the account popover, never the transcript; a bad command
-        # explains itself there too.
         before = self.transcript_text()
         self.command("/acct status")
         self.wait(lambda: any("routing: auto" in row for row in self.routing()["popover"] or []), "the /acct status answer")

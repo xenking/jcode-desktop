@@ -53,8 +53,6 @@ pub fn trim() {
     {
         let before = heap_stats();
         jcode_desktop_sys::malloc_trim();
-        // Every tenth trim (about five minutes) keeps a low-noise record
-        // that separates live heap growth from allocator fragmentation.
         static TRIMS: AtomicU64 = AtomicU64::new(0);
         if TRIMS.fetch_add(1, Ordering::Relaxed) % 10 == 0 {
             eprintln!("jcode desktop heap: before {before} after {}", heap_stats());

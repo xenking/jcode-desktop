@@ -388,7 +388,6 @@ fn message_sent_while_busy_shows_queued_row_until_delivered(cx: &mut gpui::TestA
     vcx.run_until_parked();
     assert!(matches!(commands.try_recv(), Ok(Command::Send { .. })));
 
-    // Real pending-interrupt state: sent to the runtime, not yet delivered.
     panel.read_with(vcx, |p, _| {
         assert_eq!(p.steered_prompt_count(), 1);
         assert_eq!(
@@ -420,7 +419,6 @@ fn message_sent_while_busy_shows_queued_row_until_delivered(cx: &mut gpui::TestA
         "both messages have their own rows"
     );
 
-    // Delivered: both become one transcript pass, after the streamed text.
     panel.update(vcx, |p, cx| {
         p.apply(
             &event(json!({"ev":"soft_interrupt_injected", "client_ids":[], "point":"D"})),
@@ -486,7 +484,6 @@ fn two_steered_messages_are_queued_or_in_the_transcript_never_both(cx: &mut gpui
     assert!(vcx.debug_bounds("steered-prompt-0").is_some());
     assert!(vcx.debug_bounds("steered-prompt-1").is_some());
 
-    // Delivered: the rows go away and each message enters the transcript once.
     panel.update(vcx, |p, cx| {
         p.apply(
             &event(json!({"ev":"soft_interrupt_injected", "client_ids":[], "point":"D"})),
@@ -981,7 +978,6 @@ fn queued_images_and_files_survive_a_save_byte_for_byte(cx: &mut gpui::TestAppCo
         shown.contains("[#notes.txt, 3 B]") && shown.contains("[#big.log, 7000000 B]"),
         "{shown}"
     );
-    // Untouched: the save carries exactly what was queued.
     let (content, images, attachments) =
         input.read_with(vcx, |input, _| input.queued_edit_payload());
     assert_eq!(content, original.content);
@@ -1076,7 +1072,6 @@ fn removing_an_attachment_chip_drops_only_that_attachment(cx: &mut gpui::TestApp
     let (panel, vcx, commands) = queue_edit_panel(cx, vec![prompt]);
     vcx.simulate_keystrokes("up");
     vcx.run_until_parked();
-    // The caret sits after the last chip; Backspace removes that chip whole.
     vcx.simulate_keystrokes("end backspace enter");
     let _ = panel;
     let attachments = drain_commands(&commands)
@@ -1221,7 +1216,6 @@ fn rejected_save_keeps_the_edited_text_with_a_note(cx: &mut gpui::TestAppContext
             .iter()
             .any(|command| matches!(command, Command::EditQueuedPrompt { .. }))
     );
-    // The daemon delivered the message before the save reached it.
     panel.update(vcx, |p, cx| {
         p.prompt_queue.remote.clear();
         p.queued_prompt_edited("p1", Ok(QueuedPromptEditOutcome::AlreadyDelivered), cx);

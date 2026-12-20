@@ -98,9 +98,6 @@ pub fn init(cx: &mut App) {
                 callback(cx);
             });
         }
-        // Keep Jcode's existing navigation and closing conventions. Cmd-H
-        // focuses left, Cmd-Q closes a panel, and Cmd-Shift-Q quits. Hide is
-        // still available from the menu without stealing a workspace shortcut.
         cx.set_menus(menus());
     }
     #[cfg(not(any(target_os = "macos", test)))]

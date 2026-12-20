@@ -22,7 +22,6 @@ struct Sample {
     input_events: u32,
     precise: bool,
     applied_px: f32,
-    // Positive movement means scrolling down through the document.
     observed_px: Option<f32>,
     row: usize,
     offset_in_row: f32,
@@ -106,8 +105,6 @@ impl Recorder {
             ..Sample::default()
         };
         if let Some(reason) = self.observe(sample, now) {
-            // One bounded JSON record per occurrence, with the lead-up included.
-            // The host redirects stderr to its persistent local diagnostic log.
             let record = serde_json::json!({
                 "event": "scroll_anomaly",
                 "panel": format!("{entity:?}"),
@@ -195,7 +192,6 @@ mod tests {
         vcx.run_until_parked();
         panel.update(vcx, |panel, cx| panel.scroll_transcript_direct(300.0, cx));
         vcx.run_until_parked();
-        // Reset just the recorder so initial fixture navigation is not evidence.
         panel.update(vcx, |panel, cx| {
             panel.flicker_diagnostics.borrow_mut().scroll = Recorder::default();
             cx.notify();
@@ -221,7 +217,6 @@ mod tests {
             );
             assert!(detector.scroll.last_log.is_none());
         });
-        // Inject a real ListState displacement without a matching input step.
         panel.update(vcx, |panel, cx| {
             panel.cancel_transcript_momentum();
             panel.transcript_list.scroll_by(px(100.0));

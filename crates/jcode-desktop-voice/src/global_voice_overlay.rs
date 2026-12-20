@@ -159,8 +159,6 @@ fn base_options(bounds: Bounds<Pixels>) -> WindowOptions {
         is_resizable: false,
         is_minimizable: false,
         window_background: WindowBackgroundAppearance::Transparent,
-        // Client mode plus no titlebar ensures we neither request server
-        // decorations nor draw application decorations.
         window_decorations: Some(WindowDecorations::Client),
         app_id: Some("jcode-voice-overlay".into()),
         ..Default::default()
@@ -202,7 +200,6 @@ fn layer_shell_options() -> anyhow::Result<WindowOptions> {
         kind: WindowKind::LayerShell(LayerShellOptions {
             namespace: "jcode-voice-overlay".into(),
             layer: Layer::Overlay,
-            // A bottom-only anchor centers a fixed-width surface horizontally.
             anchor: Anchor::BOTTOM,
             exclusive_zone: Some(px(0.)),
             exclusive_edge: None,
@@ -222,7 +219,6 @@ fn layer_shell_options() -> anyhow::Result<WindowOptions> {
 }
 
 const METER_MAX: f32 = 16.;
-// The panel's RMS curve, scaled to the compact pill: 2px silence.
 fn meter_height(level: f32) -> f32 {
     crate::meter::bar_height(level, METER_MAX)
 }
@@ -268,7 +264,6 @@ impl Render for VoiceOverlay {
                     .shadow_md()
                     .text_color(theme.TEXT)
                     .text_size(px(12.))
-                    // Retain the status even while the waveform is visible.
                     .child(
                         div()
                             .debug_selector(|| "global-voice-status".into())
@@ -359,7 +354,6 @@ mod tests {
         assert_eq!(bounds.size, size(px(SURFACE_WIDTH), px(SURFACE_HEIGHT)));
         assert_eq!(bounds.center().x, area.center().x);
         assert_eq!(bounds.bottom(), area.bottom() - px(BOTTOM_MARGIN));
-        // Tiny or missing displays still yield an on-screen fixed surface.
         let tiny = Bounds {
             origin: point(px(0.), px(0.)),
             size: size(px(20.), px(20.)),
@@ -436,7 +430,6 @@ mod tests {
             assert_eq!(pill.size.height, px(PILL_HEIGHT));
             assert!(pill.size.width <= px(PILL_MAX_WIDTH));
             if decided {
-                // Results hug their text: no dead space beyond the padding.
                 let status = vcx.debug_bounds("global-voice-status").unwrap();
                 assert!(pill.right() - status.right() <= px(PILL_PAD_X + 1.));
                 assert!(status.left() - pill.left() <= px(PILL_PAD_X + 1.));
@@ -454,7 +447,6 @@ mod tests {
             let meter = vcx.debug_bounds("global-voice-waveform");
             assert_eq!(meter.is_some(), levels.is_some());
             if let Some(meter) = meter {
-                // Single row: label left of the meter, both inside the pill.
                 assert!(
                     status.right() <= meter.left(),
                     "{title}: label overlaps meter"

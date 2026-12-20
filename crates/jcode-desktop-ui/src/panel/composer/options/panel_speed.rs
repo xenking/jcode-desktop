@@ -138,7 +138,6 @@ impl Panel {
                 self.apply(&runtime, cx);
                 match fixture {
                     "accounts" | "routing-popover" => {
-                        // The session starts on one account and the daemon moves it.
                         self.apply(&decide("claude:claude-otter", &[]), cx);
                         self.apply(&decide("claude:claude-fox", &[]), cx);
                     }

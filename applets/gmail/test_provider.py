@@ -37,7 +37,7 @@ def meta(mid: str, subject: str, labels: list[str]) -> dict:
 
 
 class Fake(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *args) -> None:  # quiet
+    def log_message(self, *args) -> None:
         pass
 
     def reply(self, body: dict, code: int = 200) -> None:

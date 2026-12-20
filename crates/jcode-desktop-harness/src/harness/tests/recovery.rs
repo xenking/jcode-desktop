@@ -157,7 +157,6 @@ fn explicit_cancel_or_clear_suppresses_late_recovery() {
             .commands
             .send(SessionCommand::RefreshRuntime)
             .unwrap();
-        // The synchronous runtime reply fences the preceding user command.
         worker.wait_for(|update| {
             matches!(
                 update,

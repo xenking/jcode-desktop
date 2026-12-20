@@ -120,8 +120,6 @@ def main():
         'CARGO_HOME': str(cargo_home),
         'RUSTUP_HOME': os.environ.get('RUSTUP_HOME', str(Path.home() / '.rustup')),
         'CARGO_NET_OFFLINE': 'true',
-        # Reload generations and linker temporaries are large. Keep them with
-        # this run's disk-backed artifacts, not the user's quota-limited /tmp.
         'TMPDIR': str(root / 'tmp'),
     })
     jcode = str(args.jcode_binary.resolve(strict=True)) if args.jcode_binary else shutil.which('jcode')
@@ -242,7 +240,6 @@ def main():
                 ['xdotool', 'search', '--onlyvisible', '--class', '^jcode-desktop$'],
                 env=env, text=True, timeout=10).splitlines()
             assert len(identified) == 1, identified
-            # Every position, both edges and reversals. One chord means one hop.
             key('super+u')
             check(f'g{generation}-first', 0, 0, sessions)
             # People commonly keep Super held while moving across several
@@ -310,8 +307,6 @@ def main():
                     state = wait_until(lambda: (s := navigation_state(state_path))
                                        and not s['tab_motion'] and not s['camera_motion'] and s,
                                        'settled tab geometry', 10)
-                    # Read the actual rendered exposed-edge target rather than
-                    # duplicating layout math or assuming a fully expanded tab.
                     targets = dict(state['tab_targets'])
                     assert len(targets) == panel_count
                     x = round(276 + targets[position])

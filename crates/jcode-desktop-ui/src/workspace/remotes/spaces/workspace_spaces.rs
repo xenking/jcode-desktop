@@ -172,7 +172,6 @@ mod tests {
             assert_eq!(w.workspace_tab_label(ROWS_PER_SPACE + 1), "2");
             assert_eq!(w.workspace_tab_label(2 * ROWS_PER_SPACE), "1");
             assert_eq!(w.workspace_title(ROWS_PER_SPACE + 1), "work · Workspace 2");
-            // Pairing again, or a second sync, changes nothing.
             w.sync_spaces();
             assert_eq!(w.row_count(), 3 * ROWS_PER_SPACE);
         });
@@ -262,7 +261,6 @@ mod tests {
             w.push_test_panel(ssh, cx);
             w.snapshot_inner(window, cx, true).unwrap()
         });
-        // What a version 1 file holds: the same slots, no machine spaces.
         let mut v1 = serde_json::to_value(&snapshot).unwrap();
         v1["format_version"] = 1.into();
         v1.as_object_mut().unwrap().remove("space_hosts");
@@ -280,7 +278,6 @@ mod tests {
             assert_eq!(
                 session_rows(w, cx),
                 [
-                    // Its workspace 2 on that machine, not this machine's.
                     (remote.clone(), ROWS_PER_SPACE + 1),
                     ("session_local_1".to_owned(), 0),
                     // An SSH host is not a paired machine: it stays where it was.
@@ -291,7 +288,6 @@ mod tests {
             assert_eq!(w.row_count(), 2 * ROWS_PER_SPACE);
         });
 
-        // Saved again, it is a version 2 file that restores to the same rows.
         let v2 = new.update_in(new_cx, |w, window, cx| {
             w.snapshot_inner(window, cx, true).unwrap()
         });
@@ -321,12 +317,9 @@ mod tests {
             w
         });
         workspace.update(vcx, |w, cx| {
-            // Opened from this machine's workspace 3, it lands in the same
-            // numbered workspace of the machine it runs on.
             w.active_row = 2;
             let remote_slot = w.open_session_with_identity(remote.clone(), None, None, 2, cx);
             assert_eq!(w.slots[remote_slot].row, ROWS_PER_SPACE + 2);
-            // And a local session opened from that machine's space comes home.
             let local_slot = w.open_session_with_identity(
                 "session_local_1".into(),
                 None,
@@ -406,7 +399,6 @@ mod tests {
                 "workspace {row}"
             );
         }
-        // Picking a workspace of a machine switches to it.
         let target = bounds(vcx, format!("space-workspace-{}", ROWS_PER_SPACE + 1)).unwrap();
         vcx.simulate_click(target.center(), gpui::Modifiers::default());
         workspace.read_with(vcx, |w, _| assert_eq!(w.active_row, ROWS_PER_SPACE + 1));
@@ -758,7 +750,6 @@ mod tests {
                 );
             }
         });
-        // The local catalog refreshes every few seconds and knows nothing of them.
         workspace.update(vcx, |w, cx| {
             let local = vec![crate::workspace::tests::session_info(
                 "local session",
@@ -773,7 +764,6 @@ mod tests {
                     .all(|id| w.sessions.iter().any(|s| &s.session_id == id))
             );
         });
-        // A machine that stops listing a session stops showing it.
         workspace.update(vcx, |w, cx| {
             let listed = vec![crate::workspace::tests::session_info(&ids[0], Some("one"))];
             w.apply(
@@ -795,7 +785,6 @@ mod tests {
         let host = workspace.read_with(vcx, |w, _| w.remotes.paired[0].host());
         let id = |n: usize| format!("paired://{}/s{n:02}", "0a".repeat(16));
         workspace.update(vcx, |w, cx| {
-            // One of them is already open here: it is a panel, not a second row.
             w.open_session_with_identity(
                 id(24),
                 Some("session 24".into()),
@@ -852,7 +841,6 @@ mod tests {
                 "after this machine's own"
             );
         });
-        // The machine's picker and search reach every session it listed, the capped-out ones too.
         workspace.update_in(vcx, |w, window, cx| {
             w.active_row = w.space_first_row(&host).unwrap();
             w.open_resume(&OpenResume, window, cx);
@@ -955,7 +943,6 @@ mod tests {
             machines::MachineStatus::Lost.header_label(true),
             Some("Lost connection")
         );
-        // The next listing that works clears it.
         workspace.update(vcx, |w, cx| {
             w.apply(
                 Update::MachineSessions {

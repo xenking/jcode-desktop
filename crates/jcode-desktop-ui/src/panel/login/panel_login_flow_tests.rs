@@ -375,7 +375,6 @@ fn sign_in_checklist_expands_only_the_current_step(cx: &mut gpui::TestAppContext
     let current = vcx.debug_bounds("login-current-step").unwrap();
     assert_eq!(current, vcx.debug_bounds("login-step-3").unwrap());
     assert!(vcx.debug_bounds("login-open-browser").is_some());
-    // Manual fallback stays collapsed behind a pill until requested.
     assert!(vcx.debug_bounds("login-submit").is_none());
     vcx.simulate_keystrokes("enter");
     panel.read_with(vcx, |panel, _| {
@@ -384,7 +383,6 @@ fn sign_in_checklist_expands_only_the_current_step(cx: &mut gpui::TestAppContext
     let manual = vcx.debug_bounds("login-manual-entry").unwrap();
     vcx.simulate_click(manual.center(), gpui::Modifiers::default());
     assert!(vcx.debug_bounds("login-submit").is_some());
-    // Callback progress confirms approval: step 3 collapses, step 4 expands.
     panel.update(vcx, |panel, cx| {
         let state = panel.login.as_mut().unwrap();
         state.authorized = true;
