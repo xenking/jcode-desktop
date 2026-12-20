@@ -1,5 +1,6 @@
 //! Stateful, bounded image gestures shared by inline transcript attachments.
 //! State is scoped to the mounted row and image identity, not the panel ABI.
+use crate::components::{Button, IconButton, Tooltip};
 use crate::theme::Theme;
 use gpui::{
     App, ClickEvent, Context, CursorStyle, Image, IntoElement, MouseButton, MouseDownEvent,
@@ -117,6 +118,7 @@ impl RenderOnce for InlineImage {
             fit_scroll: self.fit_scroll.clone(),
             on_gesture: self.on_gesture.clone(),
             expanded: false,
+            fullscreen: None,
             zoom: 1.0,
             pinch_active: false,
             scroll: ScrollHandle::new(),
@@ -157,6 +159,12 @@ fn inline_fit_size(image: &Image) -> (f32, f32) {
     (width * scale, height * scale)
 }
 
+struct DiagramFullscreen {
+    focus: gpui::FocusHandle,
+    restore: Option<gpui::FocusHandle>,
+    inline_height: Pixels,
+}
+
 struct ImageView {
     fit_size: (f32, f32),
     media: Media,
@@ -164,6 +172,7 @@ struct ImageView {
     fit_scroll: Option<FitScroll>,
     on_gesture: Option<GestureHandler>,
     expanded: bool,
+    fullscreen: Option<DiagramFullscreen>,
     zoom: f32,
     pinch_active: bool,
     scroll: ScrollHandle,
@@ -172,6 +181,36 @@ struct ImageView {
 }
 
 impl ImageView {
+    fn toggle_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(fullscreen) = self.fullscreen.take() {
+            if let Some(previous) = fullscreen.restore {
+                previous.focus(window, cx);
+            }
+        } else {
+            let focus = cx.focus_handle();
+            let restore = window.focused(cx);
+            focus.focus(window, cx);
+            self.fullscreen = Some(DiagramFullscreen {
+                focus,
+                restore,
+                inline_height: self.scroll.bounds().size.height + px(32.),
+            });
+        }
+        if let Some(begin) = &self.on_gesture {
+            begin(window, cx);
+        }
+        self.drag = None;
+        self.pinch_active = false;
+        self.zoom_at(1., self.scroll.bounds().center(), cx);
+    }
+
+    fn zoom_limit(&self) -> f32 {
+        match self.media {
+            Media::Diagram(_) => 12.,
+            Media::Image(_) => 4.,
+        }
+    }
+
     fn pan_to(&self, offset: Point<Pixels>) {
         let size = self.scroll.bounds().size;
         self.scroll.set_offset(point(
@@ -184,7 +223,7 @@ impl ImageView {
         if !zoom.is_finite() {
             return;
         }
-        let zoom = zoom.clamp(1.0, 4.0);
+        let zoom = zoom.clamp(1.0, self.zoom_limit());
         let ratio = zoom / self.zoom;
         let anchor = position - self.scroll.bounds().origin;
         let offset = self.scroll.offset() * ratio + anchor * (1.0 - ratio);
@@ -195,12 +234,26 @@ impl ImageView {
 }
 
 impl Render for ImageView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _render_scope = crate::render_stats::scope("ImageView");
-        div()
+        let diagram = matches!(self.media, Media::Diagram(_));
+        let viewport = window.viewport_size();
+        let fullscreen = self.fullscreen.is_some();
+        let aspect = self.fit_size.0 / self.fit_size.1;
+        let fullscreen_width = (viewport.width - px(32.))
+            .min((viewport.height - px(72.)) * aspect)
+            .max(px(1.));
+        let view = div()
             .relative()
-            .w(px(self.fit_size.0))
+            .w(px(if diagram {
+                self.fit_size.0.max(196.)
+            } else {
+                self.fit_size.0
+            }))
             .when(self.expanded, |view| view.w_full())
+            .when(fullscreen, |view| {
+                view.w(viewport.width - px(32.)).items_center()
+            })
             .max_w_full()
             .flex()
             .flex_col()
@@ -211,7 +264,12 @@ impl Render for ImageView {
                     .debug_selector(|| "inline-image-viewport".into())
                     .relative()
                     .w_full()
-                    .aspect_ratio(self.fit_size.0 / self.fit_size.1)
+                    .when(
+                        diagram && self.fit_size.0 < 196. && !self.expanded && !fullscreen,
+                        |view| view.w(px(self.fit_size.0)).max_w_full(),
+                    )
+                    .when(fullscreen, |view| view.w(fullscreen_width))
+                    .aspect_ratio(aspect)
                     .rounded_md()
                     .flex_none()
                     .overflow_hidden()
@@ -250,7 +308,10 @@ impl Render for ImageView {
                         cx.stop_propagation();
                     }))
                     .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
-                        if (this.pinch_active || event.modifiers.control || this.zoom > 1.0)
+                        let zoom_wheel = event.modifiers.control
+                            || (matches!(this.media, Media::Diagram(_))
+                                && event.modifiers.platform);
+                        if (this.pinch_active || zoom_wheel || this.zoom > 1.0)
                             && let Some(begin) = &this.on_gesture
                         {
                             begin(window, cx);
@@ -262,13 +323,13 @@ impl Render for ImageView {
                             // with Ctrl held or when zoom has reached Fit.
                             this.pan_to(this.scroll.offset() + delta);
                             cx.notify();
-                        } else if event.modifiers.control {
+                        } else if zoom_wheel {
                             let factor = (f32::from(delta.y) * 0.01).clamp(-1.0, 1.0).exp();
                             this.zoom_at(this.zoom * factor, event.position, cx);
                         } else if this.zoom > 1.0 {
                             this.pan_to(this.scroll.offset() + delta);
                             cx.notify();
-                        } else {
+                        } else if this.fullscreen.is_none() {
                             // At fit, preserve the parent's exact scroll policy.
                             if let Some(scroll) = &this.fit_scroll {
                                 scroll(event, window, cx);
@@ -302,9 +363,14 @@ impl Render for ImageView {
                             if let Some(begin) = &this.on_gesture {
                                 begin(window, cx);
                             }
-                            this.expanded = !this.expanded;
-                            this.zoom = 1.0;
-                            this.scroll.set_offset(Point::default());
+                            if this.fullscreen.is_some() {
+                                let zoom = if this.zoom > 1. { 1. } else { 2. };
+                                this.zoom_at(zoom, event.position(), cx);
+                            } else {
+                                this.expanded = !this.expanded;
+                                this.zoom = 1.0;
+                                this.scroll.set_offset(Point::default());
+                            }
                         }
                         this.drag = None;
                         cx.notify();
@@ -401,36 +467,123 @@ impl Render for ImageView {
                                         .child(metadata),
                                 )
                             })
-                            .when(self.expanded || self.zoom > 1.0, |row| {
-                                row.child(
-                                    div()
-                                        .id("inline-image-fit")
-                                        .debug_selector(|| "inline-image-fit".into())
-                                        .flex_none()
-                                        .px_2()
-                                        .py_1()
-                                        .rounded_full()
-                                        .cursor_pointer()
-                                        .hover(|s| s.bg(Theme::global().QUOTE_BG))
-                                        .child("Fit")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.expanded = false;
-                                            this.drag = None;
-                                            this.dragged = false;
-                                            this.zoom_at(1.0, this.scroll.bounds().center(), cx);
-                                            cx.stop_propagation();
-                                        })),
-                                )
-                                .child(
-                                    div()
-                                        .debug_selector(|| "inline-image-zoom".into())
-                                        .flex_none()
-                                        .child(format!("{:.0}%", self.zoom * 100.0)),
-                                )
+                            .when(diagram || self.expanded || self.zoom > 1.0, |row| {
+                                row.gap_1()
+                                    .child(
+                                        Button::new("inline-image-fit", "Fit")
+                                            .debug_selector("inline-image-fit")
+                                            .h(px(24.))
+                                            .keep_focus()
+                                            .occlude()
+                                            .tooltip(Tooltip::text("Fit to view"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                if this.fullscreen.is_none() {
+                                                    this.expanded = false;
+                                                }
+                                                this.drag = None;
+                                                this.dragged = false;
+                                                this.zoom_at(1., this.scroll.bounds().center(), cx);
+                                                cx.stop_propagation();
+                                            })),
+                                    )
+                                    .when(diagram, |row| row.child(self.zoom_button(false, cx)))
+                                    .child(
+                                        div()
+                                            .debug_selector(|| "inline-image-zoom".into())
+                                            .flex_none()
+                                            .w(px(42.))
+                                            .text_center()
+                                            .child(format!("{:.0}%", self.zoom * 100.0)),
+                                    )
+                                    .when(diagram, |row| {
+                                        let title = if fullscreen {
+                                            "Close diagram"
+                                        } else {
+                                            "Open full screen"
+                                        };
+                                        row.child(self.zoom_button(true, cx)).child(
+                                            IconButton::new("mermaid-fullscreen", title)
+                                                .size(px(24.))
+                                                .tooltip(Tooltip::text(title))
+                                                .child(if fullscreen { "×" } else { "⤢" })
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.toggle_fullscreen(window, cx);
+                                                    cx.stop_propagation();
+                                                })),
+                                        )
+                                    })
                             }),
                     )
                 },
+            );
+        let Some(fullscreen) = &self.fullscreen else {
+            return view;
+        };
+        let overlay = div()
+            .id("diagram-overlay")
+            .debug_selector(|| "diagram-overlay".into())
+            .track_focus(&fullscreen.focus)
+            .w(viewport.width)
+            .h(viewport.height)
+            .flex()
+            .items_center()
+            .justify_center()
+            .occlude()
+            .bg(Theme::global().PANEL_BG)
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                match event.keystroke.key.as_str() {
+                    "escape" => this.toggle_fullscreen(window, cx),
+                    "+" | "=" => this.zoom_at(this.zoom * 1.5, this.scroll.bounds().center(), cx),
+                    "-" => this.zoom_at(this.zoom / 1.5, this.scroll.bounds().center(), cx),
+                    "0" => this.zoom_at(1., this.scroll.bounds().center(), cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .child(view);
+        div().w_full().h(fullscreen.inline_height).child(
+            gpui::deferred(
+                gpui::anchored()
+                    .position(point(px(0.), px(0.)))
+                    .child(overlay),
             )
+            .with_priority(90),
+        )
+    }
+}
+
+impl ImageView {
+    fn zoom_button(&self, increase: bool, cx: &Context<Self>) -> IconButton {
+        let (id, title, label, factor, disabled) = if increase {
+            (
+                "mermaid-zoom-in",
+                "Zoom in",
+                "+",
+                1.5,
+                self.zoom >= self.zoom_limit(),
+            )
+        } else {
+            (
+                "mermaid-zoom-out",
+                "Zoom out",
+                "−",
+                1. / 1.5,
+                self.zoom <= 1.,
+            )
+        };
+        IconButton::new(id, title)
+            .size(px(24.))
+            .tooltip(Tooltip::text(title))
+            .disabled(disabled)
+            .child(label)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(begin) = &this.on_gesture {
+                    begin(window, cx);
+                }
+                this.zoom_at(this.zoom * factor, this.scroll.bounds().center(), cx);
+                cx.stop_propagation();
+            }))
     }
 }
 

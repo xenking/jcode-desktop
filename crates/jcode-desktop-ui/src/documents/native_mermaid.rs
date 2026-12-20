@@ -1,9 +1,8 @@
 //! Native GPUI painting for mmdr's backend-neutral vector scenes.
 //!
-//! There is no image primitive, pixel buffer, SVG decoder, or texture cache in
-//! this module. The upstream scene normalizes geometry and outlines text. We
-//! tessellate its paths once, then transform those vertices for the actual
-//! transcript bounds, preserving crisp output at every display scale.
+//! The renderer outlines text and geometry. Tessellate once, then transform
+//! vertices at paint time. Only bitmap-only font glyphs (such as color emoji)
+//! use the shared image cache.
 //!
 //! GPUI has no isolated group or multiply blend primitive. Group opacity is
 //! applied per path and multiply uses source-over. This only approximates
@@ -31,7 +30,16 @@ pub(crate) const MAX_DIAGRAM_HEIGHT: f32 = 520.;
 pub(crate) struct NativeMermaid {
     width: f32,
     height: f32,
-    paths: Arc<[NativePath]>,
+    primitives: Arc<[Primitive]>,
+}
+
+enum Primitive {
+    Path(NativePath),
+    Glyph {
+        image: Arc<gpui::Image>,
+        bounds: Bounds<Pixels>,
+        clip: Option<Bounds<Pixels>>,
+    },
 }
 
 struct NativeClip {
@@ -74,11 +82,28 @@ impl NativeMermaid {
         {
             return Err("Mermaid scene has invalid dimensions".into());
         }
-        let mut paths = Vec::with_capacity(scene.commands.len());
+        let mut primitives = Vec::with_capacity(scene.commands.len());
         let mut clips: Vec<NativeClip> = Vec::new();
         let mut layers = vec![1f32];
         for command in &scene.commands {
             let (path, paint, fill_rule) = match command {
+                SceneCommand::BitmapGlyph {
+                    png,
+                    x,
+                    y,
+                    width,
+                    height,
+                } => {
+                    primitives.push(Primitive::Glyph {
+                        image: crate::image_cache::encoded(
+                            gpui::ImageFormat::Png,
+                            png.as_ref().clone(),
+                        ),
+                        bounds: Bounds::new(point(px(*x), px(*y)), size(px(*width), px(*height))),
+                        clip: clips.last().map(|clip| clip.bounds),
+                    });
+                    continue;
+                }
                 SceneCommand::FillPath {
                     path,
                     paint,
@@ -133,11 +158,11 @@ impl NativeMermaid {
             let paint =
                 native_paint(paint, bounds.unwrap_or_default())?.opacity(*layers.last().unwrap());
             if bounds.is_some() {
-                paths.push(NativePath {
+                primitives.push(Primitive::Path(NativePath {
                     triangles,
                     paint,
                     clip: clips.last().map(|clip| clip.bounds),
-                });
+                }));
             }
         }
         if !clips.is_empty() || layers.len() != 1 {
@@ -146,7 +171,7 @@ impl NativeMermaid {
         Ok(Self {
             width: scene.width,
             height: scene.height,
-            paths: paths.into(),
+            primitives: primitives.into(),
         })
     }
 
@@ -162,20 +187,42 @@ impl NativeMermaid {
         let diagram = self.clone();
         let canvas = canvas(
             |_, _, _| (),
-            move |bounds, _, window, _| {
+            move |bounds, _, window, cx| {
                 let transform = fit_viewport(diagram.width, diagram.height, bounds);
                 if !transform.scale.is_finite() || transform.scale <= 0. {
                     return;
                 }
-                for primitive in diagram.paths.iter() {
-                    if let Some(path) = primitive.path_at(&transform) {
-                        let mask = primitive.clip.map(|clip| ContentMask {
-                            bounds: transform.bounds(clip),
-                        });
-                        window.with_content_mask(mask, |window| {
-                            window.paint_path(path, primitive.paint)
-                        });
-                    }
+                for primitive in diagram.primitives.iter() {
+                    let clip = match primitive {
+                        Primitive::Path(path) => path.clip,
+                        Primitive::Glyph { clip, .. } => *clip,
+                    };
+                    let mask = clip.map(|clip| ContentMask {
+                        bounds: transform.bounds(clip),
+                    });
+                    window.with_content_mask(mask, |window| match primitive {
+                        Primitive::Path(path) => {
+                            if let Some(geometry) = path.path_at(&transform) {
+                                window.paint_path(geometry, path.paint);
+                            }
+                        }
+                        Primitive::Glyph {
+                            image,
+                            bounds: glyph,
+                            ..
+                        } => {
+                            if let Some(Ok(frame)) = crate::image_cache::load(image, window, cx) {
+                                let _ = window.paint_image(
+                                    bounds,
+                                    transform.bounds(*glyph),
+                                    Default::default(),
+                                    frame,
+                                    0,
+                                    false,
+                                );
+                            }
+                        }
+                    });
                 }
             },
         )
@@ -522,6 +569,15 @@ mod tests {
         }
     }
 
+    impl NativeMermaid {
+        fn path(&self, index: usize) -> &NativePath {
+            let Primitive::Path(path) = &self.primitives[index] else {
+                panic!("expected path")
+            };
+            path
+        }
+    }
+
     fn filled_area(path: &NativePath) -> f32 {
         path.triangles
             .iter()
@@ -540,7 +596,7 @@ mod tests {
                 commands: vec![solid_path(path.clone(), rule)],
             };
             let native = NativeMermaid::new(&scene).unwrap();
-            let area = filled_area(&native.paths[0]);
+            let area = filled_area(native.path(0));
             assert!(
                 (area - expected_area).abs() < 0.001,
                 "area={area}, expected={expected_area}"
@@ -558,7 +614,7 @@ mod tests {
             commands: vec![solid_path(rectangle(0., 0., 10., 10.), FillRule::NonZero)],
         };
         let native = NativeMermaid::new(&scene).unwrap();
-        assert!(Arc::ptr_eq(&native.paths, &native.clone().paths));
+        assert!(Arc::ptr_eq(&native.primitives, &native.clone().primitives));
         assert_eq!(
             color(Color {
                 r: 0,
@@ -593,11 +649,11 @@ mod tests {
         };
         let native = NativeMermaid::new(&scene).unwrap();
         assert_eq!(
-            native.paths[0].clip.unwrap(),
+            native.path(0).clip.unwrap(),
             Bounds::new(point(px(20.), px(20.)), size(px(60.), px(60.)))
         );
         assert_eq!(
-            native.paths[1].clip.unwrap(),
+            native.path(1).clip.unwrap(),
             Bounds::new(point(px(0.), px(0.)), size(px(80.), px(80.)))
         );
     }
@@ -737,7 +793,7 @@ mod tests {
             let native = NativeMermaid::new(&scene)
                 .unwrap_or_else(|error| panic!("{family} native tessellation: {error}"));
             assert!(
-                !native.paths.is_empty(),
+                !native.primitives.is_empty(),
                 "{family} produced no native paths"
             );
         }
@@ -771,7 +827,7 @@ mod tests {
                 ],
             };
             let native = NativeMermaid::new(&scene).unwrap();
-            let area = filled_area(&native.paths[0]);
+            let area = filled_area(native.path(0));
             assert!(
                 (area - expected_area).abs() < 0.001,
                 "clipped area={area}, expected={expected_area}"
@@ -831,7 +887,7 @@ mod tests {
             ],
         };
         let native = NativeMermaid::new(&scene).unwrap();
-        let primitive = &native.paths[0];
+        let primitive = native.path(0);
         let viewport = Bounds::new(point(px(13.), px(21.)), size(px(20.), px(20.)));
         let transform = fit_viewport(scene.width, scene.height, viewport);
         let path = primitive.path_at(&transform).unwrap();

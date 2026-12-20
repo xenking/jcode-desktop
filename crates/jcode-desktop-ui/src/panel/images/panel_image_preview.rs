@@ -1015,6 +1015,37 @@ mod tests {
         let viewport = vcx.debug_bounds("inline-image-viewport").unwrap();
         let anchor = viewport.center();
         let transcript_before = panel.read_with(vcx, |panel, _| panel.test_scroll_offset_y());
+        let click = |vcx: &mut gpui::VisualTestContext, selector| {
+            let button = vcx.debug_bounds(selector).expect("diagram toolbar button");
+            vcx.simulate_click(button.center(), gpui::Modifiers::default());
+            vcx.run_until_parked();
+        };
+        click(vcx, "mermaid-zoom-in");
+        assert!(vcx.debug_bounds("md-mermaid-native").unwrap().size.width > before.size.width);
+        click(vcx, "mermaid-zoom-out");
+        assert_eq!(
+            vcx.debug_bounds("md-mermaid-native").unwrap().size,
+            before.size
+        );
+        click(vcx, "mermaid-fullscreen");
+        let overlay = vcx
+            .debug_bounds("diagram-overlay")
+            .expect("diagram opens over the transcript");
+        let large = vcx.debug_bounds("md-mermaid-native").unwrap();
+        assert!(large.size.width > before.size.width && overlay.contains(&large.center()));
+        vcx.simulate_keystrokes("=");
+        assert!(vcx.debug_bounds("md-mermaid-native").unwrap().size.width > large.size.width);
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("diagram-overlay").is_none());
+        assert_eq!(
+            vcx.debug_bounds("md-mermaid-native").unwrap().size,
+            before.size
+        );
+        assert_eq!(
+            panel.read_with(vcx, |panel, _| panel.test_scroll_offset_y()),
+            transcript_before
+        );
         panel.update(vcx, |panel, _| {
             panel.transcript_wheel_glide.remaining = 70.0
         });
