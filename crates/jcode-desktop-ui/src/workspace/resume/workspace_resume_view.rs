@@ -353,15 +353,18 @@ impl Workspace {
             );
         }
         if matches.is_empty() {
-            rows = rows.child(div().p_4().text_color(theme.TEXT_DIM).child(
-                if self.sessions.is_empty() {
-                    "No sessions available yet."
-                } else if content_pending {
-                    "Searching conversations…"
-                } else {
-                    "No matching sessions. Try another search or filter."
-                },
-            ));
+            rows = rows.child(
+                div()
+                    .p_4()
+                    .text_color(theme.TEXT_DIM)
+                    .child(if content_pending {
+                        "Searching conversations…"
+                    } else if self.sessions.is_empty() {
+                        "No sessions available yet."
+                    } else {
+                        "No matching sessions. Try another search or filter."
+                    }),
+            );
         }
         let mut preview = crate::keyboard::tracked_button(
             div()
@@ -704,9 +707,13 @@ impl Workspace {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .when(&scope == current, |el| {
-                        el.bg(theme.TOOL_BG).text_color(theme.ACCENT)
+                        el.bg(theme.ACCENT_DIM)
+                            .border_1()
+                            .border_color(theme.ACCENT)
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.TEXT)
                     })
-                    .hover(|el| el.bg(theme.TOOL_BG))
+                    .when(&scope != current, |el| el.hover(|el| el.bg(theme.TOOL_BG)))
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.set_search_scope(scope.clone(), cx)),
                     )
