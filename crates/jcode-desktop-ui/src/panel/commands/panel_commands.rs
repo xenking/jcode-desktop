@@ -330,8 +330,12 @@ impl Panel {
                 }
             }
         };
-        let snapshot = self.snapshot_for_reload(cx);
         cx.spawn(async move |this, cx| {
+            // Snapshotting reads the composer. Its submit handler still holds the
+            // mutable GPUI lease until this foreground task gets its first poll.
+            let Ok(snapshot) = this.update(cx, |panel, cx| panel.snapshot_for_reload(cx)) else {
+                return;
+            };
             let result = cx.background_executor().spawn(async move {
                 let value = serde_json::json!({
                     "format": "jcode-desktop-debug-state", "schema_version": 1,

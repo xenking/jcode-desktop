@@ -101,6 +101,19 @@ fn context_opens_the_native_breakdown(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn screenshot_from_composer_exports_after_submission(cx: &mut TestAppContext) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("panel.json");
+    let (vcx, commands) = composer(cx);
+    vcx.simulate_input(&format!("/screenshot {}", path.display()));
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["panel"]["session_id"], "literal-slash");
+    assert!(commands.try_recv().is_err());
+}
+
+#[gpui::test]
 fn leading_space_prevents_command_execution(cx: &mut TestAppContext) {
     assert_literal(cx, " /compact", false, false);
 }
