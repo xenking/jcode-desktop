@@ -174,7 +174,7 @@ fn slash_palette_marks_modes_and_active_modes_among_skills(cx: &mut gpui::TestAp
                 .clone()
         };
         assert_eq!(detail("/poteto-mode").as_deref(), Some("Active mode"));
-        assert_eq!(detail("/selfdev").as_deref(), Some("Mode"));
+        assert_eq!(detail("/selfdev").as_deref(), Some("Skill"));
         assert_eq!(detail("/go-review").as_deref(), Some("Skill"));
     });
 }

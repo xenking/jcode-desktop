@@ -11,7 +11,7 @@ const CHROME: f32 = 10.;
 /// Room for a group header and about three model rows.
 const MIN_ABOVE: f32 = 200.;
 const SIDE_GAP: f32 = 8.;
-const SIDE_WIDTH: f32 = 280.;
+const SIDE_WIDTH: f32 = 340.;
 
 pub(crate) fn scroll_height(viewport: Pixels, model: bool) -> Pixels {
     let height = f32::from(viewport);
@@ -153,19 +153,28 @@ impl Element for Popup {
         let viewport = window.viewport_size();
         let usable_width = (viewport.width - px(2. * EDGE)).max(px(0.));
         // Reserve the same width even when a search has no selected row.
-        let (side_width, reserve) = if self.sidecar.is_some() {
+        let stacked = self.sidecar.is_some() && usable_width < px(560.);
+        let side_left = bounds.center().x >= viewport.width / 2.;
+        let (side_width, reserve) = if self.sidecar.is_some() && !stacked {
             let gap = px(SIDE_GAP).min(usable_width);
             let side_width = ((usable_width - gap) * 0.4).min(px(SIDE_WIDTH));
             (side_width, side_width + gap)
         } else {
             (px(0.), px(0.))
         };
-        let width = bounds.size.width.min((usable_width - reserve).max(px(0.)));
+        let width = if self.sidecar.is_some() {
+            bounds.size.width.clamp(px(380.), px(640.))
+        } else {
+            bounds.size.width
+        }
+        .min((usable_width - reserve).max(px(0.)));
         let (above, available) = if self.only_above {
             (true, (bounds.top() - self.gap - px(EDGE)).max(px(0.)))
         } else {
             available_side(bounds, viewport, self.gap)
         };
+        let below_list = if stacked { available * 0.4 } else { px(0.) };
+        let available = available - below_list;
         // max_h_full on the popup resolves against this definite space. Its
         // flex/min_h_0 scroll subtree shrinks without hiding borders or rows.
         let measured = self.child.layout_as_root(
@@ -179,21 +188,25 @@ impl Element for Popup {
         let y = if above {
             bounds.top()
         } else {
-            bounds.bottom() + measured.height + self.gap * 2.
+            bounds.bottom() + measured.height + below_list + self.gap * 2.
         };
-        let extent = size(measured.width + reserve, measured.height);
+        let extent = size(measured.width + reserve, measured.height + below_list);
+        let inset = if side_left { reserve } else { px(0.) };
         let x = match self.anchor {
             Anchor::ComposerRight => bounds.right() - extent.width,
+            _ if self.sidecar.is_some() => bounds.center().x - measured.width / 2. - inset,
             _ => bounds.left(),
         };
         let origin = origin(point(x, y), extent, viewport, self.gap);
-        // The detail card sits on the list's left, so it never runs off the
-        // window's right edge beside the right-hand composer controls.
-        let main_origin = point(origin.x + reserve, origin.y);
+        let main_origin = point(origin.x + inset, origin.y);
         self.child.prepaint_at(main_origin, window, cx);
         let side = self.sidecar.as_mut().and_then(|sidecar| {
             let detail = sidecar.0.as_mut()?;
-            let height = (viewport.height - px(2. * EDGE)).clamp(px(0.), px(300.));
+            let (side_width, height) = if stacked {
+                (measured.width, (below_list - px(SIDE_GAP)).max(px(0.)))
+            } else {
+                (side_width, available.min(measured.height.max(px(340.))))
+            };
             let measured_side = detail.layout_as_root(
                 size(
                     AvailableSpace::Definite(side_width),
@@ -202,13 +215,24 @@ impl Element for Popup {
                 window,
                 cx,
             );
-            let corner = point(
-                origin.x + (side_width - measured_side.width).max(px(0.)),
-                origin
-                    .y
-                    .min(viewport.height - measured_side.height - px(EDGE))
-                    .max(px(EDGE)),
-            );
+            let corner = if stacked {
+                point(
+                    origin.x,
+                    origin.y + measured.height + px(SIDE_GAP).min(below_list),
+                )
+            } else {
+                let left = if side_left {
+                    origin.x
+                } else {
+                    main_origin.x + measured.width + px(SIDE_GAP)
+                };
+                let top = if above {
+                    origin.y.min(bounds.top() - self.gap - measured_side.height)
+                } else {
+                    origin.y
+                };
+                point(left, top.max(px(EDGE)))
+            };
             detail.prepaint_at(corner, window, cx);
             Some(Bounds::new(corner, measured_side))
         });

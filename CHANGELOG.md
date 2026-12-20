@@ -12,6 +12,8 @@
 
 #### Improvements
 
+- The skills picker shows full names, package badges and live mode phases. Its detail pane follows the available space and lets you use a skill once or pin it. Switching between EGM, Matt and Poteto keeps independent pins.
+
 - The pinned task list shows your goal and progress in a compact view. You can select and copy the goal text.
 
 ## Previous releases

@@ -265,7 +265,7 @@ impl Panel {
             }
             if kind == PickerKind::Context {
                 input.set_skills(self.skills.clone(), cx);
-                input.set_current_modes(self.mode_names().to_vec(), self.mode_catalog.clone(), cx);
+                input.set_current_modes(self.mode_names().to_vec(), self.picker_catalog(), cx);
                 input.start_context_picker(
                     self.composer_context_root(),
                     draft,

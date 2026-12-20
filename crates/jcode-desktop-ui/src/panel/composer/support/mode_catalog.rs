@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use gpui::{Rgba, Styled, Svg, px, svg};
+use gpui::{AnyElement, Rgba, Svg, div, prelude::*, px, svg};
 use jcode_base::skill::SkillSource;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -9,7 +9,55 @@ pub(crate) struct ModeMetadata {
     pub icon: Option<String>,
     pub mode: Option<bool>,
     pub source: Option<SkillSource>,
+    pub package: Option<String>,
+    pub phase: Option<(String, Option<String>)>,
     pub path: Option<PathBuf>,
+}
+
+impl ModeMetadata {
+    pub(crate) fn mode_phase(&self, mode: &str, ink: gpui::Rgba) -> Option<AnyElement> {
+        let (label, icon) = self.phase.as_ref()?;
+        let mark = state_mark(icon.as_deref()).map(|mark| match mark {
+            StateMark::Glyph(glyph) => div()
+                .debug_selector(move || format!("panel-mode-state-glyph-{}", glyph.name()))
+                .flex_none()
+                .flex()
+                .child(glyph.render(13., ink))
+                .into_any_element(),
+            StateMark::Text(text) => div()
+                .debug_selector(|| "panel-mode-state-text".into())
+                .flex_none()
+                .child(text)
+                .into_any_element(),
+        });
+        let mode = mode.to_owned();
+        Some(
+            div()
+                .debug_selector(move || format!("panel-mode-state-{mode}"))
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(3.))
+                .children(mark)
+                .child(
+                    div()
+                        .debug_selector(|| "panel-mode-state-label".into())
+                        .min_w_0()
+                        .truncate()
+                        .child(label.clone()),
+                )
+                .into_any_element(),
+        )
+    }
+
+    pub(crate) fn origin(&self) -> &str {
+        self.package.as_deref().unwrap_or(match self.source {
+            Some(SkillSource::Project) => "Project",
+            Some(SkillSource::Bundled) => "Bundled",
+            Some(SkillSource::User) => "User",
+            None => "Skill",
+        })
+    }
 }
 
 pub(crate) type ModeCatalog = HashMap<String, ModeMetadata>;
@@ -30,6 +78,8 @@ pub(crate) fn skill_listing(entries: &[serde_json::Value]) -> (Vec<(String, Stri
             ModeMetadata {
                 mode: skill["mode"].as_bool(),
                 icon: skill["icon"].as_str().map(str::to_owned),
+                package: skill["package"].as_str().map(str::to_owned),
+                phase: None,
                 path: skill["path"].as_str().map(Into::into),
                 source: serde_json::from_value(skill["source"].clone()).ok(),
             },

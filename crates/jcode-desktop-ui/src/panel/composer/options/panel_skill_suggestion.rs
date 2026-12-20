@@ -241,41 +241,4 @@ impl Panel {
                 .into_any_element(),
         )
     }
-
-    /// A pinned mode's current state for the bar: its icon, then its label.
-    /// `None` when the mode reports no state, so it looks as it always did.
-    pub(super) fn render_mode_state(&self, mode: &str, ink: gpui::Rgba) -> Option<AnyElement> {
-        let state = self.skill_suggestion.mode_state(mode)?;
-        let mark = crate::mode_catalog::state_mark(state.icon.as_deref()).map(|mark| match mark {
-            crate::mode_catalog::StateMark::Glyph(glyph) => div()
-                .debug_selector(move || format!("panel-mode-state-glyph-{}", glyph.name()))
-                .flex_none()
-                .flex()
-                .child(glyph.render(BAR_ICON, ink))
-                .into_any_element(),
-            crate::mode_catalog::StateMark::Text(text) => div()
-                .debug_selector(|| "panel-mode-state-text".into())
-                .flex_none()
-                .child(text)
-                .into_any_element(),
-        });
-        let mode = mode.to_owned();
-        Some(
-            div()
-                .debug_selector(move || format!("panel-mode-state-{mode}"))
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(3.))
-                .children(mark)
-                .child(
-                    div()
-                        .debug_selector(|| "panel-mode-state-label".into())
-                        .min_w_0()
-                        .truncate()
-                        .child(state.label.clone()),
-                )
-                .into_any_element(),
-        )
-    }
 }

@@ -137,7 +137,8 @@ pub(super) fn mode_suggestions(
         for (name, help) in skills {
             if name != "off"
                 && (!group_active || !active.contains(name))
-                && crate::mode_catalog::is_mode(name, catalog.get(name)) == modes
+                && (active.contains(name) || crate::mode_catalog::is_mode(name, catalog.get(name)))
+                    == modes
             {
                 push(section, name, help);
             }

@@ -60,6 +60,9 @@ impl Panel {
         }
         self.response_stats.observe(event, self.provider.as_deref());
         if self.skill_suggestion.observe(event) {
+            if matches!(self.picker_search, Some((PickerKind::Context, _))) {
+                self.sync_mode_menu(cx);
+            }
             cx.notify();
         }
         self.observe_activity_state(event);

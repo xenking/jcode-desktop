@@ -245,7 +245,9 @@ fn run_accepts_through_the_daemon_and_keeps_the_pinned_mode(cx: &mut gpui::TestA
             "the plain skill is never Desktop's active skill"
         );
     });
-    assert!(vcx.debug_bounds("panel-mode-state-flow-mode").is_some());
+    assert!(panel.read_with(vcx, |panel, _| {
+        panel.skill_suggestion.mode_state("flow-mode").is_some()
+    }));
     // The next plain message carries no skill that could replace the pins.
     vcx.update(|window, app| window.focus(&panel.read(app).input_focus_handle(app), app));
     vcx.simulate_keystrokes("enter");
@@ -433,11 +435,15 @@ fn pin(panel: &Entity<Panel>, vcx: &mut gpui::VisualTestContext, modes: &[&str])
 }
 
 #[gpui::test]
-fn mode_states_draw_a_glyph_emoji_or_label_beside_their_mode(cx: &mut gpui::TestAppContext) {
+fn mode_states_update_inside_the_picker_without_resizing_the_footer(cx: &mut gpui::TestAppContext) {
     let (panel, vcx, _) = open(cx);
     let modes = ["flow-mode", "build-mode", "plain-mode", "quiet-mode"];
     pin(&panel, vcx, &modes);
     let before = vcx.debug_bounds("panel-mode").unwrap();
+    panel.update(vcx, |panel, cx| {
+        panel.open_picker_search(PickerKind::Context, cx)
+    });
+    vcx.run_until_parked();
     assert!(vcx.debug_bounds("panel-mode-state-flow-mode").is_none());
     panel.update(vcx, |panel, cx| {
         panel.apply_event(
@@ -452,26 +458,18 @@ fn mode_states_draw_a_glyph_emoji_or_label_beside_their_mode(cx: &mut gpui::Test
         );
     });
     vcx.run_until_parked();
-    // A named icon draws the bundled glyph right after its mode's icon.
-    let flow_icon = vcx.debug_bounds("panel-mode-icon-layers-0").unwrap();
-    let glyph = vcx.debug_bounds("panel-mode-state-glyph-check").unwrap();
-    let flow = vcx.debug_bounds("panel-mode-state-flow-mode").unwrap();
-    let build_icon = vcx.debug_bounds("panel-mode-icon-zap-1").unwrap();
-    assert!(flow_icon.right() <= flow.left() && flow.right() <= build_icon.left());
-    assert!(flow.contains(&glyph.center()));
-    // An emoji draws as text; no icon draws the label only.
-    let build = vcx.debug_bounds("panel-mode-state-build-mode").unwrap();
-    let text = vcx.debug_bounds("panel-mode-state-text").unwrap();
-    assert!(build.contains(&text.center()));
-    let plain = vcx.debug_bounds("panel-mode-state-plain-mode").unwrap();
-    assert!(vcx.debug_bounds("panel-mode-icon-moon-2").unwrap().right() <= plain.left());
-    assert!(
-        !plain.contains(&text.center()) && !plain.contains(&glyph.center()),
-        "label only"
-    );
-    // A mode with no state looks as it did.
+    assert_eq!(vcx.debug_bounds("panel-mode").unwrap().size, before.size);
+    let list = vcx.debug_bounds("slash-command-scroll").unwrap();
+    for name in [
+        "panel-mode-state-build-mode",
+        "panel-mode-state-plain-mode",
+        "panel-mode-state-text",
+    ] {
+        let mark = vcx.debug_bounds(name).unwrap();
+        assert!(list.contains(&mark.center()), "{name} outside picker");
+    }
+    assert!(vcx.debug_bounds("panel-mode-state-glyph-check").is_some());
     assert!(vcx.debug_bounds("panel-mode-state-quiet-mode").is_none());
-    assert!(vcx.debug_bounds("panel-mode-icon-crown-3").is_some());
 
     // The next snapshot replaces the states; an empty one restores the bar.
     panel.update(vcx, |panel, cx| {
@@ -500,6 +498,11 @@ fn the_skills_reply_carries_the_snapshot(cx: &mut gpui::TestAppContext) {
             },
             cx,
         );
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("panel-mode-state-flow-mode").is_none());
+    panel.update(vcx, |panel, cx| {
+        panel.open_picker_search(PickerKind::Context, cx)
     });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("panel-mode-state-flow-mode").is_some());

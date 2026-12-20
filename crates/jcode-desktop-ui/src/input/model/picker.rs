@@ -871,7 +871,10 @@ impl PromptInput {
             .get()
             .map_or(window.viewport_size().width, |bounds| bounds.size.width);
         let compact = row_width < px(430.);
-        let grid_help = grid_description(&suggestion);
+        let skill_row = matches!(suggestion.context_action, Some(Action::Skill(_)));
+        let grid_help = (!skill_row)
+            .then(|| grid_description(&suggestion))
+            .flatten();
         let grid = grid_help.is_some();
         let is_toggle = suggestion.toggle.is_some();
         let selected = index == self.command_selection;
@@ -1012,7 +1015,8 @@ impl PromptInput {
                     .when(lean, |row| {
                         row.gap_2()
                             .px_2()
-                            .h(px(LEAN_ROW))
+                            .when(!skill_row, |row| row.h(px(LEAN_ROW)))
+                            .when(skill_row, |row| row.min_h(px(LEAN_ROW)).py(px(3.)))
                             .rounded(crate::components::styles::Radius::SM)
                     })
                     .when(!lean && (!compact || model.is_none()), |row| {
@@ -1120,7 +1124,10 @@ impl PromptInput {
                                         div()
                                             .debug_selector(move || format!("picker-name-{index}"))
                                             .min_w_0()
-                                            .truncate()
+                                            .when(!skill_row, |el| el.truncate())
+                                            .when(skill_row, |el| {
+                                                el.whitespace_normal().line_height(px(16.))
+                                            })
                                             .child(label),
                                     )
                                     .children(suggestion.detail.clone().filter(|_| !grid).map(
@@ -1143,6 +1150,34 @@ impl PromptInput {
                                     )),
                             ),
                     )
+                    .children(mode.filter(|_| skill_row).and_then(|name| {
+                        let info = self.mode_catalog.get(name)?;
+                        let origin = info.origin();
+                        Some(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .min_w_0()
+                                .max_w(relative(0.45))
+                                .text_size(px(11.))
+                                .text_color(theme.OK)
+                                .children(info.mode_phase(name, theme.OK))
+                                .when(origin != "Skill", |el| {
+                                    el.child(
+                                        div()
+                                            .debug_selector(move || {
+                                                format!("picker-origin-{index}")
+                                            })
+                                            .rounded(crate::components::styles::Radius::SM)
+                                            .bg(theme.TEXT_DIM.opacity(0.10))
+                                            .px_1()
+                                            .text_color(theme.TEXT_DIM)
+                                            .child(origin.to_owned()),
+                                    )
+                                }),
+                        )
+                    }))
                     .children(grid_help.map(|text| {
                         div()
                             .debug_selector(move || format!("picker-help-{index}"))
@@ -1157,7 +1192,11 @@ impl PromptInput {
                             .child(text)
                     }))
                     .children(
-                        (visibility.is_none() && !grid && !suggestion.help.is_empty()).then(|| {
+                        (visibility.is_none()
+                            && !skill_row
+                            && !grid
+                            && !suggestion.help.is_empty())
+                        .then(|| {
                             div()
                                 .debug_selector(move || format!("picker-help-{index}"))
                                 .max_w(relative(0.4))
