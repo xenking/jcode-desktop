@@ -89,6 +89,27 @@ impl Panel {
                 }
                 return;
             }
+            Ok("skill-suggestion") => {
+                self.apply(&ApiEvent::RuntimeCommandResult {
+                    session_id: self.session_id.clone(),
+                    command: jcode_sdk::api::RuntimeCommand::Skills,
+                    data: serde_json::json!({
+                        "skills": [{
+                            "name": "interrogate", "package": "Poteto", "source": "user",
+                            "description": "Review a change with independent reviewers. Challenge the assumptions behind each decision, look for missing edge cases, and reproduce any failures before reporting them. Use this for an adversarial review of a design or a change that is about to ship."
+                        }],
+                        "skill_advice": {
+                            "suggestion": {
+                                "id": "review", "skill": "interrogate", "is_mode": false,
+                                "reason": "The session is performing repeated validation across multiple components. A fresh reviewer can check whether the integration still works after a restart and catch gaps in the current tests."
+                            },
+                            "mode_states": [], "muted": false
+                        }
+                    }),
+                    message: String::new(),
+                }, cx);
+                return;
+            }
             Ok(fixture @ ("context" | "mcp")) => {
                 if self.working_dir.is_none() {
                     self.working_dir = std::env::current_dir()

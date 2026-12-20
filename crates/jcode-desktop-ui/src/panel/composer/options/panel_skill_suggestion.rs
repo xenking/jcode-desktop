@@ -258,12 +258,17 @@ impl Panel {
                 .child(
                     div()
                         .id("skill-suggestion-info")
+                        .relative()
+                        .children(crate::fixture_control_targets::marker(
+                            || "hover:skill-suggestion-info".into(),
+                            || Some(self.session_id.clone()),
+                        ))
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .items_center()
                         .gap_1()
-                        .tooltip(tip.builder())
+                        .hoverable_tooltip(tip.builder())
                         .child(icon.render(BAR_ICON, icon.tint(theme)))
                         .child(
                             div()

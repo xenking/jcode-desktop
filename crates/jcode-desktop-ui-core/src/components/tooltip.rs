@@ -86,7 +86,7 @@ impl Tooltip {
 }
 
 impl Render for Tooltip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let _render_scope = crate::render_stats::scope("Tooltip");
         let theme = Theme::global();
         let selector = self.selector;
@@ -130,13 +130,24 @@ impl Render for Tooltip {
                 })
                 .px_3()
                 .py_2()
-                .min_w(px(180.))
-                .max_w(self.max_width.unwrap_or(px(320.)))
-                .rounded_xl()
+                .id("tooltip-rows")
+                .w(self
+                    .max_width
+                    .unwrap_or(px(320.))
+                    .min((window.viewport_size().width - px(16.)).max(px(0.))))
+                .max_h(
+                    (window.viewport_size().height - px(16.))
+                        .max(px(0.))
+                        .min(px(420.)),
+                )
+                .overflow_y_scroll()
+                .on_scroll(|_, _, cx| cx.stop_propagation())
+                .rounded(super::styles::Radius::LG)
                 .bg(theme.HEADER_BG)
                 .border_1()
                 .border_color(theme.PANEL_BORDER)
-                .text_size(px(11.))
+                .text_size(px(12.))
+                .line_height(px(17.))
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -145,6 +156,8 @@ impl Render for Tooltip {
                         .when_some(selector, |el, selector| {
                             el.debug_selector(move || format!("{selector}-title"))
                         })
+                        .w_full()
+                        .flex_none()
                         .whitespace_normal()
                         .text_color(theme.TEXT)
                         .font_weight(gpui::FontWeight::MEDIUM)
@@ -156,7 +169,7 @@ impl Render for Tooltip {
                             el.debug_selector(move || format!("{selector}-row-{index}"))
                         })
                         .flex_none()
-                        .line_height(px(16.))
+                        .w_full()
                         .whitespace_normal()
                         .text_color(theme.TEXT_DIM)
                         .child(row.clone())
