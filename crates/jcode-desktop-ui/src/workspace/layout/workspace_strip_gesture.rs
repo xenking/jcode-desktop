@@ -31,13 +31,8 @@ pub(super) struct StripGesture {
 pub(super) enum Routed {
     /// The event belongs to whatever is under the pointer (a transcript).
     ToPanel,
-    /// The strip takes it: pan by `dx`, hop `switch` strips, and when
-    /// `exclusive` the event must not also reach the transcript.
-    Strip {
-        dx: f32,
-        switch: i8,
-        exclusive: bool,
-    },
+    /// The strip consumes the event, panning by `dx` or hopping `switch` strips.
+    Strip { dx: f32, switch: i8 },
 }
 
 impl StripGesture {
@@ -120,52 +115,37 @@ impl StripGesture {
             if !owned_by_strip {
                 return Routed::ToPanel;
             }
-            return Routed::Strip {
-                dx: 0.0,
-                switch: 0,
-                exclusive: true,
-            };
+            return Routed::Strip { dx: 0.0, switch: 0 };
         }
         if self.switched {
             // Do not leak the tail of a workspace swipe into the destination
             // transcript. Horizontal panning can still continue normally.
-            return Routed::Strip {
-                dx,
-                switch: 0,
-                exclusive: true,
-            };
+            return Routed::Strip { dx, switch: 0 };
         }
         match self.axis {
             GestureAxis::Undecided => {
-                self.travel_x += dx.abs();
+                // Buffer lateral drift until the gesture owns the strip. Even
+                // one pixel of pan can move focus across a split at center.
+                self.travel_x += dx;
                 self.travel_y += dy.abs();
-                if self.travel_x >= AXIS_LOCK || self.travel_y >= AXIS_LOCK {
-                    self.axis = if self.travel_x >= self.travel_y {
-                        GestureAxis::Horizontal
-                    } else {
-                        GestureAxis::Vertical
-                    };
+                if self.travel_x.abs().max(self.travel_y) < AXIS_LOCK {
+                    return Routed::ToPanel;
                 }
-                match self.axis {
-                    GestureAxis::Vertical => Routed::ToPanel,
-                    // Pan horizontal motion immediately, but keep the event
-                    // shared until the lock resolves so the first few small
-                    // vertical pixels still reach the transcript.
-                    axis => Routed::Strip {
-                        dx,
+                if self.travel_y >= self.travel_x.abs() {
+                    self.axis = GestureAxis::Vertical;
+                    Routed::ToPanel
+                } else {
+                    self.axis = GestureAxis::Horizontal;
+                    Routed::Strip {
+                        dx: self.travel_x,
                         switch: 0,
-                        exclusive: axis == GestureAxis::Horizontal,
-                    },
+                    }
                 }
             }
             GestureAxis::Vertical => Routed::ToPanel,
             GestureAxis::Horizontal => {
                 let switch = self.pull_vertical(dy);
-                Routed::Strip {
-                    dx,
-                    switch,
-                    exclusive: true,
-                }
+                Routed::Strip { dx, switch }
             }
         }
     }

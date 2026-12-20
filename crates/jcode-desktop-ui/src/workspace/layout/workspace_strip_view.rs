@@ -708,7 +708,7 @@ impl Workspace {
         if !event.delta.precise() {
             // Mouse wheels have no gesture continuity: horizontal clicks pan,
             // vertical ones stay with the panel under the pointer.
-            if dx != 0.0 {
+            if dx.abs() > dy.abs() {
                 self.pan_strip(row, dx, total_width, viewport_w, false, window, cx);
                 self.note_strip_pan(row, -dx, false, viewport_w, window, cx);
                 cx.notify();
@@ -724,11 +724,7 @@ impl Workspace {
                 }
                 false
             }
-            Routed::Strip {
-                dx,
-                switch,
-                exclusive,
-            } => {
+            Routed::Strip { dx, switch } => {
                 // The reticle explains the resisted vertical pull that hops
                 // strips. A purely horizontal pan needs no visualization.
                 if self.gesture.axis == GestureAxis::Horizontal && dy != 0.0 {
@@ -754,7 +750,7 @@ impl Workspace {
                     }
                 }
                 cx.notify();
-                exclusive
+                true
             }
         }
     }

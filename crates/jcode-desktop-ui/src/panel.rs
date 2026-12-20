@@ -1925,12 +1925,6 @@ impl Panel {
         if !pixels.is_finite() || pixels == 0.0 {
             return;
         }
-        if pixels < 0.0
-            && self.transcript_list.logical_scroll_top().item_ix == 0
-            && self.transcript_list.logical_scroll_top().offset_in_item <= px(0.)
-        {
-            self.request_older_history();
-        }
         self.flicker_diagnostics
             .borrow_mut()
             .scroll_input(pixels, precise);
@@ -1938,20 +1932,8 @@ impl Panel {
             self.scroll_transcript_direct(-pixels, cx);
             return;
         }
-        self.release_startup_preview();
-        // `ListState::scroll_by` is a programmatic movement and therefore does
-        // not invoke the list's user-scroll callback. Release follow mode here
-        // before the first animated frame, or render would pin every step back
-        // to the live tail.
-        if pixels < 0.0 && self.stick_to_bottom {
-            self.stick_to_bottom = false;
-            cx.notify();
-        }
-        if precise {
-            self.transcript_wheel_glide.push_input(pixels, true);
-        } else {
-            self.transcript_wheel_glide.push(pixels);
-        }
+        self.begin_transcript_scroll(pixels < 0.);
+        self.transcript_wheel_glide.push_input(pixels, precise);
         self.transcript_wheel_frame
             .get_or_insert_with(|| cx.background_executor().now());
         cx.notify();

@@ -38,6 +38,16 @@ fn assert_hover_scroll(cx: &mut gpui::TestAppContext, precise: bool, active_empt
         .map(|panel| panel.read_with(vcx, |panel, _| panel.test_scroll_offset_y()));
     let target = vcx.debug_bounds("panel-1").unwrap().center();
     let camera_before = workspace.read_with(vcx, |w, _| w.camera_x.clone());
+    if precise {
+        vcx.simulate_event(gpui::ScrollEvent {
+            source: gpui::ScrollSource::Pointer,
+            position: target,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(-3.), px(4.))),
+            modifiers: gpui::Modifiers::default(),
+            touch_phase: gpui::TouchPhase::Started,
+        });
+        vcx.run_until_parked();
+    }
     vcx.simulate_event(gpui::ScrollEvent {
         source: gpui::ScrollSource::Pointer,
         position: target,
@@ -47,7 +57,7 @@ fn assert_hover_scroll(cx: &mut gpui::TestAppContext, precise: bool, active_empt
             gpui::ScrollDelta::Lines(gpui::point(0., 3.))
         },
         modifiers: gpui::Modifiers::default(),
-        touch_phase: gpui::TouchPhase::Started,
+        touch_phase: gpui::TouchPhase::Moved,
     });
     vcx.run_until_parked();
     vcx.executor().advance_clock(Duration::from_millis(16));
@@ -64,6 +74,7 @@ fn assert_hover_scroll(cx: &mut gpui::TestAppContext, precise: bool, active_empt
         assert_eq!(w.active, 0, "hover scrolling must not steal keyboard focus");
         assert_eq!(w.active_row, 0, "hover scrolling must not navigate strips");
         assert_eq!(w.camera_x, camera_before);
+        assert_eq!(w.camera_target, camera_before, "no latent horizontal pan");
     });
 
     // Without clicking, move the wheel back to the active panel. An empty
