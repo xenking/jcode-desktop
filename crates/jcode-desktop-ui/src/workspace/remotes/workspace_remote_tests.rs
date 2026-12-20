@@ -566,9 +566,16 @@ fn remote_startup_is_independent_of_local_runtime_and_promotes_draft(
     vcx.simulate_keystrokes("enter");
     assert!(commands.try_recv().is_err(), "send waits for history");
     workspace.update(vcx, |w, cx| {
-        w.slots[0]
-            .panel
-            .update(cx, |panel, cx| panel.load_history(vec![], vec![], cx));
+        w.slots[0].panel.update_chat(cx, |panel, cx| {
+            panel.apply(
+                &jcode_sdk::ApiEvent::SessionStatus {
+                    session_id: panel.session_id.clone(),
+                    status: "attached".into(),
+                    pending_soft_interrupts: None,
+                },
+                cx,
+            )
+        });
     });
     assert!(
         commands.try_recv().is_err(),
@@ -577,10 +584,19 @@ fn remote_startup_is_independent_of_local_runtime_and_promotes_draft(
     workspace.update(vcx, |w, cx| {
         w.slots[w.active]
             .panel
-            .update(cx, Panel::test_load_empty_history);
+            .update_chat(cx, Panel::test_load_empty_history);
     });
     assert!(
         matches!(commands.try_recv(), Ok(Command::Send {session_id, content, ..}) if session_id == "ssh://desktop/remote-1" && content == "keep my remote draft")
+    );
+    workspace.update(vcx, |w, cx| {
+        w.slots[w.active]
+            .panel
+            .update_chat(cx, Panel::test_load_empty_history);
+    });
+    assert!(
+        commands.try_recv().is_err(),
+        "replayed history must not resend the draft"
     );
 }
 

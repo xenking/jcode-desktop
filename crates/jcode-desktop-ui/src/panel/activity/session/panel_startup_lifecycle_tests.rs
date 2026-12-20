@@ -320,6 +320,26 @@ fn startup_each_native_submission_paints_the_newest_row(cx: &mut gpui::TestAppCo
             row.top() < transcript.bottom() && row.bottom() <= transcript.bottom() + px(1.),
             "newest row not in viewport: {row:?}, {transcript:?}"
         );
+        // Finish this turn before the next submit, which would otherwise
+        // steer the still-pending turn and wait for a delivery receipt.
+        panel.update(vcx, |panel, cx| {
+            let session_id = panel.session_id.clone();
+            panel.apply(
+                &ApiEvent::MessageAccepted {
+                    session_id: session_id.clone(),
+                },
+                cx,
+            );
+            panel.apply(
+                &ApiEvent::TurnDone {
+                    session_id,
+                    success: Some(true),
+                    stop_reason: None,
+                    pending_soft_interrupts: None,
+                },
+                cx,
+            );
+        });
     }
 }
 

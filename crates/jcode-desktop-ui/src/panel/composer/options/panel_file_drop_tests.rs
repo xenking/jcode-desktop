@@ -156,7 +156,10 @@ fn picked_video_survives_draft_restore_and_queue_edit_without_an_image_preview(
     panel.update(vcx, |p, cx| p.send_queued_prompt_now(0, cx));
     vcx.run_until_parked();
     let Command::Send {
-        content, images, ..
+        content,
+        images,
+        client_id: Some(client_id),
+        ..
     } = commands.try_recv().unwrap()
     else {
         panic!("expected recalled video");
@@ -176,12 +179,21 @@ fn picked_video_survives_draft_restore_and_queue_edit_without_an_image_preview(
     };
     assert_eq!(panel.read_with(vcx, |p, _| video_rows(p)), 0);
     panel.update(vcx, |p, cx| {
-        let delivery = serde_json::from_value(serde_json::json!({
-            "ev":"soft_interrupt_injected", "session_id":"picker-test", "point":"D",
-            "content":content, "client_ids":[],
-        }))
-        .unwrap();
-        p.apply(&delivery, cx);
+        let delivery = |ids: &[&str]| {
+            serde_json::from_value(serde_json::json!({
+                "ev":"soft_interrupt_injected", "session_id":"picker-test", "point":"D",
+                "content":content, "client_ids":ids,
+            }))
+            .unwrap()
+        };
+        p.apply(&delivery(&[]), cx);
+        assert_eq!(
+            video_rows(p),
+            0,
+            "a peer's receipt must not claim our video"
+        );
+        p.apply(&delivery(&[&client_id]), cx);
+        p.apply(&delivery(&[&client_id]), cx);
         assert_eq!(video_rows(p), 1);
         let snapshot = serde_json::to_vec(&p.transcript_snapshot()).unwrap();
         p.restore_transcript(serde_json::from_slice(&snapshot).unwrap());
