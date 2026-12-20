@@ -173,10 +173,12 @@ pub(super) fn render_mermaid_scene(
     // Incomplete streamed model output must not take down the desktop.
     let source = body.to_owned();
     let rendered = std::panic::catch_unwind(move || {
-        let options = mermaid_rs_renderer::RenderOptions {
+        let mut options = mermaid_rs_renderer::RenderOptions {
             theme,
             ..Default::default()
         };
+        // Compare candidate placements before routing crowded flowchart edges.
+        options.layout.flowchart.engine = mermaid_rs_renderer::FlowchartLayoutEngine::Auto;
         let scene = mermaid_rs_renderer::render_scene(&source, options)
             .map_err(|error| error.to_string())?;
         let native = Arc::new(crate::native_mermaid::NativeMermaid::new(&scene)?);

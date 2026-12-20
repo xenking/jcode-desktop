@@ -54,7 +54,7 @@ async-channel = "2"
 futures-lite = "2"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
-mermaid-rs-renderer = { git = "https://github.com/xenking/mermaid-rs-renderer.git", rev = "3726ccbffe0e8032361eb9668694b24f77858060", default-features = false, features = ["scene"] }
+mermaid-rs-renderer = { git = "https://github.com/xenking/mermaid-rs-renderer.git", rev = "5566c46e500fe50b37f42639f353dcd29dc54756", default-features = false, features = ["scene"] }
 ratex-layout = "0.1.14"
 ratex-parser = "0.1.14"
 ratex-svg = { version = "0.1.14", features = ["standalone", "embed-fonts"] }

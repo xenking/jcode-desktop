@@ -13,11 +13,9 @@
 #### Improvements
 
 - Suggested skills show their package and compact run, dismiss and mute icons. Hover to read the description and full reason for the suggestion.
-
 - The prompt cache card keeps session and request totals visible, hides missing readings and shows misses, expiry and rewrites only when relevant.
-
 - The skills picker shows full names, package badges and live mode phases. Its detail pane follows the available space and lets you use a skill once or pin it. Switching between EGM, Matt and Poteto keeps independent pins.
-
+- Mermaid diagrams keep labels readable beside color emoji. Use + and − to zoom, drag to pan, or open a diagram full screen and press Esc to return to the chat.
 - The pinned task list shows your goal and progress in a compact view. You can select and copy the goal text.
 
 ## Previous releases
