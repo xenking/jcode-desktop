@@ -117,10 +117,15 @@ c249c6cefd4f578867f6277c20fe037fb5523435	mobile	Map shared text input configurat
 a6e09c6031023614afc61ec343d00a113bd9a6f7	measure	Emit gpui::test wrappers without reparsing the test body
 cd667ed5cf5cc4bee774afd0e89a16cf8e484f94	measure	Add opt-in bounded parallel GPU pipeline construction
 a1013eca2689ebad8413fce3af03f363a96f9751	measure	Enable measured parallel pipeline startup on Linux Vulkan
-c2bb7f410ff3a90b859f0c7310b38c0a041ebd89	measure	Skip unobserved Div child content bounds queries
+c2bb7f410ff3a90b859f0c7310b38c0a041ebd89	carry	Skip unobserved Div child content bounds queries
 dfe07878a11c40a76863f8ece165a764b1033c06	measure	Avoid redundant bounds-tree maximum child scans
 434be32a29c637ee09375a050dcc49683aabb9de	linux	Add opt-in early native presentation and staged Linux graphics startup
 36243fa3dd8d71323965456ff0656357a6fe0ec2	linux	Keep early Linux windows responsive during background pipeline compilation
 684cf992ce49ba335e5300e25f5161c1b3a16fec	linux	Map native Wayland startup shell before GPU initialization
 77d28176ffb19adcac982b75a50432fe8bc38a97	linux	Avoid Wayland bootstrap data replacement deadlock
-2257af1a5628de64ff3ce385139aeb23e330bf74	measure	Defer GPUI tab ordering until keyboard navigation
+2257af1a5628de64ff3ce385139aeb23e330bf74	upstream	Defer GPUI tab ordering until keyboard navigation
+eac4f8a117f1adc6e6d6b7c5780b9212c7461933	upstream	Cache exact recent glyph raster bounds per window
+afe55ba4c13bce68ac59941651bacfbe0c6b7165	mobile	gpui_ios: adopt UIScene lifecycle (GPUISceneDelegate) for iOS 27
+a2b5e92a5d2a8069f4eb0ce47a7bf435c1f4b195	mobile	gpui_ios: declare UIWindowSceneDelegate conformance on GPUISceneDelegate
+4200f9aa598f9ccf5be379effd9b87f4fac2ac3d	mobile	gpui_ios: add only UIWindowSceneDelegate protocol (double add asserted at launch)
+3589779ef865497a475632dd6be232d6bfc1a97c	mobile	Choose a fresh pan axis when catching a touch fling

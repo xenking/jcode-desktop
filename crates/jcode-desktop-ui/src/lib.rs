@@ -105,6 +105,8 @@ mod provider_mark;
 mod publish;
 #[path = "host/restart_spawn.rs"]
 mod restart_spawn;
+#[path = "media/snapshot.rs"]
+mod snapshot;
 #[path = "host/audio/sound_events.rs"]
 mod sound_events;
 #[path = "host/audio/sounds.rs"]
@@ -681,7 +683,7 @@ unsafe extern "C-unwind" fn activate(
                             window.refresh();
                             window.draw(cx).clear(cx);
                         }
-                        match window.render_to_image() {
+                        match snapshot::render(window) {
                             Ok(image) => match image.save(&path) {
                                 Ok(()) => eprintln!("screenshot: wrote {}", path.display()),
                                 Err(error) => eprintln!("screenshot: save failed: {error}"),

@@ -1,14 +1,20 @@
 # Official GPUI and a browser client for remote machines
 
-Native Desktop and the browser catalog now pin GPUI 0.3.0 on `xenking/gpui:desktop-official` at `ead6565cdae885e9b3e851db1e6ae262527a6bee`. The browser catalog renders the same machine session rows as Desktop. The full workspace still pulls native network and process code into its Wasm build. Browser upgrades use tickets instead of the native Bearer header.
+Native Desktop pins GPUI 0.3.0 on `xenking/gpui:desktop-official` at `6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d`. The browser catalog and its verification script were removed in the fork. The browser sections below record the earlier prototype and possible future work.
 
-The target is a browser-only client, without a local helper. Share Desktop's views and the existing Harness protocol. Run transcription on the server. Use shortcuts while the document has focus. Treat a shell running on the selected machine as remote, not as a shell on the browser's computer. A browser tab cannot reproduce the native app's system-wide shortcuts, native background overlay, or direct access to local PTYs. The isolated Chrome transport check can pair, connect and open a daemon session. Chrome also renders Desktop's shared machine session list and attaches the selected row. There is no browser transcript or composer yet.
+The target is a browser-only client, without a local helper. Share Desktop's views and the existing Harness protocol. Run transcription on the server. Use shortcuts while the document has focus. Treat a shell running on the selected machine as remote, not as a shell on the browser's computer. A browser tab cannot reproduce the native app's system-wide shortcuts, native background overlay, or direct access to local PTYs. The isolated Chrome prototype could pair, connect and attach a session selected in the shared machine session list.
 
 ## Native acceptance
 
 Desktop `8acfac75` with jcode `b92e62b38` passed the full macOS workspace tests, Clippy, a source build and the private tools, composer and search journeys. Search needs the `resume-preview` fixture. Host transaction tests cover activation, rollback and ABI rejection with test roots, not a running user's replacement library. Restart the native host to change the GPUI fingerprint. Do not hot-load this UI into an older host.
 
-The first port failed nine redraw checks. Rebuilding the workspace, sidebar and full transcript for every animation tick or text delta is a user-visible cost. GPUI commits `df3ee5d1` and `ead6565c` carry dependency tracking, rendering around changed child views and reuse of official Taffy nodes. Desktop opts in with `desktop-retention`. The browser does not. Upstream GPUI's text system, platform backends, curve renderer and layout engine remain in use. See `crates/gpui/src/fast` in the patch branch and `workspace/remotes/panel_cache_tests.rs` here.
+### December 21 rendering update
+
+The Desktop branch merges [official GPUI through b3503fcd](https://github.com/zed-industries/gpui/commit/b3503fcd910f715554969a4750b737d0d81e1654). Keep `desktop-retention` enabled on native targets. The fork retains its renderer across the upstream frame record change in `363a4fd9` and integrates the later event and layout fixes. A comparison build with upstream replay alone rebuilt both Workspace and Panel 202 times during one second of tool activity. With retention enabled the same test counted 42 ticker updates and zero Workspace or Panel renders. Keep the host arena handoff, list size estimates across resize and platform integrations. Both native capture paths convert the new BGRA buffer into RGBA in place before cropping or writing a PNG.
+
+The [Desktop fork](https://github.com/1jehuang/gpui/tree/3589779e) inventory now includes five more commits. Official GPUI already orders tab stops on demand and caches glyph bounds per window. The new iOS scene delegate and touch fling changes target mobile backends. Native trackpad navigation uses the Desktop workspace. We ported `c2bb7f41` for ordinary containers. The GPUI regression counts 64 avoided child bounds queries with all 64 children still prepainted. Scrolling, prepaint listeners and the inspector retain the full calculation.
+
+Check `workspace/remotes/panel_cache_tests.rs` for invalidation, input, resize, streaming and animation before accepting any pin.
 
 The orb fork at `e1db851` supplies geometry without pulling GPUI 0.2 into the graph. The spike now uses the official macros, not the old overlay. Desktop uses `test-support` for native control. The manual navigation profile reports instrumented view renders instead of the removed fork's internal layout counters. GPUI also exposes synchronous host window creation, an arena bridge and placement of cached curves.
 
@@ -24,14 +30,14 @@ The investigation used Desktop `2941de02b195bdd6765157170a233fc8414ce3db` and jc
 
 ### What to carry
 
-The pinned tree and official GPUI have **no Git merge base**. The fork's `UPSTREAM` records an extraction of Zed `7960b2a7c9568e90fbe0727332149e5b2a5fd57a` at `11a44c4882f32789a8292b3f0682ffa4e6b6e79e`. The [inventory](gpui-patches.tsv) contains the import and every later commit reachable from `2257af1a`, including one merge. The spike and vendored macro pin `be875c56` is an ancestor. Stable patch IDs for the 123 non-merge changes have no exact match in official history. That does not rule out equivalent behavior.
+The original extracted fork and standalone GPUI have independent roots. The fork's `UPSTREAM` records an extraction of Zed `7960b2a7c9568e90fbe0727332149e5b2a5fd57a` at `11a44c4882f32789a8292b3f0682ffa4e6b6e79e`. The [inventory](gpui-patches.tsv) contains the import and every later commit reachable from `3589779e`, including one merge. The original spike pin `be875c56` is an ancestor. Compare behavior as well as stable patch IDs.
 
 Run in a clone of official GPUI to check the comparison. Set `inventory` to the absolute path of `docs/gpui-patches.tsv`.
 
 ```sh
-git fetch https://github.com/xenking/gpui 2257af1a5628de64ff3ce385139aeb23e330bf74
-old=2257af1a5628de64ff3ce385139aeb23e330bf74
-up=1ae15b07321a7e78673853d4676ebf3e8fe1243e
+git fetch https://github.com/1jehuang/gpui 3589779ef865497a475632dd6be232d6bfc1a97c
+old=3589779ef865497a475632dd6be232d6bfc1a97c
+up=b3503fcd910f715554969a4750b737d0d81e1654
 git merge-base "$up" "$old"  # Expect exit 1 and no output.
 git merge-base --is-ancestor be875c56343dcbd45127a9805781a9e128057dd7 "$old"
 git log --reverse --topo-order --format='%H%x09%s' "$old" | diff - <(tail -n +2 "$inventory" | cut -f1,3)
@@ -63,24 +69,9 @@ In jcode, `crates/jcode-sdk/src/paired_harness.rs` checks `/health` for `harness
 
 The gateway now supports single-use tickets for browser upgrades. Keep the native path and message schema intact. Exchange a valid Harness device credential over HTTPS for a short-lived random ticket. Bind it to the allowed page origin and device. Consume it once, atomically, before accepting a browser socket. Recheck revocation. Keep credentials out of URLs, persistent browser storage, telemetry and logs. Require the browser origin to be explicitly trusted. The gateway must be opt-in and fail closed. Do not broaden wildcard CORS or turn a phone token into Harness access. Hosting beyond isolated loopback needs separate approval.
 
-### Browser transport check
+### Browser prototype
 
-Run `python3 scripts/verify-browser-harness.py /path/to/jcode` with the dedicated Chrome-Agent profile available on port 9333. The script starts a private daemon with its own home, loopback gateway and socket. It opens a test tab on the gateway's own origin. It does not open a remote listener or make a model request.
-
-On jcode `1a3d25646` the browser paired, the direct upgrade was denied and the ticket request returned 404. On `2de54425c` the ticket returned 200, the first upgrade worked, a replay failed and the client received `hello_ok`, `pong` and `attached` for a new session. This checks the wire protocol, not an external TLS proxy, the GPUI renderer or persistence. For the deployment boundary see `docs/PAIRED_BROWSER.md` in jcode.
-
-### Run the GPUI catalog check
-
-The standalone `web` package uses the same `workspace/remotes/machine_sessions.rs` as the native Machines panel. It depends on GPUI without native test features, not on the provider runtime. Install the `wasm32-unknown-unknown` target and put `wasm-bindgen` matching `web/Cargo.lock` on PATH. Start the dedicated Chrome-Agent profile on port 9333. From the repository root run:
-
-```sh
-python3 scripts/build-browser.py
-python3 scripts/verify-browser-harness.py /path/to/jcode --catalog target/web/catalog.png
-```
-
-The test saves a no-reply message in an isolated session and names it `Browser session proof`. A separate socket lists the sessions, then a mouse click on the rendered row must return `attached` with the chosen session ID. Inspect the PNG for the label. The private static server delivers the built files only to the test origin. It does not proxy, simulate or mock the daemon. The check does not verify external hosting.
-
-For a trusted same-origin setup, serve only `index.html`, `boot.js` and `pkg/` from `target/web`. Do not expose the entire build directory. Follow the gateway proxy requirements in jcode's `docs/PAIRED_BROWSER.md`. The page needs an existing paired device token. It has full Harness authority. Use only a trusted page and device. The page requests a short-lived ticket and does not persist the token. Reload to reconnect.
+The former standalone `web` package rendered the shared machine session list. It was reverted in [4c3a6cc5d](https://github.com/xenking/jcode-desktop/commit/4c3a6cc5d). Native acceptance does not cover a browser build. If the prototype returns, verify pairing and selection against an isolated daemon with a separate session observer.
 
 ## Feature parity
 

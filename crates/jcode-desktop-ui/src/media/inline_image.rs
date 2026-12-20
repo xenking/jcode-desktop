@@ -602,7 +602,7 @@ mod tests {
             image::DynamicImage::new_rgb8(width, height)
                 .write_to(&mut bytes, image::ImageFormat::Png)
                 .unwrap();
-            let image = Image::from_bytes(ImageFormat::Png, bytes.into_inner());
+            let image = Image::from_bytes(ImageFormat::PNG, bytes.into_inner());
             let size = inline_fit_size(&image);
             assert!((size.0 - expected.0).abs() < 0.001);
             assert!((size.1 - expected.1).abs() < 0.001);
@@ -657,7 +657,7 @@ mod tests {
         cx.add_window_view(|_, _| Transcript {
             width: 800.0,
             image: crate::image_cache::encoded(
-                ImageFormat::Png,
+                ImageFormat::PNG,
                 include_bytes!("../../../../assets/previews/image-preview.png").to_vec(),
             ),
             scroll: ScrollHandle::new(),
@@ -989,7 +989,7 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(bounds(cx), zoomed);
         transcript.update(cx, |t, cx| {
-            t.image = crate::image_cache::encoded(ImageFormat::Svg,
+            t.image = crate::image_cache::encoded(ImageFormat::SVG,
                 br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>"#.to_vec());
             cx.notify();
         });

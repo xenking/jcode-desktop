@@ -95,7 +95,7 @@ impl NativeMermaid {
                 } => {
                     primitives.push(Primitive::Glyph {
                         image: crate::image_cache::encoded(
-                            gpui::ImageFormat::Png,
+                            gpui::ImageFormat::PNG,
                             png.as_ref().clone(),
                         ),
                         bounds: Bounds::new(point(px(*x), px(*y)), size(px(*width), px(*height))),

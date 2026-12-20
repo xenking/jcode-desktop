@@ -28,8 +28,8 @@ undocumented_unsafe_blocks = "deny"
 [workspace.dependencies]
 # Official GPUI plus the Desktop patches on desktop-official. The host and
 # reloaded UI must match GPUI_REVISION in jcode-desktop-api.
-gpui = { git = "https://github.com/xenking/gpui", rev = "ead6565cdae885e9b3e851db1e6ae262527a6bee", features = ["profiler", "test-support", "desktop-retention"] }
-gpui_platform = { git = "https://github.com/xenking/gpui", rev = "ead6565cdae885e9b3e851db1e6ae262527a6bee" }
+gpui = { git = "https://github.com/xenking/gpui", rev = "6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d", features = ["profiler", "test-support", "desktop-retention"] }
+gpui_platform = { git = "https://github.com/xenking/gpui", rev = "6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d" }
 jcode-desktop-accounts-ui = { path = "crates/jcode-desktop-accounts-ui" }
 jcode-desktop-api = { path = "crates/jcode-desktop-api" }
 jcode-desktop-harness = { path = "crates/jcode-desktop-harness" }
@@ -43,7 +43,7 @@ jcode-desktop-voice = { path = "crates/jcode-desktop-voice" }
 
 [patch.crates-io]
 # Keep shared components and thinking orbs on the host and UI's GPUI instance.
-gpui = { git = "https://github.com/xenking/gpui", rev = "ead6565cdae885e9b3e851db1e6ae262527a6bee" }
+gpui = { git = "https://github.com/xenking/gpui", rev = "6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d" }
 
 [package]
 name = "jcode-desktop"

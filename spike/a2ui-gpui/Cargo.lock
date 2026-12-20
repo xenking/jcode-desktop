@@ -918,7 +918,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
 dependencies = [
  "bitflags",
- "fontdb 0.23.0",
+ "fontdb",
  "harfrust 0.5.2",
  "linebender_resource_handle",
  "log",
@@ -1507,19 +1507,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fontdb"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2660c5e9157bf76d2db1294e4a9feba604ef610819a3b591088d0d8392a3290f"
-dependencies = [
- "fontconfig-parser",
- "log",
- "memmap2",
- "slotmap",
- "tinyvec",
-]
-
-[[package]]
 name = "foreign-types"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1771,7 +1758,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -1779,6 +1766,7 @@ dependencies = [
  "async-task",
  "backtrace",
  "bitflags",
+ "blocking",
  "derive_more",
  "env_logger",
  "etagere",
@@ -1793,9 +1781,9 @@ dependencies = [
  "gpui_shared_string",
  "gpui_sum_tree",
  "gpui_util",
+ "hashlink",
  "hdrhistogram",
  "heapless",
- "icu_properties",
  "icu_segmenter",
  "image",
  "inventory",
@@ -1808,7 +1796,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-video",
  "parking",
- "parking_lot",
+ "parking_lot 0.13.0",
  "pin-project",
  "pollster 1.0.3",
  "postage",
@@ -1841,7 +1829,7 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -1852,7 +1840,7 @@ dependencies = [
 [[package]]
 name = "gpui_bench_metrics"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "anyhow",
  "criterion",
@@ -1864,7 +1852,7 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1874,7 +1862,7 @@ dependencies = [
 [[package]]
 name = "gpui_http_client"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1882,17 +1870,16 @@ dependencies = [
  "http",
  "http-body",
  "log",
- "parking_lot",
+ "parking_lot 0.13.0",
  "serde",
  "serde_json",
- "serde_urlencoded",
  "url",
 ]
 
 [[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -1907,35 +1894,29 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "anyhow",
  "async-task",
  "block2 0.6.2",
- "cbindgen",
  "core-foundation",
  "core-foundation-sys",
  "core-graphics",
  "core-text",
  "dispatch2",
- "etagere",
  "futures",
  "gpui",
  "gpui_util",
- "image",
  "libc",
  "log",
  "mach2",
  "objc2 0.6.5",
  "objc2-core-foundation",
- "objc2-core-graphics",
  "objc2-core-text",
- "objc2-core-video",
  "objc2-foundation 0.3.2",
- "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-security",
- "parking_lot",
+ "parking_lot 0.13.0",
  "pathfinder_geometry",
  "smallvec",
  "thiserror 2.0.21",
@@ -1945,20 +1926,21 @@ dependencies = [
 [[package]]
 name = "gpui_platform_ios"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
  "futures",
  "gpui",
  "gpui_platform_apple",
+ "gpui_renderer_metal",
  "log",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-ui-kit",
- "parking_lot",
+ "parking_lot 0.13.0",
  "raw-window-handle",
  "uuid",
 ]
@@ -1966,7 +1948,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -1981,10 +1963,9 @@ dependencies = [
  "log",
  "notify-rust",
  "oo7",
- "parking_lot",
+ "parking_lot 0.13.0",
  "raw-window-handle",
  "smallvec",
- "strum",
  "url",
  "uuid",
 ]
@@ -1992,7 +1973,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -2007,19 +1988,20 @@ dependencies = [
  "futures",
  "gpui",
  "gpui_platform_apple",
+ "gpui_renderer_metal",
  "gpui_scheduler",
  "gpui_util",
- "image",
- "itertools 0.14.0",
  "log",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-core-graphics",
  "objc2-core-video",
  "objc2-foundation 0.3.2",
+ "objc2-metal 0.3.2",
+ "objc2-quartz-core 0.3.2",
  "objc2-uniform-type-identifiers",
  "objc2-user-notifications",
- "parking_lot",
+ "parking_lot 0.13.0",
  "raw-window-handle",
  "semver",
  "serde_json",
@@ -2031,7 +2013,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_web"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2044,7 +2026,7 @@ dependencies = [
  "gpui_util",
  "js-sys",
  "log",
- "parking_lot",
+ "parking_lot 0.13.0",
  "raw-window-handle",
  "smallvec",
  "unicode-properties",
@@ -2061,7 +2043,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -2073,12 +2055,12 @@ dependencies = [
  "gpui_renderer_d3d11",
  "gpui_scheduler",
  "gpui_util",
- "image",
  "itertools 0.14.0",
  "log",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rand 0.9.5",
  "raw-window-handle",
+ "serde_json",
  "smallvec",
  "unicode-bidi",
  "uuid",
@@ -2091,7 +2073,7 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "gpui_derive_refineable",
 ]
@@ -2099,7 +2081,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "anyhow",
  "etagere",
@@ -2108,14 +2090,35 @@ dependencies = [
  "gpui_util",
  "itertools 0.14.0",
  "log",
- "parking_lot",
  "windows",
+]
+
+[[package]]
+name = "gpui_renderer_metal"
+version = "0.3.0"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
+dependencies = [
+ "anyhow",
+ "block2 0.6.2",
+ "cbindgen",
+ "dispatch2",
+ "etagere",
+ "gpui",
+ "log",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "objc2-metal 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "parking_lot 0.13.0",
 ]
 
 [[package]]
 name = "gpui_renderer_wgpu"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2126,12 +2129,13 @@ dependencies = [
  "itertools 0.14.0",
  "js-sys",
  "log",
- "parking_lot",
+ "parking_lot 0.13.0",
  "profiling",
  "raw-window-handle",
  "smallvec",
  "swash",
  "unicode-bidi",
+ "unicode-script",
  "unicode-segmentation",
  "web-sys",
  "wgpu",
@@ -2140,22 +2144,22 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "async-task",
  "backtrace",
+ "blocking",
  "flume",
  "futures",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rand 0.9.5",
- "wasm_thread",
  "web-time",
 ]
 
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "schemars",
  "serde",
@@ -2165,7 +2169,7 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "heapless",
  "rayon",
@@ -2174,7 +2178,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-source = "git+https://github.com/xenking/gpui?rev=ead6565cdae885e9b3e851db1e6ae262527a6bee#ead6565cdae885e9b3e851db1e6ae262527a6bee"
+source = "git+https://github.com/xenking/gpui?rev=6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d#6a2277a3c0a78d2ca6b3e844aaf65402b2d8998d"
 dependencies = [
  "anyhow",
  "log",
@@ -2247,6 +2251,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 dependencies = [
  "foldhash",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown 0.17.2",
 ]
 
 [[package]]
@@ -2850,6 +2863,15 @@ name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
+dependencies = [
+ "scopeguard",
+]
+
+[[package]]
+name = "lock_api"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65d91b22da179613dcf4d6ec8349563f52a363f6849e03b00dd0a185ec4a59af"
 dependencies = [
  "scopeguard",
 ]
@@ -3620,8 +3642,18 @@ version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
 dependencies = [
- "lock_api",
- "parking_lot_core",
+ "lock_api 0.4.14",
+ "parking_lot_core 0.9.12",
+]
+
+[[package]]
+name = "parking_lot"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9cf937ca4e1d0b7578784559063422fc39ae7c5a00f02471f2614d5486fd226"
+dependencies = [
+ "lock_api 0.5.0",
+ "parking_lot_core 0.10.0",
 ]
 
 [[package]]
@@ -3632,7 +3664,19 @@ checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
 dependencies = [
  "cfg-if",
  "libc",
- "redox_syscall",
+ "redox_syscall 0.5.18",
+ "smallvec",
+ "windows-link",
+]
+
+[[package]]
+name = "parking_lot_core"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
+dependencies = [
+ "libc",
+ "redox_syscall 0.9.5",
  "smallvec",
  "windows-link",
 ]
@@ -3873,7 +3917,7 @@ checksum = "af3fb618632874fb76937c2361a7f22afd393c982a2165595407edc75b06d3c1"
 dependencies = [
  "atomic",
  "crossbeam-queue",
- "parking_lot",
+ "parking_lot 0.12.5",
  "pin-project",
  "pollster 0.2.5",
  "static_assertions",
@@ -4230,6 +4274,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "redox_syscall"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
+dependencies = [
+ "bitflags",
+]
+
+[[package]]
 name = "redox_users"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4395,12 +4448,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ryu"
-version = "1.0.23"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
-
-[[package]]
 name = "same-file"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4550,18 +4597,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serde_urlencoded"
-version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3491c14715ca2294c4d6a88f15e84739788c1d030eed8c110436aafdaa2f3fd"
-dependencies = [
- "form_urlencoded",
- "itoa",
- "ryu",
- "serde",
-]
-
-[[package]]
 name = "sha1_smol"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4703,7 +4738,7 @@ version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
 dependencies = [
- "lock_api",
+ "lock_api 0.4.14",
 ]
 
 [[package]]
@@ -4712,7 +4747,7 @@ version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "023a211cb3138dbc438680b32560ad89f699977624c9f8dbb95a47d5b4c07dd3"
 dependencies = [
- "lock_api",
+ "lock_api 0.4.14",
 ]
 
 [[package]]
@@ -5237,7 +5272,6 @@ dependencies = [
  "data-url",
  "filtra_types",
  "flate2",
- "fontdb 0.24.0",
  "harfrust 0.16.2",
  "imagesize",
  "kurbo",
@@ -5653,9 +5687,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d69b34b28350a5c6690d7023ebf72be32c9d1abed381045a0b6bdc067f20ba8"
 dependencies = [
  "cfg-if",
- "lock_api",
+ "lock_api 0.4.14",
  "once_cell",
- "parking_lot",
+ "parking_lot 0.12.5",
  "portable-atomic",
  "portable-atomic-util",
 ]

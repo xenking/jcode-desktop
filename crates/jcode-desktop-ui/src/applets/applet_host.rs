@@ -716,7 +716,7 @@ impl AssetCache {
         use sha2::Digest;
         let hash: [u8; 32] = sha2::Sha256::digest(base64_data.as_bytes()).into();
         if let Some(index) = self.entries.iter().position(|(key, _)| key == &hash) {
-            if mime_of(self.entries[index].1.format) != mime {
+            if self.entries[index].1.format.mime_type() != mime {
                 return None;
             }
             let entry = self.entries.remove(index)?;
@@ -728,7 +728,7 @@ impl AssetCache {
             .decode(base64_data.trim())
             .ok()?;
         let format = sniff(&bytes)?;
-        if mime_of(format) != mime {
+        if format.mime_type() != mime {
             return None;
         }
         let image = crate::image_cache::encoded(format, bytes);
@@ -757,9 +757,9 @@ impl AssetCache {
 fn sniff(bytes: &[u8]) -> Option<gpui::ImageFormat> {
     use gpui::ImageFormat as F;
     Some(match bytes {
-        [0x89, b'P', b'N', b'G', ..] => F::Png,
-        [0xff, 0xd8, 0xff, ..] => F::Jpeg,
-        [b'G', b'I', b'F', b'8', ..] => F::Gif,
+        [0x89, b'P', b'N', b'G', ..] => F::PNG,
+        [0xff, 0xd8, 0xff, ..] => F::JPEG,
+        [b'G', b'I', b'F', b'8', ..] => F::GIF,
         [
             b'R',
             b'I',
@@ -774,28 +774,16 @@ fn sniff(bytes: &[u8]) -> Option<gpui::ImageFormat> {
             b'B',
             b'P',
             ..,
-        ] => F::Webp,
+        ] => F::WEBP,
         _ => {
             let head = std::str::from_utf8(&bytes[..bytes.len().min(512)]).ok()?;
             if head.contains("<svg") {
-                F::Svg
+                F::SVG
             } else {
                 return None;
             }
         }
     })
-}
-
-fn mime_of(format: gpui::ImageFormat) -> &'static str {
-    use gpui::ImageFormat as F;
-    match format {
-        F::Png => "image/png",
-        F::Jpeg => "image/jpeg",
-        F::Gif => "image/gif",
-        F::Webp => "image/webp",
-        F::Svg => "image/svg+xml",
-        _ => "",
-    }
 }
 
 #[cfg(test)]

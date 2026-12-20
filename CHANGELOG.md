@@ -5,7 +5,6 @@
 #### Fixes
 
 - New terminals open the configured login shell in the project directory. On macOS this honors zsh even when Bash is installed.
-
 - Clean Chat opens long conversations without downloading tool logs. Turn markers include earlier pages, scrolling skips hidden-only pages, and switching to Full transcript loads the tools and their attachments on demand. Clean Chat hides “Question withdrawn” receipts.
 - Press Enter to run the highlighted slash command or Escape to send the text literally. `/context` opens the Context Window breakdown without flooding the chat. `/screenshot` saves a private JSON snapshot without crashing.
 - Long skill suggestions wrap and scroll inside the window. The context picker shows each skill’s origin once and keeps Back in the MCP list.
@@ -17,6 +16,7 @@
 
 #### Improvements
 
+- Running tools and activity indicators update without rebuilding the entire conversation. Keyboard shortcuts follow focus and hidden controls stop receiving actions.
 - Open absolute file paths from local replies, including names with spaces outside the project. Use the folder icon in a local viewer to reveal the file in Finder or the system file manager.
 - Browse MCP servers, inspect individual tools, and enable or disable startup per project. Refresh a server to preview and attach verified MCP skills to a single message.
 
