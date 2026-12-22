@@ -4,6 +4,7 @@
 
 #### Fixes
 
+- Fixed a crash when consecutive reasoning blocks arrive between frames and the next block contains characters such as Cyrillic letters or emoji.
 - New terminals open the configured login shell in the project directory. On macOS this honors zsh even when Bash is installed.
 - Clean Chat opens long conversations without downloading tool logs. Turn markers include earlier pages, scrolling skips hidden-only pages, and switching to Full transcript loads the tools and their attachments on demand. Clean Chat hides “Question withdrawn” receipts.
 - Press Enter to run the highlighted slash command or Escape to send the text literally. `/context` opens the Context Window breakdown without flooding the chat. `/screenshot` saves a private JSON snapshot without crashing.

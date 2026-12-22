@@ -261,8 +261,10 @@ impl Panel {
                     self.rail_bookmarks.clear();
                     self.response_stats = response_stats::Tracker::default();
                     self.streaming_text.clear();
+                    self.text_reveal.snap(0);
                     self.live_assistant_output = None;
                     self.streaming_reasoning.clear();
+                    self.reasoning_reveal.snap(0);
                 }
                 "/clear" => self.run_session_operation(
                     SessionOperation::Clear,
