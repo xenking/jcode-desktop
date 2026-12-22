@@ -2,7 +2,7 @@
 
 ### Unreleased
 
-- Switching to Claude in the model picker leaves reasoning effort to the provider unless you choose a level. A previous model’s Max setting no longer gets sent automatically.
+- Switching to native Opus or Sonnet 5.6 in the model picker selects Medium unless you choose a level. A previous model’s Max setting no longer gets sent automatically.
 
 ### Jcode Desktop 0.8.2
 

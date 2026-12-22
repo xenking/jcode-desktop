@@ -498,12 +498,12 @@ impl PromptInput {
         let wanted = self.picker_effort.as_deref().or_else(|| {
             let route = self.model_details.get(spec)?;
             if !current
-                && jcode_provider_core::AuthRoute::parse(route.api_method.split('@').next()?)
-                    .is_some_and(|auth| {
-                        auth.provider == jcode_provider_core::DualAuthProvider::Anthropic
-                    })
+                && jcode_provider_core::anthropic::is_native_claude_56(
+                    &route.api_method,
+                    &route.model,
+                )
             {
-                return None;
+                return jcode_provider_core::anthropic::anthropic_default_effort(&route.model);
             }
             self.current_effort.as_deref()
         })?;

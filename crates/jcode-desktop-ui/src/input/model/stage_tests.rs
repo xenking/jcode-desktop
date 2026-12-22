@@ -291,7 +291,7 @@ fn model_without_effort_control_switches_immediately(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn claude_switch_only_sends_an_explicit_effort(cx: &mut TestAppContext) {
+fn claude_switch_resets_inherited_max_but_respects_user_effort(cx: &mut TestAppContext) {
     crate::config::set_hidden_models(&[]).unwrap();
     let (window, submitted) = window(cx);
     let spec = "claude-oauth:claude-opus-5-6";
@@ -312,7 +312,7 @@ fn claude_switch_only_sends_an_explicit_effort(cx: &mut TestAppContext) {
                 input.row_effort("claude-oauth:claude-sonnet-5-6"),
                 Some("max")
             );
-            assert_eq!(input.row_effort(spec), None);
+            assert_eq!(input.row_effort(spec), Some("medium"));
             input.command_selection = values(input)
                 .iter()
                 .position(|row| row == &format!("/model {spec}"))
@@ -320,7 +320,10 @@ fn claude_switch_only_sends_an_explicit_effort(cx: &mut TestAppContext) {
         })
         .unwrap();
     cx.simulate_keystrokes(*window, "enter");
-    assert_eq!(submitted.borrow().as_slice(), [format!("/model {spec}")]);
+    assert_eq!(
+        submitted.borrow().as_slice(),
+        [format!("/model {spec} --effort medium")]
+    );
     window
         .update(cx, |input, _, cx| {
             input.set_content("/model".into(), cx);
