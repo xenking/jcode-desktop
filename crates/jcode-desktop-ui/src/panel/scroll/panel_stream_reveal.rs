@@ -282,10 +282,10 @@ mod tests {
         let mut reveal = StreamReveal::default();
         let now = Instant::now();
         reveal.tick("ab\n?", now, false);
-        let replacement = "Да\nещё";
+        let replacement = "αβ\nγδε";
         reveal.tick(replacement, now + MIN_INTERVAL, false);
-        assert_eq!(reveal.visible(replacement), "Да\n");
-        assert_eq!(reveal.fading(replacement), "Да\n".len());
+        assert_eq!(reveal.visible(replacement), "αβ\n");
+        assert_eq!(reveal.fading(replacement), "αβ\n".len());
         reveal.tick(replacement, now + MIN_INTERVAL + IDLE, false);
         assert_eq!(reveal.visible(replacement), replacement);
     }
@@ -347,7 +347,7 @@ mod panel_tests {
                 text: text.into(),
             };
             let first = delta("ab\n");
-            let next = delta("Да\n");
+            let next = delta("αβ\n");
             panel.apply(&first, cx);
             let now = Instant::now();
             panel
@@ -367,7 +367,7 @@ mod panel_tests {
                 .tick(&panel.streaming_reasoning, now, false);
             assert_eq!(
                 panel.reasoning_reveal.visible(&panel.streaming_reasoning),
-                "Да\n"
+                "αβ\n"
             );
         });
     }
