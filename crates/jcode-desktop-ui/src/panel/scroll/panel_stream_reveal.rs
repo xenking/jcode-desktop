@@ -60,10 +60,16 @@ impl StreamReveal {
         };
     }
 
+    fn can_continue(&self, text: &str) -> bool {
+        text.len() >= self.target
+            && text.is_char_boundary(self.shown)
+            && text.is_char_boundary(self.fade_from)
+    }
+
     /// Advance toward the received `text`. Returns true while still animating.
     pub(super) fn tick(&mut self, text: &str, now: Instant, instant: bool) -> bool {
         let len = text.len();
-        if len < self.target || len == 0 || self.shown > len {
+        if len == 0 || !self.can_continue(text) {
             self.snap(0);
         }
         if len > self.target {
@@ -108,18 +114,18 @@ impl StreamReveal {
 
     /// The released prefix.
     pub(super) fn visible<'a>(&self, text: &'a str) -> &'a str {
-        if !self.engaged {
+        if !self.engaged || !self.can_continue(text) {
             return text;
         }
-        &text[..self.shown.min(text.len())]
+        &text[..self.shown]
     }
 
     /// Bytes at the end of the visible prefix of `text` still fading in.
     pub(super) fn fading(&self, text: &str) -> usize {
-        if !self.engaged || self.fade <= 0.0 {
+        if !self.engaged || self.fade <= 0.0 || !self.can_continue(text) {
             return 0;
         }
-        self.shown.min(text.len()).saturating_sub(self.fade_from)
+        self.shown.saturating_sub(self.fade_from)
     }
 
     /// The fade applied to the newest block of `text` when painting it.
@@ -272,6 +278,28 @@ mod tests {
     }
 
     #[test]
+    fn replacement_with_a_multibyte_character_restarts_the_reveal() {
+        let mut reveal = StreamReveal::default();
+        let now = Instant::now();
+        reveal.tick("ab\n?", now, false);
+        let replacement = "Да\nещё";
+        reveal.tick(replacement, now + MIN_INTERVAL, false);
+        assert_eq!(reveal.visible(replacement), "Да\n");
+        assert_eq!(reveal.fading(replacement), "Да\n".len());
+        reveal.tick(replacement, now + MIN_INTERVAL + IDLE, false);
+        assert_eq!(reveal.visible(replacement), replacement);
+    }
+
+    #[test]
+    fn reading_a_replacement_before_the_next_frame_ignores_stale_offsets() {
+        let mut reveal = StreamReveal::default();
+        reveal.tick("a\n", Instant::now(), false);
+        let replacement = "🦀";
+        assert_eq!(reveal.visible(replacement), replacement);
+        assert_eq!(reveal.fading(replacement), 0);
+    }
+
+    #[test]
     fn release_points_respect_char_boundaries() {
         let text = "αβ γδ. εζ";
         let cut = release_point(text, 0, false, true).unwrap();
@@ -308,6 +336,40 @@ mod panel_tests {
             vcx.run_until_parked();
             vcx.executor().advance_clock(Duration::from_millis(8));
         }
+    }
+
+    #[gpui::test]
+    fn consecutive_reasoning_blocks_do_not_share_reveal_state(cx: &mut gpui::TestAppContext) {
+        let panel = cx.new(|cx| Panel::new_demo("reasoning", cx));
+        panel.update(cx, |panel, cx| {
+            let delta = |text: &str| ApiEvent::ReasoningDelta {
+                session_id: panel.session_id.clone(),
+                text: text.into(),
+            };
+            let first = delta("ab\n");
+            let next = delta("Да\n");
+            panel.apply(&first, cx);
+            let now = Instant::now();
+            panel
+                .reasoning_reveal
+                .tick(&panel.streaming_reasoning, now, false);
+            panel.apply(
+                &ApiEvent::ReasoningDone {
+                    session_id: panel.session_id.clone(),
+                    duration_secs: None,
+                },
+                cx,
+            );
+            panel.apply(&next, cx);
+            assert_eq!(panel.reasoning_reveal.shown_len(), 0);
+            panel
+                .reasoning_reveal
+                .tick(&panel.streaming_reasoning, now, false);
+            assert_eq!(
+                panel.reasoning_reveal.visible(&panel.streaming_reasoning),
+                "Да\n"
+            );
+        });
     }
 
     #[gpui::test]

@@ -274,6 +274,7 @@ impl Panel {
             output.reasoning = false;
         }
         let reasoning = std::mem::take(&mut self.streaming_reasoning);
+        self.reasoning_reveal.snap(0);
         if !reasoning.trim().is_empty() {
             self.transcript_measurements.invalidate();
             self.items.push(Item::Reasoning(reasoning));
