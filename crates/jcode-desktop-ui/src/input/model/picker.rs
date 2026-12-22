@@ -431,7 +431,7 @@ impl PromptInput {
                 .strip_prefix("/model ")
                 .is_some_and(|spec| Some(spec) == current);
             let action = row.value.strip_prefix("/model ").map(|spec| {
-                model_stage::StageStep::Submit(match self.row_effort(spec) {
+                model_stage::StageStep::Submit(match self.row_effort_for(spec, active_choice) {
                     Some(effort) => {
                         format!("/model {spec}{}{effort}", model_stage::EFFORT_FLAG)
                     }
@@ -490,14 +490,23 @@ impl PromptInput {
             .collect()
     }
 
-    /// The level a switch to `spec` would use: the one picked in the menu,
-    /// else the one in force, clamped to what `spec` accepts. `None` when
-    /// neither is known, so the switch keeps the model's own default.
     pub(super) fn row_effort(&self, spec: &str) -> Option<&'static str> {
-        let wanted = self
-            .picker_effort
-            .as_deref()
-            .or(self.current_effort.as_deref())?;
+        self.row_effort_for(spec, self.current_route() == Some(spec))
+    }
+
+    fn row_effort_for(&self, spec: &str, current: bool) -> Option<&'static str> {
+        let wanted = self.picker_effort.as_deref().or_else(|| {
+            let route = self.model_details.get(spec)?;
+            if !current
+                && jcode_provider_core::AuthRoute::parse(route.api_method.split('@').next()?)
+                    .is_some_and(|auth| {
+                        auth.provider == jcode_provider_core::DualAuthProvider::Anthropic
+                    })
+            {
+                return None;
+            }
+            self.current_effort.as_deref()
+        })?;
         model_stage::preferred_effort(&self.picker_efforts(spec), Some(wanted))
     }
 

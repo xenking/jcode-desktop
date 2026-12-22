@@ -69,21 +69,21 @@ mod provider_route_spec_tests {
         let catalog = details(&[
             ("claude-haiku-4.5", "Copilot", "copilot"),
             ("claude-opus-4.6", "Copilot", "copilot"),
-            ("claude-opus-5.5", "Copilot", "copilot"),
+            ("claude-opus-5.6", "Copilot", "copilot"),
             ("anthropic/claude-sonnet-4", "auto", "openrouter"),
-            ("anthropic/claude-opus-4.8", "auto", "openrouter"),
+            ("anthropic/claude-opus-5.6", "auto", "openrouter"),
             ("grok-code-fast-1", "Grok Build", "grok-build-acp"),
             ("grok-4.7", "Grok Build", "grok-build-acp"),
             ("claude-opus-4-6", "Anthropic", "claude-oauth"),
-            ("claude-opus-5-5", "Anthropic", "claude-oauth"),
+            ("claude-opus-5-6", "Anthropic", "claude-oauth"),
             ("gpt-5.5", "OpenAI", "openai-oauth"),
             ("gpt-6-astra", "OpenAI", "openai-oauth"),
         ]);
         let cases = [
-            ("copilot", "copilot:claude-opus-5.5"),
-            ("openrouter", "openrouter:anthropic/claude-opus-4.8"),
+            ("copilot", "copilot:claude-opus-5.6"),
+            ("openrouter", "openrouter:anthropic/claude-opus-5.6"),
             ("grok-build", "grok-build-acp:grok-4.7"),
-            ("claude", "claude-oauth:claude-opus-5-5"),
+            ("claude", "claude-oauth:claude-opus-5-6"),
             ("openai", "openai-oauth:gpt-6-astra"),
         ];
         for (provider, expected) in cases {

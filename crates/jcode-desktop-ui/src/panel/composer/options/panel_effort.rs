@@ -288,8 +288,8 @@ mod tests {
     }
 
     #[gpui::test]
-    fn typed_effort_medium_reaches_opus_55_from_enter(cx: &mut gpui::TestAppContext) {
-        typed_medium(cx, "claude-oauth", "claude-opus-5-5");
+    fn typed_effort_medium_reaches_opus_56_from_enter(cx: &mut gpui::TestAppContext) {
+        typed_medium(cx, "claude-oauth", "claude-opus-5-6");
     }
 
     #[gpui::test]
@@ -298,8 +298,8 @@ mod tests {
     }
 
     #[gpui::test]
-    fn typed_effort_medium_after_pill_click_reaches_opus_55(cx: &mut gpui::TestAppContext) {
-        typed_medium_after_pill(cx, "claude-oauth", "claude-opus-5-5");
+    fn typed_effort_medium_after_pill_click_reaches_opus_56(cx: &mut gpui::TestAppContext) {
+        typed_medium_after_pill(cx, "claude-oauth", "claude-opus-5-6");
     }
 
     #[gpui::test]
@@ -360,8 +360,8 @@ mod tests {
     }
 
     #[gpui::test]
-    fn effort_medium_row_click_reaches_opus_55(cx: &mut gpui::TestAppContext) {
-        let (panel, vcx, commands) = setup(cx, "claude-oauth", "claude-opus-5-5", Some("high"));
+    fn effort_medium_row_click_reaches_opus_56(cx: &mut gpui::TestAppContext) {
+        let (panel, vcx, commands) = setup(cx, "claude-oauth", "claude-opus-5-6", Some("high"));
         let pill = vcx.debug_bounds("panel-model-effort").unwrap();
         vcx.simulate_click(pill.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
@@ -396,7 +396,7 @@ mod tests {
                         icon: None,
                         speed_options: Vec::new(),
                         reasoning_efforts: None,
-                        model: "claude-opus-5-5".into(),
+                        model: "claude-opus-5-6".into(),
                         provider: "anthropic".into(),
                         api_method: "claude-oauth".into(),
                         available: true,
@@ -411,14 +411,14 @@ mod tests {
         let model = vcx.debug_bounds("panel-model").unwrap();
         vcx.simulate_click(model.center(), gpui::Modifiers::default());
         vcx.run_until_parked();
-        vcx.simulate_keystrokes("/ m o d e l space c l a u d e - o p u s - 5 - 5");
+        vcx.simulate_keystrokes("/ m o d e l space c l a u d e - o p u s - 5 - 6");
         vcx.run_until_parked();
         vcx.simulate_keystrokes("left enter");
         vcx.run_until_parked();
         let sent: Vec<_> = commands.try_iter().collect();
-        assert!(sent.iter().any(|command| matches!(command, Command::SetModel { model, .. } if model == "claude-oauth:claude-opus-5-5")), "selected model reaches bridge");
-        assert!(sent.iter().any(|command| matches!(command, Command::SessionOperation { operation: SessionOperation::SetEffort(effort), .. } if effort == "medium")), "selected effort reaches bridge");
-        assert!(vcx.debug_bounds("effort-icon-medium").is_some());
+        assert!(sent.iter().any(|command| matches!(command, Command::SetModel { model, .. } if model == "claude-oauth:claude-opus-5-6")), "selected model reaches bridge");
+        assert!(sent.iter().any(|command| matches!(command, Command::SessionOperation { operation: SessionOperation::SetEffort(effort), .. } if effort == "low")), "selected effort reaches bridge");
+        assert!(vcx.debug_bounds("effort-icon-low").is_some());
     }
 
     /// The configured chords (Alt+Left/Right by default) step one rung at a
@@ -462,7 +462,7 @@ mod tests {
         let Some(up) = keys.increase.first() else {
             return;
         };
-        let (panel, vcx, commands) = setup(cx, "anthropic", "claude-sonnet-4-6", None);
+        let (panel, vcx, commands) = setup(cx, "anthropic", "claude-sonnet-5-6", None);
         let top = *panel
             .read_with(vcx, |panel, _| panel.effort_ladder())
             .last()
@@ -531,7 +531,7 @@ mod tests {
     /// `/effort` offers and accepts only the serving model's levels.
     #[gpui::test]
     fn slash_effort_follows_the_serving_model(cx: &mut gpui::TestAppContext) {
-        let (panel, vcx, commands) = setup(cx, "anthropic", "claude-sonnet-4-6", Some("high"));
+        let (panel, vcx, commands) = setup(cx, "anthropic", "claude-sonnet-5-6", Some("high"));
         vcx.simulate_input("/effort minimal");
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();

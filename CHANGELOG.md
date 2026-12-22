@@ -1,5 +1,9 @@
 ## What's new
 
+### Unreleased
+
+- Switching to Claude in the model picker leaves reasoning effort to the provider unless you choose a level. A previous model’s Max setting no longer gets sent automatically.
+
 ### Jcode Desktop 0.8.2
 
 #### Fixes
