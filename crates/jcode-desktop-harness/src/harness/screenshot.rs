@@ -226,6 +226,14 @@ pub(super) fn run(update_tx: UpdateSender, command_rx: Receiver<Command>) {
                         speed_serial = Some(*serial);
                         Some(session_id)
                     }
+                    SessionOperation::SetModelWithEffort { model, effort } => {
+                        picker_model = model
+                            .split_once(':')
+                            .map_or(model.as_str(), |(_, bare)| bare)
+                            .into();
+                        picker_effort = Some(effort.clone());
+                        Some(session_id)
+                    }
                     SessionOperation::SetEffort(effort) => {
                         picker_effort = Some(effort.clone());
                         Some(session_id)

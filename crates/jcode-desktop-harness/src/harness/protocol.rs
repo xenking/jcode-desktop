@@ -825,6 +825,10 @@ pub enum SessionOperation {
     Clear,
     Compact,
     SetEffort(String),
+    SetModelWithEffort {
+        model: String,
+        effort: String,
+    },
     SetSpeed {
         serial: u64,
         mode: jcode_sdk::api::SpeedMode,

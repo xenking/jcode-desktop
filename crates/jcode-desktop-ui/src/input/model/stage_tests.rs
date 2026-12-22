@@ -289,3 +289,46 @@ fn model_without_effort_control_switches_immediately(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(*window, "enter");
     assert_eq!(submitted.borrow().as_slice(), ["/model llama3"]);
 }
+
+#[gpui::test]
+fn claude_switch_resets_inherited_max_but_respects_user_effort(cx: &mut TestAppContext) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    let (window, submitted) = window(cx);
+    let spec = "claude-oauth:claude-opus-5-6";
+    window
+        .update(cx, |input, _, cx| {
+            let routes = [
+                route("claude-opus-5-6", "Anthropic", "claude-oauth"),
+                route("claude-sonnet-5-6", "Anthropic", "claude-oauth"),
+            ];
+            input.set_model_routes(Vec::new(), &routes, Some("claude-sonnet-5-6".into()), cx);
+            input.set_effort_state(
+                crate::effort::ladder(None, Some("claude-sonnet-5-6")),
+                Some("max".into()),
+                cx,
+            );
+            input.set_content("/model".into(), cx);
+            assert_eq!(
+                input.row_effort("claude-oauth:claude-sonnet-5-6"),
+                Some("max")
+            );
+            assert_eq!(input.row_effort(spec), Some("medium"));
+            input.command_selection = values(input)
+                .iter()
+                .position(|row| row == &format!("/model {spec}"))
+                .unwrap();
+        })
+        .unwrap();
+    cx.simulate_keystrokes(*window, "enter");
+    assert_eq!(
+        submitted.borrow().as_slice(),
+        [format!("/model {spec} --effort medium")]
+    );
+    window
+        .update(cx, |input, _, cx| {
+            input.set_content("/model".into(), cx);
+            input.set_picker_effort("low", cx);
+            assert_eq!(input.row_effort(spec), Some("low"));
+        })
+        .unwrap();
+}

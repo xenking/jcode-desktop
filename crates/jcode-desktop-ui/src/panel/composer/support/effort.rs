@@ -25,18 +25,27 @@ thread_local! {
 /// newest catalog replaces the previous one. Routes that say nothing keep the
 /// ladder inferred from the model id.
 pub(crate) fn note_route_efforts(routes: &[jcode_sdk::ModelRouteInfo]) {
-    let listed: std::collections::HashMap<String, Vec<&'static str>> = routes
-        .iter()
-        .filter_map(|route| {
-            let levels: Vec<&'static str> = route
-                .reasoning_efforts
-                .as_deref()?
-                .iter()
-                .filter_map(|level| jcode_provider_core::canonical_reasoning_effort(level))
-                .collect();
-            (!levels.is_empty()).then(|| (route.model.clone(), levels))
-        })
-        .collect();
+    let mut listed = std::collections::HashMap::new();
+    for route in routes {
+        let Some(efforts) = &route.reasoning_efforts else {
+            continue;
+        };
+        let levels: Vec<_> = efforts
+            .iter()
+            .filter_map(|level| jcode_provider_core::canonical_reasoning_effort(level))
+            .collect();
+        if levels.is_empty() {
+            continue;
+        }
+        for key in [&route.api_method, &route.provider] {
+            listed.insert(
+                format!("{}:{}", key.to_ascii_lowercase(), route.model),
+                levels.clone(),
+            );
+        }
+        listed.insert(crate::input::model_menu::route_spec(route), levels.clone());
+        listed.insert(route.model.clone(), levels);
+    }
     ROUTE_EFFORTS.with(|known| *known.borrow_mut() = listed);
 }
 
@@ -54,16 +63,21 @@ pub(crate) fn ladder(provider: Option<&str>, model: Option<&str>) -> Vec<&'stati
         _ => (None, model),
     };
     let bare = bare.split('@').next().unwrap_or(bare);
-    if let Some(levels) = ROUTE_EFFORTS.with(|known| {
-        let known = known.borrow();
-        known.get(bare).or_else(|| known.get(model)).cloned()
-    }) {
-        return levels;
-    }
     let provider = provider
         .map(str::trim)
         .filter(|provider| !provider.is_empty())
         .or(prefix);
+    if let Some(levels) = ROUTE_EFFORTS.with(|known| {
+        let known = known.borrow();
+        match provider {
+            Some(route) => known
+                .get(&format!("{}:{bare}", route.to_ascii_lowercase()))
+                .cloned(),
+            None => known.get(bare).cloned(),
+        }
+    }) {
+        return levels;
+    }
     jcode_provider_core::inferred_reasoning_efforts(provider, Some(bare))
 }
 
@@ -362,6 +376,33 @@ mod tests {
             ladder(None, Some("cursor-grok-4.6-fast")),
             Vec::<&str>::new()
         );
+    }
+
+    #[test]
+    fn canonical_picker_prefix_keeps_grouped_efforts() {
+        let mut route = listed_route("atlas", Some(&["low", "high"]));
+        route.provider = "OpenCode Go".into();
+        route.api_method = "openai-compatible:opencode-go".into();
+        note_route_efforts(&[route]);
+        assert_eq!(ladder(None, Some("opencode-go:atlas")), ["low", "high"]);
+        note_route_efforts(&[]);
+    }
+
+    #[test]
+    fn same_model_can_have_different_efforts_per_provider() {
+        let model = "claude-opus-5-6";
+        let cursor = listed_route(model, Some(&["low", "high"]));
+        let mut native = listed_route(model, Some(&["low", "medium", "max"]));
+        native.provider = "Anthropic".into();
+        native.api_method = "claude-oauth@work".into();
+        note_route_efforts(&[cursor, native]);
+        assert_eq!(ladder(Some("Cursor"), Some(model)), ["low", "high"]);
+        assert_eq!(
+            ladder(None, Some("claude-oauth@work:claude-opus-5-6")),
+            ["low", "medium", "max"]
+        );
+        assert!(!ladder(Some("OpenRouter"), Some(model)).contains(&"max"));
+        note_route_efforts(&[]);
     }
 
     /// Spoken copy is the level name only: the shape is drawn, so no text

@@ -1,5 +1,9 @@
 ## What's new
 
+### Unreleased
+
+- Switching to native Opus or Sonnet 5.6 in the model picker selects Medium unless you choose a level. A previous model’s Max setting no longer gets sent automatically.
+
 ### Jcode Desktop 0.8.2
 
 #### Fixes
