@@ -43,6 +43,7 @@ pub(crate) fn note_route_efforts(routes: &[jcode_sdk::ModelRouteInfo]) {
                 levels.clone(),
             );
         }
+        listed.insert(crate::input::model_menu::route_spec(route), levels.clone());
         listed.insert(route.model.clone(), levels);
     }
     ROUTE_EFFORTS.with(|known| *known.borrow_mut() = listed);
@@ -375,6 +376,16 @@ mod tests {
             ladder(None, Some("cursor-grok-4.6-fast")),
             Vec::<&str>::new()
         );
+    }
+
+    #[test]
+    fn canonical_picker_prefix_keeps_grouped_efforts() {
+        let mut route = listed_route("atlas", Some(&["low", "high"]));
+        route.provider = "OpenCode Go".into();
+        route.api_method = "openai-compatible:opencode-go".into();
+        note_route_efforts(&[route]);
+        assert_eq!(ladder(None, Some("opencode-go:atlas")), ["low", "high"]);
+        note_route_efforts(&[]);
     }
 
     #[test]

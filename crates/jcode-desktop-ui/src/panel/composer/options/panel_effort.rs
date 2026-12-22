@@ -72,14 +72,19 @@ impl Panel {
         let ladder = effort::ladder(None, Some(model));
         if self.is_pending_session() {
             self.pick_draft_model(model, cx);
-        } else {
-            self.bridge.send(Command::SetModel {
+            self.request_effort_on(&ladder, level, cx);
+        } else if ladder.contains(&level) {
+            self.bridge.send(Command::SessionOperation {
                 session_id: self.session_id.clone(),
-                model: model.to_string(),
+                operation: SessionOperation::SetModelWithEffort {
+                    model: model.to_owned(),
+                    effort: level.to_owned(),
+                },
             });
             self.request_model_switch(model);
+        } else {
+            self.request_effort_on(&ladder, level, cx);
         }
-        self.request_effort_on(&ladder, level, cx);
     }
 
     pub(super) fn request_effort_on(
@@ -416,9 +421,15 @@ mod tests {
         vcx.simulate_keystrokes("left enter");
         vcx.run_until_parked();
         let sent: Vec<_> = commands.try_iter().collect();
-        assert!(sent.iter().any(|command| matches!(command, Command::SetModel { model, .. } if model == "claude-oauth:claude-opus-5-6")), "selected model reaches bridge");
-        assert!(sent.iter().any(|command| matches!(command, Command::SessionOperation { operation: SessionOperation::SetEffort(effort), .. } if effort == "low")), "selected effort reaches bridge");
-        assert!(vcx.debug_bounds("effort-icon-low").is_some());
+        assert!(sent.iter().any(|command| matches!(command, Command::SessionOperation { operation: SessionOperation::SetModelWithEffort {model, effort}, .. } if model == "claude-oauth:claude-opus-5-6" && effort == "low")));
+        assert!(!sent.iter().any(|command| matches!(
+            command,
+            Command::SessionOperation {
+                operation: SessionOperation::SetEffort(_),
+                ..
+            }
+        )));
+        assert_eq!(effort_of(&panel, vcx).as_deref(), Some("high"));
     }
 
     /// The configured chords (Alt+Left/Right by default) step one rung at a

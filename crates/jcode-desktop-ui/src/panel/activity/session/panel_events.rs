@@ -840,10 +840,15 @@ impl Panel {
                             let mut matching = routes.iter().filter(|route| {
                                 route.available
                                     && route.model == *model
-                                    && self
-                                        .provider
-                                        .as_ref()
-                                        .is_none_or(|provider| route.provider == *provider)
+                                    && self.provider.as_ref().is_none_or(|provider| {
+                                        route.provider.eq_ignore_ascii_case(provider)
+                                            || (jcode_provider_core::models::provider_key_from_hint(
+                                                Some(provider),
+                                            ) == Some("claude")
+                                                && jcode_provider_core::anthropic::is_native_route(
+                                                    &route.api_method,
+                                                ))
+                                    })
                                     && self.auth_method.as_ref().is_none_or(|auth| {
                                         human_auth_method(&route.api_method) == *auth
                                     })

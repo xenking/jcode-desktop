@@ -372,6 +372,7 @@ pub(in crate::harness) fn session_worker_loop(
 
     let mut pending = VecDeque::new();
     let mut pending_model: Option<String> = None;
+    let mut queued_effort: Option<(String, String)> = None;
     let mut held_pins = VecDeque::new();
     let mut held_pins_retry_at = std::time::Instant::now();
     let mut reported_disconnected_events = false;
@@ -1507,6 +1508,7 @@ pub(in crate::harness) fn session_worker_loop(
                         }
                     },
                     SessionCommand::SetModel(model) => {
+                        queued_effort = None;
                         if !client.supports("queued_model_switch_v1")
                             && (turn_active || !unaccepted_sends.is_empty())
                         {
@@ -1522,6 +1524,7 @@ pub(in crate::harness) fn session_worker_loop(
                         }
                     }
                     SessionCommand::CancelPendingModel => {
+                        queued_effort = None;
                         pending_model = None;
                         if let Err(error) = client.cancel_pending_model(real_id) {
                             let _ = updates.send(Update::CommandFailed {
@@ -1645,6 +1648,35 @@ pub(in crate::harness) fn session_worker_loop(
                             });
                             continue;
                         }
+                        if let SessionOperation::SetModelWithEffort { model, effort } = operation {
+                            pending_model = None;
+                            queued_effort = None;
+                            match client.set_model_switch(real_id, &model) {
+                                Ok(jcode_sdk::api::ModelSwitchState::Applied) => {
+                                    if let Err(error) =
+                                        client.set_reasoning_effort(real_id, &effort)
+                                    {
+                                        let _ = updates.send(Update::CommandFailed {
+                                            session_id: session_id.clone(),
+                                            reason: format!(
+                                                "Failed to set reasoning effort: {error}"
+                                            ),
+                                        });
+                                    }
+                                }
+                                Ok(jcode_sdk::api::ModelSwitchState::Queued) => {
+                                    queued_effort = Some((model, effort))
+                                }
+                                Ok(_) => {}
+                                Err(error) => {
+                                    let _ = updates.send(Update::CommandFailed {
+                                        session_id: session_id.clone(),
+                                        reason: format!("Failed to switch model: {error}"),
+                                    });
+                                }
+                            }
+                            continue;
+                        }
                         if let SessionOperation::SetModelWithSpeed {
                             ref model,
                             ref effort,
@@ -1653,6 +1685,7 @@ pub(in crate::harness) fn session_worker_loop(
                         } = operation
                         {
                             pending_model = None;
+                            queued_effort = None;
                             let result = client
                                 .set_model_switch(real_id, model)
                                 .map_err(|error| format!("Failed to switch model: {error}"))
@@ -1762,6 +1795,7 @@ pub(in crate::harness) fn session_worker_loop(
                             }
                             SessionOperation::SetEffort(_)
                             | SessionOperation::SetSpeed { .. }
+                            | SessionOperation::SetModelWithEffort { .. }
                             | SessionOperation::SetModelWithSpeed { .. }
                             | SessionOperation::SetSaved(..)
                             | SessionOperation::SetSpawnGrant { .. } => Ok(()),
@@ -1955,6 +1989,25 @@ pub(in crate::harness) fn session_worker_loop(
                         if let Some(mut prefix) = tool_prefixes.remove(call_id) {
                             prefix.push_str(output);
                             *output = prefix;
+                        }
+                    }
+                    ApiEvent::ModelSwitch { state, model, .. } => {
+                        use jcode_sdk::api::ModelSwitchState;
+                        if *state != ModelSwitchState::Queued
+                            && let Some((target, effort)) = queued_effort.take()
+                            && *state == ModelSwitchState::Applied
+                            && model.as_deref().is_some_and(|applied| {
+                                applied == target
+                                    || target
+                                        .split_once(':')
+                                        .is_some_and(|(_, bare)| applied == bare)
+                            })
+                            && let Err(error) = client.set_reasoning_effort(real_id, &effort)
+                        {
+                            let _ = updates.send(Update::CommandFailed {
+                                session_id: session_id.clone(),
+                                reason: format!("Failed to set reasoning effort: {error}"),
+                            });
                         }
                     }
                     ApiEvent::ToolStart { call_id, .. } => {
