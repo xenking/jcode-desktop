@@ -1110,8 +1110,8 @@ fn queue_send_all_keeps_unconfirmed_text_and_deduplicates_image_receipts(
     vcx.simulate_click(retry.center(), Default::default());
     vcx.run_until_parked();
     assert!(
-        matches!(commands.try_recv(), Ok(Command::InterruptQueuedPrompts { ids, refresh_first: true, .. })
-        if ids == ["text"])
+        matches!(commands.try_recv(), Ok(Command::QueuePrompt { prompt, .. })
+        if prompt.client_id == "text")
     );
     assert!(commands.try_recv().is_err());
 
@@ -1145,7 +1145,7 @@ fn queue_send_all_keeps_unconfirmed_text_and_deduplicates_image_receipts(
 }
 
 #[gpui::test]
-fn retry_missing_pending_prompt_never_replays_the_payload(cx: &mut gpui::TestAppContext) {
+fn retry_missing_pending_prompt_requeues_once_with_same_id(cx: &mut gpui::TestAppContext) {
     let (panel, vcx, commands) = queue_edit_panel(cx, vec![]);
     panel.update(vcx, |panel, cx| {
         panel.submit_or_queue("did this arrive?".into(), vec![], false, cx);
@@ -1171,10 +1171,163 @@ fn retry_missing_pending_prompt_never_replays_the_payload(cx: &mut gpui::TestApp
     vcx.simulate_click(retry.center(), Default::default());
     vcx.run_until_parked();
     assert!(
-        matches!(commands.try_recv(), Ok(Command::InterruptQueuedPrompts { ids, refresh_first: true, .. })
-        if ids == [id])
+        matches!(commands.try_recv(), Ok(Command::QueuePrompt { prompt, .. }) if prompt.client_id == id)
     );
     assert!(commands.try_recv().is_err());
+    assert!(
+        vcx.debug_bounds("queue-send-control").is_none(),
+        "a second click must not send again before the runtime answers"
+    );
+    vcx.debug_bounds("queue-pending-ack")
+        .expect("the row says it is waiting for the runtime");
+}
+
+#[gpui::test]
+fn deleted_pending_prompt_stays_deleted_after_late_acknowledgement(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, commands) = queue_edit_panel(cx, vec![]);
+    panel.update(vcx, |panel, cx| {
+        panel.submit_or_queue("never mind".into(), vec![], false, cx);
+    });
+    let Ok(Command::QueuePrompt { prompt, .. }) = commands.try_recv() else {
+        panic!("initial prompt must be submitted");
+    };
+    vcx.run_until_parked();
+    let delete = vcx
+        .debug_bounds(format!("queue-cancel-{}", prompt.client_id).leak())
+        .expect("an unacknowledged row can be deleted");
+    vcx.simulate_click(delete.center(), Default::default());
+    vcx.run_until_parked();
+    assert!(
+        matches!(commands.try_recv(), Ok(Command::RemoveQueuedPrompt { prompt: removed, edit: false, .. }) if removed.client_id == prompt.client_id)
+    );
+    assert!(!panel.read_with(vcx, |panel, _| panel.has_queued_prompts()));
+
+    let acknowledged = event(json!({"ev":"queued_prompts", "prompts":[prompt.clone()]}));
+    panel.update(vcx, |panel, cx| panel.apply(&acknowledged, cx));
+    vcx.run_until_parked();
+    assert!(
+        !panel.read_with(vcx, |panel, _| panel.has_queued_prompts()),
+        "a late acknowledgement must not bring the row back"
+    );
+    assert!(vcx.debug_bounds("queue-card").is_none());
+    assert!(
+        commands.try_recv().is_err(),
+        "the removal already in flight covers it"
+    );
+
+    panel.update(vcx, |panel, cx| {
+        panel.queue_removal_settled(
+            prompt.clone(),
+            false,
+            Ok(jcode_sdk::api::QueuedPromptRemovalOutcome::NotFound),
+            cx,
+        );
+        panel.apply(&acknowledged, cx);
+        panel.interrupt_all_queued_prompts(cx);
+    });
+    vcx.run_until_parked();
+    let sent = drain_commands(&commands);
+    assert!(
+        matches!(&sent[..], [Command::RemoveQueuedPrompt { prompt: removed, .. }] if removed.client_id == prompt.client_id),
+        "an acknowledgement after the removal is removed again and never sent: {}",
+        sent.len()
+    );
+    panel.read_with(vcx, |panel, _| {
+        assert!(
+            !panel
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Error(_)))
+        );
+    });
+}
+
+#[gpui::test]
+fn unacknowledged_pending_prompt_becomes_retryable(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, commands) = queue_edit_panel(cx, vec![]);
+    panel.update(vcx, |panel, cx| {
+        panel.submit_or_queue("are you there?".into(), vec![], false, cx);
+    });
+    let Ok(Command::QueuePrompt { prompt, .. }) = commands.try_recv() else {
+        panic!("initial prompt must be submitted");
+    };
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("queue-pending-ack").is_some());
+    assert!(vcx.debug_bounds("queue-send-control").is_none());
+
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(16));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("queue-pending-ack").is_none());
+    let retry = vcx
+        .debug_bounds("queue-send-control")
+        .expect("a send the runtime never confirmed offers Retry");
+    vcx.simulate_click(retry.center(), Default::default());
+    vcx.run_until_parked();
+    let sent = drain_commands(&commands);
+    assert!(
+        matches!(&sent[..], [Command::QueuePrompt { prompt: retried, .. }] if retried.client_id == prompt.client_id),
+        "Retry asks again under the same id exactly once: {}",
+        sent.len()
+    );
+
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &event(json!({"ev":"queued_prompts", "prompts":[prompt.clone()]})),
+            cx,
+        )
+    });
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(16));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("queue-send-control").is_none(),
+        "an acknowledged prompt is no longer retryable"
+    );
+}
+
+#[gpui::test]
+fn unconfirmed_prompts_resolve_from_server_queue_and_history(cx: &mut gpui::TestAppContext) {
+    use jcode_sdk::api::QueuedPromptMode::AfterYield;
+    let (panel, vcx, commands) = queue_edit_panel(cx, vec![]);
+    let queued = editing_test_prompt("still-queued", "first after yield", AfterYield);
+    let delivered = editing_test_prompt("delivered", "second after yield", AfterYield);
+    panel.update(vcx, |panel, cx| {
+        panel.prompt_queue.pending_remote = vec![queued.clone(), delivered.clone()];
+        panel.queue_interrupt_missing(&["still-queued".into(), "delivered".into()], cx);
+    });
+    vcx.run_until_parked();
+    assert_eq!(
+        panel.read_with(vcx, |panel, _| panel.prompt_queue.uncertain_remote.len()),
+        2
+    );
+
+    panel.update(vcx, |panel, cx| {
+        panel.apply(
+            &event(json!({"ev":"queued_prompts", "prompts":[queued.clone()]})),
+            cx,
+        );
+        let history: Vec<jcode_sdk::HistoryMessage> = serde_json::from_value(json!([
+            {"role":"user", "content":"initial"},
+            {"id":"queue-edit:queued:[\"delivered\"]:1:0:0", "role":"user", "content":"second after yield"}
+        ]))
+        .unwrap();
+        panel.load_history(history, Vec::new(), cx);
+    });
+    vcx.run_until_parked();
+    panel.read_with(vcx, |panel, _| {
+        assert!(panel.prompt_queue.uncertain_remote.is_empty());
+        assert!(panel.prompt_queue.pending_remote.is_empty());
+        assert_eq!(panel.prompt_queue.remote, [queued.clone()]);
+    });
+    assert!(vcx.debug_bounds("queue-send-control").is_none());
+    assert!(
+        drain_commands(&commands).iter().all(|command| !matches!(
+            command,
+            Command::QueuePrompt { .. } | Command::InterruptQueuedPrompts { .. }
+        )),
+        "resolving from server state sends nothing"
+    );
 }
 
 #[gpui::test]

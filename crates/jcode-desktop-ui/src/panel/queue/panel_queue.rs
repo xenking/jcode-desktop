@@ -116,6 +116,10 @@ pub struct PromptQueue {
     remote_mutations_supported: bool,
     #[serde(skip)]
     remote_removing: std::collections::HashSet<String>,
+    /// Unacknowledged sends the user deleted. A late acknowledgement must not
+    /// bring them back, so they are hidden and removed again if they appear.
+    #[serde(skip)]
+    remote_cancelled: std::collections::HashSet<String>,
     #[serde(skip)]
     queued_edit: Option<QueuedPromptEditState>,
     #[serde(skip)]
@@ -173,6 +177,10 @@ struct QueuedPrompt {
     #[serde(default)]
     send_now: bool,
 }
+
+const PENDING_ACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+const PENDING_ACK_TIMEOUT_REASON: &str =
+    "The runtime has not confirmed this message yet. Retry asks again without sending it twice.";
 
 fn new_queued_prompt_id() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -684,6 +692,11 @@ impl Panel {
             Vec::new()
         };
         match result {
+            Ok(jcode_sdk::api::QueuedPromptRemovalOutcome::NotFound)
+                if self
+                    .prompt_queue
+                    .remote_cancelled
+                    .contains(&prompt.client_id) => {}
             Ok(jcode_sdk::api::QueuedPromptRemovalOutcome::Removed) => {
                 self.prompt_queue
                     .remote
@@ -741,6 +754,88 @@ impl Panel {
             });
             self.prompt_queue.card_menu = None;
             cx.notify();
+        }
+    }
+
+    /// Delete a send the runtime has not acknowledged. The removal reaches the
+    /// session worker after the original send, so an accepted copy is removed.
+    fn cancel_pending_remote_prompt(&mut self, client_id: &str, cx: &mut Context<Self>) {
+        let queue = &mut self.prompt_queue;
+        let Some(index) = queue
+            .pending_remote
+            .iter()
+            .position(|prompt| prompt.client_id == client_id)
+        else {
+            return;
+        };
+        let prompt = queue.pending_remote.remove(index);
+        queue.remote_failures.remove(client_id);
+        queue.pending_remote_history_counts.remove(client_id);
+        queue.send_now_pending.remove(client_id);
+        queue.remote_cancelled.insert(client_id.to_owned());
+        self.remove_remote_card_prompt(prompt, false, cx);
+        cx.notify();
+    }
+
+    /// A send the runtime has not acknowledged in time offers Retry. The
+    /// runtime deduplicates by client id, so asking again never sends twice.
+    fn watch_pending_ack(&self, client_id: String, cx: &mut Context<Self>) {
+        cx.spawn(async move |panel, cx| {
+            cx.background_executor().timer(PENDING_ACK_TIMEOUT).await;
+            let _ = panel.update(cx, |this, cx| {
+                if this
+                    .prompt_queue
+                    .pending_remote
+                    .iter()
+                    .any(|prompt| prompt.client_id == client_id)
+                {
+                    this.prompt_queue
+                        .remote_failures
+                        .entry(client_id)
+                        .or_insert_with(|| PENDING_ACK_TIMEOUT_REASON.into());
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Delivery receipts in stored history settle sends whose acknowledgement
+    /// was lost: the history row already shows the prompt.
+    pub(in crate::panel) fn settle_history_receipts(
+        &mut self,
+        messages: &[jcode_sdk::HistoryMessage],
+    ) {
+        let delivered: HashSet<String> = messages
+            .iter()
+            .filter_map(|message| message.id.as_deref()?.split_once("queued:"))
+            .filter_map(|(_, receipt)| {
+                serde_json::Deserializer::from_str(receipt)
+                    .into_iter::<Vec<String>>()
+                    .next()?
+                    .ok()
+            })
+            .flatten()
+            .collect();
+        if delivered.is_empty() {
+            return;
+        }
+        let queue = &mut self.prompt_queue;
+        let settled: Vec<String> = queue
+            .uncertain_remote
+            .extract_if(.., |prompt| delivered.contains(&prompt.client_id))
+            .chain(
+                queue
+                    .pending_remote
+                    .extract_if(.., |prompt| delivered.contains(&prompt.client_id)),
+            )
+            .map(|prompt| prompt.client_id)
+            .collect();
+        for id in settled {
+            queue.remote_failures.remove(&id);
+            queue.pending_remote_history_counts.remove(&id);
+            queue.send_now_pending.remove(&id);
+            queue.delivered_ids.insert(id);
         }
     }
 
@@ -1571,6 +1666,7 @@ impl Panel {
             session_id: self.session_id.clone(),
             prompt,
         });
+        self.watch_pending_ack(id.clone(), cx);
         crate::sounds::play(crate::sounds::Cue::Sent, cx);
         cx.notify();
         id
@@ -1805,12 +1901,28 @@ impl Panel {
                     });
                 self.prompt_queue.remote = prompts
                     .iter()
-                    .filter(|prompt| !self.prompt_queue.delivered_ids.contains(&prompt.client_id))
+                    .filter(|prompt| {
+                        !self.prompt_queue.delivered_ids.contains(&prompt.client_id)
+                            && !self
+                                .prompt_queue
+                                .remote_cancelled
+                                .contains(&prompt.client_id)
+                    })
                     .cloned()
                     .collect();
+                for prompt in prompts {
+                    if self
+                        .prompt_queue
+                        .remote_cancelled
+                        .contains(&prompt.client_id)
+                    {
+                        self.remove_remote_card_prompt(prompt.clone(), false, cx);
+                    }
+                }
                 if std::mem::take(&mut self.prompt_queue.replay_pending_on_connect) {
                     for prompt in self.prompt_queue.pending_remote.clone() {
                         self.prompt_queue.remote_failures.remove(&prompt.client_id);
+                        self.watch_pending_ack(prompt.client_id.clone(), cx);
                         self.bridge.send(Command::QueuePrompt {
                             session_id: self.session_id.clone(),
                             prompt,

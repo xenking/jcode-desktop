@@ -762,15 +762,27 @@ impl Panel {
                             ))
                         },
                     )
-                    .when(!pending && mutations, |el| {
+                    .when(!uncertain && mutations, |el| {
                         el.child(queue_row_action(
-                            SharedString::from(format!("remote-queue-delete-{row_index}")),
+                            SharedString::from(if pending {
+                                format!("queue-cancel-{id}")
+                            } else {
+                                format!("remote-queue-delete-{row_index}")
+                            }),
                             TRASH,
                             "Delete",
                             group.clone(),
                             selected,
                             cx.listener(move |this, _, _, cx| {
-                                this.remove_remote_card_prompt(delete_prompt.clone(), false, cx);
+                                if pending {
+                                    this.cancel_pending_remote_prompt(&delete_prompt.client_id, cx);
+                                } else {
+                                    this.remove_remote_card_prompt(
+                                        delete_prompt.clone(),
+                                        false,
+                                        cx,
+                                    );
+                                }
                                 cx.stop_propagation();
                             }),
                         ))
@@ -801,9 +813,21 @@ impl Panel {
             })
             .when(uncertain, |el| {
                 el.child(div().px_2().text_color(theme.TEXT_DIM).child(
-                    "Delivery not confirmed. Retry checks whether this message is still queued.",
+                    "Delivery not confirmed. Retry queues it again unless the runtime already has it.",
                 ))
             })
+            .when(
+                pending && !uncertain && !self.prompt_queue.remote_failures.contains_key(&id),
+                |el| {
+                    el.child(
+                        div()
+                            .px_2()
+                            .text_color(theme.TEXT_DIM)
+                            .debug_selector(|| "queue-pending-ack".into())
+                            .child("Waiting for the runtime to accept this message"),
+                    )
+                },
+            )
             .when(
                 self.prompt_queue.rollout_hold.is_some() && self.queued_remote_sendable(prompt),
                 |el| {
@@ -828,24 +852,36 @@ impl Panel {
             return;
         }
         let queue = &mut self.prompt_queue;
-        if let Some(prompt) = queue.pending_remote.iter().find(|p| p.client_id == id)
-            && queue.remote_failures.remove(id).is_some()
+        let requeue = if let Some(index) = queue
+            .uncertain_remote
+            .iter()
+            .position(|p| p.client_id == id)
         {
+            let prompt = queue.uncertain_remote.remove(index);
+            queue.pending_remote.push(prompt.clone());
+            Some(prompt)
+        } else if queue.remote_failures.contains_key(id) {
+            queue
+                .pending_remote
+                .iter()
+                .find(|p| p.client_id == id)
+                .cloned()
+        } else {
+            None
+        };
+        if let Some(prompt) = requeue {
+            self.prompt_queue.remote_failures.remove(id);
             self.bridge.send(Command::QueuePrompt {
                 session_id: self.session_id.clone(),
-                prompt: prompt.clone(),
+                prompt,
             });
+            self.watch_pending_ack(id.to_owned(), cx);
             cx.notify();
         } else if self
             .prompt_queue
-            .uncertain_remote
+            .remote
             .iter()
-            .any(|p| p.client_id == id)
-            || self
-                .prompt_queue
-                .remote
-                .iter()
-                .any(|p| p.client_id == id && self.queued_remote_sendable(p))
+            .any(|p| p.client_id == id && self.queued_remote_sendable(p))
         {
             self.request_queue_interrupt(vec![id.into()], true, cx);
         }
