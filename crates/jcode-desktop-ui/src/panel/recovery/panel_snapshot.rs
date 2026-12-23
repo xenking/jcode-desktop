@@ -39,6 +39,70 @@ impl PartialEq for TranscriptImage {
 }
 
 impl Panel {
+    pub(super) fn reconcile_restored_authors(&mut self, messages: &[jcode_sdk::HistoryMessage]) {
+        let local: Vec<_> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| match item {
+                Item::User(text) => Some((index, text.as_str())),
+                Item::AgentMessage {
+                    from_session,
+                    message,
+                    ..
+                } if from_session.is_empty() => Some((index, message.as_str())),
+                _ => None,
+            })
+            .collect();
+        let history: Vec<_> = messages
+            .iter()
+            .filter(|message| message.role == "user")
+            .collect();
+        if local.len() != history.len()
+            || !local
+                .iter()
+                .zip(&history)
+                .all(|((_, text), message)| *text == message.content)
+            || local
+                .iter()
+                .map(|(_, text)| text)
+                .collect::<HashSet<_>>()
+                .len()
+                != local.len()
+        {
+            return;
+        }
+        let updates: Vec<_> = local
+            .into_iter()
+            .zip(history)
+            .filter_map(|((index, _), message)| {
+                if self.pending_users.contains(&index)
+                    || !matches!(self.items[index], Item::User(_))
+                    || message
+                        .author
+                        .as_ref()
+                        .and_then(jcode_session_types::MessageAuthor::label)
+                        .is_none()
+                {
+                    return None;
+                }
+                Some((
+                    index,
+                    agent_message::history_user_item_with_attachments(
+                        message.content.clone(),
+                        message.attachments.clone(),
+                        false,
+                        message.timestamp_ms,
+                        message.author.as_ref(),
+                    ),
+                ))
+            })
+            .collect();
+        for (index, item) in updates {
+            self.items[index] = item;
+        }
+    }
+
     pub fn snapshot_for_reload(&self, cx: &App) -> PanelSnapshot {
         let mut snapshot = self.snapshot(cx);
         snapshot.transcript = Some(self.transcript_snapshot());

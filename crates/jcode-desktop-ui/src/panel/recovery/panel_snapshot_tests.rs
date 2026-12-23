@@ -73,6 +73,54 @@ fn restored_history_corrects_automation_author_without_changing_human_prompts(
 }
 
 #[gpui::test]
+fn restored_author_reconciliation_does_not_guess_at_partial_history(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (panel, vcx) = setup(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.history_loaded = true;
+        *panel.items = vec![
+            Item::User("Review the changes".into()),
+            Item::User("later".into()),
+        ];
+        let saved = serde_json::from_slice(
+            &serde_json::to_vec(&panel.snapshot_for_reload(cx)).unwrap(),
+        )
+        .unwrap();
+        panel.restore_snapshot(saved, cx);
+        let mut messages = history(&[("user", "Review the changes")]);
+        messages[0].author = Some(jcode_session_types::MessageAuthor::Automation {
+            source: "review-hub".into(),
+        });
+        panel.load_history(messages, vec![], cx);
+        assert!(matches!(&panel.items[0], Item::User(text) if text == "Review the changes"));
+        assert!(matches!(&panel.items[1], Item::User(text) if text == "later"));
+    });
+}
+
+#[gpui::test]
+fn restored_author_reconciliation_does_not_guess_at_repeated_prompts(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (panel, vcx) = setup(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.history_loaded = true;
+        *panel.items = vec![Item::User("Review".into()), Item::User("Review".into())];
+        let saved = serde_json::from_slice(
+            &serde_json::to_vec(&panel.snapshot_for_reload(cx)).unwrap(),
+        )
+        .unwrap();
+        panel.restore_snapshot(saved, cx);
+        let mut messages = history(&[("user", "Review"), ("user", "Review")]);
+        messages[0].author = Some(jcode_session_types::MessageAuthor::Automation {
+            source: "review-hub".into(),
+        });
+        panel.load_history(messages, vec![], cx);
+        assert!(panel.items.iter().all(|item| matches!(item, Item::User(_))));
+    });
+}
+
+#[gpui::test]
 fn done_stays_distinct_from_idle_after_ui_reload(cx: &mut gpui::TestAppContext) {
     let (original, original_view) = setup(cx);
     original.update(original_view, |panel, cx| {
