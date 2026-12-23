@@ -529,6 +529,7 @@ impl PromptInput {
             crate::effort::note_route_efforts(routes);
         }
         self.model_details = model_menu::from_routes(routes);
+        self.held_accounts = crate::routing::gate::unavailable_accounts(routes);
         self.suggestions_revision += 1;
         self.current_model = current_model;
         if !routes.is_empty() {

@@ -63,6 +63,25 @@ pub fn account_hold(
     }
 }
 
+/// Accounts the catalog names only on unavailable routes, each with why.
+pub fn unavailable_accounts(routes: &[ModelRouteInfo]) -> Vec<AccountHold> {
+    let mut accounts: Vec<&str> = Vec::new();
+    for account in routes.iter().filter_map(|route| route.account.as_deref()) {
+        if !accounts.contains(&account) {
+            accounts.push(account);
+        }
+    }
+    accounts
+        .into_iter()
+        .filter(|account| {
+            !routes
+                .iter()
+                .any(|route| route.available && route.account.as_deref() == Some(*account))
+        })
+        .map(|account| account_hold(account, routes, None))
+        .collect()
+}
+
 /// The fullest window of `account` when it is nearly spent: `5h at 99%, resets 23:10`.
 fn full_window(account: &str, view: Option<&RoutingView>) -> Option<String> {
     let windows = &view?.accounts.iter().find(|row| row.id == account)?.windows;

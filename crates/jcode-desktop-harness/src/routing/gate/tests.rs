@@ -425,3 +425,31 @@ fn gate_card_describes_only_the_held_account() {
     assert_eq!(unexplained.held, None);
     assert_eq!(unexplained.reason, None);
 }
+
+#[test]
+fn catalog_accounts_with_only_unavailable_routes_are_held() {
+    let mut routes = incident_routes();
+    routes.push(route("claude:claude-wolf", true, "account claude-wolf"));
+    routes.push(route(
+        "claude:claude-wolf",
+        false,
+        "account claude-wolf · requires extra usage",
+    ));
+    let held = unavailable_accounts(&routes);
+    let accounts: Vec<_> = held.iter().map(|hold| hold.account.as_str()).collect();
+    assert_eq!(
+        accounts,
+        [
+            "claude:claude-panda",
+            "claude:claude-fox",
+            "claude:claude-otter"
+        ],
+        "an account with one available route is not held"
+    );
+    assert!(held[1].sign_in);
+    assert_eq!(held[1].reason, "sign in again");
+    assert_eq!(
+        held[2].reason,
+        "unavailable: usage limit reached (runtime-error, 8m ago)"
+    );
+}
