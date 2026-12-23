@@ -1,6 +1,7 @@
 use super::*;
 use RoutingGateChoice as C;
 use RoutingGateOption as O;
+use jcode_session_types::routing::RoutingGateTarget;
 
 fn snapshot(reason: &str, options: Vec<O>) -> GateSnapshot {
     GateSnapshot {
@@ -239,4 +240,188 @@ fn nothing_is_answerable_while_an_answer_is_in_flight_and_a_failure_reopens_it()
     assert!(card.view().delivered);
     assert!(card.view().submitting);
     assert_eq!(card.press(GateKey::Esc), None);
+}
+
+fn route(account: &str, available: bool, detail: &str) -> ModelRouteInfo {
+    serde_json::from_value(serde_json::json!({
+        "model": "claude-opus-4-8",
+        "provider": "Anthropic",
+        "api_method": format!("claude-oauth@{}", account.split_once(':').unwrap().1),
+        "available": available,
+        "detail": detail,
+        "account": account,
+    }))
+    .unwrap()
+}
+
+const OTTER_RESET: i64 = 1_900_000_000;
+
+fn routing_view() -> RoutingView {
+    serde_json::from_value(serde_json::json!({
+        "mode": "auto",
+        "paid": "off",
+        "accounts": [
+            {"id": "claude:claude-panda", "kind": "subscription", "on_limit": "ask"},
+            {"id": "claude:claude-otter", "kind": "subscription", "on_limit": "ask",
+             "windows": [
+                {"window": "1w", "unit": "percent", "used": 40.0},
+                {"window": "5h", "unit": "percent", "used": 99.0, "resets_at": OTTER_RESET}
+             ]},
+            {"id": "claude:claude-fox", "kind": "subscription", "on_limit": "ask"},
+            {"id": "openai:openai-otter", "kind": "subscription", "on_limit": "ask"}
+        ]
+    }))
+    .unwrap()
+}
+
+/// The 2026-12-23 gate: held on a 403'd account, the daemon's reason about
+/// another account, one OpenAI route offered.
+fn incident_card() -> GateCard {
+    GateCard::new(
+        "g1".into(),
+        GateSnapshot {
+            reason: "claude:claude-otter 5h 99% at 95%".into(),
+            options: vec![O::Switch {
+                account: "openai:openai-otter".into(),
+                detail: "subscription".into(),
+                target: Some(RoutingGateTarget {
+                    model: "gpt-5.5".into(),
+                    provider: "OpenAI".into(),
+                    paid: false,
+                    model_choices: vec![RoutingGateModelChoice {
+                        route_id: 0,
+                        model: "gpt-5.5".into(),
+                        provider: "OpenAI".into(),
+                        api_method: "openai-oauth@openai-otter".into(),
+                        paid: false,
+                    }],
+                }),
+            }],
+            limit: Some(RoutingGateLimit {
+                account: "claude:claude-panda".into(),
+                model: "claude-opus-4-8".into(),
+                provider: "claude".into(),
+                window: None,
+                used_percent: None,
+                threshold_percent: None,
+            }),
+            wait: None,
+        },
+    )
+}
+
+fn incident_routes() -> Vec<ModelRouteInfo> {
+    vec![
+        route(
+            "claude:claude-panda",
+            false,
+            "account claude-panda · HTTP 403 Forbidden (runtime-error, 4m ago)",
+        ),
+        route(
+            "claude:claude-fox",
+            false,
+            "account claude-fox · m***x@example.com · saved login expired or missing credentials; run /login",
+        ),
+        route(
+            "claude:claude-otter",
+            false,
+            "account claude-otter · usage limit reached (runtime-error, 8m ago)",
+        ),
+    ]
+}
+
+#[test]
+fn accounts_the_gate_cannot_offer_are_listed_with_why_and_stay_unselectable() {
+    let card = incident_card();
+    let view = routing_view();
+    let facts = card.facts(&incident_routes(), Some(&view));
+    assert_eq!(
+        facts.others,
+        [
+            AccountHold {
+                account: "claude:claude-otter".into(),
+                reason: format!("5h at 99%, resets {}", reset_clock(OTTER_RESET)),
+                sign_in: false,
+            },
+            AccountHold {
+                account: "claude:claude-fox".into(),
+                reason: "sign in again".into(),
+                sign_in: true,
+            },
+        ]
+    );
+    let selectable: Vec<_> = card
+        .selectable_models()
+        .map(|(account, _)| account)
+        .collect();
+    assert_eq!(selectable, ["openai:openai-otter"]);
+    assert_eq!(
+        card.choose_model(1, 0),
+        None,
+        "no route exists for a held account"
+    );
+    assert!(
+        card.view()
+            .rows
+            .iter()
+            .all(|row| !row.contains("claude-otter") && !row.contains("claude-fox"))
+    );
+}
+
+#[test]
+fn signed_out_account_offers_login_and_an_unexplained_one_says_unavailable() {
+    let card = incident_card();
+    let view = routing_view();
+    let routes = [route(
+        "claude:claude-fox",
+        false,
+        "account claude-fox · saved login expired or missing credentials; run /login",
+    )];
+    let facts = card.facts(&routes, Some(&view));
+    let fox = facts
+        .others
+        .iter()
+        .find(|hold| hold.account == "claude:claude-fox")
+        .unwrap();
+    assert!(fox.sign_in);
+    assert_eq!(fox.reason, "sign in again");
+    assert_eq!(
+        account_hold("claude:claude-panda", &[], Some(&view)),
+        AccountHold {
+            account: "claude:claude-panda".into(),
+            reason: UNAVAILABLE.into(),
+            sign_in: false,
+        }
+    );
+}
+
+#[test]
+fn gate_card_describes_only_the_held_account() {
+    let card = incident_card();
+    let view = routing_view();
+    let facts = card.facts(&incident_routes(), Some(&view));
+    assert_eq!(
+        facts.rows,
+        [
+            ("Account", "claude:claude-panda".to_owned()),
+            ("Model", "claude-opus-4-8".to_owned()),
+            ("Provider", "claude".to_owned()),
+        ],
+        "rows without data are left out"
+    );
+    assert_eq!(
+        facts.held.map(|hold| hold.reason),
+        Some("unavailable: HTTP 403 Forbidden (runtime-error, 4m ago)".to_owned())
+    );
+    assert_eq!(facts.reason, None, "the reason names another account");
+    assert!(
+        facts
+            .others
+            .iter()
+            .all(|hold| hold.account != "claude:claude-panda")
+    );
+
+    let unexplained = card.facts(&[], Some(&view));
+    assert_eq!(unexplained.held, None);
+    assert_eq!(unexplained.reason, None);
 }

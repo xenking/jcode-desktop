@@ -437,6 +437,13 @@ impl PromptInput {
             .and_then(|route| route.icon.clone())
     }
 
+    /// The model catalog as the daemon last sent it, unavailable routes included.
+    pub(crate) fn model_routes(&self) -> &[jcode_sdk::ModelRouteInfo] {
+        self.applied_model_routes
+            .as_ref()
+            .map_or(&[], |(_, routes)| routes.as_slice())
+    }
+
     /// The icon of the OAuth login `label`, from the route that names that
     /// login. `provider` only breaks a tie when two providers use the label.
     pub fn login_icon(&self, provider: Option<&str>, label: &str) -> Option<String> {
