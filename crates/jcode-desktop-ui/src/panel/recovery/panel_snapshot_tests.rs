@@ -40,6 +40,39 @@ fn idle(panel: &mut Panel, cx: &mut Context<Panel>) {
 }
 
 #[gpui::test]
+fn restored_history_corrects_automation_author_without_changing_human_prompts(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (panel, vcx) = setup(cx);
+    panel.update(vcx, |panel, cx| {
+        panel.history_loaded = true;
+        *panel.items = vec![
+            Item::User("Review the changes".into()),
+            Item::Assistant("Reviewing".into()),
+            Item::User("Thanks".into()),
+        ];
+        let saved = serde_json::from_slice(
+            &serde_json::to_vec(&panel.snapshot_for_reload(cx)).unwrap(),
+        )
+        .unwrap();
+        panel.restore_snapshot(saved, cx);
+        let mut messages = history(&[
+            ("user", "Review the changes"),
+            ("assistant", "Reviewing"),
+            ("user", "Thanks"),
+        ]);
+        messages[0].id = Some("queued:[\"review-1\"]".into());
+        messages[0].author = Some(jcode_session_types::MessageAuthor::Automation {
+            source: "review-hub".into(),
+        });
+        panel.load_history(messages, vec![], cx);
+        assert!(matches!(&panel.items[0], Item::AgentMessage { from_name: Some(name), message, .. }
+            if name == "Automation review-hub" && message == "Review the changes"));
+        assert!(matches!(&panel.items[2], Item::User(text) if text == "Thanks"));
+    });
+}
+
+#[gpui::test]
 fn done_stays_distinct_from_idle_after_ui_reload(cx: &mut gpui::TestAppContext) {
     let (original, original_view) = setup(cx);
     original.update(original_view, |panel, cx| {
