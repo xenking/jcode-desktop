@@ -199,6 +199,7 @@ impl PromptInput {
             details: self.model_details.clone(),
             current_model: self.current_model.clone(),
             current_account: self.current_account.clone(),
+            held_accounts: self.held_accounts.clone(),
             effort_ladder: self.effort_ladder.clone(),
             current_effort: self.current_effort.clone(),
             skills: self.command_skills.clone(),
@@ -216,6 +217,7 @@ impl PromptInput {
         self.model_details = settings.details;
         self.current_model = settings.current_model;
         self.current_account = settings.current_account;
+        self.held_accounts = settings.held_accounts;
         self.effort_ladder = settings.effort_ladder;
         self.current_effort = settings.current_effort;
         self.command_skills = settings.skills;
@@ -399,6 +401,8 @@ impl PromptInput {
             speed_picker: None,
             on_model_speed: None,
             on_model_pin: None,
+            held_accounts: Vec::new(),
+            on_open_accounts: None,
             current_modes: Vec::new(),
             mode_catalog: Default::default(),
             picker_effort: None,
@@ -626,6 +630,14 @@ impl PromptInput {
         pin: impl Fn(ModelPinChoice, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_model_pin = Some(Box::new(pin));
+        self
+    }
+
+    pub(crate) fn with_on_open_accounts(
+        mut self,
+        open: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_open_accounts = Some(Box::new(open));
         self
     }
 

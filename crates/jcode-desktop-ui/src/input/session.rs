@@ -437,6 +437,13 @@ impl PromptInput {
             .and_then(|route| route.icon.clone())
     }
 
+    /// The model catalog as the daemon last sent it, unavailable routes included.
+    pub(crate) fn model_routes(&self) -> &[jcode_sdk::ModelRouteInfo] {
+        self.applied_model_routes
+            .as_ref()
+            .map_or(&[], |(_, routes)| routes.as_slice())
+    }
+
     /// The icon of the OAuth login `label`, from the route that names that
     /// login. `provider` only breaks a tie when two providers use the label.
     pub fn login_icon(&self, provider: Option<&str>, label: &str) -> Option<String> {
@@ -522,6 +529,7 @@ impl PromptInput {
             crate::effort::note_route_efforts(routes);
         }
         self.model_details = model_menu::from_routes(routes);
+        self.held_accounts = crate::routing::gate::unavailable_accounts(routes);
         self.suggestions_revision += 1;
         self.current_model = current_model;
         if !routes.is_empty() {

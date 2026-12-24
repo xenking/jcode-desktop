@@ -481,6 +481,32 @@ fn sidebar_in_place_sort_keeps_equal_recency_catalog_order() {
 }
 
 #[test]
+fn sidebar_origin_filter_keeps_human_sessions_and_shows_automation_in_all() {
+    use jcode_sdk::api::{SessionCatalogActivity, SessionCatalogContext, SessionOrigin};
+    use sidebar_session_catalog::OriginFilter;
+
+    let session = |id, origin| {
+        let mut session = session_info(id, Some(id));
+        session.context = Some(SessionCatalogContext {
+            activity: Some(SessionCatalogActivity {
+                origin,
+                last_agent_activity_at_ms: None,
+                last_message_at_ms: None,
+            }),
+            ..Default::default()
+        });
+        session
+    };
+    let human = session("human-with-later-hub-message", SessionOrigin::User);
+    let hub = session("hub-started", SessionOrigin::Agent);
+    assert!(OriginFilter::Mine.matches(&human));
+    assert!(!OriginFilter::Mine.matches(&hub));
+    assert!(OriginFilter::All.matches(&human));
+    assert!(OriginFilter::All.matches(&hub));
+    assert!(OriginFilter::Agents.matches(&hub));
+}
+
+#[test]
 fn sidebar_session_catalog_sorts_replies_ahead_of_renames_and_missing_times() {
     use jcode_sdk::api::{SessionCatalogActivity, SessionCatalogContext, SessionOrigin};
     let mut sessions = [

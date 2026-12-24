@@ -225,6 +225,9 @@ impl Panel {
         if self.is_side_document() {
             return;
         }
+        if self.awaiting_reattach_history {
+            self.reconcile_restored_authors(&messages);
+        }
         self.awaiting_reattach_history = false;
         self.settle_history_receipts(&messages);
         self.note_session_image_ordinal(
