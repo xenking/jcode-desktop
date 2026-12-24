@@ -1,9 +1,125 @@
 //! The spending-limit gate card: the shared state machine plus the answer in flight.
 
+use jcode_sdk::ModelRouteInfo;
 use jcode_session_types::routing::{
-    RoutingGateChoice, RoutingGateLimit, RoutingGateModelChoice, RoutingGateOption, RoutingGateWait,
+    RoutingGateChoice, RoutingGateLimit, RoutingGateModelChoice, RoutingGateOption,
+    RoutingGateWait, RoutingView,
 };
-use jcode_session_types::routing_gate::{GateKey, GateOutcome, RoutingGateModel};
+use jcode_session_types::routing_gate::{GateKey, GateOutcome, RoutingGateModel, reset_clock};
+
+/// Why an account cannot serve now, from the model catalog and the routing
+/// view Desktop already holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountHold {
+    /// `provider:label`.
+    pub account: String,
+    pub reason: String,
+    /// The saved login needs signing in again.
+    pub sign_in: bool,
+}
+
+/// Shown when no data says why.
+pub const UNAVAILABLE: &str = "Unavailable";
+
+/// A window this full explains a hold by itself; usage bars turn red here too.
+const FULL_WINDOW_PERCENT: f64 = 90.0;
+
+/// Why `account` cannot serve: a login to renew, a full window, or the
+/// runtime error that cooled it down, in that order.
+pub fn account_hold(
+    account: &str,
+    routes: &[ModelRouteInfo],
+    view: Option<&RoutingView>,
+) -> AccountHold {
+    let statuses: Vec<&str> = routes
+        .iter()
+        .filter(|route| !route.available && route.account.as_deref() == Some(account))
+        .flat_map(|route| route.detail.split(" · "))
+        .collect();
+    let sign_in = statuses.iter().any(|status| status.contains("run /login"));
+    let reason = if sign_in {
+        "sign in again".to_owned()
+    } else if let Some(window) = full_window(account, view) {
+        window
+    } else if let Some(error) = statuses
+        .iter()
+        .find(|status| status.contains("(runtime-error"))
+    {
+        let error: String = error
+            .lines()
+            .next()
+            .unwrap_or(error)
+            .chars()
+            .take(120)
+            .collect();
+        format!("unavailable: {error}")
+    } else {
+        UNAVAILABLE.to_owned()
+    };
+    AccountHold {
+        account: account.to_owned(),
+        reason,
+        sign_in,
+    }
+}
+
+/// Accounts the catalog names only on unavailable routes, each with why.
+pub fn unavailable_accounts(routes: &[ModelRouteInfo]) -> Vec<AccountHold> {
+    let mut accounts: Vec<&str> = Vec::new();
+    for account in routes.iter().filter_map(|route| route.account.as_deref()) {
+        if !accounts.contains(&account) {
+            accounts.push(account);
+        }
+    }
+    accounts
+        .into_iter()
+        .filter(|account| {
+            !routes
+                .iter()
+                .any(|route| route.available && route.account.as_deref() == Some(*account))
+        })
+        .map(|account| account_hold(account, routes, None))
+        .collect()
+}
+
+/// The fullest window of `account` when it is nearly spent: `5h at 99%, resets 23:10`.
+fn full_window(account: &str, view: Option<&RoutingView>) -> Option<String> {
+    let windows = &view?.accounts.iter().find(|row| row.id == account)?.windows;
+    let (window, percent) = windows
+        .iter()
+        .filter_map(|window| {
+            let percent = match (window.unit.as_str(), window.limit) {
+                ("percent", _) => window.used,
+                (_, Some(limit)) if limit > 0.0 => window.used / limit * 100.0,
+                _ => return None,
+            };
+            Some((window, percent))
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .filter(|(_, percent)| *percent >= FULL_WINDOW_PERCENT)?;
+    let name = match &window.model_class {
+        Some(class) => format!("{class} {}", window.window),
+        None => window.window.clone(),
+    };
+    Some(match window.resets_at {
+        Some(at) => format!("{name} at {percent:.0}%, resets {}", reset_clock(at)),
+        None => format!("{name} at {percent:.0}%"),
+    })
+}
+
+/// What the card says about the held account and the accounts it cannot offer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GateFacts<'a> {
+    /// Rows about the held account. Rows without data are left out.
+    pub rows: Vec<(&'static str, String)>,
+    /// Why the held account stopped, when its meter says nothing.
+    pub held: Option<AccountHold>,
+    /// The daemon's reason, only when it is about the held account or no
+    /// account is held.
+    pub reason: Option<&'a str>,
+    /// Routing accounts the gate does not offer, each with why.
+    pub others: Vec<AccountHold>,
+}
 
 /// A complete daemon snapshot for an open gate.
 pub struct GateSnapshot {
@@ -106,6 +222,71 @@ impl GateCard {
                 .selectable_models()
                 .any(|(_, choice)| choice.route_id == route_id))
         .then_some(RoutingGateChoice::SwitchModel { route_id })
+    }
+
+    /// The card's facts, all about one account, and why every other routing
+    /// account is not offered.
+    pub fn facts<'a>(
+        &'a self,
+        routes: &[ModelRouteInfo],
+        view: Option<&RoutingView>,
+    ) -> GateFacts<'a> {
+        let reason = self.model.reason.as_str();
+        let limit = self.limit.as_ref();
+        let offered: Vec<&str> = self
+            .model
+            .options
+            .iter()
+            .filter_map(|option| match option {
+                RoutingGateOption::Switch { account, .. }
+                | RoutingGateOption::CompactSwitch { account, .. } => Some(account.as_str()),
+                _ => None,
+            })
+            .chain(
+                self.model_choices
+                    .iter()
+                    .map(|(account, _)| account.as_str()),
+            )
+            .collect();
+        let others = view
+            .map(|view| view.accounts.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .map(|row| row.id.as_str())
+            .filter(|id| !offered.contains(id) && limit.is_none_or(|limit| limit.account != *id))
+            .map(|id| account_hold(id, routes, view))
+            .collect();
+        let Some(limit) = limit else {
+            return GateFacts {
+                rows: Vec::new(),
+                held: None,
+                reason: Some(reason),
+                others,
+            };
+        };
+        let mut rows = vec![
+            ("Account", limit.account.clone()),
+            ("Model", limit.model.clone()),
+            ("Provider", limit.provider.clone()),
+        ];
+        rows.extend(limit.window.clone().map(|window| ("Window", window)));
+        rows.extend(limit.used_percent.map(|used| ("Usage", format!("{used}%"))));
+        rows.extend(
+            limit
+                .threshold_percent
+                .map(|threshold| ("Threshold", format!("{threshold}%"))),
+        );
+        let metered = rows.len() > 3;
+        let held = (!metered)
+            .then(|| account_hold(&limit.account, routes, view))
+            .filter(|hold| hold.reason != UNAVAILABLE);
+        GateFacts {
+            reason: (!metered && held.is_none() && reason.contains(limit.account.as_str()))
+                .then_some(reason),
+            rows,
+            held,
+            others,
+        }
     }
 
     /// What the card shows right now.

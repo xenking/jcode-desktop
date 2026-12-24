@@ -177,6 +177,10 @@ pub struct PromptInput {
     speed_picker: Option<crate::speed_icon::SpeedPicker>,
     on_model_speed: Option<OnModelSpeed>,
     on_model_pin: Option<OnModelPin>,
+    /// Accounts the catalog names only on unavailable routes. Listed in the
+    /// Sources column, never in the selectable list.
+    held_accounts: Vec<crate::routing::gate::AccountHold>,
+    on_open_accounts: Option<Box<dyn Fn(&mut Window, &mut App)>>,
     current_modes: Vec<String>,
     mode_catalog: crate::mode_catalog::ModeCatalog,
     /// Level picked on a model row with the effort keys, sent with the
@@ -223,6 +227,7 @@ pub(crate) struct PickerSettings {
     details: HashMap<String, model_menu::ModelDetails>,
     current_model: Option<String>,
     current_account: Option<String>,
+    held_accounts: Vec<crate::routing::gate::AccountHold>,
     effort_ladder: Vec<&'static str>,
     current_effort: Option<String>,
     skills: Vec<(String, String)>,

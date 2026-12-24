@@ -1742,3 +1742,88 @@ fn source_rows_keep_their_account_and_width_across_frames_and_usage_ticks(
     assert_eq!(sorted(rows(vcx)), first);
     assert_eq!(vcx.debug_bounds(label_selector).unwrap().size.width, width);
 }
+
+#[gpui::test]
+fn accounts_with_only_unavailable_routes_are_listed_unselectable_with_sign_in(
+    cx: &mut gpui::TestAppContext,
+) {
+    crate::config::set_hidden_models(&[]).unwrap();
+    crate::config::set_favorite_models(&[]).unwrap();
+    let mut routes = account_routes();
+    routes[0].available = false;
+    routes[0].detail = "account claude-otter · usage limit reached (runtime-error, 8m ago)".into();
+    routes[1].available = false;
+    routes[1].detail =
+        "account claude-fox · saved login expired or missing credentials; run /login".into();
+    let opened = std::rc::Rc::new(std::cell::Cell::new(0));
+    let (fixture, vcx) = cx.add_window_view(|_, cx| {
+        let opened = opened.clone();
+        Fixture(cx.new(|cx| {
+            PromptInput::new(cx, "test", |_, _, _, _| {})
+                .with_on_open_accounts(move |_, _| opened.set(opened.get() + 1))
+        }))
+    });
+    let input = fixture.read_with(vcx, |fixture, _| fixture.0.clone());
+    let handle = vcx.update(|window, _| window.window_handle());
+    vcx.simulate_window_resize(handle, size(px(1000.), px(900.)));
+    input.update_in(vcx, |input, window, cx| {
+        window.focus(&input.focus_handle, cx);
+        input.set_model_routes(Vec::new(), &routes, None, cx);
+        input.start_picker_search("/model", Vec::new(), cx);
+        let held: Vec<_> = input
+            .held_accounts_for_test()
+            .iter()
+            .map(|hold| (hold.account.as_str(), hold.reason.as_str(), hold.sign_in))
+            .collect();
+        assert_eq!(
+            held,
+            [
+                (
+                    "claude:claude-otter",
+                    "unavailable: usage limit reached (runtime-error, 8m ago)",
+                    false
+                ),
+                ("claude:claude-fox", "sign in again", true),
+            ]
+        );
+        for query in ["/model ", "/model fox", "/model otter"] {
+            input.set_content(query.into(), cx);
+            assert!(
+                input.command_suggestions().iter().all(|row| {
+                    !row.value.contains("claude-fox") && !row.value.contains("claude-otter")
+                }),
+                "{query} must not offer a held account"
+            );
+        }
+        input.set_content(String::new(), cx);
+        assert!(input.toggle_source_focus(cx));
+        let sources = input.model_source_items();
+        assert!(
+            sources
+                .iter()
+                .all(|item| !item.label.contains("fox") && !item.label.contains("otter")),
+            "the keyboard cannot reach a held account: {:?}",
+            sources.iter().map(|item| &item.label).collect::<Vec<_>>()
+        );
+        for _ in 0..sources.len() {
+            assert!(input.step_source_selection(1, cx));
+        }
+        assert!(input.accept_source_row(cx));
+        assert!(
+            input
+                .command_suggestions()
+                .iter()
+                .all(|row| !row.value.contains("claude-fox"))
+        );
+        assert!(input.toggle_source_focus(cx));
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("model-source-held-0").is_some());
+    assert!(vcx.debug_bounds("model-source-sign-in-0").is_none());
+    let sign_in = vcx
+        .debug_bounds("model-source-sign-in-1")
+        .expect("the signed-out account offers sign in");
+    vcx.simulate_click(sign_in.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(opened.get(), 1);
+}

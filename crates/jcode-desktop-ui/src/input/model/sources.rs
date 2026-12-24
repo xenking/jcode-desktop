@@ -466,7 +466,8 @@ impl PromptInput {
                                 .text_color(theme.TEXT_FAINT)
                                 .child("No sources match"),
                         )
-                    }),
+                    })
+                    .children(self.render_held_accounts(cx)),
             )
             .child(Divider::horizontal())
             .child(
@@ -482,6 +483,67 @@ impl PromptInput {
                         }),
                 ),
             )
+    }
+
+    /// Accounts that cannot serve now, with why. Outside the source rows, so
+    /// neither the keyboard nor a query can select them.
+    fn render_held_accounts(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        if self.held_accounts.is_empty() {
+            return None;
+        }
+        let theme = Theme::global();
+        let rows = self.held_accounts.iter().enumerate().map(|(index, hold)| {
+            div()
+                .debug_selector(move || format!("model-source-held-{index}"))
+                .flex()
+                .flex_col()
+                .px(px(SOURCE_ROW_INSET))
+                .py_1()
+                .text_size(px(12.0))
+                .child(
+                    div()
+                        .truncate()
+                        .text_color(theme.TEXT_DIM)
+                        .child(crate::routing::account_name(&hold.account).to_owned()),
+                )
+                .child(
+                    div()
+                        .whitespace_normal()
+                        .text_size(px(11.0))
+                        .text_color(theme.TEXT_FAINT)
+                        .child(hold.reason.clone()),
+                )
+                .children(hold.sign_in.then(|| {
+                    Button::new(("model-source-sign-in", index), "Sign in again")
+                        .debug_selector(format!("model-source-sign-in-{index}"))
+                        .button_style(ButtonStyle::Subtle)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(open) = &this.on_open_accounts {
+                                open(window, cx);
+                            }
+                        }))
+                }))
+        });
+        Some(
+            div()
+                .debug_selector(|| "model-source-held".into())
+                .flex()
+                .flex_col()
+                .pt_2()
+                .child(
+                    div()
+                        .px(px(SOURCE_ROW_INSET))
+                        .text_size(px(11.0))
+                        .text_color(theme.TEXT_FAINT)
+                        .child("Unavailable"),
+                )
+                .children(rows),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn held_accounts_for_test(&self) -> &[crate::routing::gate::AccountHold] {
+        &self.held_accounts
     }
 
     fn render_source_row(

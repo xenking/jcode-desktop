@@ -163,6 +163,7 @@ impl Panel {
         let outside = cx.weak_entity();
         let speed = cx.weak_entity();
         let pin = cx.weak_entity();
+        let panel_id = cx.entity_id();
         let accepted = cx.weak_entity();
         let draft = self.input.downgrade();
         let search = cx.new(|cx| {
@@ -246,11 +247,21 @@ impl Panel {
                     let _ = speed.update(app, |panel, cx| panel.choose_model_speed(choice, cx));
                 });
                 if kind == PickerKind::Model {
-                    input = input.with_on_model_pin(move |choice, window, app| {
-                        let _ = pin.update(app, |panel, cx| {
-                            panel.stage_model_route_pin(choice, window, cx)
+                    input = input
+                        .with_on_model_pin(move |choice, window, app| {
+                            let _ = pin.update(app, |panel, cx| {
+                                panel.stage_model_route_pin(choice, window, cx)
+                            });
+                        })
+                        .with_on_open_accounts(move |window, app| {
+                            window.dispatch_action(
+                                Box::new(crate::ui_actions::OpenAccounts {
+                                    source: panel_id,
+                                    login_command: None,
+                                }),
+                                app,
+                            );
                         });
-                    });
                 }
                 input.set_speed_picker(self.speed_picker(), cx);
                 input.start_picker_search(

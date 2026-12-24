@@ -1103,21 +1103,26 @@ impl Panel {
         });
         let submitting = view.submitting;
         let mut children = Vec::new();
-        let mut facts = Vec::new();
-        if let Some(limit) = view.limit {
-            facts.extend([
-                serde_json::json!({"key": "Account", "value": limit.account}),
-                serde_json::json!({"key": "Model", "value": limit.model}),
-                serde_json::json!({"key": "Provider", "value": limit.provider}),
-                serde_json::json!({"key": "Window", "value": limit.window.as_deref().unwrap_or("Not reported")}),
-                serde_json::json!({"key": "Usage", "value": limit.used_percent.map(|used| format!("{used}%")).unwrap_or_else(|| "Not reported".into())}),
-                serde_json::json!({"key": "Threshold", "value": limit.threshold_percent.map(|threshold| format!("{threshold}%")).unwrap_or_else(|| "Not reported".into())}),
-            ]);
-        }
-        if view.limit.is_none() || unavailable {
-            children.push(
-                serde_json::json!({"type": "text", "key": "legacy-reason", "text": view.reason}),
-            );
+        let routing_view = self
+            .session_routing_view
+            .as_ref()
+            .and_then(|result| result.as_ref().ok())
+            .or(self.routing_view.as_ref());
+        let gate_facts = gate.facts(self.input.read(cx).model_routes(), routing_view);
+        let mut facts: Vec<_> = gate_facts
+            .rows
+            .iter()
+            .map(|(key, value)| serde_json::json!({"key": key, "value": value}))
+            .collect();
+        facts.extend(
+            gate_facts
+                .held
+                .as_ref()
+                .map(|held| serde_json::json!({"key": "Status", "value": held.reason})),
+        );
+        if let Some(reason) = gate_facts.reason {
+            children
+                .push(serde_json::json!({"type": "text", "key": "legacy-reason", "text": reason}));
         }
         if let Some(wait) = view.confirmed_wait {
             facts.extend([
@@ -1130,6 +1135,29 @@ impl Panel {
                 serde_json::json!({"type": "key_value", "key": "quota-details", "rows": facts}),
             );
         }
+        if !gate_facts.others.is_empty() {
+            children.push(serde_json::json!({
+                "type": "key_value", "key": "unavailable-accounts",
+                "rows": gate_facts.others.iter().map(|hold| {
+                    serde_json::json!({"key": hold.account, "value": hold.reason})
+                }).collect::<Vec<_>>()
+            }));
+        }
+        children.extend(
+            gate_facts
+                .held
+                .iter()
+                .chain(&gate_facts.others)
+                .filter(|hold| hold.sign_in)
+                .map(|hold| {
+                    serde_json::json!({
+                        "type": "button", "key": format!("routing-gate-sign-in-{}", hold.account),
+                        "label": format!("Sign in again · {}", crate::routing::account_name(&hold.account)),
+                        "variant": "secondary",
+                        "on_press": {"action": "routing.sign_in"}
+                    })
+                }),
+        );
         children.extend(view.rows.iter().enumerate().map(|(index, text)| {
             serde_json::json!({
                 "type": "button", "key": format!("routing-gate-row-{index}"),
@@ -1147,6 +1175,7 @@ impl Panel {
         }))
         .expect("built-in routing gate document is valid");
         let owner = cx.weak_entity();
+        let panel_id = cx.entity_id();
         let window_handle = window.window_handle();
         let gate_id = view.gate_id.to_owned();
         let displayed_revision = view.options_revision;
@@ -1154,6 +1183,20 @@ impl Panel {
             let crate::applet_view::ViewEvent::Action { action, .. } = event else {
                 return;
             };
+            if action.action == "routing.sign_in" {
+                app.defer(move |app| {
+                    let _ = window_handle.update(app, |_, window, app| {
+                        window.dispatch_action(
+                            Box::new(crate::ui_actions::OpenAccounts {
+                                source: panel_id,
+                                login_command: None,
+                            }),
+                            app,
+                        );
+                    });
+                });
+                return;
+            }
             if action.action != "routing.choose" {
                 return;
             }
