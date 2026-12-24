@@ -229,6 +229,7 @@ impl Panel {
             self.reconcile_restored_authors(&messages);
         }
         self.awaiting_reattach_history = false;
+        self.settle_history_receipts(&messages);
         self.note_session_image_ordinal(
             images
                 .iter()

@@ -51,10 +51,9 @@ fn restored_history_corrects_automation_author_without_changing_human_prompts(
             Item::Assistant("Reviewing".into()),
             Item::User("Thanks".into()),
         ];
-        let saved = serde_json::from_slice(
-            &serde_json::to_vec(&panel.snapshot_for_reload(cx)).unwrap(),
-        )
-        .unwrap();
+        let saved =
+            serde_json::from_slice(&serde_json::to_vec(&panel.snapshot_for_reload(cx)).unwrap())
+                .unwrap();
         panel.restore_snapshot(saved, cx);
         let mut messages = history(&[
             ("user", "Review the changes"),
@@ -66,16 +65,16 @@ fn restored_history_corrects_automation_author_without_changing_human_prompts(
             source: "review-hub".into(),
         });
         panel.load_history(messages, vec![], cx);
-        assert!(matches!(&panel.items[0], Item::AgentMessage { from_name: Some(name), message, .. }
-            if name == "Automation review-hub" && message == "Review the changes"));
+        assert!(
+            matches!(&panel.items[0], Item::AgentMessage { from_name: Some(name), message, .. }
+            if name == "Automation review-hub" && message == "Review the changes")
+        );
         assert!(matches!(&panel.items[2], Item::User(text) if text == "Thanks"));
     });
 }
 
 #[gpui::test]
-fn restored_author_reconciliation_does_not_guess_at_partial_history(
-    cx: &mut gpui::TestAppContext,
-) {
+fn restored_author_reconciliation_does_not_guess_at_partial_history(cx: &mut gpui::TestAppContext) {
     let (panel, vcx) = setup(cx);
     panel.update(vcx, |panel, cx| {
         panel.history_loaded = true;
@@ -83,10 +82,9 @@ fn restored_author_reconciliation_does_not_guess_at_partial_history(
             Item::User("Review the changes".into()),
             Item::User("later".into()),
         ];
-        let saved = serde_json::from_slice(
-            &serde_json::to_vec(&panel.snapshot_for_reload(cx)).unwrap(),
-        )
-        .unwrap();
+        let saved =
+            serde_json::from_slice(&serde_json::to_vec(&panel.snapshot_for_reload(cx)).unwrap())
+                .unwrap();
         panel.restore_snapshot(saved, cx);
         let mut messages = history(&[("user", "Review the changes")]);
         messages[0].author = Some(jcode_session_types::MessageAuthor::Automation {
@@ -106,10 +104,9 @@ fn restored_author_reconciliation_does_not_guess_at_repeated_prompts(
     panel.update(vcx, |panel, cx| {
         panel.history_loaded = true;
         *panel.items = vec![Item::User("Review".into()), Item::User("Review".into())];
-        let saved = serde_json::from_slice(
-            &serde_json::to_vec(&panel.snapshot_for_reload(cx)).unwrap(),
-        )
-        .unwrap();
+        let saved =
+            serde_json::from_slice(&serde_json::to_vec(&panel.snapshot_for_reload(cx)).unwrap())
+                .unwrap();
         panel.restore_snapshot(saved, cx);
         let mut messages = history(&[("user", "Review"), ("user", "Review")]);
         messages[0].author = Some(jcode_session_types::MessageAuthor::Automation {
