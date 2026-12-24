@@ -1222,22 +1222,83 @@ fn deleted_pending_prompt_stays_deleted_after_late_acknowledgement(cx: &mut gpui
             Ok(jcode_sdk::api::QueuedPromptRemovalOutcome::NotFound),
             cx,
         );
-        panel.apply(&acknowledged, cx);
-        panel.interrupt_all_queued_prompts(cx);
     });
     vcx.run_until_parked();
-    let sent = drain_commands(&commands);
-    assert!(
-        matches!(&sent[..], [Command::RemoveQueuedPrompt { prompt: removed, .. }] if removed.client_id == prompt.client_id),
-        "an acknowledgement after the removal is removed again and never sent: {}",
-        sent.len()
-    );
-    panel.read_with(vcx, |panel, _| {
+    assert!(commands.try_recv().is_err());
+    panel.read_with(vcx, |panel, cx| {
         assert!(
             !panel
                 .items
                 .iter()
                 .any(|item| matches!(item, Item::Error(_)))
+        );
+        assert!(
+            !serde_json::to_string(&panel.snapshot(cx))
+                .unwrap()
+                .contains(&prompt.client_id),
+            "a settled removal is forgotten"
+        );
+    });
+}
+
+#[gpui::test]
+fn deleted_pending_prompt_stays_deleted_across_reload(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx, commands) = queue_edit_panel(cx, vec![]);
+    panel.update(vcx, |panel, cx| {
+        panel.submit_or_queue("never mind".into(), vec![], false, cx);
+    });
+    let Ok(Command::QueuePrompt { prompt, .. }) = commands.try_recv() else {
+        panic!("initial prompt must be submitted");
+    };
+    vcx.run_until_parked();
+    let delete = vcx
+        .debug_bounds(format!("queue-cancel-{}", prompt.client_id).leak())
+        .expect("an unacknowledged row can be deleted");
+    vcx.simulate_click(delete.center(), Default::default());
+    vcx.run_until_parked();
+    assert!(matches!(
+        commands.try_recv(),
+        Ok(Command::RemoveQueuedPrompt { .. })
+    ));
+
+    let snapshot: PanelSnapshot = panel.read_with(vcx, |panel, cx| {
+        serde_json::from_slice(&serde_json::to_vec(&panel.snapshot(cx)).unwrap()).unwrap()
+    });
+    panel.update(vcx, |panel, cx| {
+        panel.restore_snapshot(snapshot, cx);
+        panel.prompt_queue.remote_mutations_supported = true;
+        panel.apply(
+            &event(json!({"ev":"queued_prompts", "prompts":[prompt.clone()]})),
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    assert!(
+        !panel.read_with(vcx, |panel, _| panel.has_queued_prompts()),
+        "a reload must not bring the deleted row back"
+    );
+    assert!(vcx.debug_bounds("queue-card").is_none());
+    let sent = drain_commands(&commands);
+    assert!(
+        matches!(&sent[..], [Command::RemoveQueuedPrompt { prompt: removed, edit: false, .. }] if removed.client_id == prompt.client_id),
+        "the removal is sent again after the reload: {}",
+        sent.len()
+    );
+
+    panel.update(vcx, |panel, cx| {
+        panel.queue_removal_settled(
+            prompt.clone(),
+            false,
+            Ok(jcode_sdk::api::QueuedPromptRemovalOutcome::Removed),
+            cx,
+        );
+    });
+    panel.read_with(vcx, |panel, cx| {
+        assert!(
+            !serde_json::to_string(&panel.snapshot(cx))
+                .unwrap()
+                .contains(&prompt.client_id),
+            "a confirmed removal is forgotten"
         );
     });
 }

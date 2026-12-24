@@ -116,10 +116,10 @@ pub struct PromptQueue {
     remote_mutations_supported: bool,
     #[serde(skip)]
     remote_removing: std::collections::HashSet<String>,
-    /// Unacknowledged sends the user deleted. A late acknowledgement must not
-    /// bring them back, so they are hidden and removed again if they appear.
-    #[serde(skip)]
-    remote_cancelled: std::collections::HashSet<String>,
+    /// Unacknowledged sends the user deleted, kept until the runtime settles
+    /// their removal. A late acknowledgement or a reload must not bring them back.
+    #[serde(default)]
+    remote_cancelled: Vec<jcode_sdk::api::QueuedPrompt>,
     #[serde(skip)]
     queued_edit: Option<QueuedPromptEditState>,
     #[serde(skip)]
@@ -297,6 +297,7 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         self.prompt_queue.remote_mutations_supported = supported;
+        self.retry_cancelled_removals();
         cx.notify();
     }
 
@@ -679,6 +680,20 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         self.prompt_queue.remote_removing.remove(&prompt.client_id);
+        if result.is_ok()
+            && let Some(index) = self
+                .prompt_queue
+                .remote_cancelled
+                .iter()
+                .position(|cancelled| cancelled.client_id == prompt.client_id)
+        {
+            self.prompt_queue.remote_cancelled.remove(index);
+            self.prompt_queue
+                .remote
+                .retain(|p| p.client_id != prompt.client_id);
+            cx.notify();
+            return;
+        }
         let files = if edit {
             match Files::restorable(&prompt.attachments) {
                 Some(files) => files,
@@ -692,11 +707,6 @@ impl Panel {
             Vec::new()
         };
         match result {
-            Ok(jcode_sdk::api::QueuedPromptRemovalOutcome::NotFound)
-                if self
-                    .prompt_queue
-                    .remote_cancelled
-                    .contains(&prompt.client_id) => {}
             Ok(jcode_sdk::api::QueuedPromptRemovalOutcome::Removed) => {
                 self.prompt_queue
                     .remote
@@ -772,9 +782,27 @@ impl Panel {
         queue.remote_failures.remove(client_id);
         queue.pending_remote_history_counts.remove(client_id);
         queue.send_now_pending.remove(client_id);
-        queue.remote_cancelled.insert(client_id.to_owned());
+        queue.remote_cancelled.push(prompt.clone());
         self.remove_remote_card_prompt(prompt, false, cx);
         cx.notify();
+    }
+
+    /// Ask again to remove every cancelled send whose removal is not settled.
+    /// A send the runtime never received settles as `NotFound`.
+    fn retry_cancelled_removals(&mut self) {
+        let queue = &mut self.prompt_queue;
+        if !queue.remote_mutations_supported {
+            return;
+        }
+        for prompt in &queue.remote_cancelled {
+            if queue.remote_removing.insert(prompt.client_id.clone()) {
+                self.bridge.send(Command::RemoveQueuedPrompt {
+                    session_id: self.session_id.clone(),
+                    prompt: prompt.clone(),
+                    edit: false,
+                });
+            }
+        }
     }
 
     /// A send the runtime has not acknowledged in time offers Retry. The
@@ -1906,19 +1934,12 @@ impl Panel {
                             && !self
                                 .prompt_queue
                                 .remote_cancelled
-                                .contains(&prompt.client_id)
+                                .iter()
+                                .any(|cancelled| cancelled.client_id == prompt.client_id)
                     })
                     .cloned()
                     .collect();
-                for prompt in prompts {
-                    if self
-                        .prompt_queue
-                        .remote_cancelled
-                        .contains(&prompt.client_id)
-                    {
-                        self.remove_remote_card_prompt(prompt.clone(), false, cx);
-                    }
-                }
+                self.retry_cancelled_removals();
                 if std::mem::take(&mut self.prompt_queue.replay_pending_on_connect) {
                     for prompt in self.prompt_queue.pending_remote.clone() {
                         self.prompt_queue.remote_failures.remove(&prompt.client_id);
