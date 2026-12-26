@@ -777,18 +777,7 @@ impl Panel {
                     self.refresh_context_usage(cx);
                     self.invalidate_speed_route(cx);
                     self.sync_picker_serving_account(cx);
-                    let update = |input: &mut PromptInput, cx: &mut Context<PromptInput>| {
-                        input.set_serving_model(
-                            self.model.as_deref(),
-                            self.provider.as_deref(),
-                            self.auth_method.as_deref(),
-                            cx,
-                        );
-                    };
-                    self.input.update(cx, update);
-                    if let Some((PickerKind::Model, search)) = &self.picker_search {
-                        search.update(cx, update);
-                    }
+                    self.sync_picker_serving_model(cx);
                 }
                 self.sync_effort_menu(cx);
             }
@@ -824,7 +813,9 @@ impl Panel {
                 // A runtime that answers with no routes (a catalog too big for a
                 // live push arrives without them) says nothing about its models:
                 // keep the list this panel already has.
-                if !routes.is_empty() {
+                if routes.is_empty() {
+                    self.sync_picker_serving_model(cx);
+                } else {
                     crate::effort::note_route_efforts(routes);
                     if !self.is_remote_draft() && !harness::is_remote_session(&self.session_id) {
                         cx.set_global(KnownLocalModelRoutes(routes.clone()));
@@ -866,6 +857,8 @@ impl Panel {
                     self.input.update(cx, update);
                     if let Some((PickerKind::Model, search)) = &self.picker_search {
                         search.update(cx, update);
+                    } else if self.recovery_picker_open && !self.available_models.is_empty() {
+                        self.open_model_picker(cx);
                     }
                 }
                 self.sync_effort_menu(cx);
@@ -938,6 +931,13 @@ impl Panel {
                     self.items
                         .push(Item::Error(ErrorRow::runtime(*code, message.clone())));
                 }
+                if message.starts_with("Saved model ")
+                    && message.ends_with("Select a model with /model before sending a request.")
+                    && !self.recovery_picker_open
+                    && !matches!(self.picker_search, Some((PickerKind::Model, _)))
+                {
+                    self.open_recovery_models(cx);
+                }
             }
             ApiEvent::SoftInterruptInjected {
                 author,
@@ -964,6 +964,21 @@ impl Panel {
         // end sentinel here replaces the painted scroll position before layout,
         // so an intervening upward wheel delta is clamped back to the bottom.
         cx.notify();
+    }
+
+    fn sync_picker_serving_model(&self, cx: &mut Context<Self>) {
+        let update = |input: &mut PromptInput, cx: &mut Context<PromptInput>| {
+            input.set_serving_model(
+                self.model.as_deref(),
+                self.provider.as_deref(),
+                self.auth_method.as_deref(),
+                cx,
+            );
+        };
+        self.input.update(cx, update);
+        if let Some((PickerKind::Model, search)) = &self.picker_search {
+            search.update(cx, update);
+        }
     }
 
     /// A turn that finishes out of view leaves a green "done" glow on its

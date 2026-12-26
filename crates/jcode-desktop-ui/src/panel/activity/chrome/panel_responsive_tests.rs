@@ -1,3 +1,4 @@
+use super::chrome::pretty_model_label;
 use super::*;
 use gpui::EntityInputHandler;
 
@@ -145,6 +146,105 @@ fn footer_model_click_preserves_draft_and_selects_without_sending(cx: &mut gpui:
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("recovery-connect-account").is_some());
     assert!(vcx.debug_bounds("recovery-refresh-models").is_some());
+}
+
+#[gpui::test]
+fn saved_model_rejection_opens_picker_and_resends_the_highlighted_route(
+    cx: &mut gpui::TestAppContext,
+) {
+    cx.update(crate::input::bind_keys);
+    let (bridge, commands) = crate::harness::spawn_recording();
+    let (panel, vcx) =
+        cx.add_window_view(|_, cx| Panel::new("saved-model".into(), None, None, bridge, cx));
+    vcx.update(|_, cx| Panel::connect_input(&panel, cx));
+    let runtime_info = |model: &str, routes| ApiEvent::RuntimeInfo {
+        session_id: "saved-model".into(),
+        provider: Some("openai".into()),
+        model: Some(model.into()),
+        auth_method: None,
+        account_label: None,
+        account_masked_email: None,
+        reasoning_effort: None,
+        speed_mode: Default::default(),
+        speed_options: Vec::new(),
+        routes,
+    };
+    let saved_label = pretty_model_label(Some("saved-unavailable"));
+    panel.update(vcx, |panel, cx| {
+        panel.apply(&runtime_info("saved-unavailable", Vec::new()), cx);
+        assert_eq!(panel.composer_identity().0, saved_label);
+        panel.apply(
+            &ApiEvent::Error {
+                code: jcode_sdk::api::ErrorCode::Internal,
+                message: "Saved model details are stale. Try again.".into(),
+            },
+            cx,
+        );
+        assert!(panel.picker_search.is_none());
+        assert!(!panel.recovery_picker_open);
+        panel.apply(
+            &ApiEvent::Error {
+                code: jcode_sdk::api::ErrorCode::Internal,
+                message: "Saved model saved-unavailable is unavailable. Select a model with /model before sending a request.".into(),
+            },
+            cx,
+        );
+        assert!(panel.recovery_picker_open);
+        panel.apply(
+            &runtime_info(
+                "saved-unavailable",
+                vec![jcode_sdk::ModelRouteInfo {
+                    model: "gpt-5.6-sol".into(),
+                    provider: "OpenAI".into(),
+                    api_method: "openai-api".into(),
+                    available: true,
+                    detail: String::new(),
+                    account: None,
+                    icon: None,
+                    reasoning_efforts: None,
+                    usage: None,
+                    speed_options: Vec::new(),
+                }],
+            ),
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let panel = panel.read(cx);
+        let (kind, picker) = panel.picker_search.as_ref().expect("model picker opened");
+        assert!(*kind == PickerKind::Model);
+        assert!(picker.read(cx).is_focused(window));
+        assert_eq!(
+            picker.read(cx).model_picker_rows(),
+            vec![("gpt-5.6-sol".into(), true)]
+        );
+    });
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    let switches: Vec<_> = commands
+        .try_iter()
+        .filter_map(|command| match command {
+            Command::SetModel { session_id, model } => Some((session_id, model)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        switches,
+        [(
+            "saved-model".to_owned(),
+            "openai-api:gpt-5.6-sol".to_owned()
+        )]
+    );
+    panel.update(vcx, |panel, cx| {
+        assert!(panel.picker_search.is_none());
+        assert_eq!(panel.composer_identity().0, saved_label);
+        panel.apply(&runtime_info("gpt-5.6-sol", Vec::new()), cx);
+        assert_eq!(
+            panel.composer_identity().0,
+            pretty_model_label(Some("gpt-5.6-sol"))
+        );
+    });
 }
 
 #[gpui::test]

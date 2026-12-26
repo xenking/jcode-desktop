@@ -108,6 +108,17 @@ mod socket_tests {
         fn build(
             supports_attachments: bool,
             skill_refusals: usize,
+            on_send: impl FnMut(&ApiRequest) -> Vec<ApiEvent> + Send + 'static,
+        ) -> Self {
+            let routes =
+                serde_json::from_value(paired_work_catalog()["draft_routes"].clone()).unwrap();
+            Self::with_catalog(supports_attachments, skill_refusals, routes, on_send)
+        }
+
+        fn with_catalog(
+            supports_attachments: bool,
+            skill_refusals: usize,
+            draft_routes: Vec<jcode_sdk::ModelRouteInfo>,
             mut on_send: impl FnMut(&ApiRequest) -> Vec<ApiEvent> + Send + 'static,
         ) -> Self {
             let (client_socket, server_socket) = UnixStream::pair().unwrap();
@@ -193,8 +204,7 @@ mod socket_tests {
                             let fixture = paired_work_catalog();
                             ApiEvent::DraftModels {
                                 current: Some(fixture["draft_current"].as_str().unwrap().into()),
-                                routes: serde_json::from_value(fixture["draft_routes"].clone())
-                                    .unwrap(),
+                                routes: draft_routes.clone(),
                             }
                         }
                         ApiRequest::SendMessage { .. } | ApiRequest::SendSkillMessage { .. } => {
@@ -371,6 +381,32 @@ mod socket_tests {
             matches!(update, Update::Event {
                 event: ApiEvent::RuntimeInfo { routes, model, .. }, ..
             } if routes.len() == expected && model.as_deref() == Some("claude-opus-5-5"))
+        });
+    }
+
+    #[test]
+    fn saved_identity_survives_an_empty_catalog_and_send_rejection() {
+        const REJECTION: &str = "Saved model claude-opus-5-5 is unavailable. Select a model with /model before sending a request.";
+        let worker = Worker::with_catalog(true, 1, Vec::new(), |_| {
+            vec![ApiEvent::Error {
+                code: ErrorCode::Internal,
+                message: REJECTION.into(),
+            }]
+        });
+        worker.wait_for(|update| matches!(update, Update::ModelCatalogFailed { .. }));
+        worker
+            .commands
+            .send(SessionCommand::RefreshRuntime)
+            .unwrap();
+        worker.wait_for(|update| {
+            matches!(update, Update::Event { event: ApiEvent::RuntimeInfo { model, routes, .. }, .. }
+                if model.as_deref() == Some("claude-opus-5-5") && routes.is_empty())
+        });
+        worker.send("prompt", vec![]);
+        assert!(matches!(worker.request(), ApiRequest::SendMessage { .. }));
+        worker.wait_for(|update| {
+            matches!(update, Update::Event { session_id, event: ApiEvent::Error { message, .. } }
+                if session_id == "s1" && message == REJECTION)
         });
     }
 

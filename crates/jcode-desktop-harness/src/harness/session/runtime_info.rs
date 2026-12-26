@@ -6,10 +6,15 @@ use crate::harness::updates::UpdateSender;
 
 pub(super) fn runtime_info(client: &JcodeClient, real_id: &str) -> jcode_sdk::Result<RuntimeInfo> {
     let mut info = client.get_runtime_info(real_id)?;
+    fill_missing_routes(client, &mut info)?;
+    Ok(info)
+}
+
+fn fill_missing_routes(client: &JcodeClient, info: &mut RuntimeInfo) -> jcode_sdk::Result<()> {
     if info.routes.is_empty() {
         info.routes = client.list_draft_models()?.1;
     }
-    Ok(info)
+    Ok(())
 }
 
 /// Ask the runtime for this session's identity and model list and hand it to
@@ -25,33 +30,42 @@ pub(super) fn publish_runtime_info(
     session_id: &str,
     updates: &UpdateSender,
 ) {
-    let info = runtime_info(client, real_id);
-    let update = match info {
-        Ok(info) if info.routes.is_empty() => Update::ModelCatalogFailed {
+    let report_catalog_failure = |reason| {
+        let _ = updates.send(Update::ModelCatalogFailed {
             session_id: session_id.to_owned(),
-            reason: "the runtime returned no model routes".to_owned(),
-        },
-        Ok(info) => Update::Event {
-            session_id: session_id.to_owned(),
-            event: ApiEvent::RuntimeInfo {
-                speed_mode: info.speed_mode,
-                speed_options: info.speed_options,
-                session_id: session_id.to_owned(),
-                provider: info.provider,
-                model: info.model,
-                routes: info.routes,
-                reasoning_effort: info.reasoning_effort,
-                auth_method: info.auth_method,
-                account_label: info.account_label,
-                account_masked_email: info.account_masked_email,
-            },
-        },
-        Err(error) => Update::ModelCatalogFailed {
-            session_id: session_id.to_owned(),
-            reason: error.to_string(),
-        },
+            reason,
+        });
     };
-    let _ = updates.send(update);
+    let mut info = match client.get_runtime_info(real_id) {
+        Ok(info) => info,
+        Err(error) => return report_catalog_failure(error.to_string()),
+    };
+    let catalog_error = fill_missing_routes(client, &mut info)
+        .err()
+        .map(|error| error.to_string())
+        .or_else(|| {
+            info.routes
+                .is_empty()
+                .then(|| "the runtime returned no model routes".into())
+        });
+    let _ = updates.send(Update::Event {
+        session_id: session_id.to_owned(),
+        event: ApiEvent::RuntimeInfo {
+            speed_mode: info.speed_mode,
+            speed_options: info.speed_options,
+            session_id: session_id.to_owned(),
+            provider: info.provider,
+            model: info.model,
+            routes: info.routes,
+            reasoning_effort: info.reasoning_effort,
+            auth_method: info.auth_method,
+            account_label: info.account_label,
+            account_masked_email: info.account_masked_email,
+        },
+    });
+    if let Some(reason) = catalog_error {
+        report_catalog_failure(reason);
+    }
 }
 
 pub(in crate::harness) fn saved_session_identity(

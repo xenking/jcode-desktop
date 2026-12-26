@@ -2,6 +2,7 @@
 
 ### Unreleased
 
+- Resumed chats show the saved model the runtime reports. If that model is unavailable, Desktop opens the model picker when you send a prompt instead of silently using a different model.
 - Restored chats correct stale message labels when the server identifies a prompt as automation rather than your own.
 - Switching to native Opus or Sonnet 5.6 in the model picker selects Medium unless you choose a level. A previous model’s Max setting no longer gets sent automatically.
 - When a routing limit stops a turn, the card describes only the account it stopped on and lists every other routing account it cannot offer with the reason, such as `sign in again` or `5h at 99%, resets 23:10`. Rows with no data are left out. The model picker's Sources column lists accounts that cannot serve now under Unavailable, with the same reason. Neither list can be selected, and a signed-out account offers Sign in again.
