@@ -277,6 +277,34 @@ fn mermaid_uses_semantic_desktop_palette() {
     assert_ne!(diagram.text_color, diagram.background);
 }
 
+#[test]
+fn native_mermaid_subgraph_title_keeps_readable_contrast() {
+    fn luminance(hex: &str) -> f32 {
+        let rgb = u32::from_str_radix(hex.strip_prefix('#').unwrap(), 16).unwrap();
+        let channel = |shift: u32| {
+            let value = ((rgb >> shift) & 0xff) as f32 / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+
+    for preset in [ThemePreset::NeutralLight, ThemePreset::NeutralDark] {
+        let diagram = mermaid_theme(Theme::preview(preset));
+        let fill = luminance(&diagram.cluster_background);
+        let title = luminance(&diagram.primary_text_color);
+        let ratio = (fill.max(title) + 0.05) / (fill.min(title) + 0.05);
+        assert_ne!(diagram.cluster_background, diagram.background, "{preset:?}");
+        assert!(
+            ratio >= 4.5,
+            "{preset:?} subgraph title contrast: {ratio:.2}"
+        );
+    }
+}
+
 #[gpui::test]
 fn caches_native_scenes_per_palette(cx: &mut TestAppContext) {
     let source: SharedString =

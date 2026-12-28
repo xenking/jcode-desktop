@@ -27,14 +27,15 @@ pub(super) struct Diagram {
 }
 
 fn mermaid_theme(theme: &Palette) -> mermaid_rs_renderer::Theme {
-    fn hex(color: gpui::Rgba) -> String {
+    let hex = |color: gpui::Rgba| {
+        let color = theme.PANEL_BG.blend(color);
         format!(
             "#{:02x}{:02x}{:02x}",
             (color.r * 255.0).round() as u8,
             (color.g * 255.0).round() as u8,
             (color.b * 255.0).round() as u8
         )
-    }
+    };
     let mut diagram = if theme.PANEL_BG.r + theme.PANEL_BG.g + theme.PANEL_BG.b < 1.5 {
         mermaid_rs_renderer::Theme::dark()
     } else {
