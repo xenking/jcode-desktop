@@ -68,7 +68,7 @@ fn mermaid_theme(theme: &Palette) -> mermaid_rs_renderer::Theme {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Engine {
-    Form,
+    FormFirst(ThemePreset),
     Other(ThemePreset),
 }
 
@@ -99,23 +99,34 @@ impl Engine {
             | "statediagram" | "timeline" | "treemap" | "xychart" | "zenuml" => {
                 Self::Other(Theme::active_preset())
             }
-            _ => Self::Form,
+            _ => Self::FormFirst(Theme::active_preset()),
         }
     }
 
     fn layout(self, source: &str) -> Option<Geometry> {
-        match self {
-            Self::Form => Graph::layout(source).map(Geometry::Flow),
-            Self::Other(preset) => {
-                let options = mermaid_rs_renderer::RenderOptions {
-                    theme: mermaid_theme(Theme::preview(preset)),
-                    ..Default::default()
-                };
-                let scene = mermaid_rs_renderer::render_scene(source, options).ok()?;
-                let native = NativeMermaid::new(&scene).ok()?;
-                Some(Geometry::Other(Arc::new(native)))
+        let preset = match self {
+            Self::FormFirst(preset) => {
+                if let Some(graph) = Graph::layout(source) {
+                    return Some(Geometry::Flow(graph));
+                }
+                let parsed = mermaid_rs_renderer::parse_mermaid_strict(source).ok()?;
+                if parsed.graph.kind == mermaid_rs_renderer::ir::DiagramKind::Flowchart
+                    && parsed.graph.nodes.is_empty()
+                    && parsed.graph.subgraphs.is_empty()
+                {
+                    return None;
+                }
+                preset
             }
-        }
+            Self::Other(preset) => preset,
+        };
+        let options = mermaid_rs_renderer::RenderOptions {
+            theme: mermaid_theme(Theme::preview(preset)),
+            ..Default::default()
+        };
+        let scene = mermaid_rs_renderer::render_scene(source, options).ok()?;
+        let native = NativeMermaid::new(&scene).ok()?;
+        Some(Geometry::Other(Arc::new(native)))
     }
 }
 

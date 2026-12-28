@@ -60,6 +60,37 @@ fn cache_len(cx: &mut VisualTestContext) -> usize {
 }
 
 #[gpui::test]
+fn closed_mermaid_fences_use_form_first_and_render_legacy_diagrams(cx: &mut TestAppContext) {
+    let (view, mut cx) = open(cx, "```mermaid\ngraph LR; A --> B\n```".into(), false);
+    assert!(cx.debug_bounds("md-mermaid-node-0").is_some());
+    for (name, source) in [
+        ("Russian", "flowchart LR\n A[Начало] --> B[Конец]"),
+        (
+            "subgraph",
+            "flowchart TD\n subgraph Group\n A --> B\n end\n B --> C",
+        ),
+        ("shapes", "flowchart LR\n A[(Database)] --> B((Circle))"),
+        ("label arrow", "flowchart LR\n A[\"Start → End\"] --> B"),
+        ("sequence", "sequenceDiagram\n Alice->>Bob: Hello"),
+        ("state", "stateDiagram-v2\n [*] --> Ready\n Ready --> [*]"),
+        ("ER", "erDiagram\n CUSTOMER ||--o{ ORDER : places"),
+    ] {
+        view.update(&mut cx, |view, cx| {
+            view.markdown = format!("```mermaid\n{source}\n```");
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("md-mermaid-native").is_some(), "{name}");
+        if matches!(
+            name,
+            "Russian" | "label arrow" | "sequence" | "state" | "ER"
+        ) {
+            assert!(cx.debug_bounds("md-mermaid-node-0").is_none(), "{name}");
+        }
+    }
+}
+
+#[gpui::test]
 fn wait_for_visible_closed_fences_and_preserve_rejected_source(cx: &mut TestAppContext) {
     let source = "graph LR;A-->B";
     let (view, mut cx) = open(cx, format!("~~~mmd\n{source}\n~~~"), true);
@@ -88,8 +119,8 @@ fn wait_for_visible_closed_fences_and_preserve_rejected_source(cx: &mut TestAppC
     assert!(cx.debug_bounds("md-mermaid-node-0").is_some());
     assert_eq!(cache_len(&mut cx), 1);
     for body in [
-        "flowchart LR\n%% keep this comment\n  X[\"unfinished] -->".to_owned(),
-        "graph LR; A[東京] --> B".to_owned(),
+        "flowchart LR\n%% keep this comment\n  A[unclosed --> B".to_owned(),
+        "flowchart LR\n A[Начало] -->".to_owned(),
         format!(
             "graph TD; A\n%%{}",
             " ".repeat(jcode_desktop_model::mermaid::MAX_INPUT)
@@ -100,7 +131,10 @@ fn wait_for_visible_closed_fences_and_preserve_rejected_source(cx: &mut TestAppC
             cx.notify();
         });
         cx.run_until_parked();
-        assert!(cx.debug_bounds("md-mermaid-native").is_none());
+        assert!(
+            cx.debug_bounds("md-mermaid-native").is_none(),
+            "{body:.100}"
+        );
         copy(&mut cx, "code-copy", &body);
     }
     assert_eq!(cache_len(&mut cx), 3, "oversize input bypasses the cache");
@@ -176,19 +210,20 @@ fn resizing_refits_the_camera_but_preserves_the_selected_object(cx: &mut TestApp
 
 #[gpui::test]
 fn eviction_skips_abandoned_requests_and_caches_rejections(cx: &mut TestAppContext) {
+    let engine = Engine::FormFirst(ThemePreset::NeutralLight);
     let (first, last) = cx.update(|cx| {
-        let first = Cache::request("graph TD; A".into(), Engine::Form, cx).downgrade();
+        let first = Cache::request("graph TD; A".into(), engine, cx).downgrade();
         for i in 0..CAPACITY {
-            Cache::request(format!("not valid {i}").into(), Engine::Form, cx);
+            Cache::request(format!("not valid {i}").into(), engine, cx);
         }
-        let bad = Cache::request("not valid 0".into(), Engine::Form, cx);
+        let bad = Cache::request("not valid 0".into(), engine, cx);
         (first, bad)
     });
     cx.run_until_parked();
     cx.update(|cx| {
         assert!(first.upgrade().is_none());
         assert!(last.read(cx).0.is_none());
-        assert_eq!(Cache::request("not valid 0".into(), Engine::Form, cx), last);
+        assert_eq!(Cache::request("not valid 0".into(), engine, cx), last);
         assert_eq!(cx.global::<Cache>().entries.len(), CAPACITY);
     });
 }
@@ -215,7 +250,7 @@ fn sequence_diagrams_keep_the_native_desktop_renderer(cx: &mut TestAppContext) {
         "piechart is not a known header",
         "wrong syntax",
     ] {
-        assert_eq!(Engine::for_source(source), Engine::Form);
+        assert!(matches!(Engine::for_source(source), Engine::FormFirst(_)));
     }
     for source in [
         "stateDiagram-v2",
@@ -241,12 +276,12 @@ fn mermaid_uses_semantic_desktop_palette() {
 
 #[gpui::test]
 fn caches_native_scenes_per_palette(cx: &mut TestAppContext) {
-    let source: SharedString = "sequenceDiagram\nAlice->>Bob: hello".into();
+    let source: SharedString = "graph LR; A[Начало] --> B[Конец]".into();
     let (light, dark) = cx.update(|cx| {
-        let light = Engine::Other(ThemePreset::NeutralLight);
+        let light = Engine::FormFirst(ThemePreset::NeutralLight);
         let first = Cache::request(source.clone(), light, cx);
         let second = Cache::request(source.clone(), light, cx);
-        let dark = Cache::request(source, Engine::Other(ThemePreset::NeutralDark), cx);
+        let dark = Cache::request(source, Engine::FormFirst(ThemePreset::NeutralDark), cx);
         assert_eq!(first, second);
         assert_ne!(first, dark);
         (first, dark)
