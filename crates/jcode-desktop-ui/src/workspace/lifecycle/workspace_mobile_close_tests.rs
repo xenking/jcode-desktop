@@ -300,7 +300,7 @@ fn never_discards_visible_or_hidden_composer_input(cx: &mut gpui::TestAppContext
 
 #[gpui::test]
 fn retains_queued_prompts_pending_sends_and_steer_previews(cx: &mut gpui::TestAppContext) {
-    let (w, vcx, commands) = setup(cx, &[("queued", 0), ("pending", 0)], 0);
+    let (w, vcx, commands) = setup(cx, &[("queued", 0), ("pending", 0), ("steer", 0)], 0);
     w.update(vcx, |w, cx| {
         w.slots[0].panel.update(cx, |p, cx| {
             p.status = "running".into();
@@ -316,24 +316,32 @@ fn retains_queued_prompts_pending_sends_and_steer_previews(cx: &mut gpui::TestAp
         w.slots[1].panel.update(cx, |p, cx| {
             p.submit_or_queue("sending".into(), Vec::new(), false, cx)
         });
+        w.slots[2].panel.update(cx, |p, cx| {
+            p.status = "running".into();
+            p.submit_or_queue("steering".into(), Vec::new(), false, cx)
+        });
         request(w, "queued", cx);
         request(w, "pending", cx);
+        request(w, "steer", cx);
     });
-    let Command::Send {
-        client_id: Some(id),
-        ..
-    } = commands.try_recv().unwrap()
-    else {
-        panic!("expected prompt")
+    let sent: Vec<_> = commands.try_iter().collect();
+    let Some(id) = sent.iter().find_map(|command| match command {
+        Command::Send {
+            client_id: Some(id),
+            ..
+        } => Some(id.clone()),
+        _ => None,
+    }) else {
+        panic!("no prompt among {} commands", sent.len())
     };
     w.update(vcx, |w, cx| {
         assert!(w.slots.iter().all(|slot| !slot.closing));
         assert!(w.slots[0].panel.read(cx).has_queued_prompts());
-        w.slots[1].panel.update(cx, |p, cx| {
+        w.slots[2].panel.update(cx, |p, cx| {
             p.note_steer_submitted(&id, cx);
             p.status = "idle".into();
         });
-        request(w, "pending", cx);
+        request(w, "steer", cx);
     });
     assert!(w.read_with(vcx, |w, _| w.slots.iter().all(|slot| !slot.closing)));
     assert!(commands.try_recv().is_err());
@@ -366,6 +374,7 @@ fn protects_voice_rename_and_live_activity_even_with_idle_status(cx: &mut gpui::
                 task_id: "bg".into(),
                 label: "Checking".into(),
                 summary: String::new(),
+                detail: None,
                 percent: None,
                 done: false,
             })
