@@ -724,7 +724,17 @@ impl Workspace {
                         .update_chat(cx, |panel, cx| panel.set_session_usage(totals, cx));
                 }
             }
+            Update::MobileSessionClose(request) => {
+                self.request_mobile_close(request, cx);
+                return false;
+            }
             Update::Event { session_id, event } => {
+                if matches!(
+                    event,
+                    jcode_sdk::ApiEvent::MobileSessionCloseRequested { .. }
+                ) {
+                    return false;
+                }
                 if let jcode_sdk::ApiEvent::SwarmStatus {
                     session_id: source,
                     updated_at_unix_ms,

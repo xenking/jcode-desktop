@@ -203,7 +203,7 @@ fn run_loop(
                     .spawn(move || {
                         loop {
                             let result =
-                                spawn_profile::create(|| connect("create"), working_dir.clone());
+                                spawn_profile::create(|| connect("panel"), working_dir.clone());
                             match result {
                                 Ok((session, client)) => {
                                     let _ = internal.send(Command::CreatedInternal {
@@ -449,6 +449,7 @@ fn run_loop(
                 );
             }
             Command::Unwatch { session_id } => {
+                updates.unwatch(&session_id);
                 watched_sessions.remove(&session_id);
                 if let Some(worker) = workers.remove(&session_id) {
                     let _ = worker.send(SessionCommand::Stop);

@@ -2,10 +2,14 @@
 //! replaceable runtime snapshots.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Weak};
 
 use jcode_sdk::ApiEvent;
 
 use crate::harness::protocol::Update;
+
+mod mobile_close;
+pub use mobile_close::MobileSessionClose;
 
 /// The panel session whose identity snapshot this update replaces wholesale.
 pub(super) fn runtime_info_session(update: &Update) -> Option<&str> {
@@ -24,6 +28,7 @@ pub(super) fn runtime_info_session(update: &Update) -> Option<&str> {
 pub(super) struct UpdateQueue {
     pending: std::collections::BTreeMap<u64, Update>,
     runtime: HashMap<String, u64>,
+    watches: HashMap<String, Arc<()>>,
     sequence: u64,
     receivers: usize,
 }
@@ -32,6 +37,7 @@ pub(super) struct UpdateQueue {
 pub(super) struct UpdateSender {
     queue: std::sync::Arc<std::sync::Mutex<UpdateQueue>>,
     wake: async_channel::Sender<()>,
+    watch: Weak<()>,
 }
 
 pub(super) struct UpdateReceiver {
@@ -53,6 +59,7 @@ pub(super) fn update_channel() -> (UpdateSender, UpdateReceiver) {
         UpdateSender {
             queue: queue.clone(),
             wake: wake_tx,
+            watch: Weak::new(),
         },
         UpdateReceiver {
             queue,
@@ -172,6 +179,7 @@ impl Drop for UpdateReceiver {
             self.wake.close();
             queue.pending.clear();
             queue.runtime.clear();
+            queue.watches.clear();
         }
     }
 }

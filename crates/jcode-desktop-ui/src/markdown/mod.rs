@@ -21,11 +21,12 @@ use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::text_selection::{self, TextSelection};
-use crate::theme::{Palette, Theme, to_hsla};
+use crate::theme::{Theme, to_hsla};
 use jcode_desktop_model::markdown_file::{self, LinkTarget};
 
 mod diagram;
 mod latex;
+mod mermaid;
 mod parse;
 mod transcript_files;
 use transcript_files::TranscriptFileLinks;
@@ -44,7 +45,7 @@ pub(crate) use crate::prompt_images::take_painted_prompt_thumbnails;
 pub(crate) use crate::prompt_images::{PromptImage, PromptImages, with_prompt_images};
 pub(crate) use diagram::MediaPreviewHandler;
 #[cfg(test)]
-pub(crate) use diagram::mermaid_natural_size;
+pub(crate) use mermaid::other_diagram_size;
 #[cfg(test)]
 pub(crate) use parse::parse_count;
 pub(crate) use parse::public_transcript;
@@ -1147,7 +1148,7 @@ fn collect_selection_segments(
             }
             Block::Code { body, .. }
             | Block::HtmlPreview(body)
-            | Block::Mermaid(body)
+            | Block::Mermaid { body, .. }
             | Block::Math(body) => {
                 segments.push((key.into(), body.as_str().into()));
             }
@@ -1713,7 +1714,14 @@ fn render_blocks(
                 window,
                 Some((selection, text_key(), cx)),
             ),
-            Block::Mermaid(body) => mermaid_diagram(body, text_key(), on_preview.clone()),
+            Block::Mermaid { lang, body } => mermaid::Diagram {
+                key: text_key(),
+                lang: lang.clone().into(),
+                source: body.clone().into(),
+                selection: selection.clone(),
+                navigation: on_preview.clone().unwrap_or_default(),
+            }
+            .into_any_element(),
             Block::Table { header, rows } => table(header, rows, selection, text_key(), window, cx),
             Block::Math(source) => math_block(source, selection, text_key(), window, cx),
             Block::Rule => div()

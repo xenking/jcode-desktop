@@ -111,6 +111,7 @@ pub(in crate::harness) fn event_session_id(event: &ApiEvent) -> Option<&str> {
         | ApiEvent::BackgroundProgress { session_id, .. }
         | ApiEvent::BackgroundTasks { session_id, .. }
         | ApiEvent::PeerUserMessage { session_id, .. }
+        | ApiEvent::MobileSessionCloseRequested { session_id, .. }
         | ApiEvent::AgentMessage { session_id, .. }
         | ApiEvent::SwarmWorkerNotice { session_id, .. }
         | ApiEvent::MessageAccepted { session_id }

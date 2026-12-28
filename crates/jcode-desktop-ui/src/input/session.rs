@@ -427,6 +427,22 @@ impl PromptInput {
                 })
     }
 
+    pub(crate) fn has_unsent_input(&self) -> bool {
+        !self.content.is_empty()
+            || !self.attachments.is_empty()
+            || self.pending_file_pickers != 0
+            || self
+                .live_draft
+                .as_ref()
+                .is_some_and(|draft| !draft.content.is_empty() || !draft.attachments.is_empty())
+            || self
+                .stashed_prompt
+                .as_ref()
+                .is_some_and(|(text, _, attachments)| !text.is_empty() || !attachments.is_empty())
+            || self.model_menu_draft.is_some()
+            || self.voice_preview.is_some()
+    }
+
     /// The icon the daemon resolved for `account` (`provider:label`), when a
     /// route names it.
     pub fn route_icon(&self, account: &str) -> Option<String> {

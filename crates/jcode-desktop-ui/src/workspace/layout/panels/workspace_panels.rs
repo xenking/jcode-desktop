@@ -749,7 +749,13 @@ impl Workspace {
         }
         self.learned("close_panel", cx);
         crate::sounds::play(crate::sounds::Cue::PanelClose, cx);
-        let closed = self.active;
+        self.begin_panel_close(self.active, cx);
+        self.retarget_camera();
+        self.focus_active(window, cx);
+    }
+
+    pub(super) fn begin_panel_close(&mut self, closed: usize, cx: &mut Context<Self>) {
+        let row = self.slots[closed].row;
         let closed_id = self.slots[closed].panel.entity_id();
         self.slots[closed].closing = true;
         self.slots[closed].close_progress.set(0.0, Instant::now());
@@ -775,7 +781,7 @@ impl Workspace {
             self.previous = None;
         }
         let remaining: Vec<_> = self
-            .row_indices(self.active_row)
+            .row_indices(row)
             // Dismissed slots remain mounted for their fade. In particular,
             // closing from the right must not return to the fading neighbour
             // on the next key repeat.
@@ -791,6 +797,18 @@ impl Workspace {
                 slot.animated_width.set(1.0, Instant::now());
                 slot.restore_fraction = None;
             }
+        }
+        self.camera_dirty[row] = true;
+        cx.notify();
+        if self.active != closed || row != self.active_row {
+            if self.row_focus[row] == Some(closed_id) {
+                self.row_focus[row] = (!remaining.is_empty()).then(|| {
+                    self.slots[focus_after_close(closed, &remaining)]
+                        .panel
+                        .entity_id()
+                });
+            }
+            return;
         }
         self.active = if self.single_panel {
             0
@@ -811,9 +829,6 @@ impl Workspace {
             .get(self.active)
             .filter(|slot| slot.row == self.active_row && !slot.closing)
             .map(|slot| slot.panel.entity_id());
-        self.retarget_camera();
-        self.focus_active(window, cx);
-        cx.notify();
     }
 
     /// A machine answered that it does not have this session. Drop it from the
@@ -916,6 +931,9 @@ impl Workspace {
         if finished.is_empty() {
             return;
         }
+        let active_row_changed = finished
+            .iter()
+            .any(|&i| self.slots[i].row == self.active_row);
         for index in finished.into_iter().rev() {
             self.slots.remove(index);
         }
@@ -926,9 +944,11 @@ impl Workspace {
                     .position(|slot| slot.panel.entity_id() == id)
             })
             .unwrap_or_else(|| self.slots.len().saturating_sub(1));
-        if self.slots.is_empty() {
-            window.focus(&self.focus_handle, cx);
+        if active_row_changed {
+            if self.slots.is_empty() {
+                window.focus(&self.focus_handle, cx);
+            }
+            self.retarget_camera();
         }
-        self.retarget_camera();
     }
 }

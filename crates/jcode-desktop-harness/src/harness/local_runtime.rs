@@ -27,8 +27,12 @@ pub fn controlled_runtime_socket() -> Option<std::path::PathBuf> {
 }
 
 pub(super) fn local_options(client_name: &str) -> ConnectOptions {
+    let mut name = format!("jcode-desktop-{client_name}/{}", crate::client_version());
+    if client_name == "panel" {
+        name.push_str("/mobile_session_close_v1");
+    }
     ConnectOptions {
-        client_name: format!("jcode-desktop-{client_name}/{}", crate::client_version()),
+        client_name: name,
         ensure_runtime: false,
         supports_inline_html: client_name == "panel" && crate::supports_inline_html(),
         supports_user_response: true,

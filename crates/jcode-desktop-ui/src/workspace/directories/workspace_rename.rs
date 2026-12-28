@@ -25,6 +25,10 @@ fn validated_title(title: &str) -> Result<String, &'static str> {
 }
 
 impl Rename {
+    pub(super) fn targets(&self, panel: &Entity<Panel>) -> bool {
+        self.target == *panel
+    }
+
     fn new(
         send_title: Box<SendTitle>,
         target: Entity<Panel>,

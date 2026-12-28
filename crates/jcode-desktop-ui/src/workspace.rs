@@ -46,6 +46,8 @@ mod boot;
 mod chrome_view;
 #[path = "workspace/controls/workspace_menu.rs"]
 mod menu;
+#[path = "workspace/lifecycle/workspace_mobile_close.rs"]
+mod mobile_close;
 #[path = "workspace/navigation/workspace_navigation.rs"]
 mod navigation;
 #[path = "workspace/sessions/workspace_nested_swarm_fixture.rs"]
@@ -636,6 +638,7 @@ pub struct Workspace {
     sidebar_panel_metadata: Option<Entity<HashMap<gpui::EntityId, SidebarPanelMetadata>>>,
     panel_metadata_observers: HashMap<gpui::EntityId, gpui::Subscription>,
     bridge: Bridge,
+    bridge_window: Option<gpui::AnyWindowHandle>,
     remotes: machines::Machines,
     host: HostHandle,
     /// Launch-only presentation, independent of persisted workspace preferences.

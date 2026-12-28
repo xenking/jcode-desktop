@@ -21,7 +21,10 @@ pub(super) enum Block {
         lang: String,
         body: String,
     },
-    Mermaid(String),
+    Mermaid {
+        lang: String,
+        body: String,
+    },
     HtmlPreview(String),
     Table {
         header: Vec<String>,
@@ -147,12 +150,13 @@ impl Block {
             | Self::Paragraph(text)
             | Self::Reasoning(text)
             | Self::Bullet { text, .. }
-            | Self::Mermaid(text)
             | Self::HtmlPreview(text)
             | Self::Math(text) => text.capacity(),
             Self::Numbered { number, text, .. } => number.capacity() + text.capacity(),
             Self::Quote(lines) => strings_bytes(lines),
-            Self::Code { lang, body } => lang.capacity() + body.capacity(),
+            Self::Code { lang, body } | Self::Mermaid { lang, body } => {
+                lang.capacity() + body.capacity()
+            }
             Self::Table { header, rows } => {
                 strings_bytes(header)
                     + rows.capacity() * std::mem::size_of::<Vec<String>>()
@@ -321,8 +325,11 @@ pub(super) fn parse_document(
             }
             if lang.eq_ignore_ascii_case("html-preview") && closed {
                 blocks.push(Block::HtmlPreview(body));
-            } else if lang.eq_ignore_ascii_case("mermaid") || lang.eq_ignore_ascii_case("mmd") {
-                blocks.push(Block::Mermaid(body));
+            } else if closed
+                && (lang.eq_ignore_ascii_case("mermaid") || lang.eq_ignore_ascii_case("mmd"))
+                && body.len() <= jcode_desktop_model::mermaid::MAX_INPUT
+            {
+                blocks.push(Block::Mermaid { lang, body });
             } else {
                 blocks.push(Block::Code { lang, body });
             }

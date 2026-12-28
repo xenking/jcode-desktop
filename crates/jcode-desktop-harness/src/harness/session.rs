@@ -238,7 +238,7 @@ fn spawn_session_worker_with_view(
     clean_chat: bool,
 ) -> Sender<SessionCommand> {
     let (tx, rx) = channel::<SessionCommand>();
-    let updates = updates.clone();
+    let updates = updates.for_panel(&session_id);
     let transports = transports.clone();
     std::thread::Builder::new()
         .name(format!("jcode-session-{session_id}"))
@@ -256,7 +256,7 @@ pub(super) fn spawn_attached_session_worker(
     transports: &SessionTransports,
 ) -> Sender<SessionCommand> {
     let (tx, rx) = channel::<SessionCommand>();
-    let updates = updates.clone();
+    let updates = updates.for_panel(&session_id);
     let transports = transports.clone();
     std::thread::Builder::new()
         .name(format!("jcode-session-{session_id}"))

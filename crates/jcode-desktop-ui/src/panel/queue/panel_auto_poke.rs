@@ -16,6 +16,24 @@ enum AssistantTail {
     Complete,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PokeCheck {
+    Automatic,
+    Manual,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PendingCheck {
+    origin: PokeCheck,
+    delivered: bool,
+}
+
+struct PokeAnswer {
+    decision: jcode_sdk::todo::Decision,
+    origin: PokeCheck,
+    waiting_on_live_work: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct AutoPoke {
     /// Created lazily from `features.auto_poke` so a snapshot restore or a
@@ -25,10 +43,10 @@ pub(super) struct AutoPoke {
     /// before it belong to older requests and must not drive a continuation.
     start_index: Option<usize>,
     /// A turn finished and the follow-up decision has not been taken yet.
-    ready: bool,
+    ready: Option<PokeCheck>,
     assistant_tail: AssistantTail,
     /// While todo state is in flight, keep the completed turn's evidence.
-    awaiting_state: Option<bool>,
+    awaiting_state: Option<PendingCheck>,
 }
 
 pub(in crate::panel) enum PokeCommand {
@@ -106,7 +124,7 @@ impl AutoPoke {
 
     pub(super) fn start(&mut self, index: usize) {
         self.start_index = Some(index);
-        self.ready = false;
+        self.ready = None;
         self.assistant_tail = AssistantTail::Empty;
         self.awaiting_state = None;
     }
@@ -114,7 +132,7 @@ impl AutoPoke {
     /// A manual `/poke`: start a cycle at `index` that is already due.
     pub(super) fn trigger(&mut self, index: usize) {
         self.start(index);
-        self.ready = true;
+        self.ready = Some(PokeCheck::Manual);
     }
 
     /// At a turn boundary: whether to ask the harness for todo state. When it
@@ -122,17 +140,20 @@ impl AutoPoke {
     /// evidence of a delivered final response. `blocked` is the user having
     /// work of their own queued or running.
     pub(super) fn request_state(&mut self, blocked: bool, turn_done: bool) -> bool {
-        if !std::mem::take(&mut self.ready)
-            || self.start_index.is_none()
-            || self.awaiting_state.is_some()
-        {
+        let Some(origin) = self.ready.take() else {
+            return false;
+        };
+        if self.start_index.is_none() || self.awaiting_state.is_some() {
             return false;
         }
         if blocked || !self.policy().is_enabled() {
             return false;
         }
         let tail = std::mem::take(&mut self.assistant_tail);
-        self.awaiting_state = Some(tail == AssistantTail::Complete && turn_done);
+        self.awaiting_state = Some(PendingCheck {
+            origin,
+            delivered: tail == AssistantTail::Complete && turn_done,
+        });
         true
     }
 
@@ -140,24 +161,34 @@ impl AutoPoke {
     /// user's own work comes first; otherwise what to do next. `fallback`
     /// reads the todo state off the transcript from the cycle's first row
     /// when the harness had none.
-    pub(super) fn answer(
+    fn answer(
         &mut self,
         state: Option<TodoSnapshot>,
         blocked: bool,
         fallback: impl FnOnce(usize) -> TodoSnapshot,
-    ) -> Option<jcode_sdk::todo::Decision> {
-        let delivered = self.awaiting_state.take()?;
+    ) -> Option<PokeAnswer> {
+        let pending = self.awaiting_state.take()?;
         let start = self.start_index?;
         if blocked {
             return None;
         }
         let snapshot = state.unwrap_or_else(|| fallback(start));
-        Some(self.policy().decide_after_turn(&snapshot, delivered))
+        Some(PokeAnswer {
+            decision: self
+                .policy()
+                .decide_after_turn(&snapshot, pending.delivered),
+            origin: pending.origin,
+            waiting_on_live_work: jcode_desktop_harness::todo_summary::only_waiting_on_live_work(
+                &snapshot,
+            ),
+        })
     }
 
     pub(super) fn observe(&mut self, event: &ApiEvent) {
         match event {
-            ApiEvent::TurnDone { .. } => self.ready = self.start_index.is_some(),
+            ApiEvent::TurnDone { .. } => {
+                self.ready = self.start_index.map(|_| PokeCheck::Automatic)
+            }
             ApiEvent::Error { .. } | ApiEvent::TurnStopped { .. } => self.stop(),
             ApiEvent::SessionStatus { status, .. }
                 if matches!(status.as_str(), "cancelled" | "canceled" | "disconnected") =>
@@ -201,7 +232,7 @@ impl AutoPoke {
     /// A stop, failure, or cancel ends the cycle until the next local request.
     pub(super) fn stop(&mut self) {
         self.start_index = None;
-        self.ready = false;
+        self.ready = None;
         self.assistant_tail = AssistantTail::Empty;
         self.awaiting_state = None;
         if let Some(policy) = &mut self.policy {
@@ -211,6 +242,11 @@ impl AutoPoke {
 }
 
 impl Panel {
+    pub(in crate::panel) fn pending_follow_up(&self) -> bool {
+        let poke = &self.prompt_queue.auto_poke;
+        poke.ready.is_some() || poke.awaiting_state.is_some()
+    }
+
     fn auto_poke_blocked(&self) -> bool {
         self.prompt_queue.paused
             || self.prompt_queue.waiting_for_connection
@@ -246,7 +282,11 @@ impl Panel {
     ) {
         let blocked = self.auto_poke_blocked();
         let items = &self.items;
-        let Some(decision) = self.prompt_queue.auto_poke.answer(state, blocked, |start| {
+        let Some(PokeAnswer {
+            decision,
+            origin,
+            waiting_on_live_work,
+        }) = self.prompt_queue.auto_poke.answer(state, blocked, |start| {
             PokeText::snapshot(
                 items
                     .get(start..)
@@ -266,7 +306,8 @@ impl Panel {
                     })
                     .unwrap_or_default(),
             )
-        }) else {
+        })
+        else {
             return;
         };
         if !decision.effects.is_empty() {
@@ -275,7 +316,13 @@ impl Panel {
                 effects: decision.effects,
             });
         }
-        if let Some(notice) = decision.notice {
+        if waiting_on_live_work {
+            if origin == PokeCheck::Manual {
+                self.input.update(cx, |input, cx| {
+                    input.set_transient_notice("Waiting for background work to finish.".into(), cx);
+                });
+            }
+        } else if let Some(notice) = decision.notice {
             self.items.push(Item::AutoPokeNotice(notice));
         }
         if let Some(follow_up) = decision.follow_up {
