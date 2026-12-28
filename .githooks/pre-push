@@ -1,5 +1,13 @@
 #!/bin/sh
 set -eu
 root=$(git rev-parse --show-toplevel)
-python3 "$root/scripts/git_identity_guard.py" push
+updates=$(cat)
+printf '%s' "$updates" | python3 "$root/scripts/git_identity_guard.py" push
+case "${2:-}" in
+  *github.com[:/]*xenking/jcode-desktop*)
+    # The receipt check lives in the jcode checkout next to the main worktree.
+    checkout=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+    printf '%s' "$updates" | python3 "$checkout/../jcode/scripts/check_push_receipt.py" "$@"
+    ;;
+esac
 exec python3 "$root/scripts/check-fork-egress.py"
