@@ -1087,6 +1087,38 @@ impl Panel {
             && !self.is_pending_session()
     }
 
+    pub(crate) fn can_close_from_mobile(&self, cx: &App) -> bool {
+        self.can_fork()
+            && self.session_id != "terminal"
+            && self.applet.is_none()
+            && self.todoist.is_none()
+            && !self.demo
+            && !self.transcript_only
+            && self.history_loaded()
+            && matches!(self.status.as_str(), "idle" | "connected")
+            && !self.activity_active()
+            && matches!(self.connection_phase.as_str(), "" | "connected")
+            && self.tool_started.is_empty()
+            && !self.items.iter().any(|item| {
+                matches!(
+                    item,
+                    Item::BackgroundTask { done: false, .. } | Item::Tool { done: false, .. }
+                )
+            })
+            && !self.has_visible_queued_prompts()
+            && self.pending_users.is_empty()
+            && !self.pending_follow_up()
+            && self.pending_model.is_none()
+            && self.pending_effort.is_none()
+            && self.pending_approval.is_none()
+            && self.pending_ask_draft.is_none()
+            && self.pending_save_requests == 0
+            && self.login.is_none()
+            && !self.voice_active()
+            && !self.jarvis_active()
+            && !self.input.read(cx).has_unsent_input()
+    }
+
     #[cfg(test)]
     pub(crate) fn composer_identity_for_test(&self) -> (String, Option<String>) {
         self.composer_identity()

@@ -239,6 +239,8 @@ pub enum Update {
         session_id: String,
         event: ApiEvent,
     },
+    /// A local attachment control, not transcript activity.
+    MobileSessionClose(super::MobileSessionClose),
     /// Sending a message failed before the harness accepted it.
     SendFailed {
         session_id: String,

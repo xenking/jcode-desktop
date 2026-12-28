@@ -114,6 +114,7 @@ pub struct PromptInput {
     history_index: Option<usize>,
     live_draft: Option<HistoryDraft>,
     attachments: Vec<Attachment>,
+    pending_file_pickers: usize,
     stashed_prompt: Option<(String, Range<usize>, Vec<Attachment>)>,
     model_menu_draft: Option<(SharedString, Vec<Attachment>)>,
     attachment_notice: Option<SharedString>,

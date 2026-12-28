@@ -1,7 +1,11 @@
 //! Stateful, bounded image gestures shared by inline transcript attachments.
 //! State is scoped to the mounted row and image identity, not the panel ABI.
+#[path = "inline_image/flowchart.rs"]
+mod flowchart;
+
 use crate::components::{Button, IconButton, Tooltip};
 use crate::theme::Theme;
+use flowchart::Flowchart;
 use gpui::{
     App, ClickEvent, Context, CursorStyle, Image, IntoElement, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ObjectFit, PinchEvent, Pixels, Point, Render, RenderOnce,
@@ -17,10 +21,15 @@ pub(crate) type FitScroll = Rc<dyn Fn(&ScrollEvent, &mut Window, &mut App)>;
 enum Media {
     Image(Arc<Image>),
     Diagram(Arc<crate::native_mermaid::NativeMermaid>),
+    Flowchart(Flowchart),
 }
 
 impl Media {
-    fn element(&self) -> gpui::AnyElement {
+    fn is_diagram(&self) -> bool {
+        matches!(self, Self::Diagram(_) | Self::Flowchart(_))
+    }
+
+    fn element(&self, cx: &mut Context<ImageView>) -> gpui::AnyElement {
         match self {
             Self::Image(image) => img(crate::image_cache::source(image.clone()))
                 .absolute()
@@ -31,6 +40,7 @@ impl Media {
                 .object_fit(ObjectFit::Contain)
                 .into_any_element(),
             Self::Diagram(diagram) => diagram.viewport_element(),
+            Self::Flowchart(chart) => chart.element(cx),
         }
     }
 }
@@ -111,9 +121,11 @@ impl RenderOnce for InlineImage {
         let state = window.use_keyed_state(self.key, cx, |_, _| ImageView {
             fit_size: self.fit_size.unwrap_or_else(|| match &self.media {
                 Media::Image(image) => inline_fit_size(image),
-                Media::Diagram(_) => unreachable!("diagram fit size is explicit"),
+                Media::Diagram(_) | Media::Flowchart(_) => {
+                    unreachable!("diagram fit size is explicit")
+                }
             }),
-            media: self.media,
+            media: self.media.clone(),
             metadata: self.metadata.clone(),
             fit_scroll: self.fit_scroll.clone(),
             on_gesture: self.on_gesture.clone(),
@@ -126,6 +138,9 @@ impl RenderOnce for InlineImage {
             dragged: false,
         });
         state.update(cx, |state, _| {
+            if let Media::Flowchart(chart) = self.media {
+                state.reflow(chart.fit);
+            }
             state.metadata = self.metadata;
             state.fit_scroll = self.fit_scroll;
             state.on_gesture = self.on_gesture;
@@ -205,7 +220,7 @@ impl ImageView {
 
     fn zoom_limit(&self) -> f32 {
         match self.media {
-            Media::Diagram(_) => 12.,
+            Media::Diagram(_) | Media::Flowchart(_) => flowchart::MAX_ZOOM,
             Media::Image(_) => 4.,
         }
     }
@@ -235,7 +250,8 @@ impl ImageView {
 impl Render for ImageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _render_scope = crate::render_stats::scope("ImageView");
-        let diagram = matches!(self.media, Media::Diagram(_));
+        let diagram = self.media.is_diagram();
+        let flow = matches!(self.media, Media::Flowchart(_));
         let viewport = window.viewport_size();
         let fullscreen = self.fullscreen.is_some();
         let aspect = self.fit_size.0 / self.fit_size.1;
@@ -249,7 +265,7 @@ impl Render for ImageView {
             } else {
                 self.fit_size.0
             }))
-            .when(self.expanded, |view| view.w_full())
+            .when(self.expanded || flow, |view| view.w_full())
             .when(fullscreen, |view| {
                 view.w(viewport.width - px(32.)).items_center()
             })
@@ -264,7 +280,9 @@ impl Render for ImageView {
                     .relative()
                     .w_full()
                     .when(
-                        diagram && self.fit_size.0 < 196. && !self.expanded && !fullscreen,
+                        (flow || (diagram && self.fit_size.0 < 196.))
+                            && !self.expanded
+                            && !fullscreen,
                         |view| view.w(px(self.fit_size.0)).max_w_full(),
                     )
                     .when(fullscreen, |view| view.w(fullscreen_width))
@@ -308,8 +326,7 @@ impl Render for ImageView {
                     }))
                     .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
                         let zoom_wheel = event.modifiers.control
-                            || (matches!(this.media, Media::Diagram(_))
-                                && event.modifiers.platform);
+                            || (this.media.is_diagram() && event.modifiers.platform);
                         if (this.pinch_active || zoom_wheel || this.zoom > 1.0)
                             && let Some(begin) = &this.on_gesture
                         {
@@ -360,13 +377,14 @@ impl Render for ImageView {
                             if let Some(begin) = &this.on_gesture {
                                 begin(window, cx);
                             }
-                            if this.fullscreen.is_some() {
-                                let zoom = if this.zoom > 1. { 1. } else { 2. };
-                                this.zoom_at(zoom, event.position(), cx);
-                            } else {
-                                this.expanded = !this.expanded;
-                                this.zoom = 1.0;
-                                this.scroll.set_offset(Point::default());
+                            if !this.select_at(event.position()) {
+                                if this.fullscreen.is_some() {
+                                    let zoom = if this.zoom > 1. { 1. } else { 2. };
+                                    this.zoom_at(zoom, event.position(), cx);
+                                } else {
+                                    this.expanded = !this.expanded;
+                                    this.reset_view();
+                                }
                             }
                         }
                         this.drag = None;
@@ -386,7 +404,7 @@ impl Render for ImageView {
                                     .top_0()
                                     .left_0()
                                     .size_full()
-                                    .child(self.media.element()),
+                                    .child(self.media.element(cx)),
                             ),
                     )
                     .child({
@@ -438,8 +456,11 @@ impl Render for ImageView {
                         .size_full()
                     }),
             )
+            .when_some(self.flowchart_toolbar(cx), |view, toolbar| {
+                view.child(toolbar)
+            })
             .when(
-                self.metadata.is_some() || self.expanded || self.zoom > 1.0,
+                !flow && (self.metadata.is_some() || self.expanded || self.zoom > 1.0),
                 |view| {
                     view.child(
                         div()
@@ -492,21 +513,8 @@ impl Render for ImageView {
                                             .child(format!("{:.0}%", self.zoom * 100.0)),
                                     )
                                     .when(diagram, |row| {
-                                        let title = if fullscreen {
-                                            "Close diagram"
-                                        } else {
-                                            "Open full screen"
-                                        };
-                                        row.child(self.zoom_button(true, cx)).child(
-                                            IconButton::new("mermaid-fullscreen", title)
-                                                .size(px(24.))
-                                                .tooltip(Tooltip::text(title))
-                                                .child(if fullscreen { "×" } else { "⤢" })
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.toggle_fullscreen(window, cx);
-                                                    cx.stop_propagation();
-                                                })),
-                                        )
+                                        row.child(self.zoom_button(true, cx))
+                                            .child(self.fullscreen_button(cx))
                                     })
                             }),
                     )
@@ -550,6 +558,23 @@ impl Render for ImageView {
 }
 
 impl ImageView {
+    fn fullscreen_button(&self, cx: &Context<Self>) -> IconButton {
+        let fullscreen = self.fullscreen.is_some();
+        let title = if fullscreen {
+            "Close diagram"
+        } else {
+            "Open full screen"
+        };
+        IconButton::new("mermaid-fullscreen", title)
+            .size(px(24.))
+            .tooltip(Tooltip::text(title))
+            .child(if fullscreen { "×" } else { "⤢" })
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.toggle_fullscreen(window, cx);
+                cx.stop_propagation();
+            }))
+    }
+
     fn zoom_button(&self, increase: bool, cx: &Context<Self>) -> IconButton {
         let (id, title, label, factor, disabled) = if increase {
             (

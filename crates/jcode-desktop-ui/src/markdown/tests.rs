@@ -946,12 +946,25 @@ fn parses_mermaid_fences_as_diagrams() {
     let blocks = parse("```mermaid\nflowchart LR\nA[Start] --> B[Done]\n```");
     assert_eq!(
         blocks,
-        vec![Block::Mermaid("flowchart LR\nA[Start] --> B[Done]".into())]
+        vec![Block::Mermaid {
+            lang: "mermaid".into(),
+            body: "flowchart LR\nA[Start] --> B[Done]".into()
+        }]
     );
-    assert_eq!(
-        mermaid_display_line("A[Start] --> B[Done]").as_deref(),
-        Some("AStart → BDone")
-    );
+    assert!(matches!(
+        &parse("~~~MMD\ngraph TD;A-->B\n~~~")[0],
+        Block::Mermaid { .. }
+    ));
+    for source in [
+        "~~~mmd\ngraph LR; A-->B".to_owned(),
+        "~~~mermaid\ngraph LR; A-->B\n```".to_owned(),
+        format!(
+            "~~~mermaid\ngraph TD;{}\n~~~",
+            "X".repeat(jcode_desktop_model::mermaid::MAX_INPUT)
+        ),
+    ] {
+        assert!(matches!(&parse(&source)[0], Block::Code { .. }));
+    }
 }
 
 #[test]
@@ -984,33 +997,6 @@ fn html_previews_require_an_explicit_complete_fence() {
         &parse("<div>ordinary HTML</div>")[0],
         Block::Paragraph(_)
     ));
-}
-
-#[test]
-fn renders_mermaid_as_cached_native_scene() {
-    let source = "flowchart TD\nA[Start] --> B[Done]";
-    let light = mermaid_rs_renderer::Theme::modern();
-    let first = render_mermaid_scene(source, light.clone()).expect("valid diagram");
-    let second = render_mermaid_scene(source, light).expect("cached diagram");
-    assert!(Arc::ptr_eq(&first.native, &second.native));
-    assert!(first.native.width() > 0.0 && first.native.height() > 0.0);
-    let dark =
-        render_mermaid_scene(source, mermaid_rs_renderer::Theme::dark()).expect("dark diagram");
-    assert!(
-        !Arc::ptr_eq(&first.native, &dark.native),
-        "palette is part of cache identity"
-    );
-}
-
-#[test]
-fn mermaid_uses_semantic_desktop_palette() {
-    let desktop = Theme::global();
-    let diagram = mermaid_theme(desktop);
-    assert_eq!(diagram.font_family, desktop.FONT_UI);
-    assert_eq!(diagram.font_size, 14.0);
-    assert_eq!(diagram.text_color, diagram.primary_text_color);
-    assert_eq!(diagram.background, diagram.edge_label_background);
-    assert_ne!(diagram.text_color, diagram.background);
 }
 
 #[test]

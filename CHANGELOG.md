@@ -6,6 +6,22 @@
 - Restored chats correct stale message labels when the server identifies a prompt as automation rather than your own.
 - Switching to native Opus or Sonnet 5.6 in the model picker selects Medium unless you choose a level. A previous model’s Max setting no longer gets sent automatically.
 - When a routing limit stops a turn, the card describes only the account it stopped on and lists every other routing account it cannot offer with the reason, such as `sign in again` or `5h at 99%, resets 23:10`. Rows with no data are left out. The model picker's Sources column lists accounts that cannot serve now under Unavailable, with the same reason. Neither list can be selected, and a signed-out account offers Sign in again.
+- Close an idle local chat from your linked phone without archiving it. Desktop keeps the chat open if you have a draft, queued message, voice input or work in progress.
+- HTML previews now use light or dark ink styling with bundled offline fonts. Choose **CSS → Original** to remove the preset.
+- Click a node or line in a Mermaid flowchart to highlight connections, copy a label, or zoom in without leaving the conversation. Labels wrap to fit narrow panels.
+
+### Jcode Desktop 0.9.0
+
+#### Fixes
+
+- Waiting for a background task or worker no longer adds red “Auto-poke skipped” errors to your chat. Run `/poke` to see a brief status. Sign-in requests and other blockers still appear.
+
+#### Highlights
+
+- Run `/desktop` in a connected Jcode terminal to open the same live conversation in Desktop, even before it’s saved. Prompts, replies, and follow-up instructions appear in both windows.
+- If Desktop loses its connection to the terminal’s server, it waits to reconnect instead of opening a copy of the chat. Unsent prompts stay in the window.
+
+## Previous releases
 
 ### Jcode Desktop 0.8.2
 
@@ -37,8 +53,6 @@
 - Hover a transcript marker to read the answer above your request, see the turn time, and expand either section using compact full-width controls.
 - The pinned task list shows your goal and progress in a compact view. You can select and copy the goal text.
 - Resume searches the current workspace’s device. Switch between Local, a paired machine and All devices without retyping your query. Reopening Resume or switching devices no longer leaves the search waiting on a discarded reply.
-
-## Previous releases
 
 ### Jcode Desktop 0.8.1
 

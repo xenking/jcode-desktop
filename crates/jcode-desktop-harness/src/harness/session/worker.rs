@@ -80,6 +80,7 @@ pub(in crate::harness) fn session_worker(
     updates: UpdateSender,
     initial_client: Option<JcodeClient>,
 ) {
+    let updates = updates.for_panel(&session_id);
     session_worker_with_transports(
         session_id,
         commands,
@@ -318,6 +319,7 @@ pub(in crate::harness) fn session_worker_with_connector(
     initial_client: Option<JcodeClient>,
     connector: impl FnMut(&remote::SessionAddress) -> jcode_sdk::Result<JcodeClient>,
 ) {
+    let updates = updates.for_panel(&session_id);
     session_worker_loop(
         session_id,
         commands,
@@ -533,6 +535,8 @@ pub(in crate::harness) fn session_worker_loop(
         failed_attempts = 0;
         let processing = Cell::new(false);
         let _detach = GracefulDetach::new(&client, real_id, &processing);
+        let mut idle_attachment = None;
+        let mut pending_steers = false;
         // Activity from the dead transport must not suppress recovery on its
         // replacement. The new attachment supplies its own live state.
         let mut turn_active = false;
@@ -1008,6 +1012,7 @@ pub(in crate::harness) fn session_worker_loop(
                         skill,
                         resume_cache_pause,
                     } => {
+                        idle_attachment = None;
                         if let Some(reason) = unsupported_attachments(&client, &attachments) {
                             let _ = updates.send(Update::SendFailed {
                                 client_id: None,
@@ -1073,6 +1078,7 @@ pub(in crate::harness) fn session_worker_loop(
                         attachments,
                         resume_cache_pause,
                     } => {
+                        idle_attachment = None;
                         if let Some(reason) = unsupported_attachments(&client, &attachments) {
                             let _ = updates.send(Update::SendFailed {
                                 session_id: session_id.clone(),
@@ -1975,6 +1981,44 @@ pub(in crate::harness) fn session_worker_loop(
                 if event_session_id(&event).is_some_and(|id| id != real_id) {
                     continue;
                 }
+                if let ApiEvent::MobileSessionCloseRequested {
+                    session_id: target,
+                    expires_at_ms,
+                } = &event
+                {
+                    if target == real_id
+                        && address.host.is_none()
+                        && !turn_active
+                        && !pending_steers
+                        && unaccepted_sends.is_empty()
+                        && pending.is_empty()
+                        && pending_model.is_none()
+                        && turn_retry.pending().is_none()
+                        && !client.is_closed()
+                    {
+                        updates.mobile_close(
+                            real_id,
+                            *expires_at_ms,
+                            idle_attachment.get_or_insert_default(),
+                        );
+                    }
+                    continue;
+                }
+                match &event {
+                    ApiEvent::SessionStatus {
+                        pending_soft_interrupts: Some(count),
+                        ..
+                    } => {
+                        pending_steers = *count > 0;
+                    }
+                    ApiEvent::TurnDone {
+                        pending_soft_interrupts,
+                        ..
+                    } => {
+                        pending_steers = pending_soft_interrupts.unwrap_or_default() > 0;
+                    }
+                    _ => {}
+                }
                 match &mut event {
                     ApiEvent::ToolOutputDelta { call_id, delta, .. } => {
                         tool_prefixes
@@ -2061,6 +2105,9 @@ pub(in crate::harness) fn session_worker_loop(
                 }
                 let was_active = turn_active;
                 update_turn_activity(&event, &mut turn_active);
+                if turn_active || pending_steers {
+                    idle_attachment = None;
+                }
                 processing.set(turn_active);
                 let retry_decision = if matches!(&event, ApiEvent::PeerUserMessage { .. })
                     || matches!(&event, ApiEvent::SoftInterruptInjected {

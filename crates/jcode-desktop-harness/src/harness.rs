@@ -56,6 +56,7 @@ pub use screenshot::{
     gallery_fixture_image_id, routing_fixture_decision, routing_fixture_runtime,
 };
 pub use session::events::collection_reminder;
+pub use updates::MobileSessionClose;
 
 #[derive(Clone)]
 pub struct Bridge {
@@ -84,6 +85,9 @@ impl Bridge {
     }
 
     pub fn send(&self, command: Command) {
+        if let Command::Unwatch { session_id } = &command {
+            self.updates.unwatch(session_id);
+        }
         let _ = self.commands.send(command);
     }
 

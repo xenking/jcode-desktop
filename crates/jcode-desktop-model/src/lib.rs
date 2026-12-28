@@ -34,6 +34,7 @@ pub mod machine_state;
 pub mod markdown_file;
 #[path = "transcript/memory_card.rs"]
 pub mod memory_card;
+pub mod mermaid;
 #[path = "transcript/message_rail.rs"]
 pub mod message_rail;
 pub mod model_sources;

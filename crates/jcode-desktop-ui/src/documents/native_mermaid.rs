@@ -1,4 +1,5 @@
-//! Native GPUI painting for mmdr's backend-neutral vector scenes.
+//! Native GPUI painting. Form flowcharts use the interactive `form` module.
+//! Other diagram families keep Desktop's existing mmdr vector scenes.
 //!
 //! The renderer outlines text and geometry. Tessellate once, then transform
 //! vertices at paint time. Only bitmap-only font glyphs (such as color emoji)
@@ -9,6 +10,9 @@
 //! overlapping translucent groups (not geometry). Clips intersect tessellated
 //! geometry directly. Unsupported nonhorizontal/multistop gradients return
 //! errors, never bitmaps.
+#[path = "native_mermaid/form.rs"]
+pub(crate) mod form;
+
 use std::sync::Arc;
 
 use gpui::{

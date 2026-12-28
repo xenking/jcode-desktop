@@ -363,6 +363,7 @@ impl PromptInput {
             live_draft: None,
             attachments: Vec::new(),
             stashed_prompt: None,
+            pending_file_pickers: 0,
             model_menu_draft: None,
             attachment_notice: None,
             transient_notice: None,
