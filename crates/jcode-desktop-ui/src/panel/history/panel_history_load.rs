@@ -24,6 +24,7 @@ fn preview_window(
             !tool.is_some_and(|t| t.ask_receipt)
                 && jcode_base::session::is_owner_prompt_row(
                     &m.role,
+                    m.author.as_ref(),
                     tool.map(|t| t.name.as_str()),
                     tool.is_some_and(|t| t.ask.is_some()),
                     &m.content,

@@ -166,3 +166,22 @@ fn clean_preview_paints_all_markers_before_the_daemon_page(cx: &mut gpui::TestAp
         assert_eq!(rail.unloaded(), 32);
     });
 }
+
+#[gpui::test]
+fn clean_preview_does_not_number_automation_prompts(cx: &mut gpui::TestAppContext) {
+    let (panel, vcx) = open(cx);
+    let mut stored = history(&vec![("user", "prompt"); 160]);
+    for message in &mut stored.0[..10] {
+        message.author = Some(jcode_session_types::MessageAuthor::Automation {
+            source: "review-hub".into(),
+        });
+    }
+    panel.update(vcx, |panel, cx| {
+        panel.set_clean_chat(Some(true), cx);
+        panel.prefetch_history_with(move || Ok(stored), cx);
+    });
+    vcx.run_until_parked();
+    panel.read_with(vcx, |panel, _| {
+        assert_eq!(panel.absolute_prompt_number(0), Some(23));
+    });
+}
