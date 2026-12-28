@@ -20,7 +20,7 @@ pub fn only_waiting_on_live_work(state: &todo::TodoSnapshot) -> bool {
         let worker_running = item
             .assigned_to
             .as_ref()
-            .is_some_and(|id| state.running_workers.contains(id));
+            .is_some_and(|id| state.running_swarm_members.contains(id));
         if !worker_running
             && !todo::todo_waits_on_running_task(item, |id| {
                 state.running_background_tasks.iter().any(|task| task == id)
@@ -146,7 +146,7 @@ mod tests {
             ..Default::default()
         });
         assert!(!only_waiting_on_live_work(&state));
-        state.running_workers.push("worker".into());
+        state.running_swarm_members.push("worker".into());
         assert!(only_waiting_on_live_work(&state));
         state.todos[0].status = "done".into();
         assert!(only_waiting_on_live_work(&state));

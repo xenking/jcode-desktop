@@ -23,7 +23,7 @@ impl Projection {
         self.point(point(px(p.x), px(p.y)))
     }
 
-    fn bounds(&self, label: &Label) -> Bounds<Pixels> {
+    fn label_bounds(&self, label: &Label) -> Bounds<Pixels> {
         Bounds::centered_at(
             self.at(label.center),
             size(px(label.width * self.scale), px(label.height * self.scale)),
@@ -47,7 +47,7 @@ pub(crate) fn hit(fit: &Fit, content: Bounds<Pixels>, position: Point<Pixels>) -
     let scene = &fit.scene;
     let view = Projection::for_scene(scene, content);
     for (id, node) in scene.nodes.iter().enumerate().rev() {
-        if view.bounds(node).contains(&position) {
+        if view.label_bounds(node).contains(&position) {
             return Some(Target::Node(id));
         }
     }
@@ -57,7 +57,7 @@ pub(crate) fn hit(fit: &Fit, content: Bounds<Pixels>, position: Point<Pixels>) -
         if edge
             .label
             .as_ref()
-            .is_some_and(|l| view.bounds(l).contains(&position))
+            .is_some_and(|l| view.label_bounds(l).contains(&position))
         {
             return Some(Target::Edge(id));
         }
@@ -153,7 +153,7 @@ impl Plot {
         for target in Target::all(scene) {
             let label = target.label(scene);
             let bounds = match label {
-                Some(label) => self.view.bounds(label),
+                Some(label) => self.view.label_bounds(label),
                 None => {
                     Bounds::centered_at(self.view.at(target.anchor(scene)), size(px(14.), px(14.)))
                 }
@@ -231,7 +231,7 @@ impl Plot {
             let Some(label) = target.label(scene) else {
                 continue;
             };
-            let bounds = self.view.bounds(label);
+            let bounds = self.view.label_bounds(label);
             if !bounds.intersects(&window.content_mask().bounds) {
                 continue;
             }

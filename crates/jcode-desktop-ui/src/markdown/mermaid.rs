@@ -241,7 +241,13 @@ impl RenderOnce for Diagram {
                 .child(image.navigation(navigation.fit_scroll, navigation.on_gesture))
                 .into_any_element()
         } else {
-            code_block_with_selection(&lang, &source, window, Some((&selection, key.clone(), cx)))
+            code_block_with_selection(
+                &lang,
+                &source,
+                false,
+                window,
+                Some((&selection, key.clone(), cx)),
+            )
         };
         let body = f32::from(window.text_style().font_size.to_pixels(window.rem_size()));
         div()
