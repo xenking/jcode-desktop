@@ -64,7 +64,10 @@ fn closed_mermaid_fences_use_form_first_and_render_legacy_diagrams(cx: &mut Test
     let (view, mut cx) = open(cx, "```mermaid\ngraph LR; A --> B\n```".into(), false);
     assert!(cx.debug_bounds("md-mermaid-node-0").is_some());
     for (name, source) in [
-        ("Russian", "flowchart LR\n A[Начало] --> B[Конец]"),
+        (
+            "Russian",
+            "flowchart LR\n A[\u{41d}\u{430}\u{447}\u{430}\u{43b}\u{43e}] --> B[\u{41a}\u{43e}\u{43d}\u{435}\u{446}]",
+        ),
         (
             "subgraph",
             "flowchart TD\n subgraph Group\n A --> B\n end\n B --> C",
@@ -120,7 +123,7 @@ fn wait_for_visible_closed_fences_and_preserve_rejected_source(cx: &mut TestAppC
     assert_eq!(cache_len(&mut cx), 1);
     for body in [
         "flowchart LR\n%% keep this comment\n  A[unclosed --> B".to_owned(),
-        "flowchart LR\n A[Начало] -->".to_owned(),
+        "flowchart LR\n A[\u{41d}\u{430}\u{447}\u{430}\u{43b}\u{43e}] -->".to_owned(),
         format!(
             "graph TD; A\n%%{}",
             " ".repeat(jcode_desktop_model::mermaid::MAX_INPUT)
@@ -276,7 +279,9 @@ fn mermaid_uses_semantic_desktop_palette() {
 
 #[gpui::test]
 fn caches_native_scenes_per_palette(cx: &mut TestAppContext) {
-    let source: SharedString = "graph LR; A[Начало] --> B[Конец]".into();
+    let source: SharedString =
+        "graph LR; A[\u{41d}\u{430}\u{447}\u{430}\u{43b}\u{43e}] --> B[\u{41a}\u{43e}\u{43d}\u{435}\u{446}]"
+            .into();
     let (light, dark) = cx.update(|cx| {
         let light = Engine::FormFirst(ThemePreset::NeutralLight);
         let first = Cache::request(source.clone(), light, cx);
