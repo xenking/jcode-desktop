@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-AGENTS_MAX_BYTES = 3600
+AGENTS_MAX_BYTES = 500
 CLAUDE_MAX_BYTES = 400
 WORKSPACE_IMPORT_RE = re.compile(r"\bcrate::workspace\b|\bsuper::workspace\b")
 
