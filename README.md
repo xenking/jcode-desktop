@@ -5,10 +5,9 @@ This is my personal fork of the upstream Jcode Desktop app. I follow upstream an
 ## What this fork changes
 
 - [Machine workspaces](docs/FORK_LEDGER.md) group sessions by their paired machine in one window.
-- The [dictation backend picker](docs/voice-backends.md) includes Soniox and a SuperWhisper bridge.
-- Native ask and [applet cards](docs/applet-api.md) support interaction directly in the chat.
-- In-app updates use the [xenking release channel](docs/FORK_UPDATES.md).
-- [User and developer guide](docs/desktop-guide.md)
+- Dictation backend picker includes Soniox and a SuperWhisper bridge (see [fork ledger](docs/FORK_LEDGER.md)).
+- Native ask and applet cards support interaction directly in the chat.
+- In-app updates use the xenking release channel.
 - [Product vision](PRODUCT.md)
 
 ## Build from source
