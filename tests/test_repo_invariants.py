@@ -8,11 +8,148 @@ ROOT = Path(__file__).resolve().parents[1]
 AGENTS_MAX_BYTES = 500
 CLAUDE_MAX_BYTES = 400
 WORKSPACE_IMPORT_RE = re.compile(r"\bcrate::workspace\b|\bsuper::workspace\b")
+CFG_TEST_RE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
 
 
-def strip_test_module(source: str) -> str:
-    match = re.search(r"(?m)^\s*#\[cfg\(test\)\]", source)
-    return source[: match.start()] if match else source
+def _skip_rust_token(source: str, idx: int) -> int:
+    n = len(source)
+    ch = source[idx]
+    if ch == "/" and idx + 1 < n and source[idx + 1] == "/":
+        nl = source.find("\n", idx + 2)
+        return n if nl == -1 else nl + 1
+    if ch == "/" and idx + 1 < n and source[idx + 1] == "*":
+        depth = 1
+        i = idx + 2
+        while i < n and depth > 0:
+            if source[i : i + 2] == "/*":
+                depth += 1
+                i += 2
+            elif source[i : i + 2] == "*/":
+                depth -= 1
+                i += 2
+            else:
+                i += 1
+        return i
+    if ch == "r" and idx + 1 < n and source[idx + 1] in ('"', "#"):
+        j = idx + 1
+        hashes = 0
+        while j < n and source[j] == "#":
+            hashes += 1
+            j += 1
+        if j < n and source[j] == '"':
+            end_pat = '"' + ("#" * hashes)
+            end = source.find(end_pat, j + 1)
+            return n if end == -1 else end + len(end_pat)
+    if ch == '"':
+        i = idx + 1
+        while i < n:
+            if source[i] == "\\":
+                i += 2
+            elif source[i] == '"':
+                return i + 1
+            else:
+                i += 1
+        return n
+    if ch == "'":
+        if idx + 1 < n and source[idx + 1] == "\\":
+            end = source.find("'", idx + 2)
+            return n if end == -1 else end + 1
+        if idx + 2 < n and source[idx + 2] == "'":
+            return idx + 3
+        return idx + 1
+    return idx + 1
+
+
+def _skip_attr_or_ws(source: str, idx: int) -> int:
+    n = len(source)
+    while idx < n:
+        ch = source[idx]
+        if ch.isspace():
+            idx += 1
+        elif ch == "/" and idx + 1 < n and source[idx + 1] in ("/", "*"):
+            idx = _skip_rust_token(source, idx)
+        elif ch == "#":
+            idx += 1
+            while idx < n and source[idx].isspace():
+                idx += 1
+            if idx < n and source[idx] == "[":
+                depth = 0
+                while idx < n:
+                    c = source[idx]
+                    if c in ('"', "'", "/", "r"):
+                        next_i = _skip_rust_token(source, idx)
+                        if next_i != idx + 1:
+                            idx = next_i
+                            continue
+                    if c == "[":
+                        depth += 1
+                    elif c == "]":
+                        depth -= 1
+                        if depth == 0:
+                            idx += 1
+                            break
+                    idx += 1
+            else:
+                break
+        else:
+            break
+    return idx
+
+
+def _skip_item_after_cfg_test(source: str, idx: int) -> int:
+    n = len(source)
+    i = _skip_attr_or_ws(source, idx)
+    brace_depth = 0
+    seen_brace = False
+    while i < n:
+        ch = source[i]
+        if ch in ('"', "'", "/", "r"):
+            next_i = _skip_rust_token(source, i)
+            if next_i != i + 1:
+                i = next_i
+                continue
+        if ch == "{":
+            brace_depth += 1
+            seen_brace = True
+            i += 1
+        elif ch == "}":
+            if seen_brace:
+                brace_depth -= 1
+                i += 1
+                if brace_depth == 0:
+                    return i
+            else:
+                return i
+        elif ch == ";" and brace_depth == 0:
+            return i + 1
+        else:
+            i += 1
+    return n
+
+
+def strip_cfg_test_items(source: str) -> str:
+    out = []
+    pos = 0
+    n = len(source)
+    while pos < n:
+        ch = source[pos]
+        if ch in ('"', "'", "/", "r"):
+            next_i = _skip_rust_token(source, pos)
+            if next_i != pos + 1:
+                out.append(source[pos:next_i])
+                pos = next_i
+                continue
+        if ch == "#":
+            m = CFG_TEST_RE.match(source, pos)
+            if m:
+                end = _skip_item_after_cfg_test(source, m.end())
+                newlines = source[pos:end].count("\n")
+                out.append("\n" * newlines)
+                pos = end
+                continue
+        out.append(ch)
+        pos += 1
+    return "".join(out)
 
 
 class RepoInvariantsTest(unittest.TestCase):
@@ -30,6 +167,21 @@ class RepoInvariantsTest(unittest.TestCase):
             f"CLAUDE.md exceeds {CLAUDE_MAX_BYTES} bytes ({claude_size})",
         )
 
+    def test_strip_cfg_test_items_preserves_subsequent_production_code(self):
+        sample = (
+            "#[cfg(test)]\n"
+            "use crate::workspace::TestOnly;\n"
+            "#[cfg(test)]\n"
+            "mod tests {\n"
+            "    use crate::workspace::Hidden;\n"
+            "}\n"
+            "pub fn prod() { crate::workspace::leak(); }\n"
+        )
+        stripped = strip_cfg_test_items(sample)
+        self.assertNotIn("TestOnly", stripped)
+        self.assertNotIn("Hidden", stripped)
+        self.assertIn("crate::workspace::leak()", stripped)
+
     def test_ui_panel_and_input_do_not_import_workspace(self):
         ui_src = ROOT / "crates/jcode-desktop-ui/src"
         if not ui_src.is_dir():
@@ -44,7 +196,7 @@ class RepoInvariantsTest(unittest.TestCase):
                     continue
                 if "tests" in path.parts:
                     continue
-                body = strip_test_module(path.read_text(encoding="utf-8"))
+                body = strip_cfg_test_items(path.read_text(encoding="utf-8"))
                 for lineno, line in enumerate(body.splitlines(), 1):
                     if line.lstrip().startswith("//"):
                         continue
