@@ -208,7 +208,6 @@ impl Workspace {
                 let Some(panel) = slot.panel.read_chat(cx) else {
                     continue;
                 };
-                let (text, cursor, attachments) = panel.shared_draft(cx);
                 let compose = matches!(identity, crate::panel::SharedIdentity::Compose(_));
                 facts.panels.push(PanelFacts {
                     id,
@@ -224,18 +223,7 @@ impl Workspace {
                     working_dir: compose.then(|| panel.working_dir.clone()).flatten(),
                     row: row - base,
                     width: slot.width_fraction,
-                    draft: Some(shared::DraftFacts {
-                        text,
-                        cursor,
-                        attachments: attachments
-                            .into_iter()
-                            .map(|a| jcode_session_types::desktop_state::DraftAttachment {
-                                media_type: a.media_type,
-                                label: Some(a.label).filter(|label| !label.is_empty()),
-                                data: a.encoded,
-                            })
-                            .collect(),
-                    }),
+                    draft: Some(panel.shared_draft(cx)),
                 });
             }
         }
@@ -633,7 +621,7 @@ impl Workspace {
             self.machine_sync.next_token
         };
         if !plan.adopt.is_empty() {
-            self.adopt_machine_state(host, &remote, &plan.adopt, first, cx);
+            self.adopt_machine_state(host, &remote, &plan, first, cx);
             let now = self.machine_entries(host, remote.get(shared::FOCUS), cx);
             let machine = self
                 .machine_sync
@@ -641,8 +629,12 @@ impl Workspace {
                 .get_mut(&key)
                 .expect("present above");
             for k in &plan.adopt {
-                let value = if k.starts_with("panel/") && !remote.contains_key(k) {
-                    None
+                let value = if k.starts_with("panel/") && !remote.contains_key(k)
+                    || k.starts_with("draft/")
+                        && now.get(k).is_some_and(|v| {
+                            v.get("model").is_some() || v.get("reasoning_effort").is_some()
+                        }) {
+                    remote.get(k)
                 } else {
                     now.get(k)
                 };
@@ -701,7 +693,7 @@ impl Workspace {
         &mut self,
         host: Option<&str>,
         remote: &Entries,
-        adopt: &BTreeSet<String>,
+        plan: &shared::Plan,
         first: bool,
         cx: &mut Context<Self>,
     ) {
@@ -710,6 +702,7 @@ impl Workspace {
         };
         let base = space * ROWS_PER_SPACE;
         let state = shared::parse(remote);
+        let adopt = &plan.adopt;
         let row_of = |id: &str| {
             state
                 .rows
@@ -736,25 +729,10 @@ impl Workspace {
             let Some(&index) = present.get(id) else {
                 continue;
             };
-            let (text, cursor, attachments) = match state.drafts.get(id) {
-                Some(draft) => (
-                    draft.text.clone(),
-                    draft.cursor as usize,
-                    draft
-                        .attachments
-                        .iter()
-                        .map(|a| crate::input::AttachmentSnapshot {
-                            media_type: a.media_type.clone(),
-                            encoded: a.data.clone(),
-                            label: a.label.clone().unwrap_or_default(),
-                        })
-                        .collect(),
-                ),
-                None => (String::new(), 0, Vec::new()),
-            };
-            self.slots[index].panel.update_chat(cx, |panel, cx| {
-                panel.apply_shared_draft(text, cursor, attachments, cx)
-            });
+            let draft = plan.merged.get(key).or_else(|| state.drafts.get(id));
+            self.slots[index]
+                .panel
+                .update_chat(cx, |panel, cx| panel.apply_shared_draft(draft, cx));
         }
         if first && adopt.contains(shared::FOCUS) {
             self.restore_shared_focus(host, &state, base, cx);

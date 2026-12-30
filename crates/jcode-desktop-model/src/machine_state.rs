@@ -53,6 +53,8 @@ pub struct DraftFacts {
     /// Byte offset of the caret.
     pub cursor: usize,
     pub attachments: Vec<DraftAttachment>,
+    pub model: Option<String>,
+    pub reasoning_effort: Option<String>,
 }
 
 /// This Desktop's view of one machine's space.
@@ -82,6 +84,37 @@ pub fn usable_dir(dir: &str) -> bool {
 
 fn doc<T: serde::Serialize>(value: &T) -> Value {
     serde_json::to_value(value).expect("state documents serialize")
+}
+
+fn valid_choice(model: Option<&str>, effort: Option<&str>) -> bool {
+    model.is_none_or(|id| {
+        !id.is_empty()
+            && id.len() <= 512
+            && id.trim() == id
+            && !id.chars().any(char::is_control)
+            && !id.contains("://")
+            && !id.starts_with('/')
+            && !id.contains("..")
+    }) && effort.is_none_or(|level| valid_id(level, 32))
+}
+
+fn read_draft(entries: &Entries, id: &str, value: &Value) -> Option<DraftDoc> {
+    let mut draft = typed::<DraftDoc>(value).filter(|d| d.v == DESKTOP_STATE_SCHEMA)?;
+    if (draft.model.is_some() || draft.reasoning_effort.is_some())
+        && (!valid_choice(draft.model.as_deref(), draft.reasoning_effort.as_deref())
+            || entries
+                .get(&format!("{PANEL}{id}"))
+                .and_then(typed::<PanelDoc>)
+                .is_none_or(|panel| {
+                    panel.v != DESKTOP_STATE_SCHEMA
+                        || panel.kind != PanelKind::Compose
+                        || panel.session_id.is_some()
+                }))
+    {
+        draft.model = None;
+        draft.reasoning_effort = None;
+    }
+    Some(draft)
 }
 
 /// Layout is a permutation of panel ids across all rows. Older clients could
@@ -133,17 +166,30 @@ pub fn entries(facts: &Facts, keep_focus: Option<&Value>) -> Entries {
                     .filter(|dir| panel.kind == PanelKind::Compose && usable_dir(dir)),
             }),
         );
-        if let Some(draft) = &panel.draft
-            && (!draft.text.is_empty() || !draft.attachments.is_empty())
-        {
+        if let Some(draft) = &panel.draft {
+            let (model, reasoning_effort) = if panel.kind == PanelKind::Compose
+                && panel.session_id.is_none()
+                && valid_choice(draft.model.as_deref(), draft.reasoning_effort.as_deref())
+            {
+                (draft.model.clone(), draft.reasoning_effort.clone())
+            } else {
+                (None, None)
+            };
+            if draft.text.is_empty()
+                && draft.attachments.is_empty()
+                && model.is_none()
+                && reasoning_effort.is_none()
+            {
+                continue;
+            }
             out.insert(
                 format!("{DRAFT}{}", panel.id),
                 doc(&DraftDoc {
                     v: DESKTOP_STATE_SCHEMA,
                     text: draft.text.clone(),
                     cursor: draft.cursor.min(draft.text.len()) as u32,
-                    model: None,
-                    reasoning_effort: None,
+                    model,
+                    reasoning_effort,
                     attachments: draft.attachments.clone(),
                 }),
             );
@@ -233,7 +279,7 @@ pub fn parse(entries: &Entries) -> Remote {
                 remote.panels.insert(id.to_owned(), panel);
             }
         } else if let Some(id) = key.strip_prefix(DRAFT).filter(|id| valid_id(id, 64))
-            && let Some(draft) = typed::<DraftDoc>(value).filter(|d| d.v == DESKTOP_STATE_SCHEMA)
+            && let Some(draft) = read_draft(entries, id, value)
         {
             remote.drafts.insert(id.to_owned(), draft);
         }
@@ -253,10 +299,8 @@ pub fn canonical(entries: &Entries) -> Entries {
                 doc(&typed::<FocusDoc>(value)?)
             } else if key.starts_with(PANEL) {
                 doc(&typed::<PanelDoc>(value)?)
-            } else if key.starts_with(DRAFT) {
-                doc(&typed::<DraftDoc>(value)?)
             } else {
-                return None;
+                doc(&read_draft(entries, key.strip_prefix(DRAFT)?, value)?)
             };
             Some((key.clone(), canonical))
         })
@@ -296,6 +340,38 @@ pub struct Plan {
     /// and the daemon's text goes into the composer's prompt history so it can
     /// be recalled instead of being overwritten.
     pub stash: BTreeSet<String>,
+    /// Concurrent edits to the choice and the prompt, combined before syncing back.
+    pub merged: BTreeMap<String, DraftDoc>,
+}
+
+fn independent_edits(
+    base: Option<&u64>,
+    local: &Value,
+    remote: Option<&Value>,
+) -> Option<DraftDoc> {
+    let mut here = typed::<DraftDoc>(local)?;
+    let mut there = typed::<DraftDoc>(remote?)?;
+    if here.model == there.model && here.reasoning_effort == there.reasoning_effort {
+        return None;
+    }
+    let previous = |draft: &DraftDoc| match base {
+        Some(hash) => fingerprint(&doc(draft)) == *hash,
+        None => {
+            draft.text.is_empty()
+                && draft.attachments.is_empty()
+                && draft.model.is_none()
+                && draft.reasoning_effort.is_none()
+        }
+    };
+    std::mem::swap(&mut here.model, &mut there.model);
+    std::mem::swap(&mut here.reasoning_effort, &mut there.reasoning_effort);
+    if previous(&there) {
+        Some(here)
+    } else if previous(&here) {
+        Some(there)
+    } else {
+        None
+    }
 }
 
 /// Three-way merge of this Desktop (`local`), the daemon (`remote`) and what
@@ -359,10 +435,17 @@ pub fn reconcile(
             (true, true) if lf == rf => {}
             (true, true) if key == FOCUS => plan.push.push((key.clone(), l.cloned())),
             (true, true) if key.starts_with(DRAFT) => match l {
-                Some(_) => {
-                    plan.push.push((key.clone(), l.cloned()));
-                    if r.is_some() {
-                        plan.stash.insert(key.clone());
+                Some(local) => {
+                    if let Some(draft) = independent_edits(a, local, r) {
+                        if !protected.contains(key) {
+                            plan.adopt.insert(key.clone());
+                            plan.merged.insert(key.clone(), draft);
+                        }
+                    } else {
+                        plan.push.push((key.clone(), l.cloned()));
+                        if r.is_some() {
+                            plan.stash.insert(key.clone());
+                        }
                     }
                 }
                 None => {
@@ -396,6 +479,8 @@ mod tests {
             draft: Some(DraftFacts {
                 text: text.into(),
                 cursor: text.len(),
+                model: None,
+                reasoning_effort: None,
                 attachments: if text.is_empty() {
                     Vec::new()
                 } else {
@@ -407,6 +492,73 @@ mod tests {
                 },
             }),
             working_dir: None,
+        }
+    }
+
+    #[test]
+    fn empty_composers_keep_each_explicit_choice_without_setting_a_session_route() {
+        let route = "claude-oauth@claude-fox:claude-opus-5-5";
+        for (model, effort) in [
+            (Some(route), Some("high")),
+            (Some(route), None),
+            (None, Some("low")),
+        ] {
+            let mut chat = session("chat", 0, "existing");
+            let draft = chat.draft.as_mut().unwrap();
+            draft.model = model.map(str::to_owned);
+            draft.reasoning_effort = effort.map(str::to_owned);
+            let compose = PanelFacts {
+                id: "new".into(),
+                kind: PanelKind::Compose,
+                session_id: None,
+                draft: Some(DraftFacts {
+                    text: String::new(),
+                    cursor: 0,
+                    attachments: vec![],
+                    ..draft.clone()
+                }),
+                ..chat.clone()
+            };
+            let written = entries(
+                &Facts {
+                    panels: vec![compose, chat],
+                    focus: None,
+                },
+                None,
+            );
+            let doc = &written["draft/new"];
+            assert_eq!(validate_entry("draft/new", doc).unwrap(), *doc);
+            let restored = parse(&written);
+            assert_eq!(restored.drafts["new"].model.as_deref(), model);
+            assert_eq!(restored.drafts["new"].reasoning_effort.as_deref(), effort);
+            assert_eq!(restored.drafts["chat"].model, None);
+            assert_eq!(restored.drafts["chat"].reasoning_effort, None);
+            assert_eq!(restored.drafts["chat"].text, "existing");
+        }
+    }
+
+    #[test]
+    fn a_foreign_route_or_session_override_cannot_retarget_a_shared_prompt() {
+        for (kind, model) in [
+            ("session", "gpt-5.4"),
+            ("compose", "paired://other/model"),
+            ("compose", "broken\nroute"),
+        ] {
+            let raw = e(&[
+                ("panel/p", json!({"v":1,"kind":kind})),
+                (
+                    "draft/p",
+                    json!({"v":1,"text":"unsent","model":model,"reasoning_effort":"max"}),
+                ),
+            ]);
+            let draft = &parse(&raw).drafts["p"];
+            assert_eq!(draft.text, "unsent");
+            assert_eq!(draft.model, None);
+            assert_eq!(draft.reasoning_effort, None);
+            assert_eq!(
+                canonical(&raw)["draft/p"],
+                json!({"v":1,"text":"unsent","cursor":0})
+            );
         }
     }
 
@@ -608,6 +760,35 @@ mod tests {
             &BTreeSet::new(),
             first,
         )
+    }
+
+    #[test]
+    fn independent_choice_and_prompt_edits_merge_in_both_directions_after_typing() {
+        let key = "draft/a";
+        let prompt = e(&[(key, json!({"v":1,"text":"typed","cursor":3}))]);
+        let model = e(&[(
+            key,
+            json!({"v":1,"text":"","cursor":0,"model":"gpt-5.4","reasoning_effort":"high"}),
+        )]);
+        for (here, there) in [(&prompt, &model), (&model, &prompt)] {
+            let waiting = reconcile(
+                &Fingerprints::new(),
+                there,
+                here,
+                &[key.to_owned()].into(),
+                &BTreeSet::new(),
+                false,
+            );
+            assert_eq!(waiting, Plan::default());
+            let merged = plan(&Entries::new(), there, here, false);
+            assert!(merged.stash.is_empty() && merged.push.is_empty());
+            assert!(merged.adopt.contains(key));
+            let draft = &merged.merged[key];
+            assert_eq!(draft.text, "typed");
+            assert_eq!(draft.cursor, 3);
+            assert_eq!(draft.model.as_deref(), Some("gpt-5.4"));
+            assert_eq!(draft.reasoning_effort.as_deref(), Some("high"));
+        }
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 ### Unreleased
 
+- Drafts shared between Desktop windows on the same machine keep their model and reasoning effort, even before you type a message.
 - Resumed chats show the saved model the runtime reports. If that model is unavailable, Desktop opens the model picker when you send a prompt instead of silently using a different model.
 - Restored chats correct stale message labels when the server identifies a prompt as automation rather than your own.
 - Switching to native Opus or Sonnet 5.6 in the model picker selects Medium unless you choose a level. A previous model’s Max setting no longer gets sent automatically.

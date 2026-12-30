@@ -156,10 +156,10 @@ fn applied(
 
 fn set_draft(vcx: &mut gpui::VisualTestContext, w: &Entity<Workspace>, index: usize, text: &str) {
     w.update(vcx, |w, cx| {
-        let text = text.to_owned();
-        w.slots[index].panel.update_chat(cx, |panel, cx| {
-            panel.apply_shared_draft(text.clone(), text.len(), Vec::new(), cx)
-        });
+        let draft = serde_json::from_value(draft(text)).unwrap();
+        w.slots[index]
+            .panel
+            .update_chat(cx, |panel, cx| panel.apply_shared_draft(Some(&draft), cx));
     });
 }
 
@@ -170,7 +170,7 @@ fn draft_text(vcx: &mut gpui::VisualTestContext, w: &Entity<Workspace>, index: u
             .read_chat(cx)
             .unwrap()
             .shared_draft(cx)
-            .0
+            .text
     })
 }
 
@@ -791,6 +791,151 @@ fn first_launch_with_both_stores_empty_writes_and_opens_nothing_of_a_draft_or_pa
 }
 
 #[gpui::test]
+fn model_and_effort_round_trip_between_desktops_before_the_first_keystroke(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (w, vcx, commands) = new_workspace(cx, false);
+    w.update(vcx, |w, cx| {
+        w.open_local_draft(None, cx);
+        w.slots[0].panel.update_chat(cx, |panel, cx| {
+            panel.handle_slash_command_for_test(
+                "/model claude-oauth:claude-fable-5-2 --effort low",
+                cx,
+            );
+        });
+    });
+    link(vcx, &w, None, LinkStatus::Connected);
+    state(vcx, &w, None, snapshot(0, vec![]));
+    let seed = writes(&commands);
+    let entries = entries_of(&seed[0].2, 1);
+    let key = entries
+        .iter()
+        .find(|entry| entry.key.starts_with("draft/"))
+        .unwrap()
+        .key
+        .clone();
+    let expected = json!({"v":1,"text":"","cursor":0,"model":"claude-oauth:claude-fable-5-2","reasoning_effort":"low"});
+    assert_eq!(put_value(&seed[0].2, &key).unwrap(), expected);
+
+    let (other, vcx, commands) = new_workspace(cx, false);
+    link(vcx, &other, None, LinkStatus::Connected);
+    state(vcx, &other, None, snapshot(1, entries.clone()));
+    tick(vcx, &other);
+    other.read_with(vcx, |w, cx| {
+        let panel = w.slots[0].panel.read_chat(cx).unwrap();
+        let (model, effort) = panel.composer_identity_for_test();
+        assert!(panel.session_deferred());
+        assert!(model.contains("Fable"));
+        assert_eq!(effort.as_deref(), Some("low"));
+        assert_eq!(w.machine_entries(None, None, cx)[&key], expected);
+    });
+    assert!(!commands.try_iter().any(|command| matches!(
+        command,
+        Command::CreateSession { .. }
+            | Command::SetModel { .. }
+            | Command::SessionOperation { .. }
+            | Command::PutMachineState { .. }
+    )));
+
+    let (legacy, vcx, commands) = new_workspace(cx, false);
+    link(vcx, &legacy, None, LinkStatus::Connected);
+    let unselected = entries.into_iter().filter(|e| e.key != key).collect();
+    state(vcx, &legacy, None, snapshot(1, unselected));
+    tick(vcx, &legacy);
+    legacy.read_with(vcx, |w, cx| {
+        assert!(!w.machine_entries(None, None, cx).contains_key(&key));
+    });
+    assert!(writes(&commands).is_empty());
+}
+
+#[gpui::test]
+fn an_older_clients_text_edit_preserves_the_choice_and_sync_settles(cx: &mut gpui::TestAppContext) {
+    let (w, vcx, commands) = new_workspace(cx, false);
+    link(vcx, &w, None, LinkStatus::Connected);
+    let choice = json!({"v":1,"text":"before","cursor":6,"model":"openai-oauth:gpt-5.4","reasoning_effort":"high"});
+    state(
+        vcx,
+        &w,
+        None,
+        snapshot(
+            1,
+            vec![
+                entry(
+                    "panel/c-test",
+                    1,
+                    Some(json!({"v":1,"kind":"compose","title":"New session"})),
+                ),
+                entry(
+                    "layout",
+                    1,
+                    Some(json!({"v":1,"rows":[[{"panel":"c-test","width":1.0}]]})),
+                ),
+                entry("focus", 1, Some(json!({"v":1,"row":0,"panel":"c-test"}))),
+                entry("draft/c-test", 1, Some(choice)),
+            ],
+        ),
+    );
+    assert!(writes(&commands).is_empty());
+    state(
+        vcx,
+        &w,
+        None,
+        changed(2, vec![entry("draft/c-test", 2, Some(draft("after")))]),
+    );
+    tick(vcx, &w);
+    assert_eq!(draft_text(vcx, &w, 0), "after");
+    let updates = writes(&commands);
+    assert_eq!(updates.len(), 1);
+    let saved = put_value(&updates[0].2, "draft/c-test").unwrap();
+    assert_eq!(saved["text"], "after");
+    assert_eq!(saved["model"], "openai-oauth:gpt-5.4");
+    assert_eq!(saved["reasoning_effort"], "high");
+    applied(vcx, &w, None, &updates[0], 3);
+    tick(vcx, &w);
+    assert!(writes(&commands).is_empty());
+
+    set_draft(vcx, &w, 0, "still typing");
+    let revision = |vcx: &mut gpui::VisualTestContext| {
+        w.read_with(vcx, |w, cx| {
+            w.slots[0]
+                .panel
+                .read_chat(cx)
+                .unwrap()
+                .draft_fingerprint(cx)
+                .1
+        })
+    };
+    let before = revision(vcx);
+    w.update(vcx, |w, _| {
+        w.machine_sync.typing.insert("draft/c-test".into());
+    });
+    let mut new_choice = saved;
+    new_choice["model"] = json!("claude-oauth:claude-fable-5-2");
+    new_choice["reasoning_effort"] = json!("low");
+    state(
+        vcx,
+        &w,
+        None,
+        changed(4, vec![entry("draft/c-test", 4, Some(new_choice))]),
+    );
+    assert!(writes(&commands).is_empty());
+    assert_eq!(draft_text(vcx, &w, 0), "still typing");
+    vcx.update(|window, cx| window.blur(cx));
+    tick(vcx, &w);
+    tick(vcx, &w);
+    assert_eq!(revision(vcx), before);
+    let combined = writes(&commands);
+    assert_eq!(combined.len(), 1);
+    let saved = put_value(&combined[0].2, "draft/c-test").unwrap();
+    assert_eq!(saved["text"], "still typing");
+    assert_eq!(saved["model"], "claude-oauth:claude-fable-5-2");
+    assert_eq!(saved["reasoning_effort"], "low");
+    applied(vcx, &w, None, &combined[0], 5);
+    tick(vcx, &w);
+    assert!(writes(&commands).is_empty());
+}
+
+#[gpui::test]
 fn a_new_session_panel_keeps_its_name_and_directory_across_a_restart(
     cx: &mut gpui::TestAppContext,
 ) {
@@ -836,10 +981,17 @@ fn a_new_session_panel_of_a_paired_machine_keeps_its_directory_across_a_restart_
     w.update(vcx, |w, cx| {
         w.open_remote_draft_in(WORK.to_owned(), Some("/work/proj".into()), cx)
     });
+    w.update(vcx, |w, cx| {
+        w.slots[w.active].panel.update_chat(cx, |panel, cx| {
+            panel.pick_draft_model("claude-oauth@work-only:claude-fable-5-2", cx)
+        });
+    });
     tick(vcx, &w);
     let local = w.read_with(vcx, |w, cx| w.machine_entries(None, None, cx));
     assert!(
-        local.keys().all(|k| !k.starts_with("panel/")),
+        local
+            .keys()
+            .all(|k| !k.starts_with("panel/") && !k.starts_with("draft/")),
         "a path on the paired machine never goes into this machine's daemon"
     );
     let snap = w.update_in(vcx, |w, window, cx| w.snapshot(window, cx).unwrap());
