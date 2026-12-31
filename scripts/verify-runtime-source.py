@@ -23,6 +23,9 @@ API_REQUIREMENTS = {
         r"\bPersistentTurn\s*\{",
         r"\bPeerUserMessage\s*\{",
         r"\bSoftInterruptInjected\s*\{[^}]*\bcontent\s*:\s*Option<String>",
+        r"\bMobileSessionCloseRequested\s*\{"
+        r"(?=[^}]*\bsession_id\s*:\s*String\s*[,}])"
+        r"[^}]*\bexpires_at_ms\s*:\s*u64\s*[,}]",
     ),
     "crates/jcode-harness-api/src/events/history.rs": (
         r"pub\s+struct\s+HistoryTool\b",
