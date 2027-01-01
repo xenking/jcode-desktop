@@ -147,15 +147,18 @@ impl Recipient {
                 body["attachmentBinding"] = Value::String(proof);
             }
         }
-        let reply = request_typed(&self.target, &path, Some(body), false, 20).map_err(|e| {
-            if e.status == Some(409) {
-                "Seat changed or refused the prompt. Reopen the conversation.".to_owned()
-            } else if count > 0 {
-                "Delivery unconfirmed. Check the conversation.".to_owned()
-            } else {
-                e.error
-            }
-        })?;
+        // File uploads include paired seat verification and up to 90s for the relay.
+        let timeout = if count > 0 { 110 } else { 20 };
+        let reply =
+            request_typed(&self.target, &path, Some(body), false, timeout).map_err(|e| {
+                if e.status == Some(409) {
+                    "Seat changed or refused the prompt. Reopen the conversation.".to_owned()
+                } else if count > 0 {
+                    "Delivery unconfirmed. Check the conversation.".to_owned()
+                } else {
+                    e.error
+                }
+            })?;
         if reply["delivered"] == true
             && reply["unknown"] != true
             && reply["ok"] != false
