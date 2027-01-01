@@ -230,22 +230,18 @@ impl<'a> Read<'a> {
     }
 }
 
-// Keep a degraded fleet from multiplying the HTTP timeout by the seat count.
-// Workers claim disjoint result slots. Never hold the iterator lock during I/O.
+// Bound simultaneous requests, but visit every seat. Timing out a whole
+// refresh would starve healthy seats after an unavailable prefix each time.
 fn collect<'a>(reads: Vec<Read<'a>>) -> Waits<'a> {
-    use std::{
-        sync::Mutex,
-        time::{Duration, Instant},
-    };
+    use std::sync::Mutex;
     const WORKERS: usize = 6;
-    let deadline = Instant::now() + Duration::from_secs(8);
     let mut results: Vec<_> = (0..reads.len()).map(|_| Waits::default()).collect();
     let workers = reads.len().min(WORKERS);
     let pending = Mutex::new(reads.into_iter().zip(results.iter_mut()));
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| {
-                while Instant::now() < deadline {
+                loop {
                     let next = pending.lock().unwrap().next();
                     let Some((read, slot)) = next else { break };
                     read.collect(slot);
@@ -254,11 +250,6 @@ fn collect<'a>(reads: Vec<Read<'a>>) -> Waits<'a> {
         }
     });
     let mut found = Waits::default();
-    if pending.into_inner().unwrap().next().is_some() {
-        found
-            .issues
-            .push("Some seats are still unavailable. Refresh to retry.".into());
-    }
     for result in results {
         found.waits.extend(result.waits);
         found.issues.extend(result.issues);

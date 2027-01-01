@@ -93,7 +93,10 @@ mod tests {
     use super::*;
     #[test]
     fn reject_unrelated_origins_methods_and_paths() {
-        let base = "http://127.0.0.1:1";
+        // A connection failure must not make a broken allowlist look correct.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = &format!("http://{}", listener.local_addr().unwrap());
         for path in [
             "/api/files/list/../write",
             "/api/files/list#frag",
@@ -106,5 +109,9 @@ mod tests {
         assert!(files_asset(base, "/api/files/list").is_err());
         assert!(files_request(base, "/api/files/read", Some(Value::Null)).is_err());
         assert!(files_asset("https://example.invalid", "/api/files/asset").is_err());
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     }
 }

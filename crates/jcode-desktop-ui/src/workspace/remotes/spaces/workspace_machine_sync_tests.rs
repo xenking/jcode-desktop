@@ -1053,6 +1053,64 @@ fn a_new_session_panel_of_a_paired_machine_keeps_its_directory_across_a_restart_
 }
 
 #[gpui::test]
+fn a_rejected_choice_does_not_loop_or_overwrite_the_composer(cx: &mut gpui::TestAppContext) {
+    let (w, vcx, commands) = new_workspace(cx, false);
+    w.update(vcx, |w, cx| w.open_local_draft(None, cx));
+    set_draft(vcx, &w, 0, "remember me");
+    link(vcx, &w, None, LinkStatus::Connected);
+    state(vcx, &w, None, snapshot(0, vec![]));
+    applied(vcx, &w, None, &writes(&commands)[0], 1);
+    w.update(vcx, |w, cx| {
+        w.slots[0].panel.update_chat(cx, |p, cx| {
+            p.handle_slash_command_for_test(
+                "/model claude-oauth:claude-fable-5-2 --effort low",
+                cx,
+            );
+        });
+    });
+    tick(vcx, &w);
+    let queued = writes(&commands);
+    let modified = queued
+        .iter()
+        .find(|(_, _, edits)| {
+            edits.iter().any(|it| {
+                it.key.starts_with("draft/")
+                    && it.value.as_ref().is_some_and(|v| v.get("model").is_some())
+            })
+        })
+        .unwrap();
+    vcx.update(|window, cx| window.blur(cx));
+    w.update(vcx, |w, cx| {
+        w.apply(
+            Update::MachineStatePut {
+                host: None,
+                token: modified.0,
+                result: Ok(DesktopStatePut::Rejected {
+                    reason: jcode_session_types::desktop_state::DesktopStateRejection::Invalid,
+                    message: "unknown field model".into(),
+                }),
+            },
+            cx,
+        )
+    });
+    for _ in 0..4 {
+        tick(vcx, &w);
+    }
+    assert!(
+        writes(&commands).is_empty(),
+        "unchanged refused draft was retried"
+    );
+    assert_eq!(draft_text(vcx, &w, 0), "remember me");
+    set_draft(vcx, &w, 0, "changed");
+    tick(vcx, &w);
+    assert!(
+        writes(&commands)
+            .iter()
+            .any(|(_, _, edits)| edits.iter().any(|it| it.key.starts_with("draft/")))
+    );
+}
+
+#[gpui::test]
 fn a_daemon_that_refuses_the_compose_directory_is_written_without_it(
     cx: &mut gpui::TestAppContext,
 ) {

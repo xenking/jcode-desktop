@@ -755,18 +755,28 @@ impl Snapshot {
         fleet
             .hosts
             .retain(|h| h.self_host_id.as_deref() == Some(host));
-        let [source] = fleet.hosts.as_slice() else {
+        let [source] = fleet.hosts.as_mut_slice() else {
             return None;
         };
         if source.error.is_some() || source.queue_host_id() != id.host_id() {
             return None;
         }
+        // A local HUD deliberately omits the registry. Use the same display
+        // identity as the full inbox, without polling other hosts.
+        if source.target.is_primary() {
+            let registry: host::HostRegistry =
+                serde_json::from_value(get_target(&source.target, "/api/hosts").ok()?).ok()?;
+            if let Some(name) = registry.own_name {
+                source.name = name;
+            }
+        }
         let mut inbox = Inbox::default();
         match id {
             ItemId::Queue { .. } => {
                 inbox = inbox::fetch_inbox(&fleet);
-                inbox.load_permissions(source);
-                inbox.load_human_actions(source);
+                let host = &fleet.hosts[0];
+                inbox.load_permissions(host);
+                inbox.load_human_actions(host);
                 inbox.locate_queue_items(&fleet);
             }
             ItemId::Seat { .. } => inbox.include_seat_attention(&fleet),
