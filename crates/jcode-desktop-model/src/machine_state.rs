@@ -385,7 +385,20 @@ fn independent_edits(
     remote: Option<&Value>,
 ) -> Option<DraftDoc> {
     let mut here = typed::<DraftDoc>(local)?;
-    let mut there = typed::<DraftDoc>(remote?)?;
+    // Clearing the last character on a text-only peer removes its draft
+    // entry. Only interpret that absence as an edit if our prompt still
+    // matches the baseline after separating the choice below.
+    let mut there = match remote {
+        Some(value) => typed::<DraftDoc>(value)?,
+        None => DraftDoc {
+            v: DESKTOP_STATE_SCHEMA,
+            text: String::new(),
+            cursor: 0,
+            attachments: Vec::new(),
+            model: None,
+            reasoning_effort: None,
+        },
+    };
     if here.model == there.model && here.reasoning_effort == there.reasoning_effort {
         return None;
     }
@@ -405,10 +418,10 @@ fn independent_edits(
     };
     std::mem::swap(&mut here.model, &mut there.model);
     std::mem::swap(&mut here.reasoning_effort, &mut there.reasoning_effort);
-    if previous(&there) {
-        Some(here)
-    } else if previous(&here) {
+    if previous(&here) {
         Some(there)
+    } else if remote.is_some() && previous(&there) {
+        Some(here)
     } else {
         None
     }
@@ -857,6 +870,18 @@ mod tests {
             assert_eq!(merged.cursor, 5);
             assert_eq!(merged.model.as_deref(), Some("B"));
         }
+
+        let cleared = plan(&base, &Entries::new(), &choice, false);
+        assert!(cleared.adopt.contains(key) && cleared.push.is_empty());
+        let empty_draft = &cleared.merged[key];
+        assert_eq!(empty_draft.model.as_deref(), Some("B"));
+        assert!(empty_draft.text.is_empty() && empty_draft.attachments.is_empty());
+        assert_eq!(empty_draft.cursor, 0);
+
+        // A remote deletion must not erase genuinely new local input.
+        let edited = entry("also edited", "B");
+        let keep = plan(&base, &Entries::new(), &edited, false);
+        assert_eq!(keep.push, vec![(key.to_owned(), Some(edited[key].clone()))]);
 
         // Two real prompt edits still take the conflict path.
         let conflict = plan(&base, &text, &entry("also edited", "B"), false);
