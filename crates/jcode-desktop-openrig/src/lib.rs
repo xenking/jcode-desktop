@@ -747,6 +747,41 @@ impl Snapshot {
             .map(|host| &host.target)
     }
 
+    /// Reload just the offering host and source of a pending decision. The
+    /// caller must still compare the complete item, binding and action.
+    pub fn decision(base: &str, host: &str, id: &inbox::ItemId) -> Option<Self> {
+        use inbox::{Inbox, ItemId};
+        let mut fleet = fetch_hud_fleet(base, &[host.to_owned()].into())?;
+        fleet
+            .hosts
+            .retain(|h| h.self_host_id.as_deref() == Some(host));
+        let [source] = fleet.hosts.as_slice() else {
+            return None;
+        };
+        if source.error.is_some() || source.queue_host_id() != id.host_id() {
+            return None;
+        }
+        let mut inbox = Inbox::default();
+        match id {
+            ItemId::Queue { .. } => {
+                inbox = inbox::fetch_inbox(&fleet);
+                inbox.load_permissions(source);
+                inbox.load_human_actions(source);
+                inbox.locate_queue_items(&fleet);
+            }
+            ItemId::Seat { .. } => inbox.include_seat_attention(&fleet),
+            ItemId::HeldMessage { rig, node, .. } => {
+                inbox.include_waits(waits::load(&fleet, Some((rig, node))));
+            }
+            ItemId::Parked { .. } => return None,
+        }
+        Some(Self {
+            fleet,
+            inbox: Some(inbox),
+            ..Default::default()
+        })
+    }
+
     pub fn load_attention(&mut self) {
         if let Some(inbox) = &mut self.inbox
             && !inbox.waits_loaded()
@@ -756,7 +791,7 @@ impl Snapshot {
                 inbox.load_human_actions(host);
             }
             inbox.locate_queue_items(&self.fleet);
-            inbox.include_waits(waits::load(&self.fleet));
+            inbox.include_waits(waits::load(&self.fleet, None));
             inbox.waits_loaded = true;
         }
     }
