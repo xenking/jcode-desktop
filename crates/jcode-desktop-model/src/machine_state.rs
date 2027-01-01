@@ -439,8 +439,8 @@ fn independent_edits(
 ///   over the daemon's, which is stashed) unless this Desktop deleted it;
 ///   `focus` is every Desktop's own and is written; anything else takes the
 ///   daemon's.
-/// - A `protected` composer (the user is typing there) is left alone when only
-///   the daemon changed it.
+/// - A focused composer defers changes to the text, cursor and attachments.
+///   A new model or effort can be applied without touching the editor.
 /// - Absence here is a deletion only for a key in `tombstones`, one this
 ///   Desktop saw the user remove. Any other key it lacks but the daemon holds
 ///   (a lost, truncated, corrupt or refused snapshot) is local state that was
@@ -482,9 +482,16 @@ pub fn reconcile(
                 plan.adopt.insert(key.clone());
             }
             (true, false) => plan.push.push((key.clone(), l.cloned())),
-            (false, true) if protected.contains(key) => {}
             (false, true) => {
-                plan.adopt.insert(key.clone());
+                // Focus often lasts through submission. A choice-only change
+                // is safe even after the last local edit was acknowledged.
+                if !protected.contains(key)
+                    || (key.starts_with(DRAFT)
+                        && matches!(independent_edits(a, l, r), Some((draft, true))
+                            if draft.model.is_some() || draft.reasoning_effort.is_some()))
+                {
+                    plan.adopt.insert(key.clone());
+                }
             }
             (true, true) if lf == rf => {}
             (true, true) if key == FOCUS => plan.push.push((key.clone(), l.cloned())),
@@ -848,6 +855,38 @@ mod tests {
             assert_eq!(draft.cursor, 3);
             assert_eq!(draft.model.as_deref(), Some("gpt-5.4"));
             assert_eq!(draft.reasoning_effort.as_deref(), Some("high"));
+        }
+    }
+
+    #[test]
+    fn focused_unchanged_draft_accepts_only_a_remote_choice() {
+        let key = "draft/a";
+        let prompt = json!({"v":1,"text":"typed","cursor":3,"model":"old"});
+        let local = e(&[(key, prompt.clone())]);
+        let mut remote = prompt;
+        remote["model"] = json!("new");
+        let during_focus = |value| {
+            reconcile(
+                &fingerprints(&local),
+                &e(&[(key, value)]),
+                &local,
+                &[key.to_owned()].into(),
+                &BTreeSet::new(),
+                false,
+            )
+        };
+        assert!(during_focus(remote.clone()).adopt.contains(key));
+        for (field, change) in [
+            ("text", json!("edited")),
+            ("cursor", json!(1)),
+            (
+                "attachments",
+                json!([{"media_type":"image/png","data":"YQ=="}]),
+            ),
+        ] {
+            let mut edited = remote.clone();
+            edited[field] = change;
+            assert_eq!(during_focus(edited), Plan::default(), "{field}");
         }
     }
 

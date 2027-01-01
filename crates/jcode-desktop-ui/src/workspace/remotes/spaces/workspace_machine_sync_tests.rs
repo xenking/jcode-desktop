@@ -956,6 +956,27 @@ fn an_older_clients_text_edit_preserves_the_choice_and_sync_settles(cx: &mut gpu
     applied(vcx, &w, None, &combined[0], 5);
     tick(vcx, &w);
     assert!(writes(&commands).is_empty());
+
+    // The editor remains focused, but there are no unacknowledged keys now.
+    w.update(vcx, |w, _| {
+        w.machine_sync.typing.insert("draft/c-test".into());
+    });
+    let mut effort_change = saved;
+    effort_change["reasoning_effort"] = json!("medium");
+    state(
+        vcx,
+        &w,
+        None,
+        changed(6, vec![entry("draft/c-test", 6, Some(effort_change))]),
+    );
+    w.read_with(vcx, |w, cx| {
+        let local = w.machine_entries(None, None, cx);
+        assert_eq!(local["draft/c-test"]["reasoning_effort"], "medium");
+    });
+    assert_eq!(draft_text(vcx, &w, 0), "still typing");
+    assert_eq!(revision(vcx), before);
+    tick(vcx, &w);
+    assert!(writes(&commands).is_empty());
 }
 
 #[gpui::test]
