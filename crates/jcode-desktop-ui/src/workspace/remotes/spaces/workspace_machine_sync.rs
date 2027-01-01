@@ -69,8 +69,9 @@ struct MachineSync {
     mirror: DesktopStateMirror,
     /// What this Desktop and the daemon last agreed on, key by key.
     applied: Fingerprints,
-    /// A refused draft is a local edit, never an acknowledgment of one.
-    rejected: Fingerprints,
+    // A refused transaction acknowledges no documents. Remember its payload
+    // without retaining prompts or treating absent panels as remote deletions.
+    rejected: BTreeMap<String, Option<shared::Fingerprint>>,
     /// Not rejected by the daemon: a daemon older than the compose directory
     /// field refuses it, and then it is left out for that machine.
     dirs: bool,
@@ -91,7 +92,7 @@ impl MachineSync {
         Self {
             mirror: DesktopStateMirror::default(),
             applied: agreed,
-            rejected: Fingerprints::new(),
+            rejected: BTreeMap::new(),
             seen: BTreeSet::new(),
             removed,
             dirs: true,
@@ -547,15 +548,11 @@ impl Workspace {
                 if with_dir && machine.dirs {
                     machine.dirs = false;
                 } else {
-                    // Nothing was stored and the same write cannot succeed:
-                    // stop asking until the entry changes again.
-                    for (key, value) in flight.keys {
-                        if key.starts_with("draft/") && value.is_some() {
-                            record(&mut machine.rejected, key, value.as_ref());
-                        } else {
-                            record(&mut machine.applied, key, value.as_ref());
-                        }
-                    }
+                    machine.rejected = flight
+                        .keys
+                        .into_iter()
+                        .map(|(key, value)| (key, value.as_ref().map(shared::fingerprint)))
+                        .collect();
                 }
             }
         }
@@ -615,13 +612,6 @@ impl Workspace {
             &machine.removed,
             first,
         );
-        machine.rejected.retain(|key, denied| {
-            local.get(key).is_some_and(|doc| {
-                remote.get(key) != Some(doc) && shared::fingerprint(doc) == *denied
-            })
-        });
-        plan.push
-            .retain(|(key, _)| !machine.rejected.contains_key(key));
         if !plan.push.iter().any(|(key, _)| key == shared::LAYOUT)
             && let Some(repaired) = remote.get(shared::LAYOUT).and_then(shared::repaired_layout)
         {
@@ -629,7 +619,16 @@ impl Workspace {
         }
         machine.removed.retain(|key| remote.contains_key(key));
         machine.first = false;
-        let may_push = machine.in_flight.is_none();
+        // Apply suppression to the complete write, including repaired layouts
+        // and tombstones. A change retries all the documents that went together.
+        if machine.rejected.len() != plan.push.len()
+            || !plan.push.iter().all(|(key, value)| {
+                machine.rejected.get(key) == Some(&value.as_ref().map(shared::fingerprint))
+            })
+        {
+            machine.rejected.clear();
+        }
+        let may_push = machine.in_flight.is_none() && machine.rejected.is_empty();
         let token = {
             self.machine_sync.next_token += 1;
             self.machine_sync.next_token

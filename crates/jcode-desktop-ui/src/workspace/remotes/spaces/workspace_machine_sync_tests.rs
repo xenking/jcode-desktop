@@ -1054,12 +1054,23 @@ fn a_new_session_panel_of_a_paired_machine_keeps_its_directory_across_a_restart_
 
 #[gpui::test]
 fn a_rejected_choice_does_not_loop_or_overwrite_the_composer(cx: &mut gpui::TestAppContext) {
+    rejected_choice(cx, true);
+}
+
+#[gpui::test]
+fn rejected_first_write_does_not_close_the_unsynced_panel(cx: &mut gpui::TestAppContext) {
+    rejected_choice(cx, false);
+}
+
+fn rejected_choice(cx: &mut gpui::TestAppContext, published: bool) {
     let (w, vcx, commands) = new_workspace(cx, false);
     w.update(vcx, |w, cx| w.open_local_draft(None, cx));
     set_draft(vcx, &w, 0, "remember me");
-    link(vcx, &w, None, LinkStatus::Connected);
-    state(vcx, &w, None, snapshot(0, vec![]));
-    applied(vcx, &w, None, &writes(&commands)[0], 1);
+    if published {
+        link(vcx, &w, None, LinkStatus::Connected);
+        state(vcx, &w, None, snapshot(0, vec![]));
+        applied(vcx, &w, None, &writes(&commands)[0], 1);
+    }
     w.update(vcx, |w, cx| {
         w.slots[0].panel.update_chat(cx, |p, cx| {
             p.handle_slash_command_for_test(
@@ -1068,6 +1079,10 @@ fn a_rejected_choice_does_not_loop_or_overwrite_the_composer(cx: &mut gpui::Test
             );
         });
     });
+    if !published {
+        link(vcx, &w, None, LinkStatus::Connected);
+        state(vcx, &w, None, snapshot(0, vec![]));
+    }
     tick(vcx, &w);
     let queued = writes(&commands);
     let modified = queued
@@ -1079,6 +1094,10 @@ fn a_rejected_choice_does_not_loop_or_overwrite_the_composer(cx: &mut gpui::Test
             })
         })
         .unwrap();
+    if !published {
+        assert!(modified.2.iter().any(|it| it.key.starts_with("panel/")));
+        assert!(modified.2.iter().any(|it| it.key == "layout"));
+    }
     vcx.update(|window, cx| window.blur(cx));
     w.update(vcx, |w, cx| {
         w.apply(
