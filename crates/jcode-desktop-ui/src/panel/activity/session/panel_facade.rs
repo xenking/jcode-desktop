@@ -85,6 +85,14 @@ impl Panel {
         {
             if let Some(model) = &draft.model {
                 self.pick_draft_model(model, cx);
+            } else if self.draft_config.model.take().is_some() {
+                self.model = None;
+                self.draft_config.speed = None;
+                self.speed.clear_options();
+                let input = self.input.clone();
+                cx.defer(move |cx| input.update(cx, |input, cx| input.set_current_model(None, cx)));
+                self.seed_models(cx);
+                self.sync_open_speed_picker(cx);
             }
             self.draft_config.effort.clone_from(&draft.reasoning_effort);
             self.reasoning_effort.clone_from(&draft.reasoning_effort);

@@ -311,10 +311,45 @@ pub fn canonical(entries: &Entries) -> Entries {
 /// fingerprint of its canonical document. Small enough to keep on disk next to
 /// the crash-recovery snapshot, where a build that knows nothing about syncing
 /// cannot drop it.
-pub type Fingerprints = BTreeMap<String, u64>;
+pub type Fingerprints = BTreeMap<String, Fingerprint>;
 
-/// A stable fingerprint of one entry (FNV-1a over its canonical JSON).
-pub fn fingerprint(value: &Value) -> u64 {
+/// A text-only peer can omit the choice on its next edit. Keep enough
+/// information to distinguish this from two edits to the prompt itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum Fingerprint {
+    Document(u64),
+    Draft { full: u64, prompt: u64 },
+}
+
+impl Fingerprint {
+    fn full(self) -> u64 {
+        match self {
+            Self::Document(full) | Self::Draft { full, .. } => full,
+        }
+    }
+}
+
+pub fn fingerprint(value: &Value) -> Fingerprint {
+    let full = hash_document(value);
+    if let Some(fields) = value.as_object()
+        && fields.contains_key("text")
+        && (fields.contains_key("model") || fields.contains_key("reasoning_effort"))
+    {
+        let mut prompt = fields.clone();
+        prompt.remove("model");
+        prompt.remove("reasoning_effort");
+        Fingerprint::Draft {
+            full,
+            prompt: hash_document(&Value::Object(prompt)),
+        }
+    } else {
+        Fingerprint::Document(full)
+    }
+}
+
+/// FNV-1a over the canonical JSON.
+fn hash_document(value: &Value) -> u64 {
     let mut hash = 0xcbf29ce484222325u64;
     for byte in value.to_string().bytes() {
         hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
@@ -345,7 +380,7 @@ pub struct Plan {
 }
 
 fn independent_edits(
-    base: Option<&u64>,
+    base: Option<&Fingerprint>,
     local: &Value,
     remote: Option<&Value>,
 ) -> Option<DraftDoc> {
@@ -355,7 +390,12 @@ fn independent_edits(
         return None;
     }
     let previous = |draft: &DraftDoc| match base {
-        Some(hash) => fingerprint(&doc(draft)) == *hash,
+        Some(Fingerprint::Draft { prompt, .. })
+            if draft.model.is_none() && draft.reasoning_effort.is_none() =>
+        {
+            hash_document(&doc(draft)) == *prompt
+        }
+        Some(hash) => hash_document(&doc(draft)) == hash.full(),
         None => {
             draft.text.is_empty()
                 && draft.attachments.is_empty()
@@ -417,12 +457,13 @@ pub fn reconcile(
         .collect();
     for key in keys {
         let (a, r, l) = (applied.get(key), remote.get(key), local.get(key));
-        let (rf, lf) = (r.map(fingerprint), l.map(fingerprint));
+        let (rf, lf) = (r.map(hash_document), l.map(hash_document));
+        let agreed = a.copied().map(Fingerprint::full);
         if first && key == FOCUS && r.is_some() && rf != lf {
             plan.adopt.insert(key.clone());
             continue;
         }
-        match (lf != a.copied(), rf != a.copied()) {
+        match (lf != agreed, rf != agreed) {
             (false, false) => {}
             (true, false) if l.is_none() && !tombstones.contains(key) => {
                 plan.adopt.insert(key.clone());
@@ -789,6 +830,38 @@ mod tests {
             assert_eq!(draft.model.as_deref(), Some("gpt-5.4"));
             assert_eq!(draft.reasoning_effort.as_deref(), Some("high"));
         }
+    }
+
+    #[test]
+    fn simultaneous_choice_and_text_only_edits_preserve_both_after_restart() {
+        let key = "draft/a";
+        let entry = |text: &str, model: &str| {
+            e(&[(
+                key,
+                json!({
+                    "v":1, "text":text, "cursor":2, "model":model
+                }),
+            )])
+        };
+        let base = entry("original", "A");
+        let choice = entry("original", "B");
+        let text = e(&[(key, json!({"v":1,"text":"revised","cursor":5}))]);
+        let stored = doc(&fingerprints(&base));
+        let applied = typed::<Fingerprints>(&stored).unwrap();
+        let empty = BTreeSet::new();
+        for (here, there) in [(&choice, &text), (&text, &choice)] {
+            let result = reconcile(&applied, there, here, &empty, &empty, false);
+            assert!(result.stash.is_empty() && result.push.is_empty());
+            let merged = &result.merged[key];
+            assert_eq!(merged.text, "revised");
+            assert_eq!(merged.cursor, 5);
+            assert_eq!(merged.model.as_deref(), Some("B"));
+        }
+
+        // Two real prompt edits still take the conflict path.
+        let conflict = plan(&base, &text, &entry("also edited", "B"), false);
+        assert!(conflict.stash.contains(key));
+        assert!(conflict.merged.is_empty());
     }
 
     #[test]

@@ -18,13 +18,13 @@ pub(super) fn key(host: Option<&str>) -> String {
 #[serde(untagged)]
 enum Kept {
     Now {
-        applied: BTreeMap<String, u64>,
+        applied: Fingerprints,
         /// Entries this Desktop saw the user remove and has not yet told the
         /// daemon about: the only absences that may delete anything there.
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         removed: BTreeSet<String>,
     },
-    Before(BTreeMap<String, u64>),
+    Before(Fingerprints),
 }
 
 impl Kept {

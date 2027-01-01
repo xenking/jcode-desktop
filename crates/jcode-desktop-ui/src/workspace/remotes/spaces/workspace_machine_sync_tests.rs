@@ -837,6 +837,25 @@ fn model_and_effort_round_trip_between_desktops_before_the_first_keystroke(
             | Command::PutMachineState { .. }
     )));
 
+    vcx.update(|window, cx| window.blur(cx));
+    tick(vcx, &other);
+    let effort_only = json!({"v":1,"text":"","cursor":0,"reasoning_effort":"medium"});
+    state(
+        vcx,
+        &other,
+        None,
+        changed(2, vec![entry(&key, 2, Some(effort_only.clone()))]),
+    );
+    tick(vcx, &other);
+    other.read_with(vcx, |w, cx| {
+        let panel = w.slots[0].panel.read_chat(cx).unwrap();
+        let (model, effort) = panel.composer_identity_for_test();
+        assert!(!model.contains("Fable"));
+        assert_eq!(effort.as_deref(), Some("medium"));
+        assert_eq!(w.machine_entries(None, None, cx)[&key], effort_only);
+    });
+    assert!(writes(&commands).is_empty());
+
     let (legacy, vcx, commands) = new_workspace(cx, false);
     link(vcx, &legacy, None, LinkStatus::Connected);
     let unselected = entries.into_iter().filter(|e| e.key != key).collect();
