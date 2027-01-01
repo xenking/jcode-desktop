@@ -26,7 +26,7 @@ pub struct Host {
 }
 
 impl Host {
-    pub(crate) fn queue_host_id(&self) -> &str {
+    pub fn queue_host_id(&self) -> &str {
         if self.target.is_primary() {
             "local"
         } else {
@@ -80,9 +80,20 @@ pub struct Seat {
     pub activity: Option<String>,
     pub(crate) last_activity_at: Option<chrono::DateTime<chrono::Utc>>,
     pub jcode_session_id: Option<String>,
+    pub jcode_endpoint: Option<String>,
+    pub running_model: Option<String>,
+    pub route_error: Option<&'static str>,
+    pub binding: Option<crate::managed::Binding>,
+    pub model: Option<String>,
     pub context_percent: Option<f64>,
     pub current_work_count: Option<u64>,
     pub(crate) attention: Option<SeatAttention>,
+}
+
+impl Seat {
+    pub fn attention_reason(&self) -> Option<&str> {
+        self.attention.as_ref()?.reason.as_deref()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +118,8 @@ struct Node {
     lifecycle_state: Option<String>,
     session_status: Option<String>,
     native_ref: Option<String>,
+    jcode_endpoint: Option<String>,
+    model: Option<String>,
     context_usage: Option<ContextUsage>,
     in_progress_work_count: Option<u64>,
     arbitrated_needs_input: Option<bool>,
@@ -327,6 +340,11 @@ impl Node {
             .filter_map(timestamp)
             .max(),
             jcode_session_id,
+            jcode_endpoint: self.jcode_endpoint,
+            running_model: None,
+            route_error: None,
+            binding: None,
+            model: self.model,
             context_percent: self
                 .context_usage
                 .filter(|context| context.availability.as_deref() != Some("unknown"))

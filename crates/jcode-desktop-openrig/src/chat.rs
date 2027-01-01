@@ -370,6 +370,7 @@ mod tests {
             listener.set_nonblocking(true).unwrap();
             let base = format!("http://{}", listener.local_addr().unwrap());
             fleet.hosts[0].target = if remote {
+                crate::host::trust_test_peer("remote", &base);
                 let registry: crate::host::HostRegistry =
                     serde_json::from_value(json!({"hosts":[{"id":"remote", "url":base}]})).unwrap();
                 registry.into_targets().next().unwrap().0

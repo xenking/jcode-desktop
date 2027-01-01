@@ -244,6 +244,10 @@ mod tests {
     #[test]
     fn parked_and_held_loaders_read_the_registered_host_directly() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        crate::host::trust_test_peer(
+            "remote",
+            &format!("http://{}", listener.local_addr().unwrap()),
+        );
         let registry: crate::host::HostRegistry = serde_json::from_value(json!({"hosts":[{
             "id":"remote", "url":format!("http://{}", listener.local_addr().unwrap())
         }]}))

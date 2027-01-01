@@ -3,8 +3,11 @@ pub mod build;
 pub mod chat;
 pub mod connections;
 pub mod cost;
+mod files;
+pub use files::{files_asset, files_request};
 mod host;
 pub mod inbox;
+pub mod managed;
 pub use host::HostTarget;
 pub mod sections;
 pub mod usage;
@@ -48,6 +51,7 @@ pub fn subscribe_events(
     mut on_event: impl FnMut(LiveEvent) -> bool + Send,
 ) -> Result<(), String> {
     let agent = ureq::AgentBuilder::new()
+        .redirects(0)
         .timeout_connect(Duration::from_secs(5))
         // Bounds each idle read so a caller can notice cancellation between keepalives.
         .timeout_read(Duration::from_secs(15))
@@ -244,26 +248,33 @@ pub fn default_base_url() -> String {
         .unwrap_or_else(|| "http://127.0.0.1:7433".into())
 }
 
+fn env(key: &str) -> Option<String> {
+    std::env::var(key)
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+}
+
+fn home() -> Option<std::path::PathBuf> {
+    env("OPENRIG_HOME")
+        .or_else(|| env("RIGGED_HOME"))
+        .or_else(|| env("HOME").map(|s| format!("{s}/.openrig")))
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
 fn token(operator: bool) -> Option<String> {
-    let env = |key| {
-        std::env::var(key)
-            .ok()
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
-    };
     if operator && let Some(t) = env("OPENRIG_AUTH_BEARER_TOKEN") {
         return Some(t);
     }
     env("OPENRIG_TERMINAL_BEARER_TOKEN").or_else(|| {
-        let home = env("OPENRIG_HOME")
-            .or_else(|| env("RIGGED_HOME"))
-            .or_else(|| env("HOME").map(|s| format!("{s}/.openrig")))?;
-        std::fs::read_to_string(std::path::Path::new(&home).join("terminal-token"))
+        std::fs::read_to_string(home()?.join("terminal-token"))
             .ok()
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty())
     })
 }
+
 /// A failed read: the HTTP status when the daemon answered (`None`: no answer), and its own words.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadFailure {
@@ -312,7 +323,10 @@ fn request_typed(
                     .map(|value| host::redact(value, bearer.as_deref()))
             };
             let message = text("message");
-            let detail = text("error").or_else(|| message.clone());
+            let detail = text("detail")
+                .or_else(|| text("why"))
+                .or_else(|| text("error"))
+                .or_else(|| message.clone());
             Err(ReadFailure {
                 status: Some(code),
                 error: format!(
@@ -544,6 +558,41 @@ fn load_hud_fleet(
         get,
         wants,
     ))
+}
+
+/// Read only fleet inventory, optionally with the inbox. Do not poll usage and settings for these views.
+pub fn fetch_inventory(base_url: &str, attention: bool) -> Snapshot {
+    let mut errors = Vec::new();
+    let mut read = |route: &str| {
+        get_typed(base_url, route)
+            .map_err(|e| errors.push(e.error))
+            .ok()
+    };
+    let health = read("/healthz");
+    let hosts = read("/api/hosts");
+    let rigs = read("/api/rigs/summary");
+    let fleet = fleet::Fleet::fetch(
+        base_url,
+        health.as_ref(),
+        hosts.as_ref(),
+        rigs.as_ref(),
+        &mut errors,
+    );
+    let inbox = attention.then(|| {
+        let mut inbox = inbox::fetch_inbox(&fleet);
+        inbox.include_seat_attention(&fleet);
+        inbox
+    });
+    let mut snap = Snapshot {
+        fleet,
+        inbox,
+        sections: Vec::new(),
+        error: (!errors.is_empty()).then(|| errors.join("\n")),
+    };
+    if attention {
+        snap.load_attention();
+    }
+    snap
 }
 
 pub fn fetch_snapshot(base_url: &str) -> Snapshot {
