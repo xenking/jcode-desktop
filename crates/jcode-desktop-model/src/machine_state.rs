@@ -381,24 +381,23 @@ pub struct Plan {
 
 fn independent_edits(
     base: Option<&Fingerprint>,
-    local: &Value,
+    local: Option<&Value>,
     remote: Option<&Value>,
 ) -> Option<DraftDoc> {
-    let mut here = typed::<DraftDoc>(local)?;
-    // Clearing the last character on a text-only peer removes its draft
-    // entry. Only interpret that absence as an edit if our prompt still
-    // matches the baseline after separating the choice below.
-    let mut there = match remote {
-        Some(value) => typed::<DraftDoc>(value)?,
-        None => DraftDoc {
+    // Clearing a text-only draft removes its entry. An explicit deletion
+    // contributes an empty prompt, never a choice or an unchanged baseline.
+    let draft = |value| match value {
+        Some(value) => typed::<DraftDoc>(value),
+        None => Some(DraftDoc {
             v: DESKTOP_STATE_SCHEMA,
             text: String::new(),
             cursor: 0,
             attachments: Vec::new(),
             model: None,
             reasoning_effort: None,
-        },
+        }),
     };
+    let (mut here, mut there) = (draft(local)?, draft(remote)?);
     if here.model == there.model && here.reasoning_effort == there.reasoning_effort {
         return None;
     }
@@ -418,7 +417,7 @@ fn independent_edits(
     };
     std::mem::swap(&mut here.model, &mut there.model);
     std::mem::swap(&mut here.reasoning_effort, &mut there.reasoning_effort);
-    if previous(&here) {
+    if local.is_some() && previous(&here) {
         Some(there)
     } else if remote.is_some() && previous(&there) {
         Some(here)
@@ -488,24 +487,21 @@ pub fn reconcile(
             }
             (true, true) if lf == rf => {}
             (true, true) if key == FOCUS => plan.push.push((key.clone(), l.cloned())),
-            (true, true) if key.starts_with(DRAFT) => match l {
-                Some(local) => {
-                    if let Some(draft) = independent_edits(a, local, r) {
-                        if !protected.contains(key) {
-                            plan.adopt.insert(key.clone());
-                            plan.merged.insert(key.clone(), draft);
-                        }
-                    } else {
-                        plan.push.push((key.clone(), l.cloned()));
-                        if r.is_some() {
-                            plan.stash.insert(key.clone());
-                        }
+            (true, true) if key.starts_with(DRAFT) && (l.is_some() || tombstones.contains(key)) => {
+                if let Some(draft) = independent_edits(a, l, r) {
+                    if !protected.contains(key) {
+                        plan.adopt.insert(key.clone());
+                        plan.merged.insert(key.clone(), draft);
                     }
-                }
-                None => {
+                } else if l.is_some() {
+                    plan.push.push((key.clone(), l.cloned()));
+                    if r.is_some() {
+                        plan.stash.insert(key.clone());
+                    }
+                } else if !protected.contains(key) {
                     plan.adopt.insert(key.clone());
                 }
-            },
+            }
             (true, true) => {
                 plan.adopt.insert(key.clone());
             }
@@ -887,6 +883,28 @@ mod tests {
         let conflict = plan(&base, &text, &entry("also edited", "B"), false);
         assert!(conflict.stash.contains(key));
         assert!(conflict.merged.is_empty());
+    }
+
+    #[test]
+    fn clearing_the_last_character_merges_only_recorded_deletions_with_a_choice() {
+        let key = "draft/a";
+        let base = fingerprints(&e(&[(key, json!({"v":1, "text":"a", "cursor":1}))]));
+        let choice = e(&[(key, json!({"v":1,"text":"a","cursor":1,"model":"B"}))]);
+        let deleted = Entries::new();
+        let keys = BTreeSet::from([key.to_owned()]);
+        let none = BTreeSet::new();
+        for (local, remote) in [(&deleted, &choice), (&choice, &deleted)] {
+            let merged = reconcile(&base, remote, local, &none, &keys, false);
+            assert!(merged.adopt.contains(key));
+            let draft = &merged.merged[key];
+            assert!(draft.text.is_empty() && draft.attachments.is_empty());
+            assert_eq!(draft.model.as_deref(), Some("B"));
+            assert_eq!(draft.cursor, 0);
+            let typing = reconcile(&base, remote, local, &keys, &keys, false);
+            assert_eq!(typing, Plan::default());
+        }
+        let lost = reconcile(&base, &choice, &deleted, &none, &none, false);
+        assert!(lost.adopt.contains(key) && lost.merged.is_empty());
     }
 
     #[test]
