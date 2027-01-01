@@ -379,11 +379,12 @@ pub struct Plan {
     pub merged: BTreeMap<String, DraftDoc>,
 }
 
+/// The flag is true only when the merged prompt comes from this Desktop.
 fn independent_edits(
     base: Option<&Fingerprint>,
     local: Option<&Value>,
     remote: Option<&Value>,
-) -> Option<DraftDoc> {
+) -> Option<(DraftDoc, bool)> {
     // Clearing a text-only draft removes its entry. An explicit deletion
     // contributes an empty prompt, never a choice or an unchanged baseline.
     let draft = |value| match value {
@@ -418,9 +419,9 @@ fn independent_edits(
     std::mem::swap(&mut here.model, &mut there.model);
     std::mem::swap(&mut here.reasoning_effort, &mut there.reasoning_effort);
     if local.is_some() && previous(&here) {
-        Some(there)
+        Some((there, false))
     } else if remote.is_some() && previous(&there) {
-        Some(here)
+        Some((here, true))
     } else {
         None
     }
@@ -488,8 +489,13 @@ pub fn reconcile(
             (true, true) if lf == rf => {}
             (true, true) if key == FOCUS => plan.push.push((key.clone(), l.cloned())),
             (true, true) if key.starts_with(DRAFT) && (l.is_some() || tombstones.contains(key)) => {
-                if let Some(draft) = independent_edits(a, l, r) {
-                    if !protected.contains(key) {
+                if let Some((draft, local_prompt)) = independent_edits(a, l, r) {
+                    // Applying a remote choice preserves the editor, including
+                    // selection and uncommitted input. Remote text must wait.
+                    if !protected.contains(key)
+                        || (local_prompt
+                            && (draft.model.is_some() || draft.reasoning_effort.is_some()))
+                    {
                         plan.adopt.insert(key.clone());
                         plan.merged.insert(key.clone(), draft);
                     }
@@ -813,7 +819,7 @@ mod tests {
     }
 
     #[test]
-    fn independent_choice_and_prompt_edits_merge_in_both_directions_after_typing() {
+    fn independent_edits_accept_choice_while_typing_but_defer_remote_text() {
         let key = "draft/a";
         let prompt = e(&[(key, json!({"v":1,"text":"typed","cursor":3}))]);
         let model = e(&[(
@@ -829,8 +835,12 @@ mod tests {
                 &BTreeSet::new(),
                 false,
             );
-            assert_eq!(waiting, Plan::default());
             let merged = plan(&Entries::new(), there, here, false);
+            if here == &prompt {
+                assert_eq!(waiting, merged);
+            } else {
+                assert_eq!(waiting, Plan::default());
+            }
             assert!(merged.stash.is_empty() && merged.push.is_empty());
             assert!(merged.adopt.contains(key));
             let draft = &merged.merged[key];
@@ -901,7 +911,11 @@ mod tests {
             assert_eq!(draft.model.as_deref(), Some("B"));
             assert_eq!(draft.cursor, 0);
             let typing = reconcile(&base, remote, local, &keys, &keys, false);
-            assert_eq!(typing, Plan::default());
+            if local.is_empty() {
+                assert_eq!(typing, merged);
+            } else {
+                assert_eq!(typing, Plan::default());
+            }
         }
         let lost = reconcile(&base, &choice, &deleted, &none, &none, false);
         assert!(lost.adopt.contains(key) && lost.merged.is_empty());

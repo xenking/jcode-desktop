@@ -939,8 +939,12 @@ fn an_older_clients_text_edit_preserves_the_choice_and_sync_settles(cx: &mut gpu
     );
     assert!(writes(&commands).is_empty());
     assert_eq!(draft_text(vcx, &w, 0), "still typing");
-    vcx.update(|window, cx| window.blur(cx));
-    tick(vcx, &w);
+    // No blur or editor replacement is needed to merge a remote choice.
+    w.read_with(vcx, |w, cx| {
+        let local = w.machine_entries(None, None, cx);
+        assert_eq!(local["draft/c-test"]["reasoning_effort"], "low");
+    });
+    assert_eq!(revision(vcx), before);
     tick(vcx, &w);
     assert_eq!(revision(vcx), before);
     let combined = writes(&commands);
