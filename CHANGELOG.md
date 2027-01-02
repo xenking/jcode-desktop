@@ -1,6 +1,12 @@
 ## What's new
 
-### Unreleased
+### Jcode Desktop 0.10.0
+
+#### Highlights
+
+- Click a node or line in a Mermaid flowchart to highlight connections, copy a label, or zoom in without leaving the conversation. Labels wrap to fit narrow panels.
+
+#### Improvements
 
 - Drafts shared between Desktop windows on the same machine keep their model and reasoning effort, even before you type a message.
 - Resumed chats show the saved model the runtime reports. If that model is unavailable, Desktop opens the model picker when you send a prompt instead of silently using a different model.
@@ -8,8 +14,9 @@
 - Switching to native Opus or Sonnet 5.6 in the model picker selects Medium unless you choose a level. A previous model’s Max setting no longer gets sent automatically.
 - When a routing limit stops a turn, the card describes only the account it stopped on and lists every other routing account it cannot offer with the reason, such as `sign in again` or `5h at 99%, resets 23:10`. Rows with no data are left out. The model picker's Sources column lists accounts that cannot serve now under Unavailable, with the same reason. Neither list can be selected, and a signed-out account offers Sign in again.
 - Close an idle local chat from your linked phone without archiving it. Desktop keeps the chat open if you have a draft, queued message, voice input or work in progress.
-- HTML previews now use light or dark ink styling with bundled offline fonts. Choose **CSS → Original** to remove the preset.
-- Click a node or line in a Mermaid flowchart to highlight connections, copy a label, or zoom in without leaving the conversation. Labels wrap to fit narrow panels.
+- HTML previews now use light or dark ink styling with bundled offline fonts. Choose Original in the CSS menu to remove the preset.
+
+## Previous releases
 
 ### Jcode Desktop 0.9.0
 
@@ -21,8 +28,6 @@
 
 - Run `/desktop` in a connected Jcode terminal to open the same live conversation in Desktop, even before it’s saved. Prompts, replies, and follow-up instructions appear in both windows.
 - If Desktop loses its connection to the terminal’s server, it waits to reconnect instead of opening a copy of the chat. Unsent prompts stay in the window.
-
-## Previous releases
 
 ### Jcode Desktop 0.8.2
 
