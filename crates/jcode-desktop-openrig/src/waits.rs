@@ -230,8 +230,6 @@ impl<'a> Read<'a> {
     }
 }
 
-// Bound simultaneous requests, but visit every seat. Timing out a whole
-// refresh would starve healthy seats after an unavailable prefix each time.
 fn collect<'a>(reads: Vec<Read<'a>>) -> Waits<'a> {
     use std::sync::Mutex;
     const WORKERS: usize = 6;

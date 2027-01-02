@@ -83,8 +83,6 @@ impl Origin {
         Ok(())
     }
 
-    /// A Core without trace history may still expose authoritative current
-    /// packet bindings and failure occurrences. Never retry denied reads.
     fn inspect(&self, id: &str) -> Result<Snapshot, String> {
         let path = format!("/api/workflow/{id}");
         match section_get::<Inspection>(&self.target, &path) {
@@ -128,8 +126,6 @@ impl Origin {
             return Err("Core returned a different workflow instance".into());
         }
         if data.execution_history.is_none() {
-            // The list ties queuedAt to a concrete packet, never to an actor.
-            // It cannot establish a claim time or execution identity.
             if let Ok(rows) = super::queue(&self.target) {
                 for item in rows.items {
                     data.queue_window.push(Packet {
@@ -264,7 +260,6 @@ pub struct Closure {
     pub next_packets: Vec<String>,
 }
 
-// Arbitrary user evidence must never block decoding or become a session binding.
 fn next_packets<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
     #[derive(Deserialize)]
     struct Projection {
@@ -289,7 +284,6 @@ pub struct Failure {
     pub failed_at: Option<DateTime<Utc>>,
 }
 
-// Only accept the typed, server-generated extension when the capability is exactly v1.
 fn history<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<History>, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
     Ok(serde_json::from_value::<History>(value)

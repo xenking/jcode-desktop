@@ -313,8 +313,6 @@ pub fn canonical(entries: &Entries) -> Entries {
 /// cannot drop it.
 pub type Fingerprints = BTreeMap<String, Fingerprint>;
 
-/// A text-only peer can omit the choice on its next edit. Keep enough
-/// information to distinguish this from two edits to the prompt itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
 pub enum Fingerprint {
@@ -348,7 +346,6 @@ pub fn fingerprint(value: &Value) -> Fingerprint {
     }
 }
 
-/// FNV-1a over the canonical JSON.
 fn hash_document(value: &Value) -> u64 {
     let mut hash = 0xcbf29ce484222325u64;
     for byte in value.to_string().bytes() {
@@ -379,7 +376,6 @@ pub struct Plan {
     pub merged: BTreeMap<String, DraftDoc>,
 }
 
-/// The flag is true only when the merged prompt comes from this Desktop.
 fn independent_edits(
     base: Option<&Fingerprint>,
     local: Option<&Value>,

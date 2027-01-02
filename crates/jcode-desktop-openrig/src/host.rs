@@ -78,7 +78,6 @@ impl HostRegistry {
             }
             let url = entry.url.as_deref().and_then(parse_origin);
             let mut matches = approved.iter().filter(|peer| peer.id == entry.id);
-            // Network responses can identify peers, never select credentials or arbitrary origins.
             let credentials = matches
                 .next()
                 .filter(|peer| {
