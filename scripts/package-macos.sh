@@ -209,6 +209,15 @@ codesign "${NESTED_SIGN_ARGS[@]}" "$APP/Contents/Frameworks/Sparkle.framework"
 for bin in jcode jcode-harness-api-bridge jcode-desktop; do
   codesign "${SIGN_ARGS[@]}" "$APP/Contents/MacOS/$bin"
 done
+# Export the revision actually reported by the embedded CLI. Other native
+# clients can locate the verified bridge without executing this application.
+JCODE_NON_INTERACTIVE=1 "$APP/Contents/MacOS/jcode" version --json | python3 -c '
+import json, re, sys
+revision = json.load(sys.stdin).get("git_hash")
+if not isinstance(revision, str) or not re.fullmatch("[0-9a-f]{7,40}", revision):
+    sys.exit("Cannot identify the packaged Jcode build")
+print(revision)
+' > "$APP/Contents/Resources/JcodeRevision"
 codesign "${SIGN_ARGS[@]}" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 
