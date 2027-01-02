@@ -99,8 +99,8 @@ def _skip_attr_or_ws(source: str, idx: int) -> int:
 def _skip_item_after_cfg_test(source: str, idx: int) -> int:
     n = len(source)
     i = _skip_attr_or_ws(source, idx)
-    brace_depth = 0
-    seen_brace = False
+    delimiters = {"(": ")", "[": "]", "{": "}", "<": ">"}
+    closing = []
     while i < n:
         ch = source[i]
         if ch in ('"', "'", "/", "r"):
@@ -108,22 +108,21 @@ def _skip_item_after_cfg_test(source: str, idx: int) -> int:
             if next_i != i + 1:
                 i = next_i
                 continue
-        if ch == "{":
-            brace_depth += 1
-            seen_brace = True
-            i += 1
-        elif ch == "}":
-            if seen_brace:
-                brace_depth -= 1
-                i += 1
-                if brace_depth == 0:
-                    return i
-            else:
-                return i
-        elif ch == ";" and brace_depth == 0:
-            return i + 1
-        else:
-            i += 1
+        if not closing:
+            if ch in ",;":
+                return i + 1
+            if ch in "})":
+                return i  # final field without a trailing comma
+        if ch in delimiters:
+            # Nested array lengths and generic type arguments can contain
+            # separators. Comparisons inside an expression aren't generics.
+            if ch != "<" or not closing or closing[-1] == ">":
+                closing.append(delimiters[ch])
+        elif closing and ch == closing[-1] and not (ch == ">" and source[i-1] == "-"):
+            closing.pop()
+            if ch == "}" and not closing:
+                return i + 1
+        i += 1
     return n
 
 
@@ -181,6 +180,23 @@ class RepoInvariantsTest(unittest.TestCase):
         self.assertNotIn("TestOnly", stripped)
         self.assertNotIn("Hidden", stripped)
         self.assertIn("crate::workspace::leak()", stripped)
+
+    def test_cfg_items_with_array_parameters_and_fields(self):
+        source = """
+#[cfg(test)] fn probe(arg: [u8; 2]) { crate::workspace::hidden(); }
+struct Data {
+    #[cfg(test)] mock: Result<(u8, u8), [u8; 4]>,
+    keep: crate::workspace::Real,
+    #[cfg(test)] tail: [u8; 8]
+}
+"""
+        stripped = strip_cfg_test_items(source)
+        self.assertNotIn("hidden", stripped)
+        self.assertNotIn("mock:", stripped)
+        self.assertIn("keep: crate::workspace::Real", stripped)
+        self.assertNotIn("tail:", stripped)
+        self.assertIn("}", stripped)
+        self.assertEqual(stripped.count("\n"), source.count("\n"))
 
     def test_ui_panel_and_input_do_not_import_workspace(self):
         ui_src = ROOT / "crates/jcode-desktop-ui/src"

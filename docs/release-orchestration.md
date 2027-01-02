@@ -65,7 +65,7 @@ require or upload screenshots during release.
 
 ## What the command owns
 
-1. Validate the explicit version against all four source manifests and consistent
+1. Validate the explicit version against the manifests in MANIFESTS in scripts/release-desktop.py and consistent
    immutable runtime pins. A new version must be exactly one SemVer step past the
    latest tag (see Choosing the version), and a new stable version must have its
    `CHANGELOG.md` section.

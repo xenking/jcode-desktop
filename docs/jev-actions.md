@@ -111,7 +111,7 @@ Removing confidence thresholds does not remove execution checks:
 ## Source of truth
 
 - Shared action types, question IDs, validation, and selection:
-  [`voice_intent.rs`](../../jcode/crates/jcode-base/src/voice_intent.rs).
+  [`voice_intent.rs`](https://github.com/xenking/jcode/blob/master/crates/jcode-base/src/voice_intent.rs).
 - Desktop candidate collection, navigation, and quick-action execution:
   [`workspace_voice.rs`](../crates/jcode-desktop-ui/src/workspace/voice/workspace_voice.rs).
 - Agent submission, draft retention, and canceled-request protection:

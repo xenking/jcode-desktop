@@ -35,7 +35,7 @@ done
 Use an x86-64 Linux capture environment with unprivileged user namespaces,
 Bubblewrap, Xvfb, Openbox, xdotool, ImageMagick `import`, Mesa lavapipe,
 Tesseract English data, system fonts and Pillow with WebP support. For HTML,
-provide the [WebKit runtime](html-previews.md#runtime) to `/usr/bin/python3`.
+provide the [WebKit runtime](https://github.com/xenking/jcode-desktop/blob/33acbbb2d0d3b9e3ff962c290d694166a20e2693/docs/html-previews.md#runtime) to `/usr/bin/python3`.
 **v0.7.4 requires WebKit2GTK 4.1, GTK 3, PyGObject and pycairo**, even if
 WebKitGTK 6 is present. The reviewed captures used both WebKit2GTK 4.1 and
 WebKitGTK 6 (2.54.4), Mesa 26.3.1 and Pillow 13.0.0 on Arch. Keep fonts,
