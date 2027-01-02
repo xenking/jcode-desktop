@@ -96,12 +96,15 @@ def _skip_attr_or_ws(source: str, idx: int) -> int:
     return idx
 
 
+MATCH_EXPRESSION_RE = re.compile(r"(?<!\w)if\b|=>")
+
+
 def _skip_item_after_cfg_test(source: str, idx: int) -> int:
     n = len(source)
     i = _skip_attr_or_ws(source, idx)
     # Distinguish an initializer from a condition (if let) or a match arm.
     declaration = re.match(r"(?:pub(?:\([^)]*\))?\s+)?(?:const|static|type|let)\b", source[i:])
-    condition = re.match(r"(?:if|while|for|match)\b", source[i:])
+    expression = bool(re.match(r"(?:if|while|for|match)\b", source[i:]))
     delimiters = {"(": ")", "[": "]", "{": "}"}
     angles = 0
     initializer = False
@@ -123,9 +126,13 @@ def _skip_item_after_cfg_test(source: str, idx: int) -> int:
                 return i  # final field without a trailing comma
             if ch == "w" and source.startswith("where", i) and source[i - 1] in " \t\n)>":
                 where_clause = i + 5 < n and source[i + 5].isspace()
+            # In guards and arm expressions '<' is an operator. Only an
+            # explicit turbofish introduces type arguments in that position.
+            if not angles and MATCH_EXPRESSION_RE.match(source, i):
+                expression = True
             if ch == "=" and declaration and not angles:
-                initializer = True
-            elif ch == "<" and not initializer and not condition:
+                initializer = expression = True
+            elif ch == "<" and (angles or not expression or source[:i].rstrip().endswith("::")):
                 angles += 1
             elif ch == ">" and angles and source[i - 1] != "-":
                 angles -= 1
@@ -222,6 +229,18 @@ struct Data {
             source = f"#[cfg(test)] {statement}\ncrate::workspace::leak();"
             with self.subTest(statement=statement):
                 self.assertEqual(strip_cfg_test_items(source), "\ncrate::workspace::leak();")
+
+    def test_cfg_guard_and_arm_operators_keep_the_next_arm(self):
+        for arm in (
+            "Some(x) if x << 1 == 2 => {}",
+            "Some(x) if x < 2 => x << 1",
+            "Some(x) => x < 2",
+            "Some(x) => factory::<A, B>(x)",
+        ):
+            following = "_ => { crate::workspace::leak(); }"
+            source = f"#[cfg(test)] {arm},\n{following}"
+            with self.subTest(arm=arm):
+                self.assertIn(following, strip_cfg_test_items(source))
 
     def test_cfg_const_operators_preserve_following_items(self):
         for expr in ("1 < 2", "1 << 2 == 4", "1 <= 2", "[1 < 2; 2][0]"):

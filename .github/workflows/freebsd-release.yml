@@ -53,11 +53,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: xenking/jcode
-          ref: 137334119bf3267406944b06f715a62f550e9070
+          ref: 671fd9021bb9530a8be3d86b1b860beea42ecfc6
           path: jcode
           submodules: recursive
       - name: Verify runtime source compatibility
-        run: python3 jcode-desktop/scripts/verify-runtime-source.py --runtime jcode --expected-commit 137334119bf3267406944b06f715a62f550e9070
+        run: python3 jcode-desktop/scripts/verify-runtime-source.py --runtime jcode --expected-commit 671fd9021bb9530a8be3d86b1b860beea42ecfc6
       - name: Test FreeBSD graphical gate contracts
         run: |
           python3 -m unittest discover -s jcode-desktop/tests -p test_freebsd_regular_smoke.py -v
