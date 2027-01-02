@@ -96,6 +96,7 @@ def _skip_attr_or_ws(source: str, idx: int) -> int:
     return idx
 
 
+FIELD_RE = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:r#)?\w+\s*:(?!:)")
 MATCH_EXPRESSION_RE = re.compile(r"(?<!\w)if\b|=>")
 
 
@@ -103,6 +104,7 @@ def _skip_item_after_cfg_test(source: str, idx: int) -> int:
     n = len(source)
     i = _skip_attr_or_ws(source, idx)
     # Distinguish an initializer from a condition (if let) or a match arm.
+    field = FIELD_RE.match(source, i)
     declaration = re.match(r"(?:pub(?:\([^)]*\))?\s+)?(?:const|static|type|let)\b", source[i:])
     expression = bool(re.match(r"(?:if|while|for|match)\b", source[i:]))
     delimiters = {"(": ")", "[": "]", "{": "}"}
@@ -120,6 +122,10 @@ def _skip_item_after_cfg_test(source: str, idx: int) -> int:
         if not closing:
             # A comma can separate fields or type arguments. Never make '<'
             # a required closing pair: constants can compare or shift values.
+            # A sibling field still starts after a comparison (x < y),
+            # even if the preceding '<' looked like a generic type.
+            if ch == "," and angles and field and FIELD_RE.match(source, _skip_attr_or_ws(source, i + 1)):
+                return i + 1
             if ch == ";" or (ch == "," and not angles and not initializer and not where_clause):
                 return i + 1
             if ch in "})":
@@ -141,6 +147,9 @@ def _skip_item_after_cfg_test(source: str, idx: int) -> int:
         elif closing and ch == closing[-1]:
             closing.pop()
             if ch == "}" and not closing and not initializer and not angles:
+                if expression and re.match(r"else\b", source[_skip_attr_or_ws(source, i + 1):]):
+                    i += 1
+                    continue
                 return i + 1
         i += 1
     return n
@@ -223,6 +232,8 @@ struct Data {
             "if let Some(c) = x {}",
             "while let Some(c) = next() {}",
             "if i < n {}",
+            "if a {} else { crate::workspace::hidden(); }",
+            "if a {} /* branch */ else if b {} else {}",
             "match x { _ => {} }",
             "Some(x) => {}",
         ):
@@ -241,6 +252,11 @@ struct Data {
             source = f"#[cfg(test)] {arm},\n{following}"
             with self.subTest(arm=arm):
                 self.assertIn(following, strip_cfg_test_items(source))
+
+    def test_cfg_field_comparison_keeps_the_next_field(self):
+        for expr in ("x < 2", "x << 1", "factory::<A, B>(x)"):
+            source = f"Data {{ #[cfg(test)] mock: {expr}, keep: crate::workspace::Real }}"
+            self.assertEqual(strip_cfg_test_items(source), "Data {  keep: crate::workspace::Real }")
 
     def test_cfg_const_operators_preserve_following_items(self):
         for expr in ("1 < 2", "1 << 2 == 4", "1 <= 2", "[1 < 2; 2][0]"):
