@@ -71,6 +71,15 @@ class RuntimeSourceTests(unittest.TestCase):
         manifests = RUNTIME.verify(ROOT, self.sources().__getitem__)
         self.assertIn('crates/jcode-voice/Cargo.toml', manifests)
 
+    def test_grouped_session_export_still_requires_session_info(self):
+        sources = self.sources()
+        events = 'crates/jcode-harness-api/src/events.rs'
+        sources[events] = sources[events].replace('::SessionInfo;', '::{SessionEditStats, SessionInfo};')
+        RUNTIME.verify(ROOT, sources.__getitem__)
+        sources[events] = sources[events].replace(', SessionInfo}', ', SessionInfoDetails}')
+        with self.assertRaisesRegex(ValueError, 'SessionInfo'):
+            RUNTIME.verify(ROOT, sources.__getitem__)
+
     def test_missing_voice_manifest_fails_before_api_checks(self):
         sources = self.sources()
         del sources['crates/jcode-voice/Cargo.toml']

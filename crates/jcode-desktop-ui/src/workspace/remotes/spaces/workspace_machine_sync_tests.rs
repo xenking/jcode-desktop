@@ -1104,7 +1104,7 @@ fn rejected_choice(cx: &mut gpui::TestAppContext, published: bool) {
                 token: modified.0,
                 result: Ok(DesktopStatePut::Rejected {
                     reason: jcode_session_types::desktop_state::DesktopStateRejection::Invalid,
-                    message: "unknown field model".into(),
+                    message: "entry `draft/compose`: unknown field `model`, expected `text`".into(),
                 }),
             },
             cx,
@@ -1113,10 +1113,37 @@ fn rejected_choice(cx: &mut gpui::TestAppContext, published: bool) {
     for _ in 0..4 {
         tick(vcx, &w);
     }
-    assert!(
-        writes(&commands).is_empty(),
-        "unchanged refused draft was retried"
-    );
+    let retry = writes(&commands);
+    if !published {
+        assert_eq!(
+            retry.len(),
+            1,
+            "retry the layout with just the supported fields"
+        );
+        let edits = &retry[0].2;
+        assert!(edits.iter().any(|change| change.key == "layout"));
+        let draft = edits
+            .iter()
+            .find(|change| change.key.starts_with("draft/"))
+            .unwrap()
+            .value
+            .as_ref()
+            .unwrap();
+        assert_eq!(draft["text"], "remember me");
+        assert!(draft.get("model").is_none() && draft.get("reasoning_effort").is_none());
+        applied(vcx, &w, None, &retry[0], 1);
+    } else {
+        assert!(retry.is_empty(), "unchanged refused draft was retried");
+    }
+    w.read_with(vcx, |w, cx| {
+        let (model, effort) = w.slots[0]
+            .panel
+            .read_chat(cx)
+            .unwrap()
+            .composer_identity_for_test();
+        assert!(model.contains("Fable"));
+        assert_eq!(effort.as_deref(), Some("low"));
+    });
     assert_eq!(draft_text(vcx, &w, 0), "remember me");
     set_draft(vcx, &w, 0, "changed");
     tick(vcx, &w);

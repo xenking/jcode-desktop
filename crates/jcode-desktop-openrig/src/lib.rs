@@ -121,7 +121,6 @@ pub enum SectionKind {
     Build,
     Chat,
     Scopes,
-    Terminals,
     Needs,
     System,
     Config,
@@ -131,14 +130,13 @@ pub enum SectionKind {
     Cost,
 }
 
-pub const SECTIONS: [(SectionKind, &str); 14] = [
+pub const SECTIONS: [(SectionKind, &str); 13] = [
     (SectionKind::Fleet, "Fleet"),
     (SectionKind::Inbox, "Inbox"),
     (SectionKind::Work, "Work"),
     (SectionKind::Build, "Build"),
     (SectionKind::Chat, "Chat"),
     (SectionKind::Scopes, "Scopes"),
-    (SectionKind::Terminals, "Terminals"),
     (SectionKind::Needs, "Needs attention"),
     (SectionKind::System, "System"),
     (SectionKind::Config, "Config"),
@@ -151,7 +149,6 @@ impl SectionKind {
     fn route(self) -> Option<&'static str> {
         Some(match self {
             Self::Scopes => "/api/scopes?detail=1",
-            Self::Terminals => "/api/terminal/views",
             Self::System => "/api/health?limit=200",
             Self::Config => CONFIG,
             Self::Connections => "/api/gateway/connections",
@@ -418,33 +415,6 @@ fn encode(s: &str) -> String {
         })
         .collect()
 }
-/// Open an existing saved or derived terminal view, optionally enforcing a preview plan.
-pub fn open_terminal(base: &str, view: &str, expected_plan: Option<&str>) -> Result<Value, String> {
-    let mut body = json!({"view": view});
-    if let Some(plan) = expected_plan {
-        body["expectedPlan"] = json!(plan);
-    }
-    let result = request(base, "/api/terminal/open", Some(body), false, 30)?;
-    if result["opened"].as_array().is_none_or(Vec::is_empty) {
-        return Err(format!(
-            "terminal open failed: {}",
-            text(&result["error"])
-                .or_else(|| text(&result["code"]))
-                .unwrap_or_else(|| "no tiles opened".into())
-        ));
-    }
-    Ok(result)
-}
-pub fn preview_terminal(base: &str, view: &str, provider: &str) -> Result<Value, String> {
-    get(
-        base,
-        &format!(
-            "/api/terminal/preview?view={}&provider={}",
-            encode(view),
-            encode(provider)
-        ),
-    )
-}
 pub fn launch_node(base: &str, rig: &str, node: &str) -> Result<Value, String> {
     request(
         base,
@@ -513,12 +483,6 @@ fn row(v: &Value, depth: u8, fallback: &str) -> Row {
     row.status = field(v, &["status", "state", "lifecycleState", "visibility"]);
     row.detail = detail;
     row
-}
-fn array<'a>(v: &'a Value, key: &str) -> &'a [Value] {
-    v.get(key)
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
 }
 fn make_section(kind: SectionKind, title: &str, rows: Vec<Row>) -> Section {
     Section {
@@ -691,31 +655,12 @@ fn read_snapshot(base_url: &str, only: Option<SectionKind>) -> Snapshot {
             }
             (Scopes, Ok(v)) => sections::scopes_rows(v),
             (System, Ok(v)) => sections::health_rows(v),
-            (Terminals, Ok(v)) => terminal_rows(v),
             _ => vec![],
         };
         snap.sections.push(make_section(kind, title, rows));
     }
     snap.error = (!errors.is_empty()).then(|| errors.join("\n"));
     snap
-}
-
-fn terminal_rows(v: &Value) -> Vec<Row> {
-    let mut terminals = Vec::new();
-
-    for saved in array(v, "saved") {
-        let mut r = row(saved, 0, "saved view");
-        r.id = format!("saved:{}", r.id);
-        r.children_count = array(saved, "members").len();
-        terminals.push(r);
-    }
-    for rig in array(v, "rigs") {
-        let mut r = row(rig, 0, "rig");
-        r.id = format!("rig:{}", r.id);
-        terminals.push(r);
-    }
-
-    terminals
 }
 
 /// Offline demo rows for the sections whose shape matters most visually.
@@ -923,7 +868,6 @@ mod tests {
                 SectionKind::Connections,
                 vec!["/api/gateway/connections", "/healthz"],
             ),
-            (SectionKind::Terminals, vec!["/api/terminal/views"]),
         ] {
             let (base, server) = sections::serve_fixture(paths.len(), move |path| {
                 assert!(paths.contains(&path), "unexpected request {path}");

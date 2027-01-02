@@ -70,9 +70,10 @@ struct MachineSync {
     /// What this Desktop and the daemon last agreed on, key by key.
     applied: Fingerprints,
     rejected: BTreeMap<String, Option<shared::Fingerprint>>,
-    /// Not rejected by the daemon: a daemon older than the compose directory
-    /// field refuses it, and then it is left out for that machine.
+    /// Optional fields acknowledged by this connection. Retry a rejected
+    /// batch without the unsupported field, keeping local choices intact.
     dirs: bool,
+    draft_choices: bool,
     /// This Desktop has not yet seen the daemon's state.
     first: bool,
     /// Entries this Desktop held at its last look, to notice the user remove one.
@@ -94,6 +95,7 @@ impl MachineSync {
             seen: BTreeSet::new(),
             removed,
             dirs: true,
+            draft_choices: true,
             first: true,
             connected: false,
             in_flight: None,
@@ -247,14 +249,17 @@ impl Workspace {
         cx: &App,
     ) -> Entries {
         let mut facts = self.machine_facts(host, cx);
-        let dirs = self
-            .machine_sync
-            .machines
-            .get(&host.map(str::to_owned))
-            .is_none_or(|m| m.dirs);
-        if !dirs {
+        if let Some(machine) = self.machine_sync.machines.get(&host.map(str::to_owned)) {
             for panel in &mut facts.panels {
-                panel.working_dir = None;
+                if !machine.dirs {
+                    panel.working_dir = None;
+                }
+                if !machine.draft_choices
+                    && let Some(draft) = &mut panel.draft
+                {
+                    draft.model = None;
+                    draft.reasoning_effort = None;
+                }
             }
         }
         shared::canonical(&shared::entries(&facts, held_focus))
@@ -431,6 +436,8 @@ impl Workspace {
             .entry(host)
             .or_insert_with(|| MachineSync::new(agreed));
         if status != LinkStatus::Connected {
+            machine.dirs = true;
+            machine.draft_choices = true;
             machine.connected = false;
             machine.in_flight = None;
         }
@@ -537,13 +544,23 @@ impl Workspace {
             Ok(DesktopStatePut::Conflict { .. }) | Err(_) => {}
             Ok(DesktopStatePut::Rejected { reason, message }) => {
                 eprintln!("desktop state rejected ({reason:?}): {message}");
-                let with_dir = flight.keys.iter().any(|(key, value)| {
-                    key.starts_with("panel/")
-                        && value
-                            .as_ref()
-                            .is_some_and(|v| v.get("working_dir").is_some())
-                });
-                if with_dir && machine.dirs {
+                // Rejections apply to the whole batch. Probe only optional
+                // fields actually sent, at most once per connection. A quota
+                // or storage error must never downgrade the schema.
+                let has_optional = |prefix: &str, fields: &[&str]| {
+                    matches!(
+                        reason,
+                        jcode_session_types::desktop_state::DesktopStateRejection::Invalid
+                    ) && flight.keys.iter().any(|(key, value)| {
+                        key.starts_with(prefix)
+                            && value.as_ref().is_some_and(|doc| {
+                                fields.iter().any(|field| doc.get(*field).is_some())
+                            })
+                    })
+                };
+                if machine.draft_choices && has_optional("draft/", &["model", "reasoning_effort"]) {
+                    machine.draft_choices = false;
+                } else if machine.dirs && has_optional("panel/", &["working_dir"]) {
                     machine.dirs = false;
                 } else {
                     machine.rejected = flight
