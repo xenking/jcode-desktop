@@ -131,6 +131,40 @@ pub enum SectionKind {
     Cost,
 }
 
+pub const SECTIONS: [(SectionKind, &str); 14] = [
+    (SectionKind::Fleet, "Fleet"),
+    (SectionKind::Inbox, "Inbox"),
+    (SectionKind::Work, "Work"),
+    (SectionKind::Build, "Build"),
+    (SectionKind::Chat, "Chat"),
+    (SectionKind::Scopes, "Scopes"),
+    (SectionKind::Terminals, "Terminals"),
+    (SectionKind::Needs, "Needs attention"),
+    (SectionKind::System, "System"),
+    (SectionKind::Config, "Config"),
+    (SectionKind::Connections, "Connections"),
+    (SectionKind::Usage, "Usage"),
+    (SectionKind::UsageHosts, "Usage hosts"),
+    (SectionKind::Cost, "Cost"),
+];
+impl SectionKind {
+    fn route(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Scopes => "/api/scopes?detail=1",
+            Self::Terminals => "/api/terminal/views",
+            Self::System => "/api/health?limit=200",
+            Self::Config => CONFIG,
+            Self::Connections => "/api/gateway/connections",
+            Self::Usage => STATUS,
+            Self::UsageHosts => "/api/provider/usage/hosts",
+            Self::Cost => "/api/telemetry/usage/cost",
+            Self::Fleet | Self::Inbox | Self::Chat | Self::Needs | Self::Build | Self::Work => {
+                return None;
+            }
+        })
+    }
+}
+
 /// Semantic color of a status or meter. The UI maps it onto the theme.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tone {
@@ -486,18 +520,6 @@ fn array<'a>(v: &'a Value, key: &str) -> &'a [Value] {
         .map(Vec::as_slice)
         .unwrap_or(&[])
 }
-fn generic_rows(v: &Value, keys: &[&str]) -> Vec<Row> {
-    let values = v.as_array().map(Vec::as_slice).or_else(|| {
-        keys.iter()
-            .find_map(|k| v.get(*k).and_then(Value::as_array).map(Vec::as_slice))
-    });
-    match values {
-        Some(values) => values.iter().map(|v| row(v, 0, "item")).collect(),
-        None if v.is_object() => vec![row(v, 0, "Overview")],
-        _ => vec![],
-    }
-}
-
 fn make_section(kind: SectionKind, title: &str, rows: Vec<Row>) -> Section {
     Section {
         kind,
@@ -560,162 +582,142 @@ fn load_hud_fleet(
     ))
 }
 
-/// Read only fleet inventory, optionally with the inbox. Do not poll usage and settings for these views.
-pub fn fetch_inventory(base_url: &str, attention: bool) -> Snapshot {
-    let mut errors = Vec::new();
-    let mut read = |route: &str| {
-        get_typed(base_url, route)
-            .map_err(|e| errors.push(e.error))
-            .ok()
-    };
-    let health = read("/healthz");
-    let hosts = read("/api/hosts");
-    let rigs = read("/api/rigs/summary");
-    let fleet = fleet::Fleet::fetch(
-        base_url,
-        health.as_ref(),
-        hosts.as_ref(),
-        rigs.as_ref(),
-        &mut errors,
-    );
-    let inbox = attention.then(|| {
-        let mut inbox = inbox::fetch_inbox(&fleet);
-        inbox.include_seat_attention(&fleet);
-        inbox
-    });
-    let mut snap = Snapshot {
-        fleet,
-        inbox,
-        sections: Vec::new(),
-        error: (!errors.is_empty()).then(|| errors.join("\n")),
-    };
-    if attention {
-        snap.load_attention();
-    }
-    snap
+const STATUS: &str = "/api/provider/status";
+const HEALTH: &str = "/healthz";
+const HOSTS: &str = "/api/hosts";
+const RIGS: &str = "/api/rigs/summary";
+const CONFIG: &str = "/api/config?view=browser";
+
+/// Only fetch dependencies of the current panel. Work and Build have their own typed readers.
+pub fn fetch_section(base_url: &str, kind: SectionKind) -> Snapshot {
+    read_snapshot(base_url, Some(kind))
 }
 
 pub fn fetch_snapshot(base_url: &str) -> Snapshot {
-    let routes = [
-        "/healthz",
-        "/api/hosts",
-        "/api/rigs/summary",
-        "/api/scopes?detail=1",
-        "/api/terminal/views",
-        "/api/health?limit=200",
-        "/api/config?view=browser",
-        "/api/gateway/connections",
-        "/api/provider/status",
-        "/api/provider/usage/hosts",
-        "/api/telemetry/usage/cost",
-    ];
-    let results: Vec<_> = std::thread::scope(|scope| {
+    read_snapshot(base_url, None)
+}
+
+fn read_snapshot(base_url: &str, only: Option<SectionKind>) -> Snapshot {
+    use SectionKind::*;
+    let inventory = matches!(only, None | Some(Fleet | Inbox | Chat | Needs));
+    let selected = SECTIONS
+        .into_iter()
+        .filter(|(kind, _)| only.is_none_or(|k| k == *kind));
+    let mut routes: Vec<_> = selected.clone().filter_map(|(k, _)| k.route()).collect();
+    if inventory {
+        routes.extend([HEALTH, HOSTS, RIGS]);
+    } else if only == Some(Connections) {
+        routes.push(HEALTH);
+    }
+    let mut results: std::collections::BTreeMap<_, _> = std::thread::scope(|scope| {
         routes
-            .iter()
-            .map(|route| scope.spawn(move || get_typed(base_url, route)))
+            .into_iter()
+            .map(|route| (route, scope.spawn(move || get_typed(base_url, route))))
             .collect::<Vec<_>>()
             .into_iter()
-            .map(|h| {
-                h.join().unwrap_or_else(|_| {
-                    Err(ReadFailure {
-                        status: None,
-                        error: "read worker failed".into(),
-                        message: None,
-                    })
-                })
+            .map(|(route, h)| {
+                (
+                    route,
+                    h.join().unwrap_or_else(|_| {
+                        Err(ReadFailure {
+                            status: None,
+                            error: "read worker failed".into(),
+                            message: None,
+                        })
+                    }),
+                )
             })
             .collect()
     });
+    if only == Some(Usage)
+        && results
+            .get(STATUS)
+            .and_then(|r| r.as_ref().ok())
+            .is_none_or(|v| !v["usage"].is_array())
+    {
+        results.insert(CONFIG, get_typed(base_url, CONFIG));
+    }
     let mut errors: Vec<String> = results
-        .iter()
+        .values()
         .filter_map(|r| r.as_ref().err().map(|f| f.error.clone()))
         .collect();
-    let val = |i: usize| results[i].as_ref().ok();
-    let fleet = fleet::Fleet::fetch(base_url, val(0), val(1), val(2), &mut errors);
-    let mut inbox = inbox::fetch_inbox(&fleet);
-    if val(1).is_none() {
-        inbox.issues.push("OpenRig host list unavailable".into());
+    let val = |route: &str| results.get(route).and_then(|r| r.as_ref().ok());
+    let mut snap = Snapshot::default();
+    if inventory {
+        snap.fleet = fleet::Fleet::fetch(base_url, val(HEALTH), val(HOSTS), val(RIGS), &mut errors);
     }
-    inbox.include_seat_attention(&fleet);
-    let mut sections = vec![make_section(SectionKind::Fleet, "Fleet", Vec::new())];
-    for (kind, title, index, keys) in [
-        (SectionKind::Scopes, "Scopes", 3, vec!["missions"]),
-        (SectionKind::Needs, "Needs attention", 0, vec![]),
-        (SectionKind::System, "System", 5, vec!["records"]),
-        (SectionKind::Config, "Config", 6, vec!["entries"]),
-        (SectionKind::Connections, "Connections", 7, vec!["humans"]),
-        (SectionKind::Usage, "Usage", 8, vec!["usage"]),
-        (SectionKind::UsageHosts, "Usage hosts", 9, vec!["hosts"]),
-        (SectionKind::Cost, "Cost", 10, vec!["seats"]),
-    ] {
-        let mut rows = Vec::new();
-        if kind == SectionKind::Needs {
-            // The typed Inbox/Needs attention views add their reads only while visible.
-        } else if kind == SectionKind::Usage {
-            let setting = match &results[index] {
-                Ok(model) if model["usage"].is_array() => usage::SwitchSetting::Absent,
-                _ => usage::switch_setting(val(6)),
-            };
-            rows = usage::usage_rows(&results[index], &setting);
-        } else if kind == SectionKind::UsageHosts {
-            rows = usage::usage_hosts_rows(&results[index]);
-        } else if kind == SectionKind::Cost {
-            rows = cost::cost_rows(&results[index]);
-        } else if kind == SectionKind::Connections {
-            rows = connections::connections_rows(
-                results[index].as_ref().map_err(|f| f.error.as_str()),
-                val(0),
+    if matches!(only, None | Some(Inbox | Needs)) {
+        let mut inbox = inbox::fetch_inbox(&snap.fleet);
+        if val(HOSTS).is_none() {
+            inbox.issues.push("OpenRig host list unavailable".into());
+        }
+        inbox.include_seat_attention(&snap.fleet);
+        snap.inbox = Some(inbox);
+        if only.is_some() {
+            snap.load_attention();
+        }
+    }
+    for (kind, title) in selected {
+        let Some(result) = kind.route().and_then(|route| results.get(route)) else {
+            snap.sections.push(make_section(kind, title, vec![]));
+            continue;
+        };
+        let rows = match (kind, result) {
+            (Usage, r) => {
+                let setting = match r {
+                    Ok(model) if model["usage"].is_array() => usage::SwitchSetting::Absent,
+                    _ => usage::switch_setting(val(CONFIG)),
+                };
+                usage::usage_rows(r, &setting)
+            }
+            (UsageHosts, r) => usage::usage_hosts_rows(r),
+            (Cost, r) => cost::cost_rows(r),
+            (Connections, r) => connections::connections_rows(
+                r.as_ref().map_err(|f| f.error.as_str()),
+                val(HEALTH),
                 &daemon_target(base_url),
-            );
-        } else if let Some(v) = val(index) {
-            if kind == SectionKind::Config
-                && !(v["readOnly"] == true
+            ),
+            (Config, Ok(v)) => {
+                if v["readOnly"] == true
                     && v["entries"].is_array()
                     && v["sources"].is_array()
-                    && v["exclusions"].is_array())
-            {
-                errors.push("Config: invalid browser contract".into());
-            } else if kind == SectionKind::Config {
-                rows = sections::config_rows(v);
-            } else if kind == SectionKind::Scopes {
-                rows = sections::scopes_rows(v);
-            } else if kind == SectionKind::System {
-                rows = sections::health_rows(v);
-            } else {
-                rows = generic_rows(v, &keys);
+                    && v["exclusions"].is_array()
+                {
+                    sections::config_rows(v)
+                } else {
+                    errors.push("Config: invalid browser contract".into());
+                    vec![]
+                }
             }
-        }
-        sections.push(make_section(kind, title, rows));
+            (Scopes, Ok(v)) => sections::scopes_rows(v),
+            (System, Ok(v)) => sections::health_rows(v),
+            (Terminals, Ok(v)) => terminal_rows(v),
+            _ => vec![],
+        };
+        snap.sections.push(make_section(kind, title, rows));
     }
-    let mut terminals = Vec::new();
-    if let Some(v) = val(4) {
-        for saved in array(v, "saved") {
-            let mut r = row(saved, 0, "saved view");
-            r.id = format!("saved:{}", r.id);
-            r.children_count = array(saved, "members").len();
-            terminals.push(r);
-        }
-        for rig in array(v, "rigs") {
-            let mut r = row(rig, 0, "rig");
-            r.id = format!("rig:{}", r.id);
-            terminals.push(r);
-        }
-    }
-    sections.insert(
-        3,
-        make_section(SectionKind::Terminals, "Terminals", terminals),
-    );
-    sections.insert(1, make_section(SectionKind::Inbox, "Inbox", Vec::new()));
-    sections.insert(2, make_section(SectionKind::Work, "Work", Vec::new()));
-    sections.insert(3, make_section(SectionKind::Build, "Build", Vec::new()));
-    sections.insert(4, make_section(SectionKind::Chat, "Chat", Vec::new()));
-    Snapshot {
-        fleet,
-        inbox: Some(inbox),
-        sections,
-        error: (!errors.is_empty()).then(|| errors.join("\n")),
-    }
+    snap.error = (!errors.is_empty()).then(|| errors.join("\n"));
+    snap
 }
+
+fn terminal_rows(v: &Value) -> Vec<Row> {
+    let mut terminals = Vec::new();
+
+    for saved in array(v, "saved") {
+        let mut r = row(saved, 0, "saved view");
+        r.id = format!("saved:{}", r.id);
+        r.children_count = array(saved, "members").len();
+        terminals.push(r);
+    }
+    for rig in array(v, "rigs") {
+        let mut r = row(rig, 0, "rig");
+        r.id = format!("rig:{}", r.id);
+        terminals.push(r);
+    }
+
+    terminals
+}
+
 /// Offline demo rows for the sections whose shape matters most visually.
 fn demo_rows(kind: SectionKind) -> Option<Vec<Row>> {
     let parse = |text: &str| serde_json::from_str::<Value>(text).ok();
@@ -805,26 +807,10 @@ impl Snapshot {
     }
 
     pub fn fixture() -> Self {
-        let kinds = [
-            (SectionKind::Fleet, "Fleet"),
-            (SectionKind::Inbox, "Inbox"),
-            (SectionKind::Work, "Work"),
-            (SectionKind::Build, "Build"),
-            (SectionKind::Chat, "Chat"),
-            (SectionKind::Scopes, "Scopes"),
-            (SectionKind::Terminals, "Terminals"),
-            (SectionKind::Needs, "Needs attention"),
-            (SectionKind::System, "System"),
-            (SectionKind::Config, "Config"),
-            (SectionKind::Connections, "Connections"),
-            (SectionKind::Usage, "Usage"),
-            (SectionKind::UsageHosts, "Usage hosts"),
-            (SectionKind::Cost, "Cost"),
-        ];
         Self {
             fleet: fleet::Fleet::fixture(),
             inbox: Some(inbox::Inbox::fixture()),
-            sections: kinds
+            sections: SECTIONS
                 .into_iter()
                 .map(|(kind, title)| {
                     let rows =
@@ -928,6 +914,42 @@ mod tests {
     fn encodes_route_components() {
         assert_eq!(encode("rig/a b"), "rig%2Fa%20b");
     }
+    #[test]
+    fn standalone_sections_skip_inventory_and_unrelated_provider_reads() {
+        for (kind, paths) in [
+            (SectionKind::System, vec!["/api/health?limit=200"]),
+            (SectionKind::Usage, vec!["/api/provider/status"]),
+            (
+                SectionKind::Connections,
+                vec!["/api/gateway/connections", "/healthz"],
+            ),
+            (SectionKind::Terminals, vec!["/api/terminal/views"]),
+        ] {
+            let (base, server) = sections::serve_fixture(paths.len(), move |path| {
+                assert!(paths.contains(&path), "unexpected request {path}");
+                (200, json!({"usage": []}).to_string())
+            });
+            let snap = fetch_section(&base, kind);
+            server.join().unwrap();
+            assert_eq!(snap.error, None);
+            assert_eq!(snap.sections.len(), 1);
+            assert_eq!(snap.sections[0].kind, kind);
+            assert!(snap.inbox.is_none() && snap.fleet.hosts.is_empty());
+        }
+    }
+
+    #[test]
+    fn usage_only_reads_settings_when_provider_does_not_supply_usage() {
+        let (base, server) = sections::serve_fixture(2, |path| {
+            assert!(matches!(path, "/api/provider/status" | CONFIG));
+            (200, "{}".into())
+        });
+        let snap = fetch_section(&base, SectionKind::Usage);
+        server.join().unwrap();
+        assert_eq!(snap.error, None);
+        assert_eq!(snap.sections.len(), 1);
+    }
+
     #[test]
     fn failed_reads_are_not_success() {
         let s = fetch_snapshot("http://127.0.0.1:1");

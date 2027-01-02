@@ -125,18 +125,18 @@ impl Origin {
         if data.instance.workflow.instance_id != instance {
             return Err("Core returned a different workflow instance".into());
         }
-        if data.execution_history.is_none() {
-            if let Ok(rows) = super::queue(&self.target) {
-                for item in rows.items {
-                    data.queue_window.push(Packet {
-                        packet_id: item.qitem_id,
-                        source_session: item.source_session,
-                        destination_session: item.destination_session,
-                        queued_at: item.ts_created,
-                        claimed_at: None,
-                        reply_to: None,
-                    });
-                }
+        if data.execution_history.is_none()
+            && let Ok(rows) = super::queue(&self.target)
+        {
+            for item in rows.items {
+                data.queue_window.push(Packet {
+                    packet_id: item.qitem_id,
+                    source_session: item.source_session,
+                    destination_session: item.destination_session,
+                    queued_at: item.ts_created,
+                    claimed_at: None,
+                    reply_to: None,
+                });
             }
         }
         self.verify(base)?;
