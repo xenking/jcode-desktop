@@ -69,8 +69,6 @@ struct MachineSync {
     mirror: DesktopStateMirror,
     /// What this Desktop and the daemon last agreed on, key by key.
     applied: Fingerprints,
-    // A refused transaction acknowledges no documents. Remember its payload
-    // without retaining prompts or treating absent panels as remote deletions.
     rejected: BTreeMap<String, Option<shared::Fingerprint>>,
     /// Not rejected by the daemon: a daemon older than the compose directory
     /// field refuses it, and then it is left out for that machine.
@@ -619,8 +617,6 @@ impl Workspace {
         }
         machine.removed.retain(|key| remote.contains_key(key));
         machine.first = false;
-        // Apply suppression to the complete write, including repaired layouts
-        // and tombstones. A change retries all the documents that went together.
         if machine.rejected.len() != plan.push.len()
             || !plan.push.iter().all(|(key, value)| {
                 machine.rejected.get(key) == Some(&value.as_ref().map(shared::fingerprint))

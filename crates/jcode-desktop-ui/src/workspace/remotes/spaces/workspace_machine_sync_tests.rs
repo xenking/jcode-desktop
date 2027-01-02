@@ -939,7 +939,6 @@ fn an_older_clients_text_edit_preserves_the_choice_and_sync_settles(cx: &mut gpu
     );
     assert!(writes(&commands).is_empty());
     assert_eq!(draft_text(vcx, &w, 0), "still typing");
-    // No blur or editor replacement is needed to merge a remote choice.
     w.read_with(vcx, |w, cx| {
         let local = w.machine_entries(None, None, cx);
         assert_eq!(local["draft/c-test"]["reasoning_effort"], "low");
@@ -957,7 +956,6 @@ fn an_older_clients_text_edit_preserves_the_choice_and_sync_settles(cx: &mut gpu
     tick(vcx, &w);
     assert!(writes(&commands).is_empty());
 
-    // The editor remains focused, but there are no unacknowledged keys now.
     w.update(vcx, |w, _| {
         w.machine_sync.typing.insert("draft/c-test".into());
     });

@@ -385,8 +385,6 @@ fn independent_edits(
     local: Option<&Value>,
     remote: Option<&Value>,
 ) -> Option<(DraftDoc, bool)> {
-    // Clearing a text-only draft removes its entry. An explicit deletion
-    // contributes an empty prompt, never a choice or an unchanged baseline.
     let draft = |value| match value {
         Some(value) => typed::<DraftDoc>(value),
         None => Some(DraftDoc {
@@ -483,8 +481,6 @@ pub fn reconcile(
             }
             (true, false) => plan.push.push((key.clone(), l.cloned())),
             (false, true) => {
-                // Focus often lasts through submission. A choice-only change
-                // is safe even after the last local edit was acknowledged.
                 if !protected.contains(key)
                     || (key.starts_with(DRAFT)
                         && matches!(independent_edits(a, l, r), Some((draft, true))
@@ -497,8 +493,6 @@ pub fn reconcile(
             (true, true) if key == FOCUS => plan.push.push((key.clone(), l.cloned())),
             (true, true) if key.starts_with(DRAFT) && (l.is_some() || tombstones.contains(key)) => {
                 if let Some((draft, local_prompt)) = independent_edits(a, l, r) {
-                    // Applying a remote choice preserves the editor, including
-                    // selection and uncommitted input. Remote text must wait.
                     if !protected.contains(key)
                         || (local_prompt
                             && (draft.model.is_some() || draft.reasoning_effort.is_some()))
@@ -923,12 +917,10 @@ mod tests {
         assert!(empty_draft.text.is_empty() && empty_draft.attachments.is_empty());
         assert_eq!(empty_draft.cursor, 0);
 
-        // A remote deletion must not erase genuinely new local input.
         let edited = entry("also edited", "B");
         let keep = plan(&base, &Entries::new(), &edited, false);
         assert_eq!(keep.push, vec![(key.to_owned(), Some(edited[key].clone()))]);
 
-        // Two real prompt edits still take the conflict path.
         let conflict = plan(&base, &text, &entry("also edited", "B"), false);
         assert!(conflict.stash.contains(key));
         assert!(conflict.merged.is_empty());

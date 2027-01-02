@@ -93,7 +93,6 @@ mod tests {
     use super::*;
     #[test]
     fn reject_unrelated_origins_methods_and_paths() {
-        // A connection failure must not make a broken allowlist look correct.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let base = &format!("http://{}", listener.local_addr().unwrap());

@@ -314,7 +314,6 @@ mod tests {
                 let job = scope.spawn(|| load(&fleet, filter));
                 let mut pending = Vec::new();
                 let until = Instant::now() + Duration::from_secs(3);
-                // Don't answer any request before all expected reads are in flight.
                 while pending.len() < count {
                     assert!(Instant::now() < until, "serial or missing reads");
                     match listener.accept() {

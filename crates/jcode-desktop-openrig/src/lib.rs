@@ -761,8 +761,6 @@ impl Snapshot {
         if source.error.is_some() || source.queue_host_id() != id.host_id() {
             return None;
         }
-        // A local HUD deliberately omits the registry. Use the same display
-        // identity as the full inbox, without polling other hosts.
         if source.target.is_primary() {
             let registry: host::HostRegistry =
                 serde_json::from_value(get_target(&source.target, "/api/hosts").ok()?).ok()?;
