@@ -99,6 +99,9 @@ def _skip_attr_or_ws(source: str, idx: int) -> int:
 def _skip_item_after_cfg_test(source: str, idx: int) -> int:
     n = len(source)
     i = _skip_attr_or_ws(source, idx)
+    # Distinguish an initializer from a condition (if let) or a match arm.
+    declaration = re.match(r"(?:pub(?:\([^)]*\))?\s+)?(?:const|static|type|let)\b", source[i:])
+    condition = re.match(r"(?:if|while|for|match)\b", source[i:])
     delimiters = {"(": ")", "[": "]", "{": "}"}
     angles = 0
     initializer = False
@@ -120,9 +123,9 @@ def _skip_item_after_cfg_test(source: str, idx: int) -> int:
                 return i  # final field without a trailing comma
             if ch == "w" and source.startswith("where", i) and source[i - 1] in " \t\n)>":
                 where_clause = i + 5 < n and source[i + 5].isspace()
-            if ch == "=" and not angles:
+            if ch == "=" and declaration and not angles:
                 initializer = True
-            elif ch == "<" and not initializer:
+            elif ch == "<" and not initializer and not condition:
                 angles += 1
             elif ch == ">" and angles and source[i - 1] != "-":
                 angles -= 1
@@ -207,6 +210,18 @@ struct Data {
         self.assertNotIn("tail:", stripped)
         self.assertIn("}", stripped)
         self.assertEqual(stripped.count("\n"), source.count("\n"))
+
+    def test_cfg_statements_preserve_following_calls(self):
+        for statement in (
+            "if let Some(c) = x {}",
+            "while let Some(c) = next() {}",
+            "if i < n {}",
+            "match x { _ => {} }",
+            "Some(x) => {}",
+        ):
+            source = f"#[cfg(test)] {statement}\ncrate::workspace::leak();"
+            with self.subTest(statement=statement):
+                self.assertEqual(strip_cfg_test_items(source), "\ncrate::workspace::leak();")
 
     def test_cfg_const_operators_preserve_following_items(self):
         for expr in ("1 < 2", "1 << 2 == 4", "1 <= 2", "[1 < 2; 2][0]"):

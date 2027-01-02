@@ -85,11 +85,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: xenking/jcode
-          ref: b307b16d5555086dbc62ada7d181a0e91a31f876
+          ref: 137334119bf3267406944b06f715a62f550e9070
           path: jcode
           submodules: recursive
       - name: Verify runtime source compatibility
-        run: python jcode-desktop/scripts/verify-runtime-source.py --runtime jcode --expected-commit b307b16d5555086dbc62ada7d181a0e91a31f876
+        run: python jcode-desktop/scripts/verify-runtime-source.py --runtime jcode --expected-commit 137334119bf3267406944b06f715a62f550e9070
       - name: Validate release target and publication contracts
         run: python -m unittest discover -s jcode-desktop/tests -p test_release_targets.py -v
       - name: Configure MSVC build environment
