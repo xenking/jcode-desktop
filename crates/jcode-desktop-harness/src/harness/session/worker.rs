@@ -173,6 +173,9 @@ pub(in crate::harness) fn should_log_reconnect(failed_attempts: u32) -> bool {
 
 /// The daemon refuses a session command while a turn holds the agent.
 pub(super) fn runtime_command_is_busy(error: &jcode_sdk::Error) -> bool {
+    if error.kind == ErrorKind::Harness(jcode_sdk::api::ErrorCode::SessionBusy) {
+        return true;
+    }
     matches!(
         error.kind,
         jcode_sdk::ErrorKind::Harness(jcode_sdk::api::ErrorCode::Internal)

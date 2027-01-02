@@ -1,7 +1,7 @@
 use gpui::{Context, Entity, FontWeight, Window, div, prelude::*, px};
 use jcode_desktop_openrig::{
     HostTarget,
-    attention::Action,
+    attention::{Action, Receipt},
     inbox::{Inbox, Item, ItemId},
 };
 
@@ -430,7 +430,14 @@ impl State {
                         return (Err("This fixture refused the request.".into()), None);
                     }
                     let base = default_base_url();
-                    let result = confirmed.execute(&target);
+                    let result = confirmed
+                        .execute(&target)
+                        .and_then(|receipt| match receipt {
+                            Receipt::RunnerRefused(reason) => {
+                                Err(format!("Runner refused · {reason}"))
+                            }
+                            Receipt::Recorded | Receipt::RunnerAnswered => Ok(()),
+                        });
                     let mut snapshot = jcode_desktop_openrig::fetch_snapshot(&base);
                     snapshot.load_attention();
                     (result, Some(snapshot))

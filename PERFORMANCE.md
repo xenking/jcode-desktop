@@ -23,7 +23,7 @@ The production scheduler has no blanket 120 FPS cap. The Wayland backend follows
 compositor frame callbacks, so an active window runs at the display's cadence.
 GPUI throttles some unfocused animation to about 30 FPS and serious or critical
 thermal state to about 60 FPS; those are not promises of delivered FPS (see
-[the platform source audit](docs/display-refresh-scheduling.md)).
+[the platform source audit](https://github.com/xenking/jcode-desktop/blob/33acbbb2d0d3b9e3ff962c290d694166a20e2693/docs/display-refresh-scheduling.md)).
 
 ## Interaction latency profile
 

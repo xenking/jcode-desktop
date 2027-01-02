@@ -114,6 +114,24 @@ pub(crate) enum HumanVerb {
 }
 
 impl Action {
+    /// A versioned, single user choice. Runner permissions and state-changing
+    /// acknowledgements must keep their own review and reason fields.
+    pub fn versioned_answer(&self) -> Option<(&str, &str)> {
+        match &self.0 {
+            Operation::Human {
+                revision: Some(revision),
+                verb:
+                    HumanVerb::Answer {
+                        question_id,
+                        option,
+                        ..
+                    },
+                ..
+            } if !revision.trim().is_empty() => Some((question_id, &option.id)),
+            _ => None,
+        }
+    }
+
     pub(crate) fn clear(
         session: &str,
         evidence: ClearEvidence,
@@ -260,8 +278,15 @@ pub struct ConfirmedAction {
     body: Value,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Receipt {
+    Recorded,
+    RunnerAnswered,
+    RunnerRefused(String),
+}
+
 impl ConfirmedAction {
-    pub fn execute(self, target: &HostTarget) -> Result<(), String> {
+    pub fn execute(self, target: &HostTarget) -> Result<Receipt, String> {
         let bearer = target.bearer(self.route == MISSION_ACTION)?;
         let safe = |value: &str| redact(value, bearer.as_deref());
         let mut request = target.request("POST", &self.route, 20, bearer.as_deref())?;
@@ -279,15 +304,22 @@ impl ConfirmedAction {
                         daemon_error(&result).unwrap_or("OpenRig refused the action."),
                     ));
                 }
-                if self.route.ends_with("/decide")
-                    && !matches!(result["state"].as_str(), Some("answered" | "refused"))
-                {
-                    return Err(format!(
-                        "No decision was recorded. Request state: {}",
-                        safe(result["state"].as_str().unwrap_or("–"))
-                    ));
+                if self.route.ends_with("/decide") {
+                    return match result["state"].as_str() {
+                        Some("answered") => Ok(Receipt::RunnerAnswered),
+                        Some("refused") => Ok(Receipt::RunnerRefused(safe(
+                            result["reason"]
+                                .as_str()
+                                .or_else(|| daemon_error(&result))
+                                .unwrap_or("No reason supplied"),
+                        ))),
+                        other => Err(format!(
+                            "No decision was recorded. Request state: {}",
+                            safe(other.unwrap_or("unknown"))
+                        )),
+                    };
                 }
-                Ok(())
+                Ok(Receipt::Recorded)
             }
             Ok(response) | Err(ureq::Error::Status(_, response)) => {
                 let status = response.status();

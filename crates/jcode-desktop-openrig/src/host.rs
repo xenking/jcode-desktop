@@ -13,6 +13,7 @@ pub struct HostTarget {
 enum Credentials {
     Primary,
     Anonymous,
+    Untrusted,
     File(PathBuf),
     Environment(String),
 }
@@ -24,32 +25,84 @@ pub(crate) struct HostRegistry {
     hosts: Vec<HostEntry>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct HostEntry {
     id: String,
     status: Option<String>,
     url: Option<String>,
     bearer_file: Option<PathBuf>,
     bearer_env: Option<String>,
+    transport: Option<String>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_PEERS: std::cell::RefCell<Vec<HostEntry>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+pub(crate) fn trust_test_peer(id: &str, origin: &str) {
+    TEST_PEERS.with_borrow_mut(|entries| {
+        entries.retain(|peer| peer.id != id);
+        entries.push(HostEntry {
+            id: id.into(),
+            url: Some(origin.into()),
+            status: None,
+            transport: Some("http".into()),
+            bearer_file: None,
+            bearer_env: None,
+        })
+    });
 }
 
 impl HostRegistry {
     pub(crate) fn into_targets(self) -> impl Iterator<Item = (HostTarget, Option<String>)> {
-        self.hosts.into_iter().filter_map(|entry| {
+        let approved = crate::home()
+            .and_then(|home| std::fs::read(home.join("hosts.yaml")).ok())
+            .and_then(|bytes| serde_yaml::from_slice::<HostRegistry>(&bytes).ok())
+            .map(|registry| registry.hosts)
+            .unwrap_or_default();
+        #[cfg(test)]
+        let approved = TEST_PEERS
+            .with_borrow(|peers| approved.into_iter().chain(peers.iter().cloned()).collect());
+        self.into_targets_with(approved)
+    }
+
+    fn into_targets_with(
+        self,
+        approved: Vec<HostEntry>,
+    ) -> impl Iterator<Item = (HostTarget, Option<String>)> {
+        self.hosts.into_iter().filter_map(move |entry| {
             if entry.id.trim().is_empty() || entry.id == "local" {
                 return None;
             }
-            let credentials = if let Some(env) = entry.bearer_env {
-                Credentials::Environment(env)
-            } else if let Some(path) = entry.bearer_file {
-                Credentials::File(path)
-            } else {
-                Credentials::Anonymous
-            };
+            let url = entry.url.as_deref().and_then(parse_origin);
+            let mut matches = approved.iter().filter(|peer| peer.id == entry.id);
+            let credentials = matches
+                .next()
+                .filter(|peer| {
+                    matches.next().is_none()
+                        && peer.transport.as_deref() == Some("http")
+                        && url.is_some()
+                        && peer.url.as_deref().and_then(parse_origin) == url
+                })
+                .and_then(|peer| match (&peer.bearer_env, &peer.bearer_file) {
+                    (Some(env), None) if !env.is_empty() => {
+                        Some(Credentials::Environment(env.clone()))
+                    }
+                    (None, Some(path)) if path.is_absolute() => {
+                        Some(Credentials::File(path.clone()))
+                    }
+                    (None, None) if entry.bearer_env.is_none() && entry.bearer_file.is_none() => {
+                        Some(Credentials::Anonymous)
+                    }
+                    _ => None,
+                })
+                .unwrap_or(Credentials::Untrusted);
             Some((
                 HostTarget {
                     alias: entry.id,
-                    url: entry.url.as_deref().and_then(parse_origin),
+                    url,
                     credentials,
                 },
                 entry.status,
@@ -83,6 +136,11 @@ impl HostTarget {
         &self.alias
     }
 
+    /// The approved origin includes the scheme and port. Never project it into UI.
+    pub fn origin(&self) -> Option<&str> {
+        self.url.as_ref().map(Url::as_str)
+    }
+
     pub fn endpoint(&self) -> Option<&str> {
         self.url.as_ref().and_then(Url::host_str)
     }
@@ -99,6 +157,9 @@ impl HostTarget {
         let value = match &self.credentials {
             Credentials::Primary => return Ok(crate::token(operator)),
             Credentials::Anonymous => return Ok(None),
+            Credentials::Untrusted => {
+                return Err("Host is not approved in the local registry".into());
+            }
             Credentials::File(path) => {
                 std::fs::read_to_string(path).map_err(|error| match error.kind() {
                     std::io::ErrorKind::NotFound => "Bearer file is missing",
@@ -158,6 +219,23 @@ mod tests {
     };
 
     #[test]
+    fn a_daemon_cannot_request_a_file_or_environment_variable_or_redirect_a_peer() {
+        for remote in [
+            json!({"id":"worker","url":"https://other.example","bearer_env":"TEST_SECRET"}),
+            json!({"id":"unknown","url":"https://worker.example","bearer_file":"/missing"}),
+        ] {
+            let registry: HostRegistry = serde_json::from_value(json!({"hosts":[remote]})).unwrap();
+            let approved: HostEntry = serde_json::from_value(
+                json!({"id":"worker","url":"https://worker.example","transport":"http"}),
+            )
+            .unwrap();
+            let (target, _) = registry.into_targets_with(vec![approved]).next().unwrap();
+            assert_eq!(target.credentials, Credentials::Untrusted);
+            assert!(target.bearer(false).is_err());
+        }
+    }
+
+    #[test]
     fn registered_host_reads_rotated_bearer_at_request_time_and_redacts_errors() {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -179,7 +257,11 @@ mod tests {
             "id":"remote", "url":url, "bearer_file":path
         }]}))
         .unwrap();
-        let (target, _) = registry.into_targets().next().unwrap();
+        let approved: HostEntry = serde_json::from_value(
+            json!({"id":"remote","url":url,"transport":"http","bearer_file":path}),
+        )
+        .unwrap();
+        let (target, _) = registry.into_targets_with(vec![approved]).next().unwrap();
         assert!(!target.is_local_machine());
         assert_eq!(
             crate::get_target(&target, "/proof"),

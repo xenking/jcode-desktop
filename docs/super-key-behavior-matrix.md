@@ -85,7 +85,7 @@ with every session reattached.
 The earlier activation blocker was based on a stale recovery checkpoint, not
 live unsaved sessions. Fresh process and daemon checks corrected that finding
 before activation. See the evidence and exact executable hashes in
-[shortcut-requirements.md](shortcut-requirements.md#verified-live-activation).
+[shortcut-requirements.md](https://github.com/xenking/jcode-desktop/blob/33acbbb2d0d3b9e3ff962c290d694166a20e2693/docs/shortcut-requirements.md#verified-live-activation).
 
 Busy sessions with a saved snapshot can fork without waiting for their Agent
 lock. A busy unsaved session returns an error rather than blocking or guessing

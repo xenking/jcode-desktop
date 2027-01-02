@@ -37,6 +37,7 @@ verify_bundle() {
   [[ "$(plist_value "$plist" CFBundleVersion)" =~ ^[1-9][0-9]*$ ]] || fail "invalid build number"
   [[ "$(cat "$app/Contents/PkgInfo")" == "APPL????" ]] || fail "invalid PkgInfo"
   [[ -s "$app/Contents/Resources/Jcode.icns" ]] || fail "app icon is missing"
+  grep -Exq '[0-9a-f]{7,40}' "$app/Contents/Resources/JcodeRevision" || fail "invalid Jcode companion revision"
 
   local sparkle="$app/Contents/Frameworks/Sparkle.framework"
   local sparkle_executable="$sparkle/Versions/B/Sparkle"

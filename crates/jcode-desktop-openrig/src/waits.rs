@@ -169,12 +169,15 @@ fn held(target: &HostTarget, session: &str) -> Result<Vec<HeldMessage>, String> 
     }
 }
 
-pub(crate) fn load(fleet: &Fleet) -> Waits<'_> {
-    let mut found = Waits::default();
-    for host in &fleet.hosts {
-        let Some(rigs) = &host.rigs else { continue };
-        for rig in rigs {
-            match parked(&host.target, &rig.name) {
+enum Read<'a> {
+    Parked(&'a Host, &'a Rig),
+    Held(&'a Host, &'a Rig, &'a Seat, &'a str),
+}
+
+impl<'a> Read<'a> {
+    fn collect(self, found: &mut Waits<'a>) {
+        match self {
+            Self::Parked(host, rig) => match parked(&host.target, &rig.name) {
                 Ok(seats) => {
                     for seat in seats {
                         match seat.parked {
@@ -196,42 +199,80 @@ pub(crate) fn load(fleet: &Fleet) -> Waits<'_> {
                         host.name, rig.name
                     ));
                 }
-            }
-            let Some(pods) = &rig.pods else { continue };
-            for seat in pods.iter().flat_map(|pod| &pod.seats) {
-                let Some(session) = seat.canonical_session_name.as_deref() else {
-                    continue;
-                };
-                match held(&host.target, session) {
-                    Ok(messages) => {
-                        for message in messages {
-                            if message.guard_binding.node_id == seat.id {
-                                found.waits.push(Wait::Held {
-                                    host,
-                                    rig,
-                                    seat,
-                                    session,
-                                    message,
-                                });
-                            } else {
-                                found.issues.push(format!(
-                                    "{} / {session}: held message has a different seat binding",
-                                    host.name
-                                ));
-                            }
+            },
+            Self::Held(host, rig, seat, session) => match held(&host.target, session) {
+                Ok(messages) => {
+                    for message in messages {
+                        if message.guard_binding.node_id == seat.id {
+                            found.waits.push(Wait::Held {
+                                host,
+                                rig,
+                                seat,
+                                session,
+                                message,
+                            });
+                        } else {
+                            found.issues.push(format!(
+                                "{} / {session}: held message has a different seat binding",
+                                host.name
+                            ));
                         }
                     }
-                    Err(error) => {
-                        found.issues.push(format!(
-                            "{} / {session} · Held messages: {error}",
-                            host.name
-                        ));
-                    }
+                }
+                Err(error) => {
+                    found.issues.push(format!(
+                        "{} / {session} · Held messages: {error}",
+                        host.name
+                    ));
+                }
+            },
+        }
+    }
+}
+
+fn collect<'a>(reads: Vec<Read<'a>>) -> Waits<'a> {
+    use std::sync::Mutex;
+    const WORKERS: usize = 6;
+    let mut results: Vec<_> = (0..reads.len()).map(|_| Waits::default()).collect();
+    let workers = reads.len().min(WORKERS);
+    let pending = Mutex::new(reads.into_iter().zip(results.iter_mut()));
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let next = pending.lock().unwrap().next();
+                    let Some((read, slot)) = next else { break };
+                    read.collect(slot);
+                }
+            });
+        }
+    });
+    let mut found = Waits::default();
+    for result in results {
+        found.waits.extend(result.waits);
+        found.issues.extend(result.issues);
+    }
+    found
+}
+
+pub(crate) fn load<'a>(fleet: &'a Fleet, only: Option<(&str, &str)>) -> Waits<'a> {
+    let mut reads = Vec::new();
+    for host in &fleet.hosts {
+        for rig in host.rigs.iter().flatten() {
+            if only.is_none() {
+                reads.push(Read::Parked(host, rig));
+            }
+            for seat in rig.pods.iter().flatten().flat_map(|pod| &pod.seats) {
+                if only.is_some_and(|(r, node)| r != rig.id || node != seat.id) {
+                    continue;
+                }
+                if let Some(session) = seat.canonical_session_name.as_deref() {
+                    reads.push(Read::Held(host, rig, seat, session));
                 }
             }
         }
     }
-    found
+    collect(reads)
 }
 
 #[cfg(test)]
@@ -242,8 +283,86 @@ mod tests {
     use std::net::TcpListener;
 
     #[test]
+    fn unrelated_seats_do_not_block_refresh_or_receive_decision_reads() {
+        use std::time::{Duration, Instant};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let target = HostTarget::primary(
+            &format!("http://{}", listener.local_addr().unwrap()),
+            "test",
+        );
+        let mut fleet = Fleet::fixture();
+        fleet.hosts.truncate(1);
+        let host = &mut fleet.hosts[0];
+        host.target = target;
+        let rigs = host.rigs.as_mut().unwrap();
+        rigs.truncate(1);
+        let rig = &mut rigs[0];
+        rig.id = "a".into();
+        let pods = rig.pods.as_mut().unwrap();
+        pods.truncate(1);
+        let seats = &mut pods[0].seats;
+        seats.resize(2, seats[0].clone());
+        for (seat, name) in seats.iter_mut().zip(["alice", "bob"]) {
+            seat.id = name.to_owned();
+            seat.canonical_session_name = Some(name.to_owned());
+        }
+        for (filter, count) in [(None, 3), (Some(("a", "bob")), 1)] {
+            std::thread::scope(|scope| {
+                let job = scope.spawn(|| load(&fleet, filter));
+                let mut pending = Vec::new();
+                let until = Instant::now() + Duration::from_secs(3);
+                while pending.len() < count {
+                    assert!(Instant::now() < until, "serial or missing reads");
+                    match listener.accept() {
+                        Ok((mut stream, _)) => {
+                            stream
+                                .set_read_timeout(Some(Duration::from_secs(2)))
+                                .unwrap();
+                            let mut request = BufReader::new(&mut stream).lines();
+                            let first = request.next().unwrap().unwrap();
+                            for line in request {
+                                if line.unwrap().is_empty() {
+                                    break;
+                                }
+                            }
+                            if filter.is_some() {
+                                assert!(first.contains("/held-messages/bob?"), "{first}");
+                            }
+                            pending.push((stream, first));
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(Duration::from_millis(5))
+                        }
+                        Err(e) => panic!("{e}"),
+                    }
+                }
+                for (mut stream, first) in pending {
+                    let body = if first.contains("/parked?") {
+                        r#"{"rig":{"seats":[]}}"#
+                    } else {
+                        r#"{"items":[],"truncated":false}"#
+                    };
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .unwrap();
+                }
+                let result = job.join().unwrap();
+                assert!(result.issues.is_empty(), "{:?}", result.issues);
+            });
+        }
+    }
+
+    #[test]
     fn parked_and_held_loaders_read_the_registered_host_directly() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        crate::host::trust_test_peer(
+            "remote",
+            &format!("http://{}", listener.local_addr().unwrap()),
+        );
         let registry: crate::host::HostRegistry = serde_json::from_value(json!({"hosts":[{
             "id":"remote", "url":format!("http://{}", listener.local_addr().unwrap())
         }]}))

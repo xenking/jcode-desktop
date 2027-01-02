@@ -52,6 +52,9 @@ impl ItemId {
 pub struct Item {
     pub id: ItemId,
     kind: Kind,
+    /// Whether this request is an ordinary unanswered human question.
+    /// The UI still needs a single unambiguous question and a versioned offer.
+    pub plain_question: bool,
     pub host: String,
     pub source: Option<String>,
     pub destination: Option<String>,
@@ -137,6 +140,7 @@ struct QueueItem {
     blocked_on: Option<String>,
     evidence_ref: Option<String>,
     human_questions: Option<Vec<serde_json::Value>>,
+    human_answers: Option<serde_json::Value>,
     tags: Option<Vec<String>>,
     human_intent: Option<String>,
     handed_off_from: Option<String>,
@@ -207,6 +211,19 @@ impl QueueItem {
 
     fn into_item(self) -> Item {
         let is_permission = self.permission_origin().is_some();
+        let plain_question = matches!(self.state.as_deref(), Some("pending" | "in-progress"))
+            && matches!(self.human_intent.as_deref(), None | Some("decision"))
+            && self.handed_off_from.is_none()
+            && self
+                .human_answers
+                .as_ref()
+                .is_none_or(|a| a.as_object().is_some_and(|m| m.is_empty()))
+            && !self.tags.iter().flatten().any(|tag| {
+                tag == "runner-permission"
+                    || tag.starts_with("permission-node:")
+                    || tag.starts_with("permission-generation:")
+                    || tag.starts_with("context-repair:")
+            });
         let questions: Vec<Question> = self
             .human_questions
             .iter()
@@ -235,6 +252,7 @@ impl QueueItem {
         let seat = present(self.source_session.clone());
         let reason = present(self.blocked_on.clone());
         Item {
+            plain_question,
             id: ItemId::Queue {
                 host: self.host_id.clone(),
                 item: self.qitem_id,
@@ -388,6 +406,7 @@ impl Inbox {
                             node: seat.id.clone(),
                         },
                         kind: signal.kind,
+                        plain_question: false,
                         host: host.name.clone(),
                         source: Some(seat.logical_id.clone()),
                         destination: None,
@@ -476,6 +495,7 @@ impl Inbox {
                 node: parked.seat_node_id.clone(),
             },
             kind: Kind::Parked,
+            plain_question: false,
             host: host.name.clone(),
             source: Some(parked.session_name.clone()),
             destination: None,
@@ -526,6 +546,7 @@ impl Inbox {
                 message: message.outbox_id.clone(),
             },
             kind: Kind::Held,
+            plain_question: false,
             host: host.name.clone(),
             source: present(Some(message.sender_session)),
             destination: present(Some(message.destination_session)),
@@ -568,11 +589,12 @@ impl Inbox {
                 continue;
             }
             let feed_id = format!("queue:{id}");
+            let mut matching = feed.items.iter().filter(|row| row.id == feed_id);
             let Some(FeedItem {
                 answer: Some(answer),
                 revision,
                 ..
-            }) = feed.items.iter().find(|row| row.id == feed_id)
+            }) = matching.next().filter(|_| matching.next().is_none())
             else {
                 continue;
             };
@@ -713,6 +735,17 @@ impl Inbox {
     }
 }
 
+/// Limit the managed chat read to the selected origin's queue and offered
+/// human actions. No runner detail, held messages or other Fleet sections.
+pub fn human_decisions(fleet: &Fleet) -> Inbox {
+    let mut inbox = fetch_inbox(fleet);
+    for host in &fleet.hosts {
+        inbox.load_human_actions(host);
+    }
+    inbox.locate_queue_items(fleet);
+    inbox
+}
+
 pub(crate) fn fetch_inbox(fleet: &Fleet) -> Inbox {
     let reads = std::thread::scope(|scope| {
         fleet
@@ -839,6 +872,7 @@ mod tests {
             (404, "{}".into())
         });
         let health = json!({"selfHostId":"me"});
+        crate::host::trust_test_peer("another", &remote);
         let registry = json!({"hosts":[{"id":"another", "url":remote}]});
         let fleet = Fleet::load(
             &base,

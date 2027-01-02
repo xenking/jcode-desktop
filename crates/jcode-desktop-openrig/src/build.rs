@@ -464,17 +464,19 @@ mod tests {
             }
             catalog(route)
         });
+        crate::host::trust_test_peer("worker-east", &remote);
         let (base, server) = crate::sections::serve_fixture(7, move |route| {
             if route == "/api/hosts" {
                 return (
                     200,
-                    serde_json::json!({"hosts":[{"id":"ai-core", "url":remote}]}).to_string(),
+                    serde_json::json!({"hosts":[{"id":"worker-east", "url":remote}]}).to_string(),
                 );
             }
             catalog(route)
         });
         let build = fetch_build(&base);
-        let Preview::Rig(members) = fetch_preview(&base, "ai-core", "0a25241dadbcaf2d").unwrap()
+        let Preview::Rig(members) =
+            fetch_preview(&base, "worker-east", "0a25241dadbcaf2d").unwrap()
         else {
             panic!()
         };
@@ -494,7 +496,7 @@ mod tests {
                 .iter()
                 .any(|row| row.kind == Kind::Application)
         );
-        assert_eq!(build.hosts[1].host, "ai-core");
+        assert_eq!(build.hosts[1].host, "worker-east");
         assert!(build.hosts[1].catalogs.iter().all(|(_, read)| read.is_ok()));
         assert!(matches!(
             fixture_preview("33d11aa6749be7f8"),

@@ -49,20 +49,18 @@ pub(super) fn session() -> Session {
         Some("snapcompact"),
         Some(GUIDE),
     );
-    session.append_stored_message(StoredMessage {
-        memory: None,
-        id: "after-compaction".into(),
-        role: Role::User,
-        content: text("After compaction".into()).into(),
-        attachment_data: None,
-        display_role: None,
-        author: None,
-        timestamp: Some(chrono::Utc::now() + std::time::Duration::from_secs(1)),
-        tool_duration_ms: None,
-        token_usage: None,
-        codemode: None,
-        ask: None,
-    });
+    let checkpoint = session
+        .replay_events()
+        .pop()
+        .expect("compaction checkpoint");
+    let message: StoredMessage = serde_json::from_value(serde_json::json!({
+        "id": "after-compaction",
+        "role": Role::User,
+        "content": text("After compaction".into()),
+        "timestamp": checkpoint.timestamp + std::time::Duration::from_secs(1),
+    }))
+    .expect("valid post-compaction screenshot message");
+    session.append_stored_message(message);
     session
 }
 
@@ -121,4 +119,17 @@ pub(super) fn reply(session: &Session, command: &Command) -> Option<Update> {
             }
         }
     })
+}
+
+#[test]
+fn screenshot_message_follows_compaction_checkpoint() {
+    let session = session();
+    assert_eq!(session.last_message().unwrap().id, "after-compaction");
+    let mut rows = session::render_messages(&session);
+    let message = rows.pop().unwrap();
+    let divider = rows.pop().unwrap();
+    assert_eq!(divider.role, "compaction");
+    assert_eq!(message.role, "user");
+    assert_eq!(message.content, "After compaction");
+    assert!(message.timestamp_ms.unwrap() > divider.timestamp_ms.unwrap());
 }

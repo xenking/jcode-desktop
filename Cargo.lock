@@ -4768,10 +4768,13 @@ dependencies = [
  "jcode-todo-policy",
  "jcode-transport",
  "libc",
+ "memchr",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "tokio",
 ]
 
@@ -4794,6 +4797,7 @@ dependencies = [
  "jcode-core",
  "jcode-env",
  "jcode-storage",
+ "regex",
  "serde_json",
  "tokio",
 ]
@@ -5036,6 +5040,7 @@ dependencies = [
  "jcode-harness-api",
  "jcode-harness-api-server",
  "jcode-provider-metadata",
+ "jcode-sdk-core",
  "jcode-session-types",
  "jcode-sys",
  "jcode-todo-policy",
@@ -5054,6 +5059,21 @@ dependencies = [
  "tokio-util",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "jcode-sdk-core"
+version = "0.1.0"
+dependencies = [
+ "jcode-build-support",
+ "jcode-env",
+ "jcode-harness-api",
+ "jcode-sys",
+ "jcode-transport",
+ "libc",
+ "serde",
+ "serde_json",
+ "socket2",
 ]
 
 [[package]]

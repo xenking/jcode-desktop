@@ -140,8 +140,17 @@ impl Server {
                         server: "remote-test".into(),
                         capabilities: std::iter::once("runtime_commands".into())
                             .chain(history_capabilities.iter().cloned())
-                            .chain(ledger.as_ref().map(|_| jcode_sdk::USAGE_STATS_CAPABILITY.into()))
-                            .chain(routing.as_ref().into_iter().flat_map(|_| [jcode_sdk::ROUTING_CAPABILITY.into(), jcode_sdk::ROUTE_PIN_CAPABILITY.into()]))
+                            .chain(
+                                ledger
+                                    .as_ref()
+                                    .map(|_| jcode_sdk::USAGE_STATS_CAPABILITY.into()),
+                            )
+                            .chain(routing.as_ref().into_iter().flat_map(|_| {
+                                [
+                                    jcode_sdk::ROUTING_CAPABILITY.into(),
+                                    jcode_sdk::ROUTE_PIN_CAPABILITY.into(),
+                                ]
+                            }))
                             .collect(),
                     },
                     ApiRequest::Ping => ApiEvent::Pong,
@@ -167,8 +176,8 @@ impl Server {
                     ApiRequest::AttachSession { .. } if attach_failures > 0 => {
                         attach_failures -= 1;
                         ApiEvent::Error {
-                            code: jcode_sdk::api::ErrorCode::Internal,
-                            message: "Failed to restore session: Session same-id still has a runtime owner".into(),
+                            code: jcode_sdk::api::ErrorCode::SessionBusy,
+                            message: "Temporarily held".into(),
                         }
                     }
                     ApiRequest::CreateSession { .. } | ApiRequest::AttachSession { .. } => {
@@ -178,7 +187,9 @@ impl Server {
                         }
                     }
                     ApiRequest::GetHistoryPage { .. } => ApiEvent::HistoryPage {
-                        session_id:"same-id".into(),fragments:vec![],before:None,
+                        session_id: "same-id".into(),
+                        fragments: vec![],
+                        before: None,
                     },
                     ApiRequest::GetHistory { .. } if history_failures > 0 => {
                         history_failures -= 1;
@@ -207,16 +218,26 @@ impl Server {
                         session_id: "same-id".into(),
                         provider: None,
                         model: None,
-                        routes: routing.as_ref().into_iter().map(|_| exact_route_fixture()).collect(),
+                        routes: routing
+                            .as_ref()
+                            .into_iter()
+                            .map(|_| exact_route_fixture())
+                            .collect(),
                         reasoning_effort: None,
                         auth_method: None,
                         account_label: None,
                         account_masked_email: None,
                     },
                     ApiRequest::GetRoutingView if routing.is_some() => ApiEvent::RoutingView {
-                        view: jcode_sdk::api::RoutingView { mode: "shadow".into(), ..Default::default() },
+                        view: jcode_sdk::api::RoutingView {
+                            mode: "shadow".into(),
+                            ..Default::default()
+                        },
                     },
-                    ApiRequest::SetRoutingMultiplier { account, multiplier } if routing.is_some() => {
+                    ApiRequest::SetRoutingMultiplier {
+                        account,
+                        multiplier,
+                    } if routing.is_some() => {
                         assert_eq!(account, "claude:team");
                         let multiplier = multiplier.unwrap_or(1.0);
                         ApiEvent::RoutingView {
@@ -252,7 +273,7 @@ impl Server {
                     ApiRequest::RoutingIntent { session_id, action } if routing.is_some() => {
                         assert_eq!(session_id, "same-id");
                         exact_route_reply(action, &mut routing.as_ref().unwrap().lock().unwrap())
-                    },
+                    }
                     ApiRequest::SetModel { model, .. } if model == "retired-model" => {
                         ApiEvent::Error {
                             code: jcode_sdk::api::ErrorCode::Internal,
@@ -276,8 +297,8 @@ impl Server {
                         .is_ok() =>
                     {
                         ApiEvent::Error {
-                            code: jcode_sdk::api::ErrorCode::Internal,
-                            message: "Session is busy. Retry this runtime command after the current turn.".into(),
+                            code: jcode_sdk::api::ErrorCode::SessionBusy,
+                            message: "Temporarily held".into(),
                         }
                     }
                     ApiRequest::RuntimeCommand {

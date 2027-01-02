@@ -5,6 +5,8 @@
 //! panel's own state stays something only the panel edits. Changes that the
 //! panel must redraw for notify, so a caller cannot forget to.
 use super::*;
+use jcode_desktop_model::machine_state::DraftFacts;
+use jcode_session_types::desktop_state::{DraftAttachment, DraftDoc};
 
 /// How a panel is named in a machine's shared Desktop state.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,11 +47,24 @@ impl Panel {
             .then_some(SharedIdentity::Session { host, session })
     }
 
-    pub(crate) fn shared_draft(
-        &self,
-        cx: &App,
-    ) -> (String, usize, Vec<crate::input::AttachmentSnapshot>) {
-        self.input.read(cx).shared_draft()
+    pub(crate) fn shared_draft(&self, cx: &App) -> DraftFacts {
+        let (text, cursor, attachments) = self.input.read(cx).shared_draft();
+        let choice = matches!(self.shared_identity(), Some(SharedIdentity::Compose(_)))
+            .then_some(&self.draft_config);
+        DraftFacts {
+            text,
+            cursor,
+            model: choice.and_then(|c| c.model.clone()),
+            reasoning_effort: choice.and_then(|c| c.effort.clone()),
+            attachments: attachments
+                .into_iter()
+                .map(|a| DraftAttachment {
+                    media_type: a.media_type,
+                    label: Some(a.label).filter(|label| !label.is_empty()),
+                    data: a.encoded,
+                })
+                .collect(),
+        }
     }
 
     #[cfg(test)]
@@ -62,13 +77,50 @@ impl Panel {
             .update(cx, |input, _| input.keep_in_history(text));
     }
 
-    pub(crate) fn apply_shared_draft(
-        &mut self,
-        text: String,
-        cursor: usize,
-        attachments: Vec<crate::input::AttachmentSnapshot>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn apply_shared_draft(&mut self, draft: Option<&DraftDoc>, cx: &mut Context<Self>) {
+        if self.session_deferred()
+            && matches!(self.shared_identity(), Some(SharedIdentity::Compose(_)))
+            && let Some(draft) = draft
+            && (draft.model.is_some() || draft.reasoning_effort.is_some())
+        {
+            if let Some(model) = &draft.model {
+                self.pick_draft_model(model, cx);
+            } else if self.draft_config.model.take().is_some() {
+                self.model = None;
+                self.draft_config.speed = None;
+                self.speed.clear_options();
+                let input = self.input.clone();
+                cx.defer(move |cx| input.update(cx, |input, cx| input.set_current_model(None, cx)));
+                self.seed_models(cx);
+                self.sync_open_speed_picker(cx);
+            }
+            self.draft_config.effort.clone_from(&draft.reasoning_effort);
+            self.reasoning_effort.clone_from(&draft.reasoning_effort);
+            self.sync_effort_menu(cx);
+            cx.notify();
+            let current = self.shared_draft(cx);
+            if current.text == draft.text
+                && current.cursor == draft.cursor as usize
+                && current.attachments == draft.attachments
+            {
+                return;
+            }
+        }
+        let (text, cursor, attachments) = draft.map_or_else(Default::default, |draft| {
+            (
+                draft.text.clone(),
+                draft.cursor as usize,
+                draft
+                    .attachments
+                    .iter()
+                    .map(|a| crate::input::AttachmentSnapshot {
+                        media_type: a.media_type.clone(),
+                        encoded: a.data.clone(),
+                        label: a.label.clone().unwrap_or_default(),
+                    })
+                    .collect(),
+            )
+        });
         self.input.update(cx, |input, cx| {
             input.apply_shared_draft(text, cursor, attachments, cx);
         });
@@ -76,7 +128,7 @@ impl Panel {
 
     /// A composer that has not created its session yet.
     pub(crate) fn defer_until_first_prompt(&mut self, cx: &mut Context<Self>) {
-        self.defer_session(cx);
+        self.resume_draft_session(false, cx);
     }
 
     pub(crate) fn is_remote_draft(&self) -> bool {

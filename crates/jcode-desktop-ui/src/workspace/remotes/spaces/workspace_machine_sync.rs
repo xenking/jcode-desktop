@@ -69,9 +69,11 @@ struct MachineSync {
     mirror: DesktopStateMirror,
     /// What this Desktop and the daemon last agreed on, key by key.
     applied: Fingerprints,
-    /// Not rejected by the daemon: a daemon older than the compose directory
-    /// field refuses it, and then it is left out for that machine.
+    rejected: BTreeMap<String, Option<shared::Fingerprint>>,
+    /// Optional fields acknowledged by this connection. Retry a rejected
+    /// batch without the unsupported field, keeping local choices intact.
     dirs: bool,
+    draft_choices: bool,
     /// This Desktop has not yet seen the daemon's state.
     first: bool,
     /// Entries this Desktop held at its last look, to notice the user remove one.
@@ -89,9 +91,11 @@ impl MachineSync {
         Self {
             mirror: DesktopStateMirror::default(),
             applied: agreed,
+            rejected: BTreeMap::new(),
             seen: BTreeSet::new(),
             removed,
             dirs: true,
+            draft_choices: true,
             first: true,
             connected: false,
             in_flight: None,
@@ -208,7 +212,6 @@ impl Workspace {
                 let Some(panel) = slot.panel.read_chat(cx) else {
                     continue;
                 };
-                let (text, cursor, attachments) = panel.shared_draft(cx);
                 let compose = matches!(identity, crate::panel::SharedIdentity::Compose(_));
                 facts.panels.push(PanelFacts {
                     id,
@@ -224,18 +227,7 @@ impl Workspace {
                     working_dir: compose.then(|| panel.working_dir.clone()).flatten(),
                     row: row - base,
                     width: slot.width_fraction,
-                    draft: Some(shared::DraftFacts {
-                        text,
-                        cursor,
-                        attachments: attachments
-                            .into_iter()
-                            .map(|a| jcode_session_types::desktop_state::DraftAttachment {
-                                media_type: a.media_type,
-                                label: Some(a.label).filter(|label| !label.is_empty()),
-                                data: a.encoded,
-                            })
-                            .collect(),
-                    }),
+                    draft: Some(panel.shared_draft(cx)),
                 });
             }
         }
@@ -257,14 +249,17 @@ impl Workspace {
         cx: &App,
     ) -> Entries {
         let mut facts = self.machine_facts(host, cx);
-        let dirs = self
-            .machine_sync
-            .machines
-            .get(&host.map(str::to_owned))
-            .is_none_or(|m| m.dirs);
-        if !dirs {
+        if let Some(machine) = self.machine_sync.machines.get(&host.map(str::to_owned)) {
             for panel in &mut facts.panels {
-                panel.working_dir = None;
+                if !machine.dirs {
+                    panel.working_dir = None;
+                }
+                if !machine.draft_choices
+                    && let Some(draft) = &mut panel.draft
+                {
+                    draft.model = None;
+                    draft.reasoning_effort = None;
+                }
             }
         }
         shared::canonical(&shared::entries(&facts, held_focus))
@@ -441,6 +436,8 @@ impl Workspace {
             .entry(host)
             .or_insert_with(|| MachineSync::new(agreed));
         if status != LinkStatus::Connected {
+            machine.dirs = true;
+            machine.draft_choices = true;
             machine.connected = false;
             machine.in_flight = None;
         }
@@ -547,20 +544,30 @@ impl Workspace {
             Ok(DesktopStatePut::Conflict { .. }) | Err(_) => {}
             Ok(DesktopStatePut::Rejected { reason, message }) => {
                 eprintln!("desktop state rejected ({reason:?}): {message}");
-                let with_dir = flight.keys.iter().any(|(key, value)| {
-                    key.starts_with("panel/")
-                        && value
-                            .as_ref()
-                            .is_some_and(|v| v.get("working_dir").is_some())
-                });
-                if with_dir && machine.dirs {
+                // Rejections apply to the whole batch. Probe only optional
+                // fields actually sent, at most once per connection. A quota
+                // or storage error must never downgrade the schema.
+                let has_optional = |prefix: &str, fields: &[&str]| {
+                    matches!(
+                        reason,
+                        jcode_session_types::desktop_state::DesktopStateRejection::Invalid
+                    ) && flight.keys.iter().any(|(key, value)| {
+                        key.starts_with(prefix)
+                            && value.as_ref().is_some_and(|doc| {
+                                fields.iter().any(|field| doc.get(*field).is_some())
+                            })
+                    })
+                };
+                if machine.draft_choices && has_optional("draft/", &["model", "reasoning_effort"]) {
+                    machine.draft_choices = false;
+                } else if machine.dirs && has_optional("panel/", &["working_dir"]) {
                     machine.dirs = false;
                 } else {
-                    // Nothing was stored and the same write cannot succeed:
-                    // stop asking until the entry changes again.
-                    for (key, value) in flight.keys {
-                        record(&mut machine.applied, key, value.as_ref());
-                    }
+                    machine.rejected = flight
+                        .keys
+                        .into_iter()
+                        .map(|(key, value)| (key, value.as_ref().map(shared::fingerprint)))
+                        .collect();
                 }
             }
         }
@@ -627,13 +634,20 @@ impl Workspace {
         }
         machine.removed.retain(|key| remote.contains_key(key));
         machine.first = false;
-        let may_push = machine.in_flight.is_none();
+        if machine.rejected.len() != plan.push.len()
+            || !plan.push.iter().all(|(key, value)| {
+                machine.rejected.get(key) == Some(&value.as_ref().map(shared::fingerprint))
+            })
+        {
+            machine.rejected.clear();
+        }
+        let may_push = machine.in_flight.is_none() && machine.rejected.is_empty();
         let token = {
             self.machine_sync.next_token += 1;
             self.machine_sync.next_token
         };
         if !plan.adopt.is_empty() {
-            self.adopt_machine_state(host, &remote, &plan.adopt, first, cx);
+            self.adopt_machine_state(host, &remote, &plan, first, cx);
             let now = self.machine_entries(host, remote.get(shared::FOCUS), cx);
             let machine = self
                 .machine_sync
@@ -641,8 +655,12 @@ impl Workspace {
                 .get_mut(&key)
                 .expect("present above");
             for k in &plan.adopt {
-                let value = if k.starts_with("panel/") && !remote.contains_key(k) {
-                    None
+                let value = if k.starts_with("panel/") && !remote.contains_key(k)
+                    || k.starts_with("draft/")
+                        && now.get(k).is_some_and(|v| {
+                            v.get("model").is_some() || v.get("reasoning_effort").is_some()
+                        }) {
+                    remote.get(k)
                 } else {
                     now.get(k)
                 };
@@ -701,7 +719,7 @@ impl Workspace {
         &mut self,
         host: Option<&str>,
         remote: &Entries,
-        adopt: &BTreeSet<String>,
+        plan: &shared::Plan,
         first: bool,
         cx: &mut Context<Self>,
     ) {
@@ -710,6 +728,7 @@ impl Workspace {
         };
         let base = space * ROWS_PER_SPACE;
         let state = shared::parse(remote);
+        let adopt = &plan.adopt;
         let row_of = |id: &str| {
             state
                 .rows
@@ -736,25 +755,10 @@ impl Workspace {
             let Some(&index) = present.get(id) else {
                 continue;
             };
-            let (text, cursor, attachments) = match state.drafts.get(id) {
-                Some(draft) => (
-                    draft.text.clone(),
-                    draft.cursor as usize,
-                    draft
-                        .attachments
-                        .iter()
-                        .map(|a| crate::input::AttachmentSnapshot {
-                            media_type: a.media_type.clone(),
-                            encoded: a.data.clone(),
-                            label: a.label.clone().unwrap_or_default(),
-                        })
-                        .collect(),
-                ),
-                None => (String::new(), 0, Vec::new()),
-            };
-            self.slots[index].panel.update_chat(cx, |panel, cx| {
-                panel.apply_shared_draft(text, cursor, attachments, cx)
-            });
+            let draft = plan.merged.get(key).or_else(|| state.drafts.get(id));
+            self.slots[index]
+                .panel
+                .update_chat(cx, |panel, cx| panel.apply_shared_draft(draft, cx));
         }
         if first && adopt.contains(shared::FOCUS) {
             self.restore_shared_focus(host, &state, base, cx);

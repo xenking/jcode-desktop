@@ -53,6 +53,8 @@ pub struct DraftFacts {
     /// Byte offset of the caret.
     pub cursor: usize,
     pub attachments: Vec<DraftAttachment>,
+    pub model: Option<String>,
+    pub reasoning_effort: Option<String>,
 }
 
 /// This Desktop's view of one machine's space.
@@ -82,6 +84,37 @@ pub fn usable_dir(dir: &str) -> bool {
 
 fn doc<T: serde::Serialize>(value: &T) -> Value {
     serde_json::to_value(value).expect("state documents serialize")
+}
+
+fn valid_choice(model: Option<&str>, effort: Option<&str>) -> bool {
+    model.is_none_or(|id| {
+        !id.is_empty()
+            && id.len() <= 512
+            && id.trim() == id
+            && !id.chars().any(char::is_control)
+            && !id.contains("://")
+            && !id.starts_with('/')
+            && !id.contains("..")
+    }) && effort.is_none_or(|level| valid_id(level, 32))
+}
+
+fn read_draft(entries: &Entries, id: &str, value: &Value) -> Option<DraftDoc> {
+    let mut draft = typed::<DraftDoc>(value).filter(|d| d.v == DESKTOP_STATE_SCHEMA)?;
+    if (draft.model.is_some() || draft.reasoning_effort.is_some())
+        && (!valid_choice(draft.model.as_deref(), draft.reasoning_effort.as_deref())
+            || entries
+                .get(&format!("{PANEL}{id}"))
+                .and_then(typed::<PanelDoc>)
+                .is_none_or(|panel| {
+                    panel.v != DESKTOP_STATE_SCHEMA
+                        || panel.kind != PanelKind::Compose
+                        || panel.session_id.is_some()
+                }))
+    {
+        draft.model = None;
+        draft.reasoning_effort = None;
+    }
+    Some(draft)
 }
 
 /// Layout is a permutation of panel ids across all rows. Older clients could
@@ -133,17 +166,30 @@ pub fn entries(facts: &Facts, keep_focus: Option<&Value>) -> Entries {
                     .filter(|dir| panel.kind == PanelKind::Compose && usable_dir(dir)),
             }),
         );
-        if let Some(draft) = &panel.draft
-            && (!draft.text.is_empty() || !draft.attachments.is_empty())
-        {
+        if let Some(draft) = &panel.draft {
+            let (model, reasoning_effort) = if panel.kind == PanelKind::Compose
+                && panel.session_id.is_none()
+                && valid_choice(draft.model.as_deref(), draft.reasoning_effort.as_deref())
+            {
+                (draft.model.clone(), draft.reasoning_effort.clone())
+            } else {
+                (None, None)
+            };
+            if draft.text.is_empty()
+                && draft.attachments.is_empty()
+                && model.is_none()
+                && reasoning_effort.is_none()
+            {
+                continue;
+            }
             out.insert(
                 format!("{DRAFT}{}", panel.id),
                 doc(&DraftDoc {
                     v: DESKTOP_STATE_SCHEMA,
                     text: draft.text.clone(),
                     cursor: draft.cursor.min(draft.text.len()) as u32,
-                    model: None,
-                    reasoning_effort: None,
+                    model,
+                    reasoning_effort,
                     attachments: draft.attachments.clone(),
                 }),
             );
@@ -233,7 +279,7 @@ pub fn parse(entries: &Entries) -> Remote {
                 remote.panels.insert(id.to_owned(), panel);
             }
         } else if let Some(id) = key.strip_prefix(DRAFT).filter(|id| valid_id(id, 64))
-            && let Some(draft) = typed::<DraftDoc>(value).filter(|d| d.v == DESKTOP_STATE_SCHEMA)
+            && let Some(draft) = read_draft(entries, id, value)
         {
             remote.drafts.insert(id.to_owned(), draft);
         }
@@ -253,10 +299,8 @@ pub fn canonical(entries: &Entries) -> Entries {
                 doc(&typed::<FocusDoc>(value)?)
             } else if key.starts_with(PANEL) {
                 doc(&typed::<PanelDoc>(value)?)
-            } else if key.starts_with(DRAFT) {
-                doc(&typed::<DraftDoc>(value)?)
             } else {
-                return None;
+                doc(&read_draft(entries, key.strip_prefix(DRAFT)?, value)?)
             };
             Some((key.clone(), canonical))
         })
@@ -267,10 +311,42 @@ pub fn canonical(entries: &Entries) -> Entries {
 /// fingerprint of its canonical document. Small enough to keep on disk next to
 /// the crash-recovery snapshot, where a build that knows nothing about syncing
 /// cannot drop it.
-pub type Fingerprints = BTreeMap<String, u64>;
+pub type Fingerprints = BTreeMap<String, Fingerprint>;
 
-/// A stable fingerprint of one entry (FNV-1a over its canonical JSON).
-pub fn fingerprint(value: &Value) -> u64 {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum Fingerprint {
+    Document(u64),
+    Draft { full: u64, prompt: u64 },
+}
+
+impl Fingerprint {
+    fn full(self) -> u64 {
+        match self {
+            Self::Document(full) | Self::Draft { full, .. } => full,
+        }
+    }
+}
+
+pub fn fingerprint(value: &Value) -> Fingerprint {
+    let full = hash_document(value);
+    if let Some(fields) = value.as_object()
+        && fields.contains_key("text")
+        && (fields.contains_key("model") || fields.contains_key("reasoning_effort"))
+    {
+        let mut prompt = fields.clone();
+        prompt.remove("model");
+        prompt.remove("reasoning_effort");
+        Fingerprint::Draft {
+            full,
+            prompt: hash_document(&Value::Object(prompt)),
+        }
+    } else {
+        Fingerprint::Document(full)
+    }
+}
+
+fn hash_document(value: &Value) -> u64 {
     let mut hash = 0xcbf29ce484222325u64;
     for byte in value.to_string().bytes() {
         hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
@@ -296,6 +372,53 @@ pub struct Plan {
     /// and the daemon's text goes into the composer's prompt history so it can
     /// be recalled instead of being overwritten.
     pub stash: BTreeSet<String>,
+    /// Concurrent edits to the choice and the prompt, combined before syncing back.
+    pub merged: BTreeMap<String, DraftDoc>,
+}
+
+fn independent_edits(
+    base: Option<&Fingerprint>,
+    local: Option<&Value>,
+    remote: Option<&Value>,
+) -> Option<(DraftDoc, bool)> {
+    let draft = |value| match value {
+        Some(value) => typed::<DraftDoc>(value),
+        None => Some(DraftDoc {
+            v: DESKTOP_STATE_SCHEMA,
+            text: String::new(),
+            cursor: 0,
+            attachments: Vec::new(),
+            model: None,
+            reasoning_effort: None,
+        }),
+    };
+    let (mut here, mut there) = (draft(local)?, draft(remote)?);
+    if here.model == there.model && here.reasoning_effort == there.reasoning_effort {
+        return None;
+    }
+    let previous = |draft: &DraftDoc| match base {
+        Some(Fingerprint::Draft { prompt, .. })
+            if draft.model.is_none() && draft.reasoning_effort.is_none() =>
+        {
+            hash_document(&doc(draft)) == *prompt
+        }
+        Some(hash) => hash_document(&doc(draft)) == hash.full(),
+        None => {
+            draft.text.is_empty()
+                && draft.attachments.is_empty()
+                && draft.model.is_none()
+                && draft.reasoning_effort.is_none()
+        }
+    };
+    std::mem::swap(&mut here.model, &mut there.model);
+    std::mem::swap(&mut here.reasoning_effort, &mut there.reasoning_effort);
+    if local.is_some() && previous(&here) {
+        Some((there, false))
+    } else if remote.is_some() && previous(&there) {
+        Some((here, true))
+    } else {
+        None
+    }
 }
 
 /// Three-way merge of this Desktop (`local`), the daemon (`remote`) and what
@@ -310,8 +433,8 @@ pub struct Plan {
 ///   over the daemon's, which is stashed) unless this Desktop deleted it;
 ///   `focus` is every Desktop's own and is written; anything else takes the
 ///   daemon's.
-/// - A `protected` composer (the user is typing there) is left alone when only
-///   the daemon changed it.
+/// - A focused composer defers changes to the text, cursor and attachments.
+///   A new model or effort can be applied without touching the editor.
 /// - Absence here is a deletion only for a key in `tombstones`, one this
 ///   Desktop saw the user remove. Any other key it lacks but the daemon holds
 ///   (a lost, truncated, corrupt or refused snapshot) is local state that was
@@ -341,34 +464,47 @@ pub fn reconcile(
         .collect();
     for key in keys {
         let (a, r, l) = (applied.get(key), remote.get(key), local.get(key));
-        let (rf, lf) = (r.map(fingerprint), l.map(fingerprint));
+        let (rf, lf) = (r.map(hash_document), l.map(hash_document));
+        let agreed = a.copied().map(Fingerprint::full);
         if first && key == FOCUS && r.is_some() && rf != lf {
             plan.adopt.insert(key.clone());
             continue;
         }
-        match (lf != a.copied(), rf != a.copied()) {
+        match (lf != agreed, rf != agreed) {
             (false, false) => {}
             (true, false) if l.is_none() && !tombstones.contains(key) => {
                 plan.adopt.insert(key.clone());
             }
             (true, false) => plan.push.push((key.clone(), l.cloned())),
-            (false, true) if protected.contains(key) => {}
             (false, true) => {
-                plan.adopt.insert(key.clone());
+                if !protected.contains(key)
+                    || (key.starts_with(DRAFT)
+                        && matches!(independent_edits(a, l, r), Some((draft, true))
+                            if draft.model.is_some() || draft.reasoning_effort.is_some()))
+                {
+                    plan.adopt.insert(key.clone());
+                }
             }
             (true, true) if lf == rf => {}
             (true, true) if key == FOCUS => plan.push.push((key.clone(), l.cloned())),
-            (true, true) if key.starts_with(DRAFT) => match l {
-                Some(_) => {
+            (true, true) if key.starts_with(DRAFT) && (l.is_some() || tombstones.contains(key)) => {
+                if let Some((draft, local_prompt)) = independent_edits(a, l, r) {
+                    if !protected.contains(key)
+                        || (local_prompt
+                            && (draft.model.is_some() || draft.reasoning_effort.is_some()))
+                    {
+                        plan.adopt.insert(key.clone());
+                        plan.merged.insert(key.clone(), draft);
+                    }
+                } else if l.is_some() {
                     plan.push.push((key.clone(), l.cloned()));
                     if r.is_some() {
                         plan.stash.insert(key.clone());
                     }
-                }
-                None => {
+                } else if !protected.contains(key) {
                     plan.adopt.insert(key.clone());
                 }
-            },
+            }
             (true, true) => {
                 plan.adopt.insert(key.clone());
             }
@@ -396,6 +532,8 @@ mod tests {
             draft: Some(DraftFacts {
                 text: text.into(),
                 cursor: text.len(),
+                model: None,
+                reasoning_effort: None,
                 attachments: if text.is_empty() {
                     Vec::new()
                 } else {
@@ -407,6 +545,73 @@ mod tests {
                 },
             }),
             working_dir: None,
+        }
+    }
+
+    #[test]
+    fn empty_composers_keep_each_explicit_choice_without_setting_a_session_route() {
+        let route = "claude-oauth@claude-fox:claude-opus-5-5";
+        for (model, effort) in [
+            (Some(route), Some("high")),
+            (Some(route), None),
+            (None, Some("low")),
+        ] {
+            let mut chat = session("chat", 0, "existing");
+            let draft = chat.draft.as_mut().unwrap();
+            draft.model = model.map(str::to_owned);
+            draft.reasoning_effort = effort.map(str::to_owned);
+            let compose = PanelFacts {
+                id: "new".into(),
+                kind: PanelKind::Compose,
+                session_id: None,
+                draft: Some(DraftFacts {
+                    text: String::new(),
+                    cursor: 0,
+                    attachments: vec![],
+                    ..draft.clone()
+                }),
+                ..chat.clone()
+            };
+            let written = entries(
+                &Facts {
+                    panels: vec![compose, chat],
+                    focus: None,
+                },
+                None,
+            );
+            let doc = &written["draft/new"];
+            assert_eq!(validate_entry("draft/new", doc).unwrap(), *doc);
+            let restored = parse(&written);
+            assert_eq!(restored.drafts["new"].model.as_deref(), model);
+            assert_eq!(restored.drafts["new"].reasoning_effort.as_deref(), effort);
+            assert_eq!(restored.drafts["chat"].model, None);
+            assert_eq!(restored.drafts["chat"].reasoning_effort, None);
+            assert_eq!(restored.drafts["chat"].text, "existing");
+        }
+    }
+
+    #[test]
+    fn a_foreign_route_or_session_override_cannot_retarget_a_shared_prompt() {
+        for (kind, model) in [
+            ("session", "gpt-5.4"),
+            ("compose", "paired://other/model"),
+            ("compose", "broken\nroute"),
+        ] {
+            let raw = e(&[
+                ("panel/p", json!({"v":1,"kind":kind})),
+                (
+                    "draft/p",
+                    json!({"v":1,"text":"unsent","model":model,"reasoning_effort":"max"}),
+                ),
+            ]);
+            let draft = &parse(&raw).drafts["p"];
+            assert_eq!(draft.text, "unsent");
+            assert_eq!(draft.model, None);
+            assert_eq!(draft.reasoning_effort, None);
+            assert_eq!(
+                canonical(&raw)["draft/p"],
+                json!({"v":1,"text":"unsent","cursor":0})
+            );
         }
     }
 
@@ -608,6 +813,139 @@ mod tests {
             &BTreeSet::new(),
             first,
         )
+    }
+
+    #[test]
+    fn independent_edits_accept_choice_while_typing_but_defer_remote_text() {
+        let key = "draft/a";
+        let prompt = e(&[(key, json!({"v":1,"text":"typed","cursor":3}))]);
+        let model = e(&[(
+            key,
+            json!({"v":1,"text":"","cursor":0,"model":"gpt-5.4","reasoning_effort":"high"}),
+        )]);
+        for (here, there) in [(&prompt, &model), (&model, &prompt)] {
+            let waiting = reconcile(
+                &Fingerprints::new(),
+                there,
+                here,
+                &[key.to_owned()].into(),
+                &BTreeSet::new(),
+                false,
+            );
+            let merged = plan(&Entries::new(), there, here, false);
+            if here == &prompt {
+                assert_eq!(waiting, merged);
+            } else {
+                assert_eq!(waiting, Plan::default());
+            }
+            assert!(merged.stash.is_empty() && merged.push.is_empty());
+            assert!(merged.adopt.contains(key));
+            let draft = &merged.merged[key];
+            assert_eq!(draft.text, "typed");
+            assert_eq!(draft.cursor, 3);
+            assert_eq!(draft.model.as_deref(), Some("gpt-5.4"));
+            assert_eq!(draft.reasoning_effort.as_deref(), Some("high"));
+        }
+    }
+
+    #[test]
+    fn focused_unchanged_draft_accepts_only_a_remote_choice() {
+        let key = "draft/a";
+        let prompt = json!({"v":1,"text":"typed","cursor":3,"model":"old"});
+        let local = e(&[(key, prompt.clone())]);
+        let mut remote = prompt;
+        remote["model"] = json!("new");
+        let during_focus = |value| {
+            reconcile(
+                &fingerprints(&local),
+                &e(&[(key, value)]),
+                &local,
+                &[key.to_owned()].into(),
+                &BTreeSet::new(),
+                false,
+            )
+        };
+        assert!(during_focus(remote.clone()).adopt.contains(key));
+        for (field, change) in [
+            ("text", json!("edited")),
+            ("cursor", json!(1)),
+            (
+                "attachments",
+                json!([{"media_type":"image/png","data":"YQ=="}]),
+            ),
+        ] {
+            let mut edited = remote.clone();
+            edited[field] = change;
+            assert_eq!(during_focus(edited), Plan::default(), "{field}");
+        }
+    }
+
+    #[test]
+    fn simultaneous_choice_and_text_only_edits_preserve_both_after_restart() {
+        let key = "draft/a";
+        let entry = |text: &str, model: &str| {
+            e(&[(
+                key,
+                json!({
+                    "v":1, "text":text, "cursor":2, "model":model
+                }),
+            )])
+        };
+        let base = entry("original", "A");
+        let choice = entry("original", "B");
+        let text = e(&[(key, json!({"v":1,"text":"revised","cursor":5}))]);
+        let stored = doc(&fingerprints(&base));
+        let applied = typed::<Fingerprints>(&stored).unwrap();
+        let empty = BTreeSet::new();
+        for (here, there) in [(&choice, &text), (&text, &choice)] {
+            let result = reconcile(&applied, there, here, &empty, &empty, false);
+            assert!(result.stash.is_empty() && result.push.is_empty());
+            let merged = &result.merged[key];
+            assert_eq!(merged.text, "revised");
+            assert_eq!(merged.cursor, 5);
+            assert_eq!(merged.model.as_deref(), Some("B"));
+        }
+
+        let cleared = plan(&base, &Entries::new(), &choice, false);
+        assert!(cleared.adopt.contains(key) && cleared.push.is_empty());
+        let empty_draft = &cleared.merged[key];
+        assert_eq!(empty_draft.model.as_deref(), Some("B"));
+        assert!(empty_draft.text.is_empty() && empty_draft.attachments.is_empty());
+        assert_eq!(empty_draft.cursor, 0);
+
+        let edited = entry("also edited", "B");
+        let keep = plan(&base, &Entries::new(), &edited, false);
+        assert_eq!(keep.push, vec![(key.to_owned(), Some(edited[key].clone()))]);
+
+        let conflict = plan(&base, &text, &entry("also edited", "B"), false);
+        assert!(conflict.stash.contains(key));
+        assert!(conflict.merged.is_empty());
+    }
+
+    #[test]
+    fn clearing_the_last_character_merges_only_recorded_deletions_with_a_choice() {
+        let key = "draft/a";
+        let base = fingerprints(&e(&[(key, json!({"v":1, "text":"a", "cursor":1}))]));
+        let choice = e(&[(key, json!({"v":1,"text":"a","cursor":1,"model":"B"}))]);
+        let deleted = Entries::new();
+        let keys = BTreeSet::from([key.to_owned()]);
+        let none = BTreeSet::new();
+        for (local, remote) in [(&deleted, &choice), (&choice, &deleted)] {
+            let merged = reconcile(&base, remote, local, &none, &keys, false);
+            assert!(merged.adopt.contains(key));
+            let draft = &merged.merged[key];
+            assert!(draft.text.is_empty() && draft.attachments.is_empty());
+            assert_eq!(draft.model.as_deref(), Some("B"));
+            assert_eq!(draft.cursor, 0);
+            let typing = reconcile(&base, remote, local, &keys, &keys, false);
+            if local.is_empty() {
+                assert_eq!(typing, merged);
+            } else {
+                assert_eq!(typing, Plan::default());
+            }
+        }
+        let lost = reconcile(&base, &choice, &deleted, &none, &none, false);
+        assert!(lost.adopt.contains(key) && lost.merged.is_empty());
     }
 
     #[test]

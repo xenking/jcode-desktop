@@ -3,7 +3,7 @@
 Status: planning recommendation, 2026-09-18 UTC. **Not a deployed entitlement,
 price change, or provisioning authorization.** Existing subscriptions and model
 subscriptions remain unchanged. This document owns economics only. See
-[cloud-panels.md](cloud-panels.md) for the native-panel product contract.
+[cloud-panels.md](https://github.com/xenking/jcode-desktop/blob/33acbbb2d0d3b9e3ff962c290d694166a20e2693/docs/cloud-panels.md) for the native-panel product contract.
 
 ## Recommendation
 
