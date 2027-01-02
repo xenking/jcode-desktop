@@ -48,6 +48,9 @@ pub(super) fn is_permanent_connection_failure(error: &Error) -> bool {
 }
 
 pub(super) fn resume_owner_is_busy(error: &Error, session_id: &str) -> bool {
+    if error.kind == ErrorKind::Harness(ErrorCode::SessionBusy) {
+        return true;
+    }
     if !matches!(
         error.kind,
         ErrorKind::Harness(ErrorCode::UnknownSession | ErrorCode::Internal)

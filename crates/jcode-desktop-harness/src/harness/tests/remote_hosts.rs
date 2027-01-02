@@ -167,8 +167,8 @@ impl Server {
                     ApiRequest::AttachSession { .. } if attach_failures > 0 => {
                         attach_failures -= 1;
                         ApiEvent::Error {
-                            code: jcode_sdk::api::ErrorCode::Internal,
-                            message: "Failed to restore session: Session same-id still has a runtime owner".into(),
+                            code: jcode_sdk::api::ErrorCode::SessionBusy,
+                            message: "Temporarily held".into(),
                         }
                     }
                     ApiRequest::CreateSession { .. } | ApiRequest::AttachSession { .. } => {
@@ -276,8 +276,8 @@ impl Server {
                         .is_ok() =>
                     {
                         ApiEvent::Error {
-                            code: jcode_sdk::api::ErrorCode::Internal,
-                            message: "Session is busy. Retry this runtime command after the current turn.".into(),
+                            code: jcode_sdk::api::ErrorCode::SessionBusy,
+                            message: "Temporarily held".into(),
                         }
                     }
                     ApiRequest::RuntimeCommand {
