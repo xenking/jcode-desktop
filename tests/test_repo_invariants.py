@@ -99,7 +99,10 @@ def _skip_attr_or_ws(source: str, idx: int) -> int:
 def _skip_item_after_cfg_test(source: str, idx: int) -> int:
     n = len(source)
     i = _skip_attr_or_ws(source, idx)
-    delimiters = {"(": ")", "[": "]", "{": "}", "<": ">"}
+    delimiters = {"(": ")", "[": "]", "{": "}"}
+    angles = 0
+    initializer = False
+    where_clause = False
     closing = []
     while i < n:
         ch = source[i]
@@ -109,18 +112,25 @@ def _skip_item_after_cfg_test(source: str, idx: int) -> int:
                 i = next_i
                 continue
         if not closing:
-            if ch in ",;":
+            # A comma can separate fields or type arguments. Never make '<'
+            # a required closing pair: constants can compare or shift values.
+            if ch == ";" or (ch == "," and not angles and not initializer and not where_clause):
                 return i + 1
             if ch in "})":
                 return i  # final field without a trailing comma
+            if ch == "w" and source.startswith("where", i) and source[i - 1] in " \t\n)>":
+                where_clause = i + 5 < n and source[i + 5].isspace()
+            if ch == "=" and not angles:
+                initializer = True
+            elif ch == "<" and not initializer:
+                angles += 1
+            elif ch == ">" and angles and source[i - 1] != "-":
+                angles -= 1
         if ch in delimiters:
-            # Nested array lengths and generic type arguments can contain
-            # separators. Comparisons inside an expression aren't generics.
-            if ch != "<" or not closing or closing[-1] == ">":
-                closing.append(delimiters[ch])
-        elif closing and ch == closing[-1] and not (ch == ">" and source[i-1] == "-"):
+            closing.append(delimiters[ch])
+        elif closing and ch == closing[-1]:
             closing.pop()
-            if ch == "}" and not closing:
+            if ch == "}" and not closing and not initializer and not angles:
                 return i + 1
         i += 1
     return n
@@ -183,7 +193,7 @@ class RepoInvariantsTest(unittest.TestCase):
 
     def test_cfg_items_with_array_parameters_and_fields(self):
         source = """
-#[cfg(test)] fn probe(arg: [u8; 2]) { crate::workspace::hidden(); }
+#[cfg(test)] fn probe<T, U>(arg: [u8; 2]) where T: Copy, U: Copy { crate::workspace::hidden(); }
 struct Data {
     #[cfg(test)] mock: Result<(u8, u8), [u8; 4]>,
     keep: crate::workspace::Real,
@@ -197,6 +207,11 @@ struct Data {
         self.assertNotIn("tail:", stripped)
         self.assertIn("}", stripped)
         self.assertEqual(stripped.count("\n"), source.count("\n"))
+
+    def test_cfg_const_operators_preserve_following_items(self):
+        for expr in ("1 < 2", "1 << 2 == 4", "1 <= 2", "[1 < 2; 2][0]"):
+            source = f"#[cfg(test)] const SMALL: bool = {expr};\nfn real() {{ crate::workspace::leak(); }}"
+            self.assertEqual(strip_cfg_test_items(source), source[source.index("\n"):])
 
     def test_ui_panel_and_input_do_not_import_workspace(self):
         ui_src = ROOT / "crates/jcode-desktop-ui/src"
