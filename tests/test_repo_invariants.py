@@ -124,8 +124,10 @@ def _skip_item_after_cfg_test(source: str, idx: int) -> int:
             # a required closing pair: constants can compare or shift values.
             # A sibling field still starts after a comparison (x < y),
             # even if the preceding '<' looked like a generic type.
-            if ch == "," and angles and field and FIELD_RE.match(source, _skip_attr_or_ws(source, i + 1)):
-                return i + 1
+            if ch == "," and angles and field:
+                start = _skip_attr_or_ws(source, i + 1)
+                if FIELD_RE.match(source, start) or source.startswith("..", start):
+                    return i + 1
             if ch == ";" or (ch == "," and not angles and not initializer and not where_clause):
                 return i + 1
             if ch in "})":
@@ -257,6 +259,10 @@ struct Data {
         for expr in ("x < 2", "x << 1", "factory::<A, B>(x)"):
             source = f"Data {{ #[cfg(test)] mock: {expr}, keep: crate::workspace::Real }}"
             self.assertEqual(strip_cfg_test_items(source), "Data {  keep: crate::workspace::Real }")
+
+    def test_cfg_field_comparison_keeps_struct_update(self):
+        source = "Data { #[cfg(test)] mock: x < 2, ..crate::workspace::base() }"
+        self.assertEqual(strip_cfg_test_items(source), "Data {  ..crate::workspace::base() }")
 
     def test_cfg_const_operators_preserve_following_items(self):
         for expr in ("1 < 2", "1 << 2 == 4", "1 <= 2", "[1 < 2; 2][0]"):
